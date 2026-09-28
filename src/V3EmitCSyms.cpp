@@ -1037,9 +1037,8 @@ void EmitCSyms::emitSymHdr() {
 
     puts("\n// INCLUDE MODULE CLASSES\n");
     for (AstNodeModule* const nodep : v3Global.rootp()->modulespList()) {
-        const AstClass* const classp = VN_CAST(nodep, Class);
-        if (classp && classp->classOrPackagep()) continue;  // Included with its ClassPackage
         if (nodep->isConstPool()) continue;  // Special emit rules
+        if (VN_IS(nodep, Class)) continue;
         putns(nodep, "#include \"" + EmitCUtil::prefixNameProtect(nodep) + ".h\"\n");
     }
 
