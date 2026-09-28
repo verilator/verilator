@@ -615,20 +615,6 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
         }
     }
     void emitAll(const AstNodeModule* modp) {
-        // Include files required by this AstNodeModule
-        if (const AstClass* const classp = VN_CAST(modp, Class)) {
-            for (const AstClassExtends* const extp : classp->extendspList()) {
-                const AstClass* const baseClassp = extp->classp();
-                // Classes without a package have their own header
-                const AstNodeModule* const baseClassModulep
-                    = baseClassp->classOrPackagep()
-                          ? baseClassp->classOrPackagep()
-                          : static_cast<const AstNodeModule*>(baseClassp);
-                putns(extp,
-                      "#include \"" + EmitCUtil::prefixNameProtect(baseClassModulep) + ".h\"\n");
-            }
-        }
-
         // Forward declarations required by this AstNodeModule
         puts("\nclass " + EmitCUtil::symClassName() + ";\n");
 
@@ -718,20 +704,11 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
         auto add_to_cuse_set = [&](string s) { cuse_set.insert(s); };
 
         forModCUse(modp, VUseType::INT_FWD_CLASS | VUseType::INT_INCLUDE, add_to_cuse_set);
-        if (const AstClassPackage* const packagep = VN_CAST(modp, ClassPackage)) {
-            forModCUse(packagep->classp(), VUseType::INT_INCLUDE | VUseType::INT_FWD_CLASS,
-                       add_to_cuse_set);
-        }
 
         for (const string& s : cuse_set) puts(s);
         puts("\n");
 
         emitAll(modp);
-
-        if (const AstClassPackage* const packagep = VN_CAST(modp, ClassPackage)) {
-            // Put the non-static class implementation in same h file for speed
-            emitAll(packagep->classp());
-        }
 
         ofp()->putsEndGuard();
 
@@ -752,8 +729,6 @@ void V3EmitC::emitcHeaders() {
 
     // Process each module in turn
     for (const AstNode* const nodep : v3Global.rootp()->modulespList()) {
-        const AstClass* const classp = VN_CAST(nodep, Class);
-        if (classp && classp->classOrPackagep()) continue;  // Declared with the ClassPackage
         const AstNodeModule* const modp = VN_AS(nodep, NodeModule);
         if (modp->isConstPool()) continue;  // Emitted by V3EmitCConstPool
         EmitCHeader::main(modp);
