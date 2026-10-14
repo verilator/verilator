@@ -36,6 +36,12 @@ bool EmitCFunc::emitSimpleOk(AstNodeExpr* nodep) {
     return true;
 }
 
+void EmitCFunc::emitWideInput(AstNodeExpr* nodep) {
+    putnbs(nodep, "::vl_wide_input(");
+    iterateAndNextConstNull(nodep);
+    puts(")");
+}
+
 void EmitCFunc::emitOpName(AstNode* nodep, const string& format, AstNode* lhsp, AstNode* rhsp,
                            AstNode* thsp) {
     // Look at emitOperator() format for term/uni/dual/triops,
@@ -115,6 +121,7 @@ void EmitCFunc::emitOpName(AstNode* nodep, const string& format, AstNode* lhsp, 
                     commaOut();
                     putOut();
                     iterateConst(m_wideTempRefp);
+                    out += ".aval_mut()";
                     m_wideTempRefp = nullptr;
                     needComma = true;
                 } else if (usesQueue) {
@@ -165,7 +172,25 @@ void EmitCFunc::emitOpName(AstNode* nodep, const string& format, AstNode* lhsp, 
                     commaOut();
                     UASSERT_OBJ(detailp, nodep, "emitOperator() references undef node");
                     putOut();
+                    if (AstNodeExpr* const exprp = VN_CAST(detailp, NodeExpr)) {
+                        const AstNodeDType* const dtypep = exprp->dtypep()->skipRefp();
+                        if (exprp->isWide() && dtypep->isIntegralOrPacked()) {
+                            emitWideInput(exprp);
+                        } else {
+                            iterateAndNextConstNull(detailp);
+                        }
+                    } else {
+                        iterateAndNextConstNull(detailp);
+                    }
+                    needComma = true;
+                    break;
+                case 'p':
+                    commaOut();
+                    UASSERT_OBJ(detailp, nodep, "emitOperator() references undef node");
+                    putOut();
                     iterateAndNextConstNull(detailp);
+                    UASSERT_OBJ(detailp->isWide(), nodep, "Pointer format requires wide node");
+                    out += ".aval_mut()";
                     needComma = true;
                     break;
                 default:
@@ -675,7 +700,7 @@ VarResetCode EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructin
                               : (varp->isXTemp() ? "VL_SCOPED_RAND_RESET_ASSIGN_W("
                                                  : "VL_SCOPED_RAND_RESET_W(");
                 out += cvtToStr(dtypep->widthMin());
-                out += ", " + varNameProtected + suffix;
+                out += ", " + varNameProtected + suffix + ".aval_mut()";
                 if (!zeroit) {
                     emitVarResetScopeHash();
                     const uint64_t salt = VString::hashMurmur(varp->prettyName());

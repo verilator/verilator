@@ -131,6 +131,8 @@ class EmitCFunc VL_NOT_FINAL : public EmitCConstInit {
     std::unordered_map<AstJumpBlock*, size_t> m_labelNumbers;  // Label numbers for AstJumpBlocks
     bool m_createdScopeHash = false;  // Already created a scope hash
 
+    void emitWideInput(AstNodeExpr* nodep);
+
 protected:
     VL_DEFINE_DEBUG_FUNCTIONS;
 
@@ -352,6 +354,7 @@ public:
             }
             puts(",");
             iterateConst(assigntop);
+            puts(".aval_mut()");
             for (int word = VL_WORDS_I(upWidth) - 1; word >= 0; word--) {
                 // Only 32 bits - llx + long long here just to appease CPP format warning
                 ofp()->printf(",0x%08" PRIx64, static_cast<uint64_t>(nodep->num().edataWord(
@@ -367,6 +370,7 @@ public:
             puts(cvtToStr(chunks * EMITC_NUM_CONSTW * VL_EDATASIZE));
             puts(",");
             iterateConst(assigntop);
+            puts(".aval_mut()");
             for (int word = EMITC_NUM_CONSTW - 1; word >= 0; word--) {
                 // Only 32 bits - llx + long long here just to appease CPP format warning
                 ofp()->printf(",0x%08" PRIx64, static_cast<uint64_t>(nodep->num().edataWord(
@@ -710,6 +714,7 @@ public:
                 iterateAndNextConstNull(selp->lsbp());
                 puts(", ");
                 iterateAndNextConstNull(selp->fromp());
+                if (selp->fromp()->isWide()) puts(".aval_mut()");
                 if (rhs) puts(", ");
             } else {
                 putnbs(nodep, "VL_ASSIGNSEL_");
@@ -721,6 +726,7 @@ public:
                 iterateAndNextConstNull(selp->lsbp());
                 puts(", ");
                 iterateAndNextConstNull(selp->fromp());
+                if (selp->fromp()->isWide()) puts(".aval_mut()");
                 puts(", ");
             }
         } else if (const AstGetcRefN* const selp = VN_CAST(nodep->lhsp(), GetcRefN)) {
@@ -763,8 +769,11 @@ public:
             iterateAndNextConstNull(nodep->lhsp());
             puts(", ");
             rhs = false;
-            iterateAndNextConstNull(castp->fromp());
-            // Descending unpacked dest: reverse after unpack
+            if (castp->fromp()->isWide()) {
+                emitWideInput(castp->fromp());
+            } else {
+                iterateAndNextConstNull(castp->fromp());
+            }
             if (unpackDtp && !unpackDtp->declRange().ascending()) reverseUnpack = true;
         } else if (const AstCvtArrayToArray* const castp
                    = VN_CAST(nodep->rhsp(), CvtArrayToArray)) {
@@ -821,7 +830,11 @@ public:
             if (!VN_IS(nodep->rhsp(), Const)) ofp()->putBreak();
             putns(nodep, "= ");
         }
-        if (rhs) iterateAndNextConstNull(nodep->rhsp());
+        if (paren && rhs && nodep->rhsp()->isWide() && !AstVar::scVarRecurse(nodep->rhsp())) {
+            emitWideInput(nodep->rhsp());
+        } else if (rhs) {
+            iterateAndNextConstNull(nodep->rhsp());
+        }
         if (paren) puts(")");
         if (decind) ofp()->blockDec();
         puts(";\n");
@@ -1920,7 +1933,11 @@ public:
                                                           // (which is always 32)
             puts(", ");
         }
-        iterateAndNextConstNull(nodep->lhsp());
+        if (nodep->lhsp()->isWide()) {
+            emitWideInput(nodep->lhsp());
+        } else {
+            iterateAndNextConstNull(nodep->lhsp());
+        }
         puts(", ");
         iterateAndNextConstNull(nodep->rhsp());
         puts(", ");

@@ -18,18 +18,37 @@ class Cls;
   endfunction
 endclass
 
+function automatic bit [95:0] bump(input bit [95:0] value);
+  /* verilator no_inline_task */
+  return value + 96'd1;
+endfunction
+
+module wide_unpack_assign (
+    input wire [95:0] src[2]  /* verilator public_flat_rw */,
+    output wire [95:0] dst[2]  /* verilator public_flat_rw */
+);
+  /* verilator no_inline_module */
+  assign dst = src;
+endmodule
+
 module t;
   typedef struct packed {int x, y;} point;
   typedef struct packed {
     point p;
     int z;
   } point_3d;
+  logic [95:0] wide_unpack[2];
+  wire [95:0] wide_unpack_copy[2];
+  wide_unpack_assign wide_unpack_assign_i(.src(wide_unpack), .dst(wide_unpack_copy));
+
 
   initial begin
     int q[$];
     int qe[$];  // Empty
     int qv[$];  // Value returns
     int qvunused[$];  // Value returns (unused)
+    bit [95:0] wide_q[$];
+    bit [95:0] wide_qv[$];
     int qi[$];  // Index returns
     int i;
     bit b;
@@ -117,6 +136,24 @@ module t;
 
     // These require an with clause or are illegal
     // TODO add a lint check that with clause is provided
+    wide_q = '{96'h1_0000_0000_0000_0000, 96'h4};
+    wide_qv = wide_q.find with ($clog2(item) > 32);
+    `checkh(wide_qv.size(), 1);
+    `checkh(wide_qv[0], 96'h1_0000_0000_0000_0000);
+    wide_qv = wide_q.find with ($clog2(bump(item)) == 65);
+    `checkh(wide_qv.size(), 1);
+    `checkh(wide_qv[0], 96'h1_0000_0000_0000_0000);
+    wide_qv = wide_q.find(vl_wide_input) with ($clog2(vl_wide_input) > 32);
+    `checkh(wide_qv.size(), 1);
+    `checkh(wide_qv[0], 96'h1_0000_0000_0000_0000);
+
+    wide_unpack[0] = 96'h1_0000_0000_0000_0000;
+    wide_unpack[1] = 96'h1234_5678_9abc_def0_1357_2468;
+    #1;
+    `checkh(wide_unpack_copy[0], 96'h1_0000_0000_0000_0000);
+    `checkh(wide_unpack_copy[1], 96'h1234_5678_9abc_def0_1357_2468);
+
+
     qv = q.find with (item == 2);
     `checkp(qv, "'{'h2, 'h2}");
     qv = q.find with (item[0] == 1);
