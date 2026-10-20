@@ -421,6 +421,9 @@ private:
 
     // Runs 'final' blocks at the end of the simulation
     virtual void evalFinal() = 0;
+
+    // Computes combinational values only read via the RTMD
+    virtual void evalRtmdcomb() = 0;
 };
 
 //=========================================================================

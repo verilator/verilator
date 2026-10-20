@@ -69,6 +69,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 //######################################################################
@@ -564,10 +565,13 @@ public:
 namespace V3Cfg {
 
 // Compute AstVarScopes live on entry to given CFG, with their grains live on entry
-// (see AstNodeDType::grains()). That is, variables some bits of which might be read
-// before being assigned in the CFG. The analysis is conservative and may return
-// variables that are not actually live on entry.
-std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>> liveVarScopes(const CfgGraph&);
+// (see AstNodeDType::grains()), given the grains live on exit. That is, variables some bits of
+// which might be read before being assigned in the CFG, or are live on exit, but might not be
+// assigned in the CFG. The analysis is conservative and may return variables that are not
+// actually live on entry.
+std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>>
+liveVarScopes(const CfgGraph&,
+              const std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>& liveOut = {});
 
 }  //namespace V3Cfg
 
