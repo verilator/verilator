@@ -974,6 +974,12 @@ Summary:
 
    Rarely needed. Disable DFG select/concatenation optimization.
 
+.. option:: -fno-dfg-rtmd-separate
+
+   Rarely needed. Disable optimizing the logic computing values only read
+   via the run time model descriptors separately from the rest of the
+   design.
+
 .. option:: -fno-dfg-scoped
 
    Deprecated; use :vlopt:`-fno-dfg` instead.

@@ -148,7 +148,9 @@ static void dumpDotVertex(std::ostream& os, const DfgVertex& vtx) {
             varVtxp->v3fatalSrc("Unhandled DfgVertexVar sub-type");
         }
         // Color
-        const char* const colorp = varVtxp->hasExtRefs()     ? "firebrick2"  // Red
+        const bool isRtmdOnly = varVtxp->hasOnlyRtmdExtRdRefs() && !varVtxp->isVolatile();
+        const char* const colorp = isRtmdOnly                ? "deepskyblue1"  // Blue
+                                   : varVtxp->hasExtRefs()   ? "firebrick2"  // Red
                                    : varVtxp->hasModWrRefs() ? "darkorange1"  // Orange
                                    : varVtxp->hasDfgRefs()   ? "gold2"  // Yellow
                                    : varVtxp->tmpForp()      ? "gray95"  // Gray
