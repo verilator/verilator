@@ -39,6 +39,7 @@
 #include "V3EmitCBase.h"
 #include "V3Graph.h"
 #include "V3LanguageWords.h"
+#include "V3LinkLValue.h"
 #include "V3MemberMap.h"
 #include "V3SharedTmps.h"
 #include "V3Stats.h"
@@ -798,11 +799,14 @@ class TaskVisitor final : public VNVisitor {
                         new AstVarRef{newvscp->fileline(), newvscp, VAccess::READWRITE});
                     pushDeletep(pinp);  // Cloned by connectPortMakeInAssign
                 }
+                // Only the output assignment writes the pin
+                V3LinkLValue::linkLValueSet(pinp, VAccess::READ);
                 // Put input assignment in FRONT of all other statements
                 AstAssign* const preassp = connectPortMakeInAssign(pinp, newvscp, true);
                 beginp->addNextHere(preassp);
 
                 AstAssign* const postassp = connectPortMakeOutAssign(portp, pinp, newvscp, true);
+                V3LinkLValue::linkLValueSet(postassp->lhsp(), VAccess::WRITE);
                 beginp->addNext(postassp);
                 // if (debug() >= 9) beginp->dumpTreeAndNext(cout, "-pinrsize-out- ");
             } else if (portp->isWritable()) {
