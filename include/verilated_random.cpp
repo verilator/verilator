@@ -924,12 +924,10 @@ size_t VlRandomizer::hashConstraints(const std::vector<std::string>& extras) con
     return h;
 }
 
-void VlRandomizer::emitRandcExclusions(std::ostream& os,
-                                       const std::map<std::string, std::string>& drawn) const {
+void VlRandomizer::emitRandcExclusions(std::ostream& os) const {
     std::vector<std::string> names;
     activeRandcVars(names);
     for (const auto& name : names) {
-        if (drawn.count(name)) continue;
         const auto usedIt = m_randcUsedValues.find(name);
         if (usedIt != m_randcUsedValues.end()) {
             for (const std::string& val : usedIt->second) {
@@ -960,11 +958,10 @@ bool VlRandomizer::constraintIsRandcOnly(size_t n) const {
     return true;
 }
 
-void VlRandomizer::recordUndrawnValues(const std::map<std::string, std::string>& drawn) {
+void VlRandomizer::recordRandcValues() {
     std::vector<std::string> names;
     activeRandcVars(names);
     for (const auto& name : names) {
-        if (drawn.count(name)) continue;
         std::ostringstream val;
         m_vars.at(name)->emitConcreteValue(val);
         m_randcUsedValues[name].insert(val.str());
@@ -1233,13 +1230,13 @@ bool VlRandomizer::nextFlat(VlRNG& rngr, VlSolverSession& sess,
         emitDeclares(os, m_checkOnly);
         emitAsserts(os, uniqueExprs, false);
 
-        // A drawn randc value is pinned; any other randc variable keeps the
+        // A drawn randc value is pinned, and every randc variable keeps its
         // used-value exclusions. Check-only pins current values instead.
         if (!m_checkOnly) {
             for (const auto& entry : drawn) {
                 os << "(assert (= " << entry.first << " " << entry.second << "))\n";
             }
-            emitRandcExclusions(os, drawn);
+            emitRandcExclusions(os);
         }
 
         relaxSoftConstraints(sess);
@@ -1276,8 +1273,7 @@ bool VlRandomizer::nextFlat(VlRNG& rngr, VlSolverSession& sess,
 
         if (!m_checkOnly) {
             if (!solverSamples()) solveDiversity(rngr, sess, drawn);
-            recordDrawnValues(drawn);
-            recordUndrawnValues(drawn);
+            recordRandcValues();
         }
         return true;
     }
@@ -2072,7 +2068,7 @@ bool VlRandomizer::solvePhases(VlRNG& rngr, VlSolverSession& sess,
             os << "(assert (= " << entry.first << " " << entry.second << "))\n";
         }
         emitAsserts(os, uniqueExprs, false);
-        emitRandcExclusions(os, drawn);
+        emitRandcExclusions(os);
 
         // Soft constraints participate in every phase, priority-ordered.
         relaxSoftConstraints(sess);
@@ -2088,8 +2084,7 @@ bool VlRandomizer::solvePhases(VlRNG& rngr, VlSolverSession& sess,
         if (isFinalPhase) {
             if (!applyModel(sess)) return false;
             if (!solverSamples()) solveDiversityXor(rngr, sess);
-            recordDrawnValues(drawn);
-            recordUndrawnValues(drawn);
+            recordRandcValues();
         } else {
             if (!solvePhaseValues(sess, rngr, layers[phase], solvedValues)) return false;
             os << "(reset)\n";
