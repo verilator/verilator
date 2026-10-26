@@ -973,6 +973,7 @@ void VlRandomizer::recordUndrawnValues(const std::map<std::string, std::string>&
 
 void VlRandomizer::recordDrawnValues(const std::map<std::string, std::string>& drawn) {
     for (const auto& entry : drawn) {
+        // drawRandcValues accepted only values that passed validSMTNum
         m_randcUsedValues[entry.first].insert(entry.second);
     }
 }
@@ -1024,8 +1025,10 @@ bool VlRandomizer::drawRandcValues(VlRNG& rngr, VlSolverSession& sess,
         os << "(get-value (";
         for (const auto& name : names) os << name << " ";
         os << "))\n";
-        // A reply not naming the drawn variable would leave it unpinned and solved jointly
-        const bool got = readPhaseValues(sess, drawnr) && drawnr.count(names.front());
+        // A reply not naming the drawn variable would leave it unpinned and solved jointly,
+        // and a malformed value would corrupt the cycle history
+        const bool got = readPhaseValues(sess, drawnr) && drawnr.count(names.front())
+                         && validSMTNum(drawnr.at(names.front()));
         os << "(reset)\n";
         return got;
     }
