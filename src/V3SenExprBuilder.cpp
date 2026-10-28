@@ -294,27 +294,26 @@ std::pair<AstNodeExpr*, bool> SenExprBuilder::createTerm(const AstSenItem* senIt
     case VEdgeType::ET_EVENT: {
         UASSERT_OBJ(v3Global.hasEvents(), senItemp, "Inconsistent");
 
-        // Clear 'fired' state when done (guarded if through a nullable reference)
-        // The event is modified, so the select (e.g. assoc array) must be an lvalue
-        AstNodeExpr* const clearFromp = currp();
-        AstNodeExpr* const targetp = clearFromp->getVAccessTargetRecurse();
-        if (AstNodeVarRef* const refp = VN_CAST(targetp, NodeVarRef)) {
-            refp->access(VAccess::WRITE);
-        } else if (AstMemberRef* const refp = VN_CAST(targetp, MemberRef)) {
-            // An event member itself is not written, only the container selected from
-            if (refp != clearFromp) refp->access(VAccess::WRITE);
+        AstNodeExpr* const eventExprp = currp();
+        const auto counterp
+            = [flp]() { return new AstCExpr{flp, "vlSymsp->__Vm_eventCounter", 64}; };
+        const auto pair = m_prev.emplace(*senItemp, nullptr);
+        if (pair.second) {
+            AstCExpr* const initCounterp = counterp();
+            pair.first->second = createTemp(initCounterp);
+            m_results.m_inits.push_back(new AstAssign{
+                flp, new AstVarRef{flp, pair.first->second, VAccess::WRITE}, initCounterp});
         }
-        AstCMethodHard* const clearp
-            = new AstCMethodHard{flp, clearFromp, VCMethod::EVENT_CLEAR_FIRED};
-        clearp->dtypeSetVoid();
-        AstNodeStmt* const clearStmtp = guardStmt(clearp->makeStmt());
-        m_results.m_postUpdates.push_back(clearStmtp);
-        m_results.m_destructivePostUpdates.push_back(clearStmtp);
-
-        // Get 'fired' state
-        AstCMethodHard* const callp = new AstCMethodHard{flp, currp(), VCMethod::EVENT_IS_FIRED};
-        callp->dtypeSetBit();
-        AstNodeExpr* const firedp = guardExpr(callp);
+        AstVarScope* const lastEventCounterp = pair.first->second;
+        if (m_hasPostUpdate.emplace(*senItemp).second) {
+            m_results.m_postUpdates.push_back(new AstAssign{
+                flp, new AstVarRef{flp, lastEventCounterp, VAccess::WRITE}, counterp()});
+        }
+        AstCMethodHard* const fireTicketp
+            = new AstCMethodHard{flp, eventExprp, VCMethod::EVENT_FIRE_TICKET};
+        fireTicketp->dtypeSetUInt64();
+        AstNodeExpr* const firedp = guardExpr(
+            new AstGt{flp, fireTicketp, new AstVarRef{flp, lastEventCounterp, VAccess::READ}});
         // Do not trigger user named-event processes after $finish.
         AstNodeExpr* const notFinishp
             = new AstCExpr{flp,
