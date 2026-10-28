@@ -1089,6 +1089,12 @@ void EmitCSyms::emitSymHdr() {
         } else {
             puts("std::vector<VlEvent*> __Vm_triggeredEvents;\n");
         }
+        if (v3Global.opt.mtasks()) {
+            // Atomic, as parallel 'nba' mtasks may fire events and start waits
+            puts("std::atomic<uint64_t> __Vm_fireSeqNum{0};\n");
+        } else {
+            puts("uint64_t __Vm_fireSeqNum = 0;\n");
+        }
     }
     if (v3Global.hasClasses()) puts("VlDeleter __Vm_deleter;\n");
     puts("bool& __Vm_didInit;\n");
@@ -1166,7 +1172,7 @@ void EmitCSyms::emitSymHdr() {
             puts("__Vm_triggeredEvents.push_back(&event);\n");
         }
         puts("}\n");
-        puts("event.fire();\n");
+        puts("event.fire(++__Vm_fireSeqNum);\n");
         puts("}\n");
         puts("void clearTriggeredEvents() {\n");
         if (v3Global.assignsEvents()) {
