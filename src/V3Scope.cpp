@@ -214,8 +214,8 @@ class ScopeVisitor final : public VNVisitor {
         // ***Note m_scopep is passed back to the caller of the routine (above)
     }
     void visit(AstClass* nodep) override {
-        // A class has a single scope, even if declared in a module instantiated more than once
-        // TODO: IEEE 1800-2023 8.25 makes such a class, and so its statics, unique per instance
+        // A class has a single scope, even if declared in a module instantiated more than once.
+        // V3Param copies the module for each instance if they need their own class.
         if (m_classOrPackageScopes.count(nodep)) return;
         // Create required blocks and add to module
         VL_RESTORER(m_scopep);

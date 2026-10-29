@@ -26,6 +26,9 @@
 //              Substitute constants for cell's module's parameters.
 //              Relink pins and cell and ifacerefdtype to point to new module.
 //
+//              Also clone the module for each instance if a class in it, or below
+//              it, differs between the instances, see ParamInstanceClassVisitor.
+//
 //              For interface Parent's we have the AstIfaceRefDType::cellp()
 //              pointing to this module.  If that parent cell's interface
 //              module gets parameterized, AstIfaceRefDType::cloneRelink
@@ -74,6 +77,7 @@
 #include <memory>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -292,6 +296,135 @@ static AstVarXRef* unlinkedGenBlockPinRef(AstNode* exprp) {
 }
 
 //######################################################################
+// Find if a module has a class, in it or below it, that differs between instances of the module
+
+class ParamInstanceClassVisitor final : public VNVisitorConst {
+    // Each instance declares its own class (IEEE 1800-2023 6.22), but all instances of a module
+    // share the class's code and static variables. A class with a static variable or constraint,
+    // or that uses its instance, needs a copy of the module for each instance. Any other class
+    // works the same if shared, except that the objects of all instances are of one type.
+
+    // STATE - across all visitors
+    std::unordered_map<const AstNodeModule*, bool> m_modFounds;  // Whether module needs copies
+
+    // STATE - for current visit position (use VL_RESTORER)
+    bool m_found = false;  // Found in the current module
+    const AstClass* m_classp = nullptr;  // Class, also while in a task of the module it calls
+    std::unordered_set<const AstNode*> m_localps;  // Variables and tasks seen under m_classp
+    std::unordered_multimap<std::string, AstNodeFTask*> m_taskps;  // Tasks seen, by name
+    // Calls not linked yet, by name, and the class with the call
+    std::vector<std::pair<std::string, const AstClass*>> m_unlinkedCalls;
+
+    // METHODS
+    void inTask(AstNodeFTask* taskp) {
+        // A context import runs in the scope declaring it (IEEE 1800-2023 35.5.3)
+        if (taskp->dpiContext()) m_found = true;
+        if (m_localps.insert(taskp).second) iterateChildrenConst(taskp);
+    }
+
+    // VISITORS
+    void visit(AstClass* nodep) override {
+        VL_RESTORER(m_classp);
+        m_classp = nodep;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstCell* nodep) override {
+        // A module below can only be copied for each instance if this one is
+        m_found = m_found || inModule(nodep->modp());
+    }
+    void visit(AstVar* nodep) override {
+        if (!m_classp) return;
+        m_localps.insert(nodep);
+        // The static members of a covergroup are those created for it, not worth a copy
+        if (nodep->lifetime().isStatic() && !nodep->isParam()
+            && !(m_classp->isCovergroup() && nodep->isClassMember())) {
+            m_found = true;
+        }
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstConstraint* nodep) override {
+        if (nodep->isStatic()) m_found = true;  // Its constraint_mode() is static
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstVarRef* nodep) override {
+        // Parameters are the same in each instance, as other values make another module
+        const AstVar* const varp = nodep->varp();
+        if (m_classp && !nodep->classOrPackagep() && !varp->isParam() && !m_localps.count(varp)) {
+            m_found = true;
+        }
+    }
+    void visit(AstVarXRef* nodep) override {
+        // Relative to the instance, unless from '$root'
+        if (m_classp && !VString::startsWith(nodep->dotted(), "$root")) m_found = true;
+    }
+    void visit(AstDelay* nodep) override {
+        // Of the default clocking of the instance
+        if (m_classp && nodep->isCycleDelay()) m_found = true;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstClassExtends* nodep) override {
+        if (nodep->argsp()) m_found = true;  // Not linked yet, so may refer to the instance
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstScopeName*) override {
+        if (m_classp) m_found = true;  // For '%m'
+    }
+    void visit(AstNodeFTaskRef* nodep) override {
+        // Relative to the instance, unless of a class or package, or from '$root'
+        if (m_classp && !nodep->classOrPackagep()
+            && !VString::startsWith(nodep->dotted(), "$root")) {
+            if (AstNodeFTask* const taskp = nodep->taskp()) {
+                inTask(taskp);
+            } else if (!nodep->dotted().empty()) {
+                m_found = true;  // By a hierarchical name
+            } else if (VN_IS(nodep, FuncRef) || VN_IS(nodep, TaskRef)) {
+                m_unlinkedCalls.emplace_back(nodep->name(), m_classp);
+            }
+        }
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstNodeFTask* nodep) override {
+        m_taskps.emplace(nodep->name(), nodep);
+        if (m_classp) inTask(nodep);
+    }
+    void visit(AstNodeProcedure* nodep) override {
+        if (m_classp) iterateChildrenConst(nodep);  // Initial value of a member
+    }
+    void visit(AstNode* nodep) override {
+        if (!m_found) iterateChildrenConst(nodep);
+    }
+
+public:
+    // METHODS
+    bool inModule(AstNodeModule* modp) {
+        // Instances of an interface still share its classes, unlike IEEE 1800-2023 6.22, as a
+        // virtual interface may refer to any instance. Instances of a hierarchical block are
+        // models of their own.
+        if (!VN_IS(modp, Module) || modp->hierBlock()) return false;
+        const auto pair = m_modFounds.emplace(modp, false);
+        bool& found = pair.first->second;  // Stays valid as others are added
+        if (!pair.second) return found;  // Searched, or being searched
+        VL_RESTORER(m_found);
+        VL_RESTORER(m_classp);
+        VL_RESTORER_CLEAR(m_localps);
+        VL_RESTORER_CLEAR(m_taskps);
+        VL_RESTORER_CLEAR(m_unlinkedCalls);
+        m_found = false;
+        iterateChildrenConst(modp);
+        // If a base of the class has parameters, V3LinkDot only links the call once specialized,
+        // to an inherited method if any, else to a task of the module
+        while (!m_unlinkedCalls.empty()) {
+            m_classp = m_unlinkedCalls.back().second;
+            const auto range = m_taskps.equal_range(m_unlinkedCalls.back().first);
+            m_unlinkedCalls.pop_back();
+            for (auto it = range.first; it != range.second; ++it) inTask(it->second);
+        }
+        found = m_found;
+        return found;
+    }
+};
+
+//######################################################################
 // Remove parameters from cells and build new modules
 
 // True if every use of this definition elaborates a clone, leaving it a template.
@@ -375,6 +508,9 @@ class ParamProcessor final {
     std::map<const AstNodeModule*, const AstPin*> m_nestedDefparamps;
     // "instance.parameter" path -> value of a defparam, see ParamVisitor::visit(AstDefParam)
     std::unordered_map<std::string, AstNodeExpr*> m_defparamValues;
+    ParamInstanceClassVisitor m_instanceClasses;  // Modules to copy for each instance
+    // Name of such a module's copies without the instance's number -> instances seen
+    std::unordered_map<std::string, int> m_instanceCounts;
     VNDeleter m_deleter;  // Used to delay deletion of nodes
     // Class default type paramater dependencies
     std::vector<std::pair<AstParamTypeDType*, int>> m_classTypeParams;
@@ -2331,6 +2467,14 @@ private:
             const string genPath = instName.substr(0, instName.rfind('.'));
             longname += "__Vup" + V3Hash{m_modp->name() + genPath}.toString();
             any_overrides = true;
+        }
+        if (VN_IS(nodep, Cell) && m_instanceClasses.inModule(srcModp)) {
+            // The first instance keeps the name, so a module with one instance is not renamed
+            if (const int count = m_instanceCounts[longname]++) {
+                longname += "__Vinst" + std::to_string(count);
+                any_overrides = true;
+                V3Stats::addStatSum("Param, Module copies for classes", 1);
+            }
         }
 
         UINFO(9,

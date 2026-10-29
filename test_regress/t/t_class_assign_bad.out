@@ -1,38 +1,43 @@
-%Error: t/t_class_assign_bad.v:30:7: Assign RHS expects a CLASSREFDTYPE 'Cls', got BASICDTYPE 'bit'
+%Error: t/t_class_assign_bad.v:39:7: Assign RHS expects a CLASSREFDTYPE 'Cls', got BASICDTYPE 'bit'
                                    : ... note: In instance 't'
-   30 |     c = 0;
+   39 |     c = 0;
       |       ^
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
-%Error: t/t_class_assign_bad.v:31:7: Assign RHS expects a CLASSREFDTYPE 'Cls', got BASICDTYPE 'bit'
+%Error: t/t_class_assign_bad.v:40:7: Assign RHS expects a CLASSREFDTYPE 'Cls', got BASICDTYPE 'bit'
                                    : ... note: In instance 't'
-   31 |     c = 1;
+   40 |     c = 1;
       |       ^
-%Error: t/t_class_assign_bad.v:32:7: Assign RHS expects a CLASSREFDTYPE 'Cls', got CLASSREFDTYPE 'Cls2'
+%Error: t/t_class_assign_bad.v:41:7: Assign RHS expects a CLASSREFDTYPE 'Cls', got CLASSREFDTYPE 'Cls2'
                                    : ... note: In instance 't'
-   32 |     c = c2;
+   41 |     c = c2;
       |       ^
-%Error: t/t_class_assign_bad.v:33:11: Assign RHS expects a CLASSREFDTYPE 'ClsExt', got CLASSREFDTYPE 'Cls'
+%Error: t/t_class_assign_bad.v:42:11: Assign RHS expects a CLASSREFDTYPE 'ClsExt', got CLASSREFDTYPE 'Cls'
                                     : ... note: In instance 't'
-   33 |     c_ext = c;
+   42 |     c_ext = c;
       |           ^
-%Error: t/t_class_assign_bad.v:34:9: Assign RHS expects a CLASSREFDTYPE 'Cls2', got CLASSREFDTYPE 'Cls'
+%Error: t/t_class_assign_bad.v:43:9: Assign RHS expects a CLASSREFDTYPE 'Cls2', got CLASSREFDTYPE 'Cls'
                                    : ... note: In instance 't'
-   34 |     ct2 = c;
+   43 |     ct2 = c;
       |         ^
-%Error: t/t_class_assign_bad.v:36:5: Function Argument expects a CLASSREFDTYPE 'Cls', got BASICDTYPE 'bit'
+%Error: t/t_class_assign_bad.v:44:14: Assign RHS expects a CLASSREFDTYPE 'ClsStatic', got CLASSREFDTYPE 'ClsStatic'
+                                    : ... note: In instance 't'
+                                    : ... Each scope and each instance of a module declares its own class (IEEE 1800-2023 6.22)
+   44 |     i_sub0.c = i_sub1.c;   
+      |              ^
+%Error: t/t_class_assign_bad.v:46:5: Function Argument expects a CLASSREFDTYPE 'Cls', got BASICDTYPE 'bit'
                                    : ... note: In instance 't'
-   36 |     t(0);
+   46 |     t(0);
       |     ^
-%Error: t/t_class_assign_bad.v:37:5: Function Argument expects a CLASSREFDTYPE 'Cls', got BASICDTYPE 'bit'
+%Error: t/t_class_assign_bad.v:47:5: Function Argument expects a CLASSREFDTYPE 'Cls', got BASICDTYPE 'bit'
                                    : ... note: In instance 't'
-   37 |     t(1);
+   47 |     t(1);
       |     ^
-%Error: t/t_class_assign_bad.v:38:5: Function Argument expects a CLASSREFDTYPE 'Cls', got CLASSREFDTYPE 'Cls2'
+%Error: t/t_class_assign_bad.v:48:5: Function Argument expects a CLASSREFDTYPE 'Cls', got CLASSREFDTYPE 'Cls2'
                                    : ... note: In instance 't'
-   38 |     t(c2);
+   48 |     t(c2);
       |     ^
-%Error: t/t_class_assign_bad.v:39:5: Function Argument expects a CLASSREFDTYPE 'ClsExt', got CLASSREFDTYPE 'Cls'
+%Error: t/t_class_assign_bad.v:49:5: Function Argument expects a CLASSREFDTYPE 'ClsExt', got CLASSREFDTYPE 'Cls'
                                    : ... note: In instance 't'
-   39 |     f(c);
+   49 |     f(c);
       |     ^
 %Error: Exiting due to

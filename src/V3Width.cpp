@@ -10890,8 +10890,14 @@ class WidthVisitor final : public VNVisitor {
             } else if (rhsp->isNull()) {
                 return rhsp;
             }
-            nodep->v3error(side << " expects a " << lhsClassRefp->prettyTypeNameQ() << ", got "
-                                << rhsRawDTypep->prettyTypeNameQ());
+            const string lhsName = lhsClassRefp->prettyTypeNameQ();
+            const string rhsName = rhsRawDTypep->prettyTypeNameQ();
+            nodep->v3error(side << " expects a " << lhsName << ", got " << rhsName
+                                << (lhsName == rhsName
+                                        ? "\n" + nodep->warnMore()
+                                              + "... Each scope and each instance of a module "
+                                                "declares its own class (IEEE 1800-2023 6.22)"
+                                        : ""));
         } else if (VN_IS(rhsRawDTypep, ClassRefDType)) {
             nodep->v3error(side << " " << rhsRawDTypep->prettyDTypeNameQ()
                                 << " cannot be assigned to non-class "
