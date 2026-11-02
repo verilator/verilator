@@ -19,6 +19,8 @@
 #include "V3EmitV.h"
 
 #include "V3EmitCBase.h"
+#include "V3PrecompiledLib.h"
+#include "V3String.h"
 
 #include <unordered_map>
 #include <vector>
@@ -1066,6 +1068,38 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
         }
         puts("}");
     }
+    void visit(AstConsDynArray* nodep) override {
+        putfs(nodep, nodep->sizep() ? "'{" : "{");
+        iterateAndCommaConstNull(nodep->itemsp());
+        if (nodep->defaultp()) {
+            puts(nodep->itemsp() ? ", default: " : "default: ");
+            iterateConst(nodep->defaultp());
+        }
+        puts("}");
+    }
+    void visit(AstConsDynArrayItem* nodep) override {
+        if (nodep->keyp()) {
+            iterateConst(nodep->keyp());
+            puts(": ");
+        }
+        iterateConst(nodep->valuep());
+    }
+    void visit(AstConsQueue* nodep) override {
+        putfs(nodep, nodep->sizep() ? "'{" : "{");
+        iterateAndCommaConstNull(nodep->itemsp());
+        if (nodep->defaultp()) {
+            puts(nodep->itemsp() ? ", default: " : "default: ");
+            iterateConst(nodep->defaultp());
+        }
+        puts("}");
+    }
+    void visit(AstConsQueueItem* nodep) override {
+        if (nodep->keyp()) {
+            iterateConst(nodep->keyp());
+            puts(": ");
+        }
+        iterateConst(nodep->valuep());
+    }
     void visit(AstCond* nodep) override {
         putbs("(");
         iterateAndNextConstNull(nodep->condp());
@@ -1790,6 +1824,13 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
         puts(" {\n");
         iterateAndNextConstNull(nodep->itemsp());
         puts("}\n");
+    }
+    void visit(AstTypedefFwd* nodep) override {
+        string qualifier = "typedef ";
+        if (nodep->fwdType() != VFwdType::NONE) {
+            qualifier += string{nodep->fwdType().ascii()} + " ";
+        }
+        puts(qualifier + nodep->prettyName() + ";\n");
     }
 
 public:

@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: t/t_precompiled_lib_generation_bad.v:10:8: Unsupported: module in a precompiled library
+                                                             : ... note: In instance 't'
+   10 | module t;
+      |        ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to

@@ -29,6 +29,7 @@
 #include "V3LinkResolve.h"
 
 #include "V3Control.h"
+#include "V3PrecompiledLib.h"
 #include "V3String.h"
 #include "V3Task.h"
 
@@ -98,6 +99,10 @@ class LinkResolveVisitor final : public VNVisitor {
     void visit(AstVar* nodep) override {
         iterateChildren(nodep);
         if (m_ftaskp) nodep->funcLocal(true);
+        // A consumer of the library reads and writes this storage, which this build cannot see.
+        // Must match how the consumer marks it, as being public also decides its C++ name.
+        if (v3Global.opt.precompiledCreate() && V3PrecompiledLib::libScopeStorage(nodep, m_classp))
+            nodep->sigPublic(true);
         if (nodep->isSigModPublic()) {
             nodep->sigModPublic(false);  // We're done with this attribute
             m_modp->modPublic(true);  // Avoid flattening if signals are exposed

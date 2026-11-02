@@ -1,0 +1,8 @@
+%Error: --sc cannot be used together with --lib-create. Suggest see manual
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: --precompiled-create and --lib-create are mutually exclusive
+%Error: Unsupported: --precompiled-create with --prof-exec
+%Error: Unsupported: --precompiled-create with --savable
+%Error: Unsupported: --precompiled-create with --sc
+%Error: Unsupported: --precompiled-create with --threads > 1
+%Error: Exiting due to

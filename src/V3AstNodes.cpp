@@ -2481,6 +2481,7 @@ void AstNetlist::deleteContents() {
     m_stdPackagep = nullptr;
     m_dpiExportTriggerp = nullptr;
     m_delaySchedulerp = nullptr;
+    m_precompiledHeaderp = nullptr;
     m_nbaQueuep = nullptr;
     m_topScopep = nullptr;
     m_containingModules.clear();

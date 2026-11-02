@@ -93,7 +93,13 @@ AstCCall* TimingKit::createResume(AstVarScope* trigVscp) {
                 = VN_AS(VN_AS(resumeStmtp->exprp(), CMethodHard)->fromp(), VarRef);
 
             AstNodeStmt* const actionp = resumeStmtp->unlinkFrBack();
-            if (schedrefp->varScopep()->dtypep()->basicp()->isDelayScheduler()) {
+            const AstBasicDType* const bdtypep = schedrefp->varScopep()->dtypep()->basicp();
+            if (v3Global.opt.precompiledCreate()
+                && (bdtypep->isDelayScheduler() || bdtypep->isDynamicTriggerScheduler())) {
+                VL_DO_DANGLING(actionp->deleteTree(), actionp);
+                continue;
+            }
+            if (bdtypep->isDelayScheduler()) {
                 FileLine* const flp = trigVscp->fileline();
                 const std::set<uint32_t>& triggers = m_procList.triggers(process.m_senTreep);
                 AstTriggered* const condp

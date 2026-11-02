@@ -356,6 +356,30 @@ class RandomizeMarkVisitor final : public VNVisitor {
             }
         }
     }
+    // Generated randomization functions have to be forced for all classes,
+    // as verilator has no knowledge of whether it will be needed or not during
+    // the precompilation of libraries
+    void markPublishedClasses(AstNode* nodep) {
+        const AstNodeModule* const stdp = v3Global.rootp()->stdPackagep();
+        nodep->foreach([this, stdp](AstClass* classp) {
+            if (classp->isCovergroup()) return;  // Never published, never randomized
+            if (classp->user1()) return;  // Already randomized
+            if (stdp && classp->classOrPackagep() == stdp) return;  // Built-in, not published
+            if (classp == v3Global.rootp()->stdPackageProcessp()) return;
+            RandomizeMode mode = {};
+            mode.usesMode = true;  // index is assigned later, by createRandomizeClassVars
+            classp->foreachMember([&](AstClass*, AstConstraint* constrp) {
+                if (!constrp->user1()) constrp->user1(mode.asUQuad);
+            });
+            classp->foreachMember([&](AstClass*, AstVar* varp) {
+                if (!varp->rand().isRandomizable()) return;
+                if (!varp->user1()) varp->user1(mode.asUQuad);
+            });
+            classp->user1(IS_RANDOMIZED);
+            markMembers(classp);
+        });
+    }
+
     void markDerived(const AstClass* nodep) {
         const auto it = m_baseToDerivedMap.find(nodep);
         if (it != m_baseToDerivedMap.end()) {
@@ -920,6 +944,7 @@ public:
             }
         });
         iterateConst(nodep);
+        if (v3Global.opt.precompiledCreate()) markPublishedClasses(nodep);
         markAllDerived();
         setPackageRefs();
     }

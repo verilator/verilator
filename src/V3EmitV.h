@@ -21,7 +21,6 @@
 #include "verilatedos.h"
 
 class AstNode;
-class AstSenTree;
 
 //============================================================================
 

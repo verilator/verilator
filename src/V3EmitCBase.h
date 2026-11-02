@@ -324,9 +324,17 @@ public:
         // meaning a runtime C++ constructor/destructor invocation is needed
         return !varp->isTriviallyConstructible();
     }
+    static bool isSharedScheduler(const AstVar* varp) VL_MT_STABLE {
+        // Only relevant when precompiling a library
+        if (!v3Global.opt.precompiledCreate()) return false;
+        const AstBasicDType* const basicp = varp->basicp();
+        return basicp && (basicp->isDelayScheduler() || basicp->isDynamicTriggerScheduler());
+    }
     // Name to access a module member as
     static std::string varName(const AstVar* varp) VL_MT_STABLE {
         const std::string name = varp->nameProtect();
+        // local scope, shared reference
+        if (isSharedScheduler(varp)) return name;
         // Primary IOs live 'union { struct { HERE } __VprimaryPorts; }'
         if (varp->isPrimaryIO()) return "__VprimaryPorts." + name;
         // Explicitly constructed variables live 'union { struct { HERE } __Vnontrivs; }',

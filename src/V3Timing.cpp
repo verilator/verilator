@@ -723,15 +723,18 @@ class TimingControlVisitor final : public VNVisitor {
                                 VSigning::UNSIGNED};
         m_netlistp->typeTablep()->addTypesp(dynSchedDtp);
         m_dynamicSchedp = m_topScopep->createTemp("__VdynSched", dynSchedDtp);
+        m_netlistp->dynamicTriggerSchedulerp(m_dynamicSchedp->varp());
         return m_dynamicSchedp;
     }
     // Creates the dynamic trigger sentree
     AstSenTree* getCreateDynamicTriggerSenTree() {
         if (m_dynamicSensesp) return m_dynamicSensesp;
         FileLine* const flp = m_scopeTopp->fileline();
+        // Precompiled libraries get a read-only trigger check as opposed to advancing
         auto* const awaitingCurrentTimep = new AstCMethodHard{
             flp, new AstVarRef{flp, getCreateDynamicTriggerScheduler(), VAccess::READ},
-            VCMethod::SCHED_EVALUATE};
+            v3Global.opt.precompiledCreate() ? VCMethod::SCHED_WAS_ANY_TRIGGERED
+                                             : VCMethod::SCHED_EVALUATE};
         awaitingCurrentTimep->dtypeSetBit();
         m_dynamicSensesp
             = new AstSenTree{flp, new AstSenItem{flp, VEdgeType::ET_TRUE, awaitingCurrentTimep}};

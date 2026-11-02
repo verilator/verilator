@@ -1663,7 +1663,9 @@ class AstNetlist final : public AstNode {
     // @astgen ptr := m_stdPackageProcessp : Optional[AstClass]  // SystemVerilog std process class
     // @astgen ptr := m_dpiExportTriggerp : Optional[AstVarScope]  // DPI export trigger variable
     // @astgen ptr := m_delaySchedulerp : Optional[AstVar]  // Delay scheduler variable
+    // @astgen ptr := m_dynamicTriggerSchedulerp : Optional[AstVar]  // Dynamic trigger scheduler
     // @astgen ptr := m_activityp : Optional[AstVar]  // Trace activity flags
+    // @astgen ptr := m_precompiledHeaderp : Optional[AstVFile]  // --precompiled-create output
     // @astgen ptr := m_nbaQueuep : Optional[AstVarScope]  // Global queue of NBAs (V3Delayed)
     // @astgen ptr := m_topScopep : Optional[AstTopScope]  // Singleton AstTopScope
     // @astgen ptr := m_stlFirstIterationp: Optional[AstVarScope]  // Settle first iteration flag
@@ -1723,6 +1725,12 @@ public:
     void delaySchedulerp(AstVar* const varScopep) { m_delaySchedulerp = varScopep; }
     AstVar* activityp() const { return m_activityp; }
     void activityp(AstVar* const varp) { m_activityp = varp; }
+    AstVFile* precompiledHeaderp() const { return m_precompiledHeaderp; }
+    void precompiledHeaderp(AstVFile* const filep) { m_precompiledHeaderp = filep; }
+    AstVar* dynamicTriggerSchedulerp() const { return m_dynamicTriggerSchedulerp; }
+    void dynamicTriggerSchedulerp(AstVar* const varScopep) {
+        m_dynamicTriggerSchedulerp = varScopep;
+    }
     AstVarScope* nbaQueuep() const { return m_nbaQueuep; }
     void nbaQueuep(AstVarScope* varScopep) { m_nbaQueuep = varScopep; }
     void stdPackagep(AstPackage* const packagep) { m_stdPackagep = packagep; }
@@ -3293,6 +3301,7 @@ public:
     AstVFile(FileLine* fl, const string& name)
         : ASTGEN_SUPER_VFile(fl, name) {}
     ASTGEN_MEMBERS_AstVFile;
+    bool maybePointedTo() const override VL_MT_SAFE { return true; }
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
 };

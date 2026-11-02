@@ -409,6 +409,10 @@ module t;
             if ((r2i != 32'sh0)) begin
                 $write("");
             end
+            dyn = '{64'h1: 32'sh3, default: 32'sh4};
+            dyn = {dyn, 32'sh2};
+            q = '{64'h1: 32'sh3, default: 32'sh4};
+            q = {q, 32'sh5};
             refports(qassocdyn32'sh5);
             sum = ((dpi_pure(32'sh1) + dpi_ctx(32'sh2)) 
                    + dpi_renamed(32'sh3));
@@ -1288,13 +1292,7 @@ module t;
     } __Vcg_illegal_defaults__option;
     endcovergroup
     int cg_set_values[$];
-    cg_set_values = 
-    ???? // CONSQUEUE
-
-    ???? // CONSQUEUEITEM
-    32'sh1
-    ???? // CONSQUEUEITEM
-    32'sh2;
+    cg_set_values = {32'sh1, 32'sh2};
     covergroup cg_forms;
     bit [3:0]  value;
     function new();
