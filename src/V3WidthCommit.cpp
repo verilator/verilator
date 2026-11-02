@@ -709,7 +709,8 @@ private:
     void visit(AstVar* nodep) override {
         iterateChildren(nodep);
         editDType(nodep);
-        if (nodep->isFuncLocal() && nodep->direction() == VDirection::INPUT && nodep->valuep()) {
+        if (nodep->isFuncLocal() && nodep->direction() == VDirection::INPUT && nodep->valuep()
+            && !v3Global.opt.precompiledCreate()) {
             // It's the default value of optional argument.
             // Such values are added to function calls in V3Width so can be removed now
             pushDeletep(nodep->valuep()->unlinkFrBack());
@@ -797,6 +798,8 @@ public:
             nodep->foreach([](AstNodeModule* modp) {
                 if (AstClass* const classp = VN_CAST(modp, Class)) {
                     classp->dtypeNameFreeze();
+                    // Record the signatures for parameterized classes during lib compilation
+                    if (v3Global.opt.precompiledCreate()) classp->parameterizedSignatureFreeze();
                 } else if (AstIface* const ifacep = VN_CAST(modp, Iface)) {
                     ifacep->dtypeNameFreeze();
                 }

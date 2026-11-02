@@ -1770,6 +1770,19 @@ Summary:
    Deprecated. In versions before 5.042, the name for
    :vlopt:`--preproc-comments`.
 
+.. option:: --precompiled-create
+
+   Precompiles packages and classes in the input into a library: an archive
+   plus a generated :file:`<prefix>.sv` header declaring what the library
+   provides.
+
+   This differs from :vlopt:`--lib-create`, which wraps the top module of the
+   run as a DPI-interfaced Verilog module.
+
+   Cannot be used with :vlopt:`--lib-create`, and is not currently supported
+   with :vlopt:`--prof-exec`, :vlopt:`--savable`, :vlopt:`--sc`, or
+   :vlopt:`--threads` greater than 1.
+
 .. option:: --prefix <topname>
 
    Specifies the name of the top-level class and makefile. Defaults to V

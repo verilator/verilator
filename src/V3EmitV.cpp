@@ -19,6 +19,8 @@
 #include "V3EmitV.h"
 
 #include "V3EmitCBase.h"
+#include "V3PrecompiledLib.h"
+#include "V3String.h"
 
 #include <unordered_map>
 #include <vector>
@@ -1614,6 +1616,7 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
         putfs(nodep, num.ascii(m_prefixed, true));
     }
     void visit(AstUnbounded* nodep) override { emitVerilogFormat(nodep, nodep->emitVerilog()); }
+    void visit(AstEmptyQueue* nodep) override { emitVerilogFormat(nodep, nodep->emitVerilog()); }
 
     // Just iterate
     void visit(AstTopScope* nodep) override { iterateChildrenConst(nodep); }
@@ -1790,6 +1793,13 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
         puts(" {\n");
         iterateAndNextConstNull(nodep->itemsp());
         puts("}\n");
+    }
+    void visit(AstTypedefFwd* nodep) override {
+        string qualifier = "typedef ";
+        if (nodep->fwdType() != VFwdType::NONE) {
+            qualifier += string{nodep->fwdType().ascii()} + " ";
+        }
+        puts(qualifier + nodep->prettyName() + ";\n");
     }
 
 public:

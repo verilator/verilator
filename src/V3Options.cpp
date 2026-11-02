@@ -1079,6 +1079,14 @@ void V3Options::notify() VL_MT_DISABLED {
     if (v3Global.opt.timing().isSetTrue() && savable()) {
         cmdfl->v3error("Unsupported: --timing and --savable not supported together");
     }
+    if (precompiledCreate()) {
+        if (!libCreate().empty())
+            cmdfl->v3error("--precompiled-create and --lib-create are mutually exclusive");
+        if (profExec()) cmdfl->v3error("Unsupported: --precompiled-create with --prof-exec");
+        if (savable()) cmdfl->v3error("Unsupported: --precompiled-create with --savable");
+        if (systemC()) cmdfl->v3error("Unsupported: --precompiled-create with --sc");
+        if (threads() > 1) cmdfl->v3error("Unsupported: --precompiled-create with --threads > 1");
+    }
 
     // --dump-tree-dot will turn on tree dumping.
     if (!m_dumpLevel.count("tree") && m_dumpLevel.count("tree-dot")) {
@@ -1755,6 +1763,7 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-pins-uint8", OnOff, &m_pinsUint8);
     DECL_OPTION("-pipe-filter", Set, &m_pipeFilter);
     DECL_OPTION("-pp-comments", OnOff, &m_preprocComments).undocumented();  // Renamed
+    DECL_OPTION("-precompiled-create", OnOff, &m_precompiledCreate);
     DECL_OPTION("-prefix", CbVal, [this, fl](const char* valp) {
         validateIdentifier(fl, valp, "--prefix");
         m_prefix = valp;

@@ -35,6 +35,7 @@
 #include "V3EmitCBase.h"
 #include "V3Graph.h"
 #include "V3LanguageWords.h"
+#include "V3PrecompiledLib.h"
 #include "V3SharedTmps.h"
 #include "V3Stats.h"
 
@@ -1756,6 +1757,26 @@ class TaskVisitor final : public VNVisitor {
         } else {
             cfuncp->isStatic(false);
         }
+
+        if (v3Global.opt.precompiledCreate()) {
+            if (V3PrecompiledLib::publishedAbi(nodep)) {
+                // Enforce process on all functions
+                nodep->setNeedsVlProcess();
+                if (nodep->verilogTask() && v3Global.opt.timing().isSetTrue()) {
+                    // All tasks for now have to be coroutines (because of overrides)
+                    // Only needed when --timing is set
+                    cfuncp->rtnType("VlCoroutine");
+                }
+            }
+            const AstClass* const classp = VN_CAST(m_modp, Class);
+            // Generated functions require enforced process and virtual as well
+            // Otherwise, user overrides can break
+            if (V3PrecompiledLib::generatedAbi(nodep, classp)) {
+                nodep->setNeedsVlProcess();
+                nodep->isVirtual(true);
+            }
+        }
+
         cfuncp->isVirtual(nodep->isVirtual());
         cfuncp->dpiPure(nodep->dpiPure());
         if (nodep->name() == "new") cfuncp->isConstructor(true);

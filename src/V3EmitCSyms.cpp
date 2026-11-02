@@ -886,7 +886,9 @@ class EmitCSyms final : EmitCBaseVisitorConst {
             emitSymImp(nodep);
             emitSymHdr();
         }
-        if (v3Global.dpi()) {
+        // Precompiled libs currently don't precompile out-of-class functions, so no need to emit
+        // the DPI exports
+        if (v3Global.dpi() && !v3Global.opt.precompiledCreate()) {
             emitDpiHdr();
             if (!m_dpiHdrOnly) emitDpiImp();
         }
@@ -1011,29 +1013,37 @@ public:
 
 void EmitCSyms::emitSymHdr() {
     UINFO(6, __FUNCTION__ << ": ");
-    openNewOutputHeaderFile(symClassName(), "Symbol table internal header");
-    puts("//\n");
-    puts("// Internal details; most calling programs do not need this header,\n");
-    puts("// unless using verilator public meta comments.\n");
+    openNewOutputHeaderFile(symClassName(), v3Global.opt.precompiledCreate()
+                                                ? "Lib symbol table header"
+                                                : "Symbol table internal header");
+    if (!v3Global.opt.precompiledCreate()) {
+        puts("//\n");
+        puts("// Internal details; most calling programs do not need this header,\n");
+        puts("// unless using verilator public meta comments.\n");
+    }
 
     ofp()->putsGuard();
     puts("\n");
     ofp()->putsIntTopInclude();
     puts("#include \"verilated.h\"\n");
-
-    if (v3Global.needTraceDumper()) {
-        // $dump* writes the trace format the model is built with
-        for (const std::string& format : v3Global.opt.traceFormatsU()) {
-            puts("#if VM_TRACE_" + VString::upcase(format) + "\n");
-            puts("#include \"verilated_" + VString::downcase(format)
-                 + (optSystemC() ? "_sc"s : "_c"s) + ".h\"\n");
-            puts("#endif\n");
+    if (v3Global.opt.precompiledCreate()) {
+        // A library has no model class to pull these in transitively
+        if (v3Global.usesTiming()) puts("#include \"verilated_timing.h\"\n");
+    } else {
+        if (v3Global.needTraceDumper()) {
+            // $dump* writes the trace format the model is built with
+            for (const std::string& format : v3Global.opt.traceFormatsU()) {
+                puts("#if VM_TRACE_" + VString::upcase(format) + "\n");
+                puts("#include \"verilated_" + VString::downcase(format)
+                     + (optSystemC() ? "_sc"s : "_c"s) + ".h\"\n");
+                puts("#endif\n");
+            }
         }
-    }
-    if (v3Global.opt.usesProfiler()) puts("#include \"verilated_profiler.h\"\n");
+        if (v3Global.opt.usesProfiler()) puts("#include \"verilated_profiler.h\"\n");
 
-    puts("\n// INCLUDE MODEL CLASS\n");
-    puts("\n#include \"" + topClassName() + ".h\"\n");
+        puts("\n// INCLUDE MODEL CLASS\n");
+        puts("\n#include \"" + topClassName() + ".h\"\n");
+    }
 
     puts("\n// INCLUDE MODULE CLASSES\n");
     for (AstNodeModule* const nodep : v3Global.rootp()->modulespList()) {
@@ -1057,14 +1067,20 @@ void EmitCSyms::emitSymHdr() {
         for (const std::string& type : types) puts(type);
     }
 
-    puts("\n// SYMS CLASS (contains all model state)\n");
+    puts(v3Global.opt.precompiledCreate() ? "\n// LIB SYMS CLASS (contains lib state)\n"
+                                          : "\n// SYMS CLASS (contains all model state)\n");
     puts("class alignas(VL_CACHE_LINE_BYTES) " + symClassName()
          + " final : public VerilatedSyms {\n");
     ofp()->putsPrivate(false);  // public:
 
     puts("// INTERNAL STATE\n");
-    puts(topClassName() + "* const __Vm_modelp;\n");
-    puts("const bool __Vm_isRoot;\n");
+    if (v3Global.opt.precompiledCreate()) {
+        // A library instance is never the root; its scopes are named under the linking design's.
+        puts("static constexpr bool __Vm_isRoot = false;\n");
+    } else {
+        puts(topClassName() + "* const __Vm_modelp;\n");
+        puts("const bool __Vm_isRoot;\n");
+    }
     const std::string nNames = std::to_string(v3Global.rootp()->l2Names().size() + 1);
     if (m_origTopNames) {
         puts("std::string " + EmitCUtil::topNamesVar(false) + "[" + nNames + "];\n");
@@ -1073,43 +1089,54 @@ void EmitCSyms::emitSymHdr() {
         puts("std::string " + EmitCUtil::topNamesVar(true) + "[" + nNames + "];\n");
     }
 
-    if (v3Global.needTraceDumper()) {
-        // __Vm_dumper*p is local, otherwise we wouldn't know what design's eval()
-        // should call a global dumpperp
-        puts("bool __Vm_dumping = false;  // Dumping is active\n");
-        puts("VerilatedMutex __Vm_dumperMutex;  // Protect __Vm_dumper*p\n");
-        for (const std::string& format : v3Global.opt.traceFormatsU()) {
-            puts(traceClass(format) + "* __Vm_dumper" + format
-                 + "p VL_GUARDED_BY(__Vm_dumperMutex) = nullptr;"
-                   "  // Trace class for $dump*\n");
+    if (v3Global.opt.precompiledCreate()) {
+        puts("\n// USER SYMS (REQUIRED FOR OVERRIDES)\n");
+        puts("VerilatedSyms* __Vm_userSymsp = nullptr;\n\n");
+    } else {
+        if (v3Global.needTraceDumper()) {
+            // __Vm_dumper*p is local, otherwise we wouldn't know what design's eval()
+            // should call a global dumpperp
+            puts("bool __Vm_dumping = false;  // Dumping is active\n");
+            puts("VerilatedMutex __Vm_dumperMutex;  // Protect __Vm_dumper*p\n");
+            for (const std::string& format : v3Global.opt.traceFormatsU()) {
+                puts(traceClass(format) + "* __Vm_dumper" + format
+                     + "p VL_GUARDED_BY(__Vm_dumperMutex) = nullptr;"
+                       "  // Trace class for $dump*\n");
+            }
         }
     }
+
+    // The linking design owns this state, so a library holds references to it
+    const std::string amp = v3Global.opt.precompiledCreate() ? "&" : "";
     if (v3Global.hasEvents()) {
         if (v3Global.assignsEvents()) {
-            puts("std::vector<VlAssignableEvent> __Vm_triggeredEvents;\n");
+            puts("std::vector<VlAssignableEvent>" + amp + " __Vm_triggeredEvents;\n");
         } else {
-            puts("std::vector<VlEvent*> __Vm_triggeredEvents;\n");
+            puts("std::vector<VlEvent*>" + amp + " __Vm_triggeredEvents;\n");
         }
     }
-    if (v3Global.hasClasses()) puts("VlDeleter __Vm_deleter;\n");
+    if (v3Global.hasClasses()) puts("VlDeleter" + amp + " __Vm_deleter;\n");
     puts("bool& __Vm_didInit;\n");
-    if (v3Global.opt.systemC()) puts("sc_core::sc_event __Vm_wakeEvent;\n");
+    if (!v3Global.opt.precompiledCreate()) {
+        if (v3Global.opt.systemC()) puts("sc_core::sc_event __Vm_wakeEvent;\n");
 
-    if (v3Global.opt.mtasks()) {
-        puts("\n// MULTI-THREADING\n");
-        puts("VlThreadPool* __Vm_threadPoolp;\n");
-        puts("VlScheduleProgress<" + std::to_string(v3Global.opt.threads())
-             + "> __Vm_schedule_progress_nba;\n");
-    }
+        if (v3Global.opt.mtasks()) {
+            puts("\n// MULTI-THREADING\n");
+            puts("VlThreadPool* __Vm_threadPoolp;\n");
+            puts("VlScheduleProgress<" + std::to_string(v3Global.opt.threads())
+                 + "> __Vm_schedule_progress_nba;\n");
+        }
 
-    if (v3Global.opt.profExec()) {
-        puts("\n// EXECUTION PROFILING\n");
-        puts("VlExecutionProfiler* const __Vm_executionProfilerp;\n");
-    }
+        if (v3Global.opt.profExec()) {
+            puts("\n// EXECUTION PROFILING\n");
+            puts("VlExecutionProfiler* const __Vm_executionProfilerp;\n");
+        }
 
-    if (v3Global.opt.profPgo()) {
-        puts("\n// PGO PROFILING\n");
-        puts("VlPgoProfiler<" + std::to_string(ExecMTask::numUsedIds()) + "> _vm_pgoProfiler;\n");
+        if (v3Global.opt.profPgo()) {
+            puts("\n// PGO PROFILING\n");
+            puts("VlPgoProfiler<" + std::to_string(ExecMTask::numUsedIds())
+                 + "> _vm_pgoProfiler;\n");
+        }
     }
 
     puts("\n// MODULE INSTANCE STATE\n");
@@ -1147,8 +1174,26 @@ void EmitCSyms::emitSymHdr() {
     }
 
     puts("\n// CONSTRUCTORS\n");
-    puts(symClassName() + "(VerilatedContext* contextp, " + topClassName()
-         + "* modelp, const char* namep, bool isRoot);\n");
+    if (v3Global.opt.precompiledCreate()) {
+        puts(symClassName() + "(VerilatedContext* contextp, const char* namep");
+        if (v3Global.rootp()->delaySchedulerp()) puts(", VlDelayScheduler& dlySched");
+        if (v3Global.rootp()->dynamicTriggerSchedulerp())
+            puts(", VlDynamicTriggerScheduler& dynSched");
+        if (v3Global.hasEvents()) {
+            if (v3Global.assignsEvents()) {
+                puts(", std::vector<VlAssignableEvent>& triggeredEvents");
+            } else {
+                puts(", std::vector<VlEvent*>& triggeredEvents");
+            }
+        }
+        if (v3Global.hasClasses()) puts(", VlDeleter& deleter");
+        puts(", bool& didInit");
+        puts(", VerilatedSyms* userSymsp");
+        puts(");\n");
+    } else {
+        puts(symClassName() + "(VerilatedContext* contextp, " + topClassName()
+             + "* modelp, const char* namep, bool isRoot);\n");
+    }
     puts("~" + symClassName() + "();\n");
 
     puts("\n// METHODS\n");
@@ -1179,15 +1224,27 @@ void EmitCSyms::emitSymHdr() {
         puts("}\n");
     }
 
-    if (v3Global.needTraceDumper()) {
-        if (!optSystemC()) puts("void _traceDump();\n");
-        puts("void _traceDumpOpen();\n");
-        puts("void _traceDumpClose();\n");
-    }
+    if (v3Global.opt.precompiledCreate()) {
+        bool first = true;
+        for (const AstCFunc* funcp : m_dpis) {
+            if (!funcp->dpiExportDispatcher()) continue;
+            if (first) {
+                puts("\n/// DPI Export functions\n");
+                first = false;
+            }
+            emitCFuncDecl(funcp, EmitCParentModule::get(funcp));
+        }
+    } else {
+        if (v3Global.needTraceDumper()) {
+            if (!optSystemC()) puts("void _traceDump();\n");
+            puts("void _traceDumpOpen();\n");
+            puts("void _traceDumpClose();\n");
+        }
 
-    if (v3Global.opt.savable()) {
-        puts("void " + protect("__Vserialize") + "(VerilatedSerialize& os);\n");
-        puts("void " + protect("__Vdeserialize") + "(VerilatedDeserialize& os);\n");
+        if (v3Global.opt.savable()) {
+            puts("void " + protect("__Vserialize") + "(VerilatedSerialize& os);\n");
+            puts("void " + protect("__Vdeserialize") + "(VerilatedDeserialize& os);\n");
+        }
     }
     puts("};\n");
 
@@ -1697,15 +1754,21 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
     TextStmts ctorStmts = getSymCtorStmts();
     TextStmts dtorStmts = getSymDtorStmts();
 
+    const char* fileDescr = v3Global.opt.precompiledCreate()
+                                ? "Lib symbol table implementation"
+                                : "Symbol table implementation internals";
+    const char* splitDescr = v3Global.opt.precompiledCreate()
+                                 ? "Lib symbol table implementation internals"
+                                 : "Symbol table implementation internals";
+
     // Split into sub-functions if needed
     const std::pair<std::string, std::string> splitCtorDtorDecls  //
         = emitSplitCtorDtor(ctorStmts, dtorStmts,
                             // Base cost 200 to consider other contents in main file.
                             200, symClassName(), symClassName() + "* vlSymsp", "vlSymsp",  //
-                            true, "Symbol table implementation internals",
-                            [this]() { emitSymImpPreamble(); });
+                            true, splitDescr, [this]() { emitSymImpPreamble(); });
 
-    openNewOutputSourceFile(symClassName(), true, true, "Symbol table implementation internals");
+    openNewOutputSourceFile(symClassName(), true, true, fileDescr);
     emitSymImpPreamble();
     emitVarTables();
 
@@ -1715,10 +1778,22 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
     // Constructor contents, in a loose function, so all statements access the members through
     // 'vlSymsp', as they do when split into sub-functions
     if (!splitCtorDtorDecls.first.empty()) puts("\n" + splitCtorDtorDecls.first + "\n");
-    puts("\nvoid " + symClassName() + "__ctor(" + symClassName()
-         + "* vlSymsp, const char* namep) {\n");
+    puts("\nvoid " + symClassName() + "__ctor(" + symClassName() + "* vlSymsp, const char* namep");
+
+    if (v3Global.opt.precompiledCreate()) {
+        if (v3Global.rootp()->delaySchedulerp()) puts(", VlDelayScheduler& dlySched");
+        if (v3Global.rootp()->dynamicTriggerSchedulerp())
+            puts(", VlDynamicTriggerScheduler& dynSched");
+    }
+
+    puts(") {\n");
     puts("// Setup top module instance\n");
-    puts("VL_INPLACE_CONSTRUCT(" + topInst + ", vlSymsp, namep);\n");
+    puts("VL_INPLACE_CONSTRUCT(" + topInst + ", vlSymsp, namep");
+    if (v3Global.opt.precompiledCreate()) {
+        if (v3Global.rootp()->delaySchedulerp()) puts(", dlySched");
+        if (v3Global.rootp()->dynamicTriggerSchedulerp()) puts(", dynSched");
+    }
+    puts(");\n");
     for (const TextStmts::Stmt& stmt : ctorStmts) {
         ofp()->putsNoTracking("    ");
         ofp()->putsNoTracking(stmt.m_text);
@@ -1728,27 +1803,58 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
 
     // Constructor
     puts("\n");
-    puts(symClassName() + "::" + symClassName() + "(VerilatedContext* contextp, " + topClassName()
-         + "* modelp, const char* namep, bool isRoot)\n");
-    puts("    : VerilatedSyms{contextp}\n");
-    puts("    // Setup internal state of the Syms class\n");
-    puts("    , __Vm_modelp{modelp}\n");
-    puts("    , __Vm_isRoot{isRoot}\n");
-    puts("    , __Vm_didInit{modelp->m_didInit}\n");
-    if (v3Global.opt.mtasks()) {
-        puts("    , __Vm_threadPoolp{static_cast<VlThreadPool*>(contextp->threadPoolp("
-             "modelp->threads()))}\n");
-    }
-    if (v3Global.opt.profExec()) {
-        puts("    , __Vm_executionProfilerp{static_cast<VlExecutionProfiler*>(contextp->"
-             "enableExecutionProfiler(&VlExecutionProfiler::construct))}\n");
-    }
-    if (v3Global.opt.profPgo() && !v3Global.opt.libCreate().empty()) {
-        puts("    , _vm_pgoProfiler{" + std::to_string(v3Global.currentHierBlockCost()) + "}\n");
+    if (v3Global.opt.precompiledCreate()) {
+        // The linking design owns the state the library shares with it, so it is passed in
+        puts(symClassName() + "::" + symClassName()
+             + "(VerilatedContext* contextp, const char* namep");
+        if (v3Global.rootp()->delaySchedulerp()) puts(", VlDelayScheduler& dlySched");
+        if (v3Global.rootp()->dynamicTriggerSchedulerp())
+            puts(", VlDynamicTriggerScheduler& dynSched");
+        if (v3Global.hasEvents()) {
+            if (v3Global.assignsEvents()) {
+                puts(", std::vector<VlAssignableEvent>& triggeredEvents");
+            } else {
+                puts(", std::vector<VlEvent*>& triggeredEvents");
+            }
+        }
+        if (v3Global.hasClasses()) puts(", VlDeleter& deleter");
+        puts(", bool& didInit");
+        puts(", VerilatedSyms* userSymsp");
+        puts(")\n");
+        puts("    : VerilatedSyms{contextp}\n");
+        puts("    // Setup state shared with the linking design\n");
+        puts("    , __Vm_userSymsp{userSymsp}\n");
+        if (v3Global.hasEvents()) puts("    , __Vm_triggeredEvents{triggeredEvents}\n");
+        if (v3Global.hasClasses()) puts("    , __Vm_deleter{deleter}\n");
+        puts("    , __Vm_didInit{didInit}\n");
+    } else {
+        puts(symClassName() + "::" + symClassName() + "(VerilatedContext* contextp, "
+             + topClassName() + "* modelp, const char* namep, bool isRoot)\n");
+        puts("    : VerilatedSyms{contextp}\n");
+        puts("    // Setup internal state of the Syms class\n");
+        puts("    , __Vm_modelp{modelp}\n");
+        puts("    , __Vm_isRoot{isRoot}\n");
+        puts("    , __Vm_didInit{modelp->m_didInit}\n");
+        if (v3Global.opt.mtasks()) {
+            puts("    , __Vm_threadPoolp{static_cast<VlThreadPool*>(contextp->threadPoolp("
+                 "modelp->threads()))}\n");
+        }
+        if (v3Global.opt.profExec()) {
+            puts("    , __Vm_executionProfilerp{static_cast<VlExecutionProfiler*>(contextp->"
+                 "enableExecutionProfiler(&VlExecutionProfiler::construct))}\n");
+        }
+        if (v3Global.opt.profPgo() && !v3Global.opt.libCreate().empty()) {
+            puts("    , _vm_pgoProfiler{" + std::to_string(v3Global.currentHierBlockCost())
+                 + "}\n");
+        }
     }
     puts("{\n");
-    puts(symClassName() + "__ctor(this, namep);\n");
-    puts("}\n");
+    puts(symClassName() + "__ctor(this, namep");
+    if (v3Global.opt.precompiledCreate()) {
+        if (v3Global.rootp()->delaySchedulerp()) puts(", dlySched");
+        if (v3Global.rootp()->dynamicTriggerSchedulerp()) puts(", dynSched");
+    }
+    puts(");\n}\n");
 
     // Destructor contents, in a loose function, see constructor
     if (!splitCtorDtorDecls.second.empty()) puts("\n" + splitCtorDtorDecls.second + "\n");
@@ -1768,55 +1874,57 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
     puts(symClassName() + "__dtor(this);\n");
     puts("}\n");
 
-    // Methods
-    if (v3Global.needTraceDumper()) {
-        if (!optSystemC()) {
-            puts("\nvoid " + symClassName() + "::_traceDump() {\n");
+    // Methods. A library has no model of its own to trace or serialize.
+    if (!v3Global.opt.precompiledCreate()) {
+        if (v3Global.needTraceDumper()) {
+            if (!optSystemC()) {
+                puts("\nvoid " + symClassName() + "::_traceDump() {\n");
+                puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
+                // Caller checked for dumperVar (__Vm_dumper*p) being non-nullptr
+                for (const std::string& format : v3Global.opt.traceFormatsU()) {
+                    puts(dumperVar(format) + "->dump(VL_TIME_Q());\n");
+                }
+                puts("}\n");
+            }
+
+            puts("\nvoid " + symClassName() + "::_traceDumpOpen() {\n");
             puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
-            // Caller checked for dumperVar (__Vm_dumper*p) being non-nullptr
             for (const std::string& format : v3Global.opt.traceFormatsU()) {
-                puts(dumperVar(format) + "->dump(VL_TIME_Q());\n");
+                puts("if (VL_UNLIKELY(!" + dumperVar(format) + ")) {\n");
+                puts("const std::string dumpfile = _vm_contextp__->dumpfileCheck();\n");
+                puts(dumperVar(format) + " = new " + traceClass(format) + "();\n");
+                puts("__Vm_modelp->trace(" + dumperVar(format) + ", 0, 0);\n");
+                puts(dumperVar(format) + "->open(dumpfile.c_str());\n");
+                puts("}\n");
+            }
+            puts("__Vm_dumping = true;\n");
+            puts("}\n");
+
+            puts("\nvoid " + symClassName() + "::_traceDumpClose() {\n");
+            puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
+            puts("__Vm_dumping = false;\n");
+            for (const std::string& format : v3Global.opt.traceFormatsU()) {
+                puts("VL_DO_CLEAR(delete " + dumperVar(format) + ", " + dumperVar(format)
+                     + " = nullptr);\n");
             }
             puts("}\n");
         }
 
-        puts("\nvoid " + symClassName() + "::_traceDumpOpen() {\n");
-        puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
-        for (const std::string& format : v3Global.opt.traceFormatsU()) {
-            puts("if (VL_UNLIKELY(!" + dumperVar(format) + ")) {\n");
-            puts("const std::string dumpfile = _vm_contextp__->dumpfileCheck();\n");
-            puts(dumperVar(format) + " = new " + traceClass(format) + "();\n");
-            puts("__Vm_modelp->trace(" + dumperVar(format) + ", 0, 0);\n");
-            puts(dumperVar(format) + "->open(dumpfile.c_str());\n");
-            puts("}\n");
-        }
-        puts("__Vm_dumping = true;\n");
-        puts("}\n");
-
-        puts("\nvoid " + symClassName() + "::_traceDumpClose() {\n");
-        puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
-        puts("__Vm_dumping = false;\n");
-        for (const std::string& format : v3Global.opt.traceFormatsU()) {
-            puts("VL_DO_CLEAR(delete " + dumperVar(format) + ", " + dumperVar(format)
-                 + " = nullptr);\n");
-        }
-        puts("}\n");
-    }
-
-    if (v3Global.opt.savable()) {
-        for (const bool& de : {false, true}) {
-            const std::string classname = de ? "VerilatedDeserialize" : "VerilatedSerialize";
-            const std::string funcname = protect(de ? "__Vdeserialize" : "__Vserialize");
-            const std::string op = de ? ">>" : "<<";
-            puts("\nvoid " + symClassName() + "::" + funcname + "(" + classname + "& os) {\n");
-            puts("// Internal state\n");
-            puts("os " + op + " __Vm_didInit;\n");
-            puts("// Module instance state\n");
-            for (const ScopeModPair& itpair : m_scopes) {
-                const AstScope* const scopep = itpair.first;
-                puts(instName(scopep) + "." + funcname + "(os);\n");
+        if (v3Global.opt.savable()) {
+            for (const bool& de : {false, true}) {
+                const std::string classname = de ? "VerilatedDeserialize" : "VerilatedSerialize";
+                const std::string funcname = protect(de ? "__Vdeserialize" : "__Vserialize");
+                const std::string op = de ? ">>" : "<<";
+                puts("\nvoid " + symClassName() + "::" + funcname + "(" + classname + "& os) {\n");
+                puts("// Internal state\n");
+                puts("os " + op + " __Vm_didInit;\n");
+                puts("// Module instance state\n");
+                for (const ScopeModPair& itpair : m_scopes) {
+                    const AstScope* const scopep = itpair.first;
+                    puts(instName(scopep) + "." + funcname + "(os);\n");
+                }
+                puts("}\n");
             }
-            puts("}\n");
         }
     }
 

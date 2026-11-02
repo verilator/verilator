@@ -572,6 +572,22 @@ bool AstNode::isDisableQueuePushSelfStmt() {
     return false;
 }
 
+// Prefix naming the items of the enum data type 'dtypep' refers to from any scope, from the scope
+// of the typedef declaring the enum, at the end of the chain of references; or "" if none
+static string signatureEnumScope(const AstNodeDType* dtypep) {
+    const AstTypedef* declp = nullptr;
+    while (dtypep && !VN_IS(dtypep, EnumDType)) {
+        const AstRefDType* const refp = VN_CAST(dtypep, RefDType);
+        if (refp && refp->typedefp()) {
+            declp = refp->typedefp();
+            dtypep = declp->subDTypep();
+        } else {
+            dtypep = dtypep->subDTypep();
+        }
+    }
+    return declp ? AstClass::sourceScopePrefix(AstClass::declScopep(declp)) : "";
+}
+
 //======================================================================
 // Ast* methods (except AstNode:: tree methods which generally go in V3Ast.cpp)
 // dist-ast-style-sort
@@ -1085,6 +1101,11 @@ AstClass* AstClass::baseMostClassp() {
     }
     return basep;
 }
+const AstNodeModule* AstClass::declScopep(const AstNode* nodep) {
+    const AstNode* const outerp = dtypeNameOuterp(nodep);
+    UASSERT_OBJ(!outerp || VN_IS(outerp, NodeModule), nodep, "Declared in a generate block");
+    return VN_CAST(outerp, NodeModule);
+}
 string AstClass::dtypeName(bool full) const {
     const string& frozen = full ? m_dtypeNameFull : m_dtypeNameShort;
     if (!frozen.empty()) return frozen;
@@ -1125,6 +1146,8 @@ void AstClass::dump(std::ostream& str) const {
     if (cgAutoBinMax()) str << " cost=" << cgAutoBinMax();
     if (!m_dtypeNameFull.empty()) str << " dtypeName=" << m_dtypeNameFull;
     if (!m_dtypeNameShort.empty()) str << " dtypeNameShort=" << m_dtypeNameShort;
+    if (!m_parameterizedSignature.empty())
+        str << " parameterizedSignature=" << m_parameterizedSignature;
 }
 void AstClass::dumpJson(std::ostream& str) const {
     // dumpJsonNumFunc(str, declTokenNum);  // Not dumped as adding token changes whole file
@@ -1141,6 +1164,8 @@ void AstClass::dumpJson(std::ostream& str) const {
     dumpJsonNumFunc(str, cgAutoBinMax);
     if (!m_dtypeNameFull.empty()) dumpJsonStr(str, "dtypeNameFull", m_dtypeNameFull);
     if (!m_dtypeNameShort.empty()) dumpJsonStr(str, "dtypeNameShort", m_dtypeNameShort);
+    if (!m_parameterizedSignature.empty())
+        dumpJsonStr(str, "parameterizedSignature", m_parameterizedSignature);
     dumpJsonGen(str);
 }
 string AstClass::embeddedCovergroupName() const {
@@ -1172,6 +1197,77 @@ bool AstClass::isClassExtendedFrom(const AstClass* refClassp, const AstClass* ba
 }
 bool AstClass::isClassRelated(const AstClass* ap, const AstClass* bp) {
     return isClassExtendedFrom(ap, bp) || isClassExtendedFrom(bp, ap);
+}
+
+string AstClass::parameterizedSignatureCalc() const {
+    // A parameter may lead back to the class, which is then named without parameters
+    if (m_sigBusy) return AstNode::prettyName(origName());
+    m_sigBusy = true;
+    string result;
+    dtypeNameForeachParam(this, [&](const AstNode* paramp) {
+        string pin;
+        if (const AstParamTypeDType* const ptp = VN_CAST(paramp, ParamTypeDType)) {
+            const AstNodeDType* const dtp = ptp->skipRefToNonRefp();
+            string type;
+            if (const AstClassRefDType* const crefp = VN_CAST(dtp, ClassRefDType)) {
+                UASSERT_OBJ(crefp->classp(), crefp, "ClassRefDType without classp");
+                type = sourceScopePrefix(declScopep(crefp->classp()))
+                       + crefp->classp()->parameterizedSignatureCalc();
+            } else if (VN_IS(dtp, BasicDType)) {
+                type = dtp->prettyDTypeName(false);
+            } else {
+                // An enum, struct, union, queue, dynamic or associative array has no inline
+                // form here, or carries its dimensions on the declaration rather than in its
+                // data_type, so it can only be passed by the name it was declared under
+                const AstRefDType* const refp = VN_CAST(ptp->subDTypep(), RefDType);
+                UASSERT_OBJ(refp && refp->typedefp() && !refp->name().empty(), ptp,
+                            "Parameter type has no referenceable name");
+                const AstNodeModule* const scopep = refp->classOrPackagep()
+                                                        ? refp->classOrPackagep()
+                                                        : declScopep(refp->typedefp());
+                type = sourceScopePrefix(scopep) + refp->prettyName();
+            }
+            pin = "." + ptp->prettyName() + "(" + type + ")";
+        } else {
+            const AstVar* const varp = VN_AS(paramp, Var);
+            string value = dtypeNameValue(varp->valuep(), varp->subDTypep(), varp->untypedParam());
+            // An enum item is named from the scope declaring it, as the signature is also used
+            // outside that scope
+            const AstNodeDType* const dtypep = varp->subDTypep();
+            if (const AstEnumDType* const enump
+                = VN_CAST(dtypep ? dtypep->skipRefToEnumOrNullp() : nullptr, EnumDType)) {
+                for (const AstEnumItem* const itemp :
+                     enump->originalOrThisDTypep()->itemspList()) {
+                    if (value == dtypeNameIdent(itemp->name())) {
+                        value = signatureEnumScope(dtypep) + value;
+                        break;
+                    }
+                }
+            }
+            pin = "." + varp->prettyName() + "(" + value + ")";
+        }
+        result += (result.empty() ? " #(" : ", ") + pin;
+    });
+    m_sigBusy = false;
+    return AstNode::prettyName(origName()) + (result.empty() ? "" : result + ")");
+}
+void AstClass::parameterizedSignatureFreeze() {
+    const string sig = parameterizedSignatureCalc();
+    // Only assign if it is actually different
+    if (sig != prettyName()) m_parameterizedSignature = sig;
+}
+string AstClass::sourceScopePrefix(const AstNodeModule* modp,
+                                   const std::unordered_set<const AstNodeModule*>* omitp) {
+    // '::' names only packages and classes, and '$unit' cannot be named in source
+    if (!VN_IS(modp, Package) && !VN_IS(modp, Class)) return "";
+    if (modp->isDollarUnit() || (omitp && omitp->count(modp))) return "";
+    string name = AstNode::prettyName(modp->origName());
+    if (const AstClass* const classp = VN_CAST(modp, Class)) {
+        // Calculated while freezing, as an outer class may not be frozen yet
+        name = classp->m_parameterizedSignature.empty() ? classp->parameterizedSignatureCalc()
+                                                        : classp->m_parameterizedSignature;
+    }
+    return sourceScopePrefix(declScopep(modp), omitp) + name + "::";
 }
 AstClass* AstClassExtends::classOrNullp() const {
     const AstNodeDType* const dtp = dtypep() ? dtypep() : childDTypep();
@@ -2479,6 +2575,7 @@ void AstNetlist::deleteContents() {
     m_stdPackagep = nullptr;
     m_dpiExportTriggerp = nullptr;
     m_delaySchedulerp = nullptr;
+    m_precompiledHeaderp = nullptr;
     m_nbaQueuep = nullptr;
     m_topScopep = nullptr;
     m_containingModules.clear();

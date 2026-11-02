@@ -316,6 +316,7 @@ private:
     bool m_pinsScUintBool = false;  // main switch: --pins-sc-uint-bool
     bool m_pinsScBigUint = false;   // main switch: --pins-sc-biguint
     bool m_pinsUint8 = false;       // main switch: --pins-uint8
+    bool m_precompiledCreate = false;  // main switch: --precompiled-create
     bool m_preprocComments = false;  // main switch: --preproc-comments
     bool m_preprocDefines = false;  // main switch: --preproc-defines
     bool m_profC = false;           // main switch: --prof-c
@@ -757,6 +758,7 @@ public:
         }
         return libName;
     }
+    bool precompiledCreate() const { return m_precompiledCreate; }
     string mainTopName() const { return m_mainTopName; }
     string makeDir() const VL_MT_SAFE { return m_makeDir; }
     string modPrefix() const VL_MT_SAFE { return m_modPrefix; }

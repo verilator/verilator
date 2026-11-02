@@ -93,6 +93,7 @@
 #include "V3Outline.h"
 #include "V3Param.h"
 #include "V3PreShell.h"
+#include "V3PrecompiledLib.h"
 #include "V3Premit.h"
 #include "V3ProtectLib.h"
 #include "V3RandSequence.h"
@@ -231,6 +232,9 @@ static void process() {
         v3Global.assertDTypesResolved(true);
         v3Global.widthMinUsage(VWidthMinUsage::MATCHES_WIDTH);
 
+        // Header of what can be precompiled, before lowering changes it
+        if (v3Global.opt.precompiledCreate()) V3PrecompiledLib::createHeader(v3Global.rootp());
+
         // End of elaboration
         V3Stats::addStatPerf(V3Stats::STAT_WALLTIME_ELAB, elabWallTime.deltaTime());
         const VlOs::DeltaWallTime cvtWallTime{true};
@@ -270,8 +274,10 @@ static void process() {
         // Resolve randsequence if they are used by the design
         if (v3Global.useRandSequence()) V3RandSequence::randSequenceNetlist(v3Global.rootp());
 
-        // Add randomize() class methods if they are used by the design
-        if (v3Global.useRandomizeMethods()) V3Randomize::randomizeNetlist(v3Global.rootp());
+        // Add randomize() class methods if they are used by the design or library users
+        if (v3Global.useRandomizeMethods() || v3Global.opt.precompiledCreate()) {
+            V3Randomize::randomizeNetlist(v3Global.rootp());
+        }
 
         // Push constants, but only true constants preserving liveness
         // so V3Undriven sees variables to be eliminated, ie "if (0 && foo) ..."
@@ -679,7 +685,11 @@ static void process() {
         // Check JSON when debugging to make sure no missing node types
         emitJson();
     }
-
+    // Output precompiled library header
+    if (v3Global.opt.precompiledCreate()) {
+        V3PrecompiledLib::finishHeader(v3Global.rootp());
+        V3EmitV::emitvFiles();
+    }
     // Output DPI protected library files
     if (!v3Global.opt.libCreate().empty()) {
         if (v3Global.usesReactiveTiming()) {

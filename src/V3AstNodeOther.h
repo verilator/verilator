@@ -1654,7 +1654,9 @@ class AstNetlist final : public AstNode {
     // @astgen ptr := m_stdPackageProcessp : Optional[AstClass]  // SystemVerilog std process class
     // @astgen ptr := m_dpiExportTriggerp : Optional[AstVarScope]  // DPI export trigger variable
     // @astgen ptr := m_delaySchedulerp : Optional[AstVar]  // Delay scheduler variable
+    // @astgen ptr := m_dynamicTriggerSchedulerp : Optional[AstVar]  // Dynamic trigger scheduler
     // @astgen ptr := m_activityp : Optional[AstVar]  // Trace activity flags
+    // @astgen ptr := m_precompiledHeaderp : Optional[AstVFile]  // --precompiled-create output
     // @astgen ptr := m_nbaQueuep : Optional[AstVarScope]  // Global queue of NBAs (V3Delayed)
     // @astgen ptr := m_topScopep : Optional[AstTopScope]  // Singleton AstTopScope
     // @astgen ptr := m_stlFirstIterationp: Optional[AstVarScope]  // Settle first iteration flag
@@ -1714,6 +1716,12 @@ public:
     void delaySchedulerp(AstVar* const varScopep) { m_delaySchedulerp = varScopep; }
     AstVar* activityp() const { return m_activityp; }
     void activityp(AstVar* const varp) { m_activityp = varp; }
+    AstVFile* precompiledHeaderp() const { return m_precompiledHeaderp; }
+    void precompiledHeaderp(AstVFile* const filep) { m_precompiledHeaderp = filep; }
+    AstVar* dynamicTriggerSchedulerp() const { return m_dynamicTriggerSchedulerp; }
+    void dynamicTriggerSchedulerp(AstVar* const varScopep) {
+        m_dynamicTriggerSchedulerp = varScopep;
+    }
     AstVarScope* nbaQueuep() const { return m_nbaQueuep; }
     void nbaQueuep(AstVarScope* varScopep) { m_nbaQueuep = varScopep; }
     void stdPackagep(AstPackage* const packagep) { m_stdPackagep = packagep; }
@@ -3284,6 +3292,7 @@ public:
     AstVFile(FileLine* fl, const string& name)
         : ASTGEN_SUPER_VFile(fl, name) {}
     ASTGEN_MEMBERS_AstVFile;
+    bool maybePointedTo() const override VL_MT_SAFE { return true; }
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
 };
@@ -3421,12 +3430,16 @@ class AstClass final : public AstNodeModule {
     bool m_printedFrom = false;  // This class is printed from i.e. is used as format arg.
     // Mutable, as only a recursion guard of the const dtypeName(), so also not dumped
     mutable bool m_dtypeNameBusy = false;  // In dtypeName(), which a parameter may lead back to
+    mutable bool m_sigBusy
+        = false;  // In parameterizedSignatureCalc(), which a parameter may lead back to
     // Covergroup options (when m_covergroup is true)
     int m_cgAutoBinMax = -1;  // option.auto_bin_max value (-1 = not set, use default 64)
-
+    string m_parameterizedSignature;  // Original pre-specialized signature, required for
+                                      // precompiled parameterized libs
     // dtypeName() as computed from the tree, with 'scope', the prefix for the scope declaring the
     // class
     string dtypeNameCalc(bool full, const string& scope) const;
+    string parameterizedSignatureCalc() const;
 
 public:
     AstClass(FileLine* fl, const string& name, const string& libname)
@@ -3539,6 +3552,16 @@ public:
         }
         return false;
     }
+    string parameterizedSignature() const { return m_parameterizedSignature; }
+    void parameterizedSignatureFreeze();
+    // The design unit declaring 'nodep', or nullptr if at the top; never a generate block,
+    // which '::' cannot name
+    static const AstNodeModule* declScopep(const AstNode* nodep);
+    // Prefix naming package or class 'modp' in SV source, e.g. 'pkg::Cls #(.P(8))::', or "" if
+    // none, omitting 'modp' and its outer scopes if in 'omitp', as when emitted within them
+    static string sourceScopePrefix(const AstNodeModule* modp,
+                                    const std::unordered_set<const AstNodeModule*>* omitp
+                                    = nullptr);
 };
 class AstClassPackage final : public AstNodeModule {
     // The static information portion of a class (treated similarly to a package)

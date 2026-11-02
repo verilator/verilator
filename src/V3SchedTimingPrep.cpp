@@ -69,7 +69,9 @@ class ResumeProcessBuilder final {
             // Pass on the event description, the third argument of trigger(), see V3Timing
             AstNode* const descp = methodp->pinsp()->nextp()->nextp();
             resumep->addPinsp(VN_AS(descp, NodeExpr)->cloneTree(false));
-        } else if (basicp->isDynamicTriggerScheduler()) {
+        } else if (basicp->isDynamicTriggerScheduler() && !v3Global.opt.precompiledCreate()) {
+            // In precompiled libs, the linking design owns the shared schedulers
+            // and runs their update routines.
             AstCMethodHard* const postp = resumep->cloneTree(false);
             postp->method(VCMethod::SCHED_DO_POST_UPDATES);
             UASSERT_OBJ(!m_postUpdatesp, awaitp, "Multiple dynamic trigger schedulers");

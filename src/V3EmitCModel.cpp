@@ -735,6 +735,8 @@ public:
 
 void V3EmitC::emitcModel() {
     UINFO(2, __FUNCTION__ << ":");
+    // Precompiled libs do not need a model
+    if (v3Global.opt.precompiledCreate()) return;
     v3Global.rootp()->addEvalStats("emitc");
     { EmitCModel{v3Global.rootp()->topModulep()}; }
 }

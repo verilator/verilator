@@ -72,6 +72,22 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
             }
         }
     }
+    std::pair<const AstVar*, const AstVar*> libShared(const AstNodeModule* modp) {
+        // Return the nodes of the delay and dynamic trigger scheduler
+        std::pair<const AstVar*, const AstVar*> out;
+        for (const AstNode* const nodep : modp->stmtspList()) {
+            const AstVar* const varp = VN_CAST(nodep, Var);
+            if (!varp) break;
+            const AstBasicDType* const basicp = varp->basicp();
+            if (!basicp) continue;
+            if (basicp->isDelayScheduler()) {
+                out.first = varp;
+            } else if (basicp->isDynamicTriggerScheduler()) {
+                out.second = varp;
+            }
+        }
+        return out;
+    }
     void emitDesignVarDecls(const AstNodeModule* modp) {
         // V3VariableOrder puts all variables at the front of the list: top level ports, then
         // trivially constructible variables, then the not trivially constructible ones, then
@@ -139,6 +155,16 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
             emitGroupedVarDecls(nontp, nNont, true);
             puts("} __Vnontrivs;\n};\n");
         }
+        // In precompiled libraries, the schedulers have to be emitted outside of the union,
+        // as they are shared by ref, and have to be assigned in the constructor
+        if (modp->isTop() && v3Global.opt.precompiledCreate()) {
+            std::pair<const AstVar*, const AstVar*> shared = libShared(modp);
+            if (shared.first || shared.second) {
+                putsDecoration(nullptr, "\n// SHARED LIBRARY STATES\n");
+                if (shared.first) emitVarDecl(shared.first, true);
+                if (shared.second) emitVarDecl(shared.second, true);
+            }
+        }
     }
     // Emit 'n' variables starting at 'firstp', nested in structs, named '__Vg<index>' if 'named'
     void emitGroupedVarDecls(const AstVar* const firstp, const size_t n, const bool named) {
@@ -167,6 +193,10 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
                     for (size_t l0 = 0; l0 < lim && nEmitted < n; ++l0, ++nEmitted) {
                         UASSERT_OBJ(!named || EmitCParentModule::data(varp).index == nEmitted,
                                     varp, "Nontrivial member index mismatch.");
+                        if (isSharedScheduler(varp)) {
+                            varp = VN_CAST(varp->nextp(), Var);
+                            continue;
+                        }
                         emitVarDecl(varp);
                         varp = VN_CAST(varp->nextp(), Var);
                     }
@@ -219,7 +249,14 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
         // Proper modules use loose split ctor/dtor and are not copyable/movable
         const std::string name = EmitCUtil::prefixNameProtect(modp);
         putsDecoration(nullptr, "\n// CONSTRUCTORS\n");
-        putns(modp, name + "(" + EmitCUtil::symClassName() + "* symsp, const char* namep);\n");
+        // When constructing the root in precompiled libs, the schedulers are passed by ref
+        std::string ctorArgs = EmitCUtil::symClassName() + "* symsp, const char* namep";
+        if (modp->isTop() && v3Global.opt.precompiledCreate()) {
+            if (v3Global.rootp()->delaySchedulerp()) ctorArgs += ", VlDelayScheduler& dlySched";
+            if (v3Global.rootp()->dynamicTriggerSchedulerp())
+                ctorArgs += ", VlDynamicTriggerScheduler& dynSched";
+        }
+        putns(modp, name + "(" + ctorArgs + ");\n");
         putns(modp, "~" + name + "();\n");
         putns(modp, "VL_UNCOPYABLE(" + name + ");\n");
         putns(modp, "VL_UNMOVABLE(" + name + ");\n");
