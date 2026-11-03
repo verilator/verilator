@@ -167,10 +167,12 @@ class EmitCSyms final : EmitCBaseVisitorConst {
     std::string m_ifaceRefTableName;
     std::vector<std::string> m_ifaceRefTableRows;
     std::vector<std::string> m_hierTableRows;  // VlHierTableEntry rows, see buildHierTableRows()
+    std::unordered_set<std::string> m_declaredNames;  // Names declared in the current output file
 
     // METHODS
     void emitSymHdr();
     void emitSymImpPreamble();
+    void emitTableDecl(const std::string& type, const std::string& name);
     void emitVarTables();
     void buildHierTableRows();
     void emitScopeHier(TextStmts& stmts, bool destroy);
@@ -510,7 +512,7 @@ class EmitCSyms final : EmitCBaseVisitorConst {
         return stmt;
     }
 
-    void addUOrStructMemberVars(std::vector<std::string>& stmts, const ScopeVarData& svd,
+    void addUOrStructMemberVars(TextStmts& stmts, const ScopeVarData& svd,
                                 const AstScope* const scopep, const std::string& prettyPrefix,
                                 const std::string& cPrefix,
                                 const AstNodeUOrStructDType* const sdtypep) {
@@ -521,9 +523,9 @@ class EmitCSyms final : EmitCBaseVisitorConst {
                 = prettyPrefix + "." + AstNode::vpiName(itemp->shortName());
             const std::string cName = cPrefix + "." + itemp->nameProtect();
             const VarDims dims = getVarDims(itemDTypep);
-            stmts.emplace_back(insertDTypeVarStatement(svd, scopep, prettyName, cName, itemDTypep,
-                                                       dims.udim, dims.pdim, boundsString(dims))
-                               + ";");
+            stmts.add(insertDTypeVarStatement(svd, scopep, prettyName, cName, itemDTypep,
+                                              dims.udim, dims.pdim, boundsString(dims))
+                      + ";");
             addPackedAggMemberVars(stmts, svd, scopep, prettyName, cName, itemDTypep);
             if (const AstNodeUOrStructDType* const subp
                 = VN_CAST(itemDTypep->skipRefp(), NodeUOrStructDType)) {
@@ -536,8 +538,8 @@ class EmitCSyms final : EmitCBaseVisitorConst {
         }
     }
 
-    void addUnpackedArrayUOrStructMemberVars(std::vector<std::string>& stmts,
-                                             const ScopeVarData& svd, const AstScope* const scopep,
+    void addUnpackedArrayUOrStructMemberVars(TextStmts& stmts, const ScopeVarData& svd,
+                                             const AstScope* const scopep,
                                              const std::string& prettyPrefix,
                                              const std::string& cPrefix,
                                              const AstNodeDType* const dtypep) {
@@ -592,7 +594,7 @@ class EmitCSyms final : EmitCBaseVisitorConst {
 
     // If 'dtypep' (the type of storage 'cName') has packed struct/union elements, register the
     // members of its element 0. Their table depends only on the type and names, so is shared.
-    void addPackedAggMemberVars(std::vector<std::string>& stmts, const ScopeVarData& svd,
+    void addPackedAggMemberVars(TextStmts& stmts, const ScopeVarData& svd,
                                 const AstScope* const scopep, const std::string& prettyPrefix,
                                 const std::string& cName, const AstNodeDType* const dtypep) {
         std::string elemCName = cName;
@@ -623,10 +625,11 @@ class EmitCSyms final : EmitCBaseVisitorConst {
         addPackedMemberRows(rows, svd, "0", prettyPrefix, vlEnumType, entSize, sdtypep, 0,
                             isArray);
         const size_t nRows = rows.size();
-        stmts.emplace_back("vlSymsp->" + scopeVar(svd.m_scopeName) + "->varsInsertFromTable("
-                           + varTableName(modClassName, std::move(rows)) + ", "
-                           + std::to_string(nRows) + ", &(vlSymsp->" + instName(scopep) + "."
-                           + elemCName + "));");
+        const std::string tableName = varTableName(modClassName, std::move(rows));
+        stmts.add("vlSymsp->" + scopeVar(svd.m_scopeName) + "->varsInsertFromTable(" + tableName
+                      + ", " + std::to_string(nRows) + ", &(vlSymsp->" + instName(scopep) + "."
+                      + elemCName + "));",
+                  [this, tableName]() { emitTableDecl("VlVarTableEntry", tableName); });
     }
 
     std::string insertForceableVarStatement(const ScopeVarData& svd, const AstScope* const scopep,
@@ -1227,50 +1230,13 @@ void EmitCSyms::emitSymHdr() {
 }
 
 void EmitCSyms::emitSymImpPreamble() {
-    puts("\n");
+    m_declaredNames.clear();
+    puts("\n#include \"" + EmitCUtil::pchClassName() + ".h\"\n\n");
+}
 
-    // Includes
-    puts("#include \"" + EmitCUtil::pchClassName() + ".h\"\n");
-    puts("\n");
-    // Declarations for DPI Export implementation functions
-    bool needsNewLine = false;
-    for (const auto& itpair : m_scopeFuncs) {
-        const AstCFunc* const funcp = itpair.second.m_cfuncp;
-        if (!funcp->dpiExportImpl()) continue;
-        emitCFuncDecl(funcp, itpair.second.m_modp);
-        needsNewLine = true;
-    }
-    if (needsNewLine) puts("\n");
-    // Declarations of the Verilator library functions called at construction
-    std::set<std::string> libNames;
-    for (const ScopeModPair& itpair : m_scopes) {
-        if (itpair.second->verilatorLib()) libNames.emplace(itpair.second->origName());
-    }
-    for (const std::string& libName : libNames) {
-        puts("extern \"C\" void " + libName + "_protectlib_check_hash(int protectlib_hash__V);\n");
-        puts("extern \"C\" void* " + libName + "_protectlib_create(const char* scopep__V);\n");
-    }
-    if (!libNames.empty()) puts("\n");
-
-    // So split ctor sub-functions in other translation units can reference
-    // the VPI variable tables defined below.
-    if (!m_varTables.empty() || !m_scopeTableRows.empty() || !m_ifaceRefTableRows.empty()) {
-        for (const auto& kv : m_varTables) {
-            puts("extern const VlVarTableEntry " + kv.first + "[];\n");
-        }
-        for (const auto& kv : m_paramPtrTables) {
-            puts("extern const void* const " + kv.first + "[];\n");
-        }
-        if (!m_scopeTableRows.empty()) {
-            puts("extern const VlScopeTableEntry " + m_scopeTableName + "[];\n");
-        }
-        if (!m_ifaceRefTableRows.empty()) {
-            puts("extern const VlIfaceRefTableEntry " + m_ifaceRefTableName + "[];\n");
-        }
-        if (!m_hierTableRows.empty()) {
-            puts("extern const VlHierTableEntry " + hierTableName() + "[];\n");
-        }
-        puts("\n");
+void EmitCSyms::emitTableDecl(const std::string& type, const std::string& name) {
+    if (m_declaredNames.emplace(name).second) {
+        puts("extern const " + type + " " + name + "[];\n");
     }
 }
 
@@ -1286,51 +1252,23 @@ void EmitCSyms::emitVarTables() {
         }
         puts("};\n");
     }
-    for (const auto& kv : m_varTables) {
-        puts("extern const VlVarTableEntry " + kv.first + "[] = {\n");
-        for (const std::string& row : kv.second) {
+    const auto emitTable = [this](const std::string& type, const std::string& name,
+                                  const std::vector<std::string>& rows) {
+        if (rows.empty()) return;
+        m_declaredNames.emplace(name);
+        puts("extern const " + type + " " + name + "[] = {\n");
+        for (const std::string& row : rows) {
             ofp()->putsNoTracking("    ");
             ofp()->putsNoTracking(row);
             ofp()->putsNoTracking(",\n");
         }
         puts("};\n");
-    }
-    for (const auto& kv : m_paramPtrTables) {
-        puts("extern const void* const " + kv.first + "[] = {\n");
-        for (const std::string& row : kv.second) {
-            ofp()->putsNoTracking("    ");
-            ofp()->putsNoTracking(row);
-            ofp()->putsNoTracking(",\n");
-        }
-        puts("};\n");
-    }
-    if (!m_scopeTableRows.empty()) {
-        puts("extern const VlScopeTableEntry " + m_scopeTableName + "[] = {\n");
-        for (const std::string& row : m_scopeTableRows) {
-            ofp()->putsNoTracking("    ");
-            ofp()->putsNoTracking(row);
-            ofp()->putsNoTracking(",\n");
-        }
-        puts("};\n");
-    }
-    if (!m_ifaceRefTableRows.empty()) {
-        puts("extern const VlIfaceRefTableEntry " + m_ifaceRefTableName + "[] = {\n");
-        for (const std::string& row : m_ifaceRefTableRows) {
-            ofp()->putsNoTracking("    ");
-            ofp()->putsNoTracking(row);
-            ofp()->putsNoTracking(",\n");
-        }
-        puts("};\n");
-    }
-    if (!m_hierTableRows.empty()) {
-        puts("extern const VlHierTableEntry " + hierTableName() + "[] = {\n");
-        for (const std::string& row : m_hierTableRows) {
-            ofp()->putsNoTracking("    ");
-            ofp()->putsNoTracking(row);
-            ofp()->putsNoTracking(",\n");
-        }
-        puts("};\n");
-    }
+    };
+    for (const auto& kv : m_varTables) { emitTable("VlVarTableEntry", kv.first, kv.second); }
+    for (const auto& kv : m_paramPtrTables) { emitTable("void* const", kv.first, kv.second); }
+    emitTable("VlScopeTableEntry", m_scopeTableName, m_scopeTableRows);
+    emitTable("VlIfaceRefTableEntry", m_ifaceRefTableName, m_ifaceRefTableRows);
+    emitTable("VlHierTableEntry", hierTableName(), m_hierTableRows);
     putOffsetofPragmaPop();
 }
 
@@ -1364,8 +1302,9 @@ void EmitCSyms::emitScopeHier(TextStmts& stmts, bool destroy) {
     }
     if (!m_hierTableRows.empty()) {
         stmts.add("vlSymsp->__Vhier." + std::string{destroy ? "removeFromTable(" : "addFromTable("}
-                  + hierTableName() + ", " + std::to_string(m_hierTableRows.size())
-                  + ", vlSymsp);");
+                      + hierTableName() + ", " + std::to_string(m_hierTableRows.size())
+                      + ", vlSymsp);",
+                  [this]() { emitTableDecl("VlHierTableEntry", hierTableName()); });
     }
 
     if (destroy) {
@@ -1509,12 +1448,23 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         UASSERT_OBJ(hashp, modp, "Verilator library wrapper without 'protectlib_hash__V'");
         UASSERT_OBJ(handlep, modp, "Verilator library wrapper without 'handle__V'");
         const uint32_t hash = VN_AS(hashp->valuep(), Const)->toUInt();
-        stmts.add(modp->origName() + "_protectlib_check_hash(static_cast<int>("
-                  + std::to_string(hash) + "U));");
+        const std::string checkName = modp->origName() + "_protectlib_check_hash";
+        stmts.add(checkName + "(static_cast<int>(" + std::to_string(hash) + "U));",
+                  [this, checkName]() {
+                      if (m_declaredNames.emplace(checkName).second) {
+                          puts("extern \"C\" void " + checkName + "(int protectlib_hash__V);\n");
+                      }
+                  });
         // The library model is named after the %m of the instance
+        const std::string createName = modp->origName() + "_protectlib_create";
         stmts.add("vlSymsp->" + instName(scopep) + "." + varName(handlep) + " = VL_CVT_VP_Q("
-                  + modp->origName() + "_protectlib_create(std::string{"
-                  + EmitCUtil::instNameExpr(scopep->prettyName(), false) + "}.c_str()));");
+                      + createName + "(std::string{"
+                      + EmitCUtil::instNameExpr(scopep->prettyName(), false) + "}.c_str()));",
+                  [this, createName]() {
+                      if (m_declaredNames.emplace(createName).second) {
+                          puts("extern \"C\" void* " + createName + "(const char* scopep__V);\n");
+                      }
+                  });
     }
 
     // Every scope has the same construction shape, so all fold into one table with no
@@ -1541,8 +1491,9 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         }
         m_scopeTableName = symClass + "__VpiScopeTable";
         stmts.add("VerilatedScope::scopesConstructFromTable(" + m_scopeTableName + ", "
-                  + std::to_string(m_scopeNames.size()) + ", vlSymsp, vlSymsp->"
-                  + EmitCUtil::topNamesVar(true) + ");");
+                      + std::to_string(m_scopeNames.size()) + ", vlSymsp, vlSymsp->"
+                      + EmitCUtil::topNamesVar(true) + ");",
+                  [this]() { emitTableDecl("VlScopeTableEntry", m_scopeTableName); });
     }
 
     // After the scopes above, as each row points at an already-built VerilatedScope
@@ -1550,8 +1501,9 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
     if (!m_ifaceRefTableRows.empty()) {
         stmts.add("// Setup interface references");
         stmts.add("VerilatedScope::ifaceRefsInsertFromTable(" + m_ifaceRefTableName + ", "
-                  + std::to_string(m_ifaceRefTableRows.size()) + ", vlSymsp, vlSymsp->"
-                  + EmitCUtil::topNamesVar(true) + ");");
+                      + std::to_string(m_ifaceRefTableRows.size()) + ", vlSymsp, vlSymsp->"
+                      + EmitCUtil::topNamesVar(true) + ");",
+                  [this]() { emitTableDecl("VlIfaceRefTableEntry", m_ifaceRefTableName); });
     }
 
     emitScopeHier(stmts, false);
@@ -1572,11 +1524,13 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
                 // Not protected - user asked for import/export
                 stmt += V3OutFormatter::quoteNameControls(funcp->cname());
                 stmt += "\", (void*)(&";
-                stmt += EmitCUtil::prefixNameProtect(modp);
-                stmt += "__";
-                stmt += funcp->nameProtect();
+                const std::string funcName
+                    = EmitCUtil::prefixNameProtect(modp) + "__" + funcp->nameProtect();
+                stmt += funcName;
                 stmt += "));";
-                stmts.add(stmt);
+                stmts.add(stmt, [this, funcp, modp, funcName]() {
+                    if (m_declaredNames.emplace(funcName).second) emitCFuncDecl(funcp, modp);
+                });
             }
         }
     }
@@ -1595,7 +1549,7 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
             const std::string modClassName = EmitCUtil::prefixNameProtect(modp);
 
             std::vector<std::string> rows;
-            std::vector<std::string> residual;
+            TextStmts residual;
             m_paramRows.clear();
             m_paramPtrs.clear();
 
@@ -1626,14 +1580,14 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
                     break;
                 case TableEntryKind::FORCEABLE_RESIDUAL: {
                     const std::string bounds = boundsString(dims);
-                    residual.emplace_back(insertForceableVarStatement(svd, scopep, varp, dims.udim,
-                                                                      dims.pdim, bounds)
-                                          + ";");
+                    residual.add(insertForceableVarStatement(svd, scopep, varp, dims.udim,
+                                                             dims.pdim, bounds)
+                                 + ";");
                     break;
                 }
                 case TableEntryKind::PLAIN_RESIDUAL: {
                     const std::string bounds = boundsString(dims);
-                    residual.emplace_back(
+                    residual.add(
                         insertVarStatement(svd, scopep, varp, dims.udim, dims.pdim, bounds) + ";");
                     break;
                 }
@@ -1661,19 +1615,27 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
                 const size_t rowCount = rows.size();
                 const std::string tableName = varTableName(modClassName, std::move(rows));
                 stmts.add("vlSymsp->" + scopeVar(scopeName) + "->varsInsertFromTable(" + tableName
-                          + ", " + std::to_string(rowCount) + ", &(vlSymsp->"
-                          + instName(instScopep) + "));");
+                              + ", " + std::to_string(rowCount) + ", &(vlSymsp->"
+                              + instName(instScopep) + "));",
+                          [this, tableName]() { emitTableDecl("VlVarTableEntry", tableName); });
             }
             if (!m_paramRows.empty()) {
                 const size_t rowCount = m_paramRows.size();
                 const std::string ptrsName
                     = sharedTableName(m_paramPtrTables, m_paramPtrTableByRows,
                                       modClassName + "__VpiParamPtrs", std::move(m_paramPtrs));
+                const std::string tableName = varTableName(modClassName, std::move(m_paramRows));
                 stmts.add("vlSymsp->" + scopeVar(scopeName) + "->paramsInsertFromTable("
-                          + varTableName(modClassName, std::move(m_paramRows)) + ", "
-                          + std::to_string(rowCount) + ", " + ptrsName + ");");
+                              + tableName + ", " + std::to_string(rowCount) + ", " + ptrsName
+                              + ");",
+                          [this, tableName, ptrsName]() {
+                              emitTableDecl("VlVarTableEntry", tableName);
+                              emitTableDecl("void* const", ptrsName);
+                          });
             }
-            for (const std::string& r : residual) stmts.add(r);
+            for (const TextStmts::Stmt& stmt : residual) {
+                stmts.add(stmt.m_text, stmt.m_emitDecls);
+            }
         }
     }
 
@@ -1695,8 +1657,9 @@ EmitCSyms::TextStmts EmitCSyms::getSymDtorStmts() {
     if (!m_ifaceRefTableRows.empty()) {
         stmts.add("// Tear down interface references");
         stmts.add("VerilatedScope::ifaceRefsEraseFromTable(" + m_ifaceRefTableName + ", "
-                  + std::to_string(m_ifaceRefTableRows.size()) + ", vlSymsp, vlSymsp->"
-                  + EmitCUtil::topNamesVar(true) + ");");
+                      + std::to_string(m_ifaceRefTableRows.size()) + ", vlSymsp, vlSymsp->"
+                      + EmitCUtil::topNamesVar(true) + ");",
+                  [this]() { emitTableDecl("VlIfaceRefTableEntry", m_ifaceRefTableName); });
     }
 
     stmts.add("// Tear down scopes");
@@ -1740,7 +1703,12 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
     openNewOutputSourceFile(symClassName(), true, true, "Symbol table implementation internals");
     emitSymImpPreamble();
     emitVarTables();
-
+    // Unsplit statements need prototypes for the DPI exports and library functions they use.
+    for (const TextStmts* const stmtsp : {&ctorStmts, &dtorStmts}) {
+        for (const TextStmts::Stmt& stmt : *stmtsp) {
+            if (stmt.m_emitDecls) stmt.m_emitDecls();
+        }
+    }
     const AstScope* const topScopep = netlistp->topScopep()->scopep();
     const std::string topInst = "vlSymsp->" + instName(topScopep);
 

@@ -11,6 +11,15 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.compile(v_flags2=["--trace-vcd", "--output-split-cfuncs", "1"])
+test.compile(verilator_flags2=["--trace-vcd --output-split-cfuncs 1 --decorations node"])
+
+# Each export prototype has a matching registration in the same file.
+if test.vlt_all:
+    files = test.glob_some(test.obj_dir + "/" + test.vm_prefix + "__Syms*.cpp")
+    declaration = r'\bvoid (\w+__Vdpiexp_\w+)\([^;\n]*\);$'
+    test.file_grep_any(files, declaration)
+    for filename in files:
+        for name in re.findall(declaration, test.file_contents(filename), re.MULTILINE):
+            test.file_grep(filename, r'&' + name + r'\b')
 
 test.passes()
