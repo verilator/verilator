@@ -4000,12 +4000,13 @@ class SolverSmtLowering final : public V3SolverLowering {
         }
     }
 
-    static AstCExpr* newSolverCallp(AstVar* const genp) {
+    // 'sized' for the two solves of a randomize() resizing arrays, which keep the joint solve
+    static AstCExpr* newSolverCallp(AstVar* const genp, bool sized = false) {
         AstCExpr* const callp = new AstCExpr{genp->fileline()};
         callp->dtypeSetBit();
         callp->add(new AstVarRef{genp->fileline(), VN_CAST(genp->user2p(), NodeModule), genp,
                                  VAccess::READWRITE});
-        callp->add(".next(__Vm_rng)");
+        callp->add(sized ? ".next_sized(__Vm_rng)" : ".next(__Vm_rng)");
         return callp;
     }
 
@@ -4015,8 +4016,8 @@ class SolverSmtLowering final : public V3SolverLowering {
                                           randomizep->findBasicDType(VBasicDTypeKwd::BIT)};
         okVarp->funcLocal(true);
         randomizep->addDeclsp(okVarp);
-        randomizep->addStmtsp(
-            new AstAssign{fl, new AstVarRef{fl, okVarp, VAccess::WRITE}, newSolverCallp(genp)});
+        randomizep->addStmtsp(new AstAssign{fl, new AstVarRef{fl, okVarp, VAccess::WRITE},
+                                            newSolverCallp(genp, true)});
         return okVarp;
     }
 
