@@ -311,6 +311,14 @@ public:
     void ensureNewLine() { ofp()->ensureNewLine(); }
     bool optSystemC() { return v3Global.opt.systemC(); }
     static string protect(const string& name) VL_MT_SAFE { return VIdProtect::protect(name); }
+    // A DPI context import passes its scope pointer to the generated call.
+    static bool isDpiContextScope(const AstScopeName* nodep) {
+        return !nodep->dpiExport() && !nodep->forFormat();
+    }
+    // Symbol-table member used by --public callers and DPI context imports.
+    static std::string scopeMemberName(const std::string& scope) {
+        return protect("__Vscopep_" + scope);
+    }
     static string funcNameProtect(const AstCFunc* nodep, const AstNodeModule* modp = nullptr);
     static bool isExplicitlyConstructed(const AstVar* varp) VL_MT_STABLE {
         // Only model member variables may be handled explicitly
