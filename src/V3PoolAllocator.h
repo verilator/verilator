@@ -23,14 +23,15 @@
 #include <cstddef>
 #include <memory>
 #include <new>
+#include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 // Hands out elements of a single type, allocated 'N_ChunkSize' at a time for
 // efficiency. Released elements are recycled via a free list stored in the
-// same storage. All memory is released when the pool is destroyed, so the
-// elements it handed out must not be used beyond its lifetime, and must all
-// have been released by then.
+// same storage. Elements not released are destroyed with the pool, so the
+// elements it handed out must not be used beyond its lifetime.
 template <typename T_Elem, size_t N_ChunkSize = 128>
 class PoolAllocator final {
     static_assert(N_ChunkSize > 0, "Chunk size must be non-zero");
@@ -51,7 +52,23 @@ public:
     // CONSTRUCTORS
     PoolAllocator() = default;
     VL_UNCOPYABLE(PoolAllocator);
-    VL_UNMOVABLE(PoolAllocator);
+    PoolAllocator(PoolAllocator&& that) { *this = std::move(that); }
+    PoolAllocator& operator=(PoolAllocator&& that) {
+        std::swap(m_freep, that.m_freep);
+        std::swap(m_allocated, that.m_allocated);
+        return *this;
+    }
+    ~PoolAllocator() {
+        if (std::is_trivially_destructible<T_Elem>::value) return;
+        // Destroy the elements not released, which are the slots not on the free list
+        std::unordered_set<const Slot*> freeps;
+        for (const Slot* slotp = m_freep; slotp; slotp = slotp->m_nextFreep) freeps.insert(slotp);
+        for (const std::unique_ptr<Slot[]>& chunkp : m_allocated) {
+            for (size_t i = 0; i < N_ChunkSize; ++i) {
+                if (!freeps.count(&chunkp[i])) chunkp[i].m_elem.~T_Elem();
+            }
+        }
+    }
 
     // METHODS
     // Allocate an element, constructed with the given arguments
