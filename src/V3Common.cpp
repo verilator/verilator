@@ -256,6 +256,7 @@ class ToStringVisitor final : public VNVisitorConst {
 
     void markClassIterate(AstClass* classp) {
         if (classp->user1SetOnce()) return;
+        if (classp->isPrecompiled()) return;
         VL_RESTORER(m_emitForMembers);
         ++m_emitForMembers;
         for (AstNode* const stmtp : classp->memberspList()) {
@@ -289,6 +290,7 @@ class ToStringVisitor final : public VNVisitorConst {
         if (structp->user1())
             return;  // if to_string() was already emitted skip the rest of the function
         if (v3Global.opt.precompiledCreate() && !structp->classOrPackagep()) return;
+        if (structp->isPrecompiled()) return;
         if (structp->emitToString()) ++m_emitForMembers;
         if (v3Global.opt.precompiledCreate()
             || m_emitForMembers > 0) {  // either this struct directly requires emission of

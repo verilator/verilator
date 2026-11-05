@@ -38,21 +38,29 @@ class CUseVisitor final : public VNVisitorConst {
     //  AstNode::user1()     -> bool.  True if already visited
     const VNUser1InUse m_inuser1;
 
+    struct UseInfo final {
+        FileLine* m_flp;  // Fileline of node
+        VUseType m_useType;  // Type of node
+        int m_precompiledLibIdx;  // Lib Idx of node
+    };
+
     // MEMBERS
     AstNodeModule* const m_modp;  // Current module
-    std::map<std::string, std::pair<FileLine*, VUseType>> m_didUse;  // What we already used
+    std::map<std::string, UseInfo> m_didUse;  // What we already used
 
     // METHODS
-    void addNewUse(const AstNode* nodep, VUseType useType, const string& name) {
-        auto e = m_didUse.emplace(name, std::make_pair(nodep->fileline(), useType));
-        if (e.second || ((e.first->second.second & useType) != useType)) {
-            e.first->second.second = e.first->second.second | useType;
+    void addNewUse(const AstNode* nodep, VUseType useType, const AstNodeModule* targetp) {
+        // We also need to propagate the precompiledLibIdx to the AstCUse
+        auto e = m_didUse.emplace(
+            targetp->name(), UseInfo{nodep->fileline(), useType, targetp->precompiledLibIdx()});
+        if (e.second || ((e.first->second.m_useType & useType) != useType)) {
+            e.first->second.m_useType = e.first->second.m_useType | useType;
         }
     }
 
     // VISITORS
     void visit(AstClassRefDType* nodep) override {
-        addNewUse(nodep, VUseType::INT_FWD_CLASS, nodep->classp()->name());
+        addNewUse(nodep, VUseType::INT_FWD_CLASS, nodep->classp());
     }
     void visit(AstCFunc* nodep) override {
         if (nodep->user1SetOnce()) return;
@@ -72,14 +80,14 @@ class CUseVisitor final : public VNVisitorConst {
         // Add a CUse for every struct that requires a declaration
         AstNodeUOrStructDType* const stypep = VN_CAST(nodep->skipRefp(), NodeUOrStructDType);
         if (stypep && stypep->classOrPackagep()) {
-            addNewUse(nodep, VUseType::INT_INCLUDE, stypep->classOrPackagep()->name());
+            addNewUse(nodep, VUseType::INT_INCLUDE, stypep->classOrPackagep());
             iterateChildrenConst(stypep);
         } else if (const AstClassRefDType* const classp
                    = VN_CAST(nodep->skipRefp(), ClassRefDType)) {
-            addNewUse(nodep, VUseType::INT_FWD_CLASS, classp->name());
+            addNewUse(nodep, VUseType::INT_FWD_CLASS, classp->classp());
         } else if (const AstIfaceRefDType* const ifacep
                    = VN_CAST(nodep->skipRefp(), IfaceRefDType)) {
-            addNewUse(nodep, VUseType::INT_FWD_CLASS, ifacep->ifaceViaCellp()->name());
+            addNewUse(nodep, VUseType::INT_FWD_CLASS, ifacep->ifaceViaCellp());
         }
     }
     void visit(AstNode* nodep) override {
@@ -91,7 +99,7 @@ class CUseVisitor final : public VNVisitorConst {
         if (nodep->user1SetOnce()) return;  // Process once
         if (nodep->modp()->isConstPool()) return;  // Special emit rules
         // Currently no IMP_INCLUDE because we include __Syms which has them all
-        addNewUse(nodep, VUseType::INT_FWD_CLASS, nodep->modp()->name());
+        addNewUse(nodep, VUseType::INT_FWD_CLASS, nodep->modp());
         iterateChildrenConst(nodep);
     }
 
@@ -102,7 +110,8 @@ public:
         iterateConst(modp);
 
         for (const auto& used : m_didUse) {
-            AstCUse* const newp = new AstCUse{used.second.first, used.second.second, used.first};
+            AstCUse* const newp = new AstCUse{used.second.m_flp, used.second.m_useType, used.first,
+                                              used.second.m_precompiledLibIdx};
             m_modp->addStmtsp(newp);
             UINFO(8, "Insert " << newp);
         }

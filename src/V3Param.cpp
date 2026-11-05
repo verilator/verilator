@@ -306,7 +306,8 @@ static T* defaultCloneMember(VMemberMap& memberMap, const T* memberp) {
     const AstClass* const templatep = AstNode::cast<AstClass>(memberp->aboveLoopp());
     if (!templatep || !templatep->hasGParam()) return nullptr;
     const AstClass* const clonep = AstNode::cast<AstClass>(templatep->user4p());
-    if (!clonep) return nullptr;
+    // A precompiled clone declares only its interface, not the template's parameters
+    if (!clonep || clonep->isPrecompiled()) return nullptr;
     T* const newp = AstNode::cast<T>(memberMap.findMember(clonep, memberp->name()));
     UASSERT_OBJ(newp, memberp, "Default clone lacks member");
     return newp;
@@ -352,6 +353,9 @@ class ParamProcessor final {
     // All module names that are loaded from source code
     // Generated modules by this visitor is not included
     VStringSet m_allModuleNames;
+
+    std::map<const std::string, AstClass*>
+        m_allPrecompiledClasses;  // Map of all precompiled classes
 
     std::map<const std::string, std::string> m_valueNames;  // Parameter value text to its name
     std::set<std::string> m_valueSuffixes;  // Digest suffixes used by m_valueNames
@@ -1132,6 +1136,13 @@ private:
                                                            : moduleCalcName(srcModp, longname);
         const auto it = m_modNameMap.find(modFlavorKey(srcModp, newname));
         if (it != m_modNameMap.end()) return &it->second;
+        if (v3Global.opt.linksWithPrecompiled()) {
+            const auto pit = m_allPrecompiledClasses.find(newname);
+            if (pit != m_allPrecompiledClasses.end()) {
+                return &m_modNameMap.emplace(modFlavorKey(srcModp, newname), ModInfo{pit->second})
+                            .first->second;
+            }
+        }
         // Deep clone of new module
         // Note all module internal variables will be re-linked to the new modules by clone
         // However links outside the module (like on the upper cells) will not.
@@ -2789,6 +2800,12 @@ public:
             m_allModuleNames.insert(modp->name());
             // Every source module is a template; elaboration uses its clones.
             if (elaboratesOnClones(modp)) modp->parameterizedTemplate(true);
+        }
+        if (v3Global.opt.linksWithPrecompiled()) {
+            nodep->foreach([&](AstClass* classp) {
+                if (classp->isPrecompiled())
+                    m_allPrecompiledClasses.emplace(classp->name(), classp);
+            });
         }
     }
     ~ParamProcessor() = default;

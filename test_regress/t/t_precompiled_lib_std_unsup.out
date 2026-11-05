@@ -1,0 +1,8 @@
+%Error: t/t_precompiled_lib/std_unsup_b.sv:9:9: Unsupported: Multiple precompiled libraries use the 'std' package; consider precompiling both sources into one library.
+    9 | package std;
+      |         ^~~
+        t/t_precompiled_lib/std_unsup_a.sv:9:9: ... Location of other 'std' package
+    9 | package std;
+      |         ^~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

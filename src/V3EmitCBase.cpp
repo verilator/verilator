@@ -20,6 +20,26 @@
 
 #include "V3Task.h"
 
+static string getModPrefix(const AstNode* nodep) {
+    // Use the prefix of the library if the node is precompiled, otherwise the global one
+    if (!v3Global.opt.linksWithPrecompiled()) return v3Global.opt.modPrefix();
+    if (const AstNodeModule* const modp = VN_CAST(nodep, NodeModule)) {
+        if (modp->isPrecompiled())
+            return v3Global.opt.links()[modp->precompiledLibIdx()].libPrefix();
+    } else if (const AstClassRefDType* const dtp = VN_CAST(nodep, ClassRefDType)) {
+        if (dtp->classp()->isPrecompiled())
+            return v3Global.opt.links()[dtp->classp()->precompiledLibIdx()].libPrefix();
+    } else if (const AstNodeUOrStructDType* const dtp = VN_CAST(nodep, NodeUOrStructDType)) {
+        if (dtp->isPrecompiled())
+            return v3Global.opt.links()[dtp->precompiledLibIdx()].libPrefix();
+    } else if (const AstCUse* const usep = VN_CAST(nodep, CUse)) {
+        if (usep->isPrecompiled())
+            return v3Global.opt.links()[usep->precompiledLibIdx()].libPrefix();
+    }
+
+    return v3Global.opt.modPrefix();
+}
+
 //######################################################################
 // EmitCParentModule implementation
 
@@ -77,7 +97,8 @@ std::string EmitCMemberGroups::namedPath(const size_t idx) const {
 // EmitCUtil implementation
 
 string EmitCUtil::prefixNameProtect(const AstNode* nodep) VL_MT_STABLE {
-    const string prefix = v3Global.opt.modPrefix() + "_" + VIdProtect::protect(nodep->name());
+    const string& modPrefix = getModPrefix(nodep);
+    const string prefix = modPrefix + "_" + VIdProtect::protect(nodep->name());
     // If all-uppercase prefix conflicts with a previous usage of the
     // prefix with different capitalization, rename to avoid conflict.
     // This is to support OSes where filename compares are non-case significant.

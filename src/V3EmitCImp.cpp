@@ -579,6 +579,7 @@ void V3EmitC::emitcImp() {
             AstNodeModule* const modp = VN_AS(nodep, NodeModule);
             if (modp->isConstPool()) continue;  // Emitted by V3EmitCConstPool
             if (VN_IS(modp, ClassPackage)) continue;  // Emitted with its class
+            if (modp->isPrecompiled()) continue;
             if (AstClass* const classp = VN_CAST(modp, Class)) {
                 classps.push_back(classp);
                 continue;

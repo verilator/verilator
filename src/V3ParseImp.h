@@ -185,6 +185,8 @@ class V3ParseImp final {
     VTimescale m_timeLastUnit;  // Last `timescale's unit
     VTimescale m_timeLastPrec;  // Last `timescale's precision
 
+    AstPackage* m_precompiledStdp = nullptr;  // Precompiled std package, only for error message
+
 public:
     VL_DEFINE_DEBUG_FUNCTIONS;
     // Note these are an exception to using the filename as the debug type
@@ -208,6 +210,7 @@ public:
     std::string& lexString() { return m_lexString; }
     static void lexErrorPreprocDirective(FileLine* fl, const char* textp) VL_MT_DISABLED;
     static string lexParseTag(const char* textp) VL_MT_DISABLED;
+    static string lexParsePrecompiledName(const char* textp) VL_MT_DISABLED;
     static double lexParseTimenum(const char* text) VL_MT_DISABLED;
     void lexPpline(const char* textp) VL_MT_DISABLED;
     void lexVerilatorCmtLint(FileLine* fl, const char* textp, bool turnOff) VL_MT_DISABLED;
@@ -321,6 +324,10 @@ public:
     static void candidatePli(VSpellCheck* spellerp) VL_MT_DISABLED;
     void importIfInStd(FileLine* fileline, const string& id);
     AstNodeExpr* makePropertyCase(FileLine* flp, AstNodeExpr* exprp, AstCaseItem* itemsp);
+    void lexPrecompiledLibFlags(FileLine* fl, const char* textp);
+    void lexPrecompiledLibPrefix(FileLine* fl, const char* textp);
+    void lexPrecompiledLibVersion(FileLine* fl, const char* textp);
+    bool isPrecompiledStd(AstPackage* pkgp);
 
 private:
     void preprocDumps(std::ostream& os);

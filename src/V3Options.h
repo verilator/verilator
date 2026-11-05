@@ -223,6 +223,39 @@ public:
 
 using V3HierBlockOptSet = std::map<const std::string, V3HierarchicalBlockOption>;
 
+class V3LinkInfo final {
+    string m_path;  // Path of the library's header, as given to --link
+    string m_dir;  // Dir lib is in
+    int m_filenameno = -1;  // File number of the library's header
+    string m_libPrefix;  // Prefix of library
+    bool m_usesClasses = false;  // Whether this library has classes, so shares the deleter
+    bool m_usesTiming = false;  // Whether this library was built with --timing
+    bool m_usesEvents = false;  // Whether this library uses events
+    bool m_usesDelayScheduler = false;  // Whether this library uses a delay scheduler
+    bool m_usesDynamicTriggerScheduler
+        = false;  // Whether this library uses a dynamic trigger scheduler
+
+public:
+    explicit V3LinkInfo(const string& path);
+    const string& dir() const { return m_dir; }
+    const string& path() const { return m_path; }
+    int filenameno() const { return m_filenameno; }
+    void filenameno(int fileno) { m_filenameno = fileno; }
+    const string& libPrefix() const { return m_libPrefix; }
+    void libPrefix(const string& libPrefix) { m_libPrefix = libPrefix; }
+
+    bool usesClasses() const { return m_usesClasses; }
+    void setUsesClasses() { m_usesClasses = true; }
+    bool usesEvents() const { return m_usesEvents; }
+    void setUsesEvents() { m_usesEvents = true; }
+    bool usesDelayScheduler() const { return m_usesDelayScheduler; }
+    void setUsesDelayScheduler() { m_usesDelayScheduler = true; }
+    bool usesDynamicTriggerScheduler() const { return m_usesDynamicTriggerScheduler; }
+    void setUsesDynamicTriggerScheduler() { m_usesDynamicTriggerScheduler = true; }
+    bool usesTiming() const { return m_usesTiming; }
+    void setUsesTiming() { m_usesTiming = true; }
+};
+
 //######################################################################
 // V3Options - Command line options
 
@@ -425,6 +458,7 @@ private:
     string      m_jsonOnlyMetaOutput;    // main switch: --json-only-meta-output
     string      m_l2Name;       // main switch: --l2name; "" for top-module's name
     string      m_libCreate;    // main switch: --lib-create {lib_name}
+    std::vector<V3LinkInfo> m_links; // main switch: --link
     string      m_mainTopName;  // main switch: --main-top-name
     string      m_makeDir;      // main switch: -Mdir
     string      m_modPrefix;    // main switch: --mod-prefix
@@ -736,7 +770,10 @@ public:
     int verilateJobs() const { return m_verilateJobs; }
 
     int compLimitBlocks() const { return m_compLimitBlocks; }
-    int compLimitMembers() const VL_MT_SAFE { return m_compLimitMembers; }
+    int compLimitMembers() const VL_MT_SAFE {
+        // A precompiled library's layout is never grouped, so importers can address it
+        return m_precompiledCreate ? 0 : m_compLimitMembers;
+    }
     int compLimitParens() const { return m_compLimitParens; }
 
     string diagnosticsSarifOutput() const VL_MT_SAFE {
@@ -759,6 +796,8 @@ public:
         return libName;
     }
     bool precompiledCreate() const { return m_precompiledCreate; }
+    bool linksWithPrecompiled() const { return !m_links.empty(); }
+    std::vector<V3LinkInfo>& links() { return m_links; };
     string mainTopName() const { return m_mainTopName; }
     string makeDir() const VL_MT_SAFE { return m_makeDir; }
     string modPrefix() const VL_MT_SAFE { return m_modPrefix; }

@@ -919,6 +919,9 @@ void AstCFunc::dump(std::ostream& str) const {
     if (!ifdef().empty()) str << " ifdef=" << ifdef();
     if (!cname().empty() && cname() != name()) str << " c=" << cname();
     if (!dpiCDecl().empty()) str << " cdecl=" << dpiCDecl();
+    if (isPrecompiled()) str << " precompiledLibIndex=" << precompiledLibIdx();
+    if (isOverridingPrecompiled())
+        str << " overridesPrecompiledLibIndex=" << overridesPrecompiledLibIdx();
 }
 void AstCFunc::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, slow);
@@ -944,6 +947,9 @@ void AstCFunc::dumpJson(std::ostream& str) const {
     dumpJsonStrFunc(str, cname);
     dumpJsonStrFunc(str, argTypes);
     dumpJsonStrFunc(str, dpiCDecl);
+    if (isPrecompiled()) dumpJsonNum(str, "precompiledLibIndex", precompiledLibIdx());
+    if (isOverridingPrecompiled())
+        dumpJsonNum(str, "overridesPrecompiledLibIndex", overridesPrecompiledLibIdx());
     dumpJsonGen(str);
     // TODO: maybe try to shorten these flags somehow
 }
@@ -1015,9 +1021,11 @@ void AstCStmtUser::dumpJson(std::ostream& str) const {
 void AstCUse::dump(std::ostream& str) const {
     Super::dump(str);
     str << " [" << useType() << "]";
+    if (isPrecompiled()) str << " precompiledLibIndex=" << precompiledLibIdx();
 }
 void AstCUse::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "useType", useType().ascii());
+    if (isPrecompiled()) dumpJsonNum(str, "precompiledLibIndex", precompiledLibIdx());
     dumpJsonGen(str);
 }
 void AstCase::dump(std::ostream& str) const {
@@ -1140,6 +1148,7 @@ void AstClass::dump(std::ostream& str) const {
     if (isPrintedFrom()) str << " [PRINTED]";
     if (isVirtual()) str << " [VIRT]";
     if (needRNG()) str << " [NRNG]";
+    if (precompiledDefault()) str << " [PCDEFAULT]";
     if (hasRandVarsUpdate()) str << "[RANDVARUPD]";
     if (useVirtualPublic()) str << " [VIRPUB]";
     if (baseOverride().isAny()) str << " [" << baseOverride().ascii() << "]";
@@ -1158,6 +1167,7 @@ void AstClass::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isPrintedFrom);
     dumpJsonBoolFuncIf(str, isVirtual);
     dumpJsonBoolFuncIf(str, needRNG);
+    dumpJsonBoolFuncIf(str, precompiledDefault);
     dumpJsonBoolFuncIf(str, hasRandVarsUpdate);
     dumpJsonBoolFuncIf(str, useVirtualPublic);
     if (baseOverride().isAny()) dumpJsonStr(str, "baseOverride", baseOverride().ascii());
@@ -1175,11 +1185,16 @@ string AstClass::embeddedCovergroupName() const {
     return origName().substr(prefix.size());
 }
 bool AstClass::isCacheableChild(const AstNode* nodep) {
+    if (const AstNodeFTask* const ftp = VN_CAST(nodep, NodeFTask)) {
+        return !ftp->isExternProto() || ftp->isPrecompiled();
+    }
+
+    if (const AstConstraint* const constrp = VN_CAST(nodep, Constraint)) {
+        return !constrp->isExternProto() || constrp->isPrecompiled();
+    }
+
     return VN_IS(nodep, Var) || VN_IS(nodep, Typedef) || VN_IS(nodep, ParamTypeDType)
-           || (VN_IS(nodep, Constraint) && !VN_AS(nodep, Constraint)->isExternProto())
-           || VN_IS(nodep, EnumItemRef)
-           || (VN_IS(nodep, NodeFTask) && !VN_AS(nodep, NodeFTask)->isExternProto())
-           || VN_IS(nodep, CFunc);
+           || VN_IS(nodep, EnumItemRef) || VN_IS(nodep, CFunc);
 }
 bool AstClass::isClassDerivedFrom(const AstClass* refClassp, const AstClass* baseClassp) {
     if (refClassp == baseClassp) return true;
@@ -1669,6 +1684,7 @@ void AstConstraint::dump(std::ostream& str) const {
     if (isKwdPure()) str << " [KWDPURE]";
     if (isStatic()) str << " [STATIC]";
     if (baseOverride().isAny()) str << " [" << baseOverride().ascii() << "]";
+    if (isPrecompiled()) str << " precompiledLibIndex=" << precompiledLibIdx();
 }
 void AstConstraint::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isExternDef);
@@ -1677,6 +1693,7 @@ void AstConstraint::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isKwdPure);
     dumpJsonBoolFuncIf(str, isStatic);
     if (baseOverride().isAny()) dumpJsonStr(str, "baseOverride", baseOverride().ascii());
+    if (isPrecompiled()) dumpJsonNum(str, "precompiledLibIndex", precompiledLibIdx());
     dumpJsonGen(str);
 }
 void AstConstraintExpr::dump(std::ostream& str) const {
@@ -3415,11 +3432,15 @@ void AstNodeFTask::dump(std::ostream& str) const {
     if (verilogTask()) str << " [VTASK]";
     if (verilogFunction()) str << " [VFUNC]";
     if (needsVlProcess()) str << " [NPRC]";
+    if (isSuspendable()) str << " [SUSPENDABLE]";
     if (isProcessKill()) str << " [PROCESSKILL]";
     if (!ifacePortName().empty()) str << " ifp=" << ifacePortName();
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
     if ((dpiImport() || dpiExport()) && cname() != name()) str << " [c=" << cname() << "]";
     if (baseOverride().isAny()) str << " [" << baseOverride().ascii() << "]";
+    if (isPrecompiled()) str << " precompiledLibIndex=" << precompiledLibIdx();
+    if (isOverridingPrecompiled())
+        str << " overridesPrecompiledLibIndex=" << overridesPrecompiledLibIdx();
 }
 void AstNodeFTask::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, forkTask);
@@ -3437,10 +3458,14 @@ void AstNodeFTask::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, prototype);
     dumpJsonBoolFuncIf(str, recursive);
     dumpJsonBoolFuncIf(str, taskPublic);
+    dumpJsonBoolFuncIf(str, isSuspendable);
     dumpJsonStr(str, "ifacePortName", ifacePortName());
     dumpJsonStr(str, "lifetime", lifetime().ascii());
     if (baseOverride().isAny()) dumpJsonStr(str, "baseOverride", baseOverride().ascii());
     dumpJsonStrFunc(str, cname);
+    if (isPrecompiled()) dumpJsonNum(str, "precompiledLibIndex", precompiledLibIdx());
+    if (isOverridingPrecompiled())
+        dumpJsonNum(str, "overridesPrecompiledLibIndex", overridesPrecompiledLibIdx());
     dumpJsonGen(str);
 }
 bool AstNodeFTask::getPurityRecurse() const {
@@ -3564,6 +3589,7 @@ void AstNodeModule::dump(std::ostream& str) const {
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
     str << " [" << timeunit() << "]";
     if (libname() != "work") str << " libname=" << libname();
+    if (isPrecompiled()) str << " precompiledLibIndex=" << precompiledLibIdx();
 }
 void AstNodeModule::dumpJson(std::ostream& str) const {
     dumpJsonStrFunc(str, origName);
@@ -3582,6 +3608,7 @@ void AstNodeModule::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "lifetime", lifetime().ascii());
     dumpJsonStr(str, "timeunit", timeunit().ascii());
     if (libname() != "work") dumpJsonStr(str, "libname=", libname());
+    if (isPrecompiled()) dumpJsonNum(str, "precompiledLibIndex", precompiledLibIdx());
     dumpJsonGen(str);
 }
 const char* AstNodePreSel::broken() const {
@@ -3661,6 +3688,7 @@ void AstNodeUOrStructDType::dump(std::ostream& str) const {
     if (classOrPackagep()) str << " pkg=" << nodeAddr(classOrPackagep());
     if (subDTypep()) str << " refDTypep=" << nodeAddr(subDTypep());
     if (!m_typedefName.empty()) str << " typedefName=" << m_typedefName;
+    if (isPrecompiled()) str << " precompiledLibIndex=" << precompiledLibIdx();
     if (AstNodeUOrStructDType* const uOrStructDtypep = originalDTypep()) {
         str << " originalDTypep=" << nodeAddr(uOrStructDtypep);
     }
@@ -3672,6 +3700,7 @@ void AstNodeUOrStructDType::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, mimicsFourstate);
     dumpJsonBoolFuncIf(str, emitToString);
     if (!m_typedefName.empty()) dumpJsonStr(str, "typedefName", m_typedefName);
+    if (isPrecompiled()) dumpJsonNum(str, "precompiledLibIndex", precompiledLibIdx());
     dumpJsonGen(str);
 }
 string AstNodeUOrStructDType::prettyDTypeName(bool full) const {
@@ -4972,6 +5001,7 @@ void AstVar::dump(std::ostream& str) const {
     if (ignoreSchedWrite()) str << " [IGNWR]";
     if (isStdRandomizeArg()) str << " [STDRANDARG]";
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
+    if (isPrecompiled()) str << " precompiledLibIndex=" << precompiledLibIdx();
     str << " " << varType();
     if (forceRdVarp()) str << " forceRdVarp=" << nodeAddr(forceRdVarp());
     if (forceEnVarp()) str << " forceEnVarp=" << nodeAddr(forceEnVarp());
@@ -5029,6 +5059,7 @@ void AstVar::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, ignorePostWrite);
     dumpJsonBoolFuncIf(str, ignoreSchedWrite);
     if (rand().isRandomizable()) dumpJsonStr(str, "rand", rand().ascii());
+    if (isPrecompiled()) dumpJsonNum(str, "precompiledLibIndex", precompiledLibIdx());
     dumpJsonGen(str);
 }
 bool AstVar::isScBigUint() const {

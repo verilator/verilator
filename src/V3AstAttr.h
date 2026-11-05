@@ -2293,6 +2293,10 @@ public:
     class VlSyms {};  // for creator type-overload selection
     VSelfPointerText(VlSyms, const string& field)
         : m_strp{std::make_shared<const string>("(&vlSymsp->vlInst." + field + ')')} {}
+    class VlPrecompiledSyms {};  // for creator type-overload selection
+    VSelfPointerText(VlPrecompiledSyms, const string& libSymsVar, const string& field)
+        : m_strp{std::make_shared<const string>("(&vlSymsp->" + libSymsVar + "->vlInst." + field
+                                                + ')')} {}
 
     // METHODS
     bool isEmpty() const { return m_strp == s_emptyp; }
