@@ -300,6 +300,18 @@ class V3DfgPeephole final : public DfgVisitor {
         vInfo.m_iterListIndex = 0;
     }
 
+    // Drop removed entries from the iter list, keeping the order
+    void compactIterList() {
+        size_t size = 1;
+        for (size_t i = 1; i < m_iterList.size(); ++i) {
+            DfgVertex* const vtxp = m_iterList[i];
+            if (!vtxp) continue;
+            m_vInfo[vtxp].m_iterListIndex = size;
+            m_iterList[size++] = vtxp;
+        }
+        m_iterList.resize(size);
+    }
+
     void deleteVertex(DfgVertex* vtxp) {
         UASSERT_OBJ(!m_vInfo[vtxp].m_workListIndex, vtxp, "Deleted Vertex is in work list");
         UASSERT_OBJ(!vtxp->hasSinks(), vtxp, "Should not delete used vertex");
@@ -311,6 +323,9 @@ class V3DfgPeephole final : public DfgVisitor {
 
         // It might be in the iter list, remove it
         removeFromIterList(vtxp);
+        // Replacements can add and remove many vertices in one iteration
+        // of the work list. Compact the iter list if mostly removed vtxps.
+        if (m_iterList.size() > 2 * m_dfg.size()) compactIterList();
 
         // Gather source vertices - they might be duplicates, make unique using generation number
         incrementGeneration();
