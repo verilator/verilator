@@ -153,7 +153,8 @@ static void emitSerialized() VL_MT_DISABLED {
 static void process() {
     {
         const VlOs::DeltaWallTime elabWallTime{true};
-
+        // Link in precompiled libraries
+        if (v3Global.opt.linksWithPrecompiled()) V3PrecompiledLib::linkLibs(v3Global.rootp());
         // Sort modules by level so later algorithms don't need to care
         V3LinkLevel::modSortByLevel();
         V3Error::abortIfErrors();

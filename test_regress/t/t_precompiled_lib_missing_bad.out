@@ -1,0 +1,3 @@
+%Error: --link: cannot find 't/t_precompiled_lib/non_existing_lib.sv'.
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

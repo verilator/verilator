@@ -611,6 +611,7 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
             // declares the struct emits it, so C++ sees only one definition.
             const bool declaredInOtherModule = sdtypep->classOrPackagep() != modp;
             if (declaredInOtherModule) continue;
+            if (sdtypep->isPrecompiled()) continue;
             emitStructDecl(modp, sdtypep, emitted);
         }
     }
@@ -757,6 +758,7 @@ void V3EmitC::emitcHeaders() {
     for (const AstNode* const nodep : v3Global.rootp()->modulespList()) {
         const AstNodeModule* const modp = VN_AS(nodep, NodeModule);
         if (modp->isConstPool()) continue;  // Emitted by V3EmitCConstPool
+        if (modp->isPrecompiled()) continue;
         EmitCHeader::main(modp);
     }
 }

@@ -24,6 +24,7 @@ class AstNetlist;
 class AstNodeFTask;
 class AstClass;
 class AstVar;
+class AstNode;
 
 //============================================================================
 
@@ -31,6 +32,8 @@ class V3PrecompiledLib final {
 public:
     static void createHeader(AstNetlist* rootp) VL_MT_DISABLED;
     static void finishHeader(AstNetlist* rootp) VL_MT_DISABLED;
+    static void linkLibs(AstNetlist* rootp) VL_MT_DISABLED;
+    static bool fromPrecompiledLib(const AstNode* nodep);
     static bool libScopeStorage(const AstVar* varp, bool insideClass);
     static bool publishedAbi(const AstNodeFTask* nodep);
     static bool generatedAbi(const AstNodeFTask* nodep, const AstClass* classp);

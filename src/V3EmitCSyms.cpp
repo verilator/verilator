@@ -1053,6 +1053,13 @@ void EmitCSyms::emitSymHdr() {
                 puts("#endif\n");
             }
         }
+        if (v3Global.opt.linksWithPrecompiled()) {
+            puts("\n// PRECOMPILED CLASS LIB SYMS\n");
+            for (const auto& link : v3Global.opt.links()) {
+                puts("#include \"" + EmitCUtil::symClassNamePrecompiled(link.libPrefix())
+                     + ".h\"\n");
+            }
+        }
 
         puts("\n// INCLUDE MODEL CLASS\n");
         puts("\n#include \"" + topClassName() + ".h\"\n");
@@ -1062,6 +1069,7 @@ void EmitCSyms::emitSymHdr() {
     for (AstNodeModule* const nodep : v3Global.rootp()->modulespList()) {
         if (nodep->isConstPool()) continue;  // Special emit rules
         if (VN_IS(nodep, Class)) continue;
+        if (nodep->isPrecompiled()) continue;  // Included by the library's syms header
         putns(nodep, "#include \"" + EmitCUtil::prefixNameProtect(nodep) + ".h\"\n");
     }
 
@@ -1167,6 +1175,7 @@ void EmitCSyms::emitSymHdr() {
         const AstScope* const scopep = itpair.first;
         const AstNodeModule* const modp = itpair.second;
         if (VN_IS(modp, Class)) continue;
+        if (modp->isPrecompiled()) continue;
         ofp()->printf("%-30s ", EmitCUtil::prefixNameProtect(modp).c_str());
         putns(scopep, VIdProtect::protectIf(scopep->nameDotless(), scopep->protect()) + ";\n");
     }
@@ -1191,6 +1200,14 @@ void EmitCSyms::emitSymHdr() {
     if (v3Global.opt.vpi()) {
         puts("\n// SCOPE HIERARCHY\n");
         puts("VerilatedHierarchy __Vhier;\n");
+    }
+
+    if (v3Global.opt.linksWithPrecompiled()) {
+        puts("\n// PRECOMPILED CLASS LIB SYMS\n");
+        for (const auto& link : v3Global.opt.links()) {
+            puts(EmitCUtil::symClassNamePrecompiled(link.libPrefix()) + "* "
+                 + EmitCUtil::libSymsVarName(link.libPrefix()) + " = nullptr;\n");
+        }
     }
 
     puts("\n// CONSTRUCTORS\n");
@@ -1435,6 +1452,7 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         const AstScope* const scopep = itpair.first;
         const AstNodeModule* const modp = itpair.second;
         if (modp->isTop()) continue;
+        if (modp->isPrecompiled()) continue;
         stmts.add("VL_INPLACE_CONSTRUCT(vlSymsp->" + instName(scopep) + ", vlSymsp, "
                   + EmitCUtil::instNameExpr(scopep->prettyName(), scopep->protect()) + ");");
     }
@@ -1472,6 +1490,7 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         const AstNodeModule* const modp = i.second;
         const AstScope* const abovep = scopep->aboveScopep();
         if (!abovep) continue;
+        if (modp->isPrecompiled()) continue;
 
         const std::string protName = VIdProtect::protectWordsIf(scopep->name(), scopep->protect());
         std::string stmt = "vlSymsp->";
@@ -1508,6 +1527,7 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         for (const ScopeModPair& i : m_scopes) {
             const AstScope* const scopep = i.first;
             AstNodeModule* const modp = i.second;
+            if (modp->isPrecompiled()) continue;
             // first is used by AstCoverDecl's call to __vlCoverInsert
             const bool first = !modp->user1();
             modp->user1(true);
@@ -1739,6 +1759,7 @@ EmitCSyms::TextStmts EmitCSyms::getSymDtorStmts() {
         const AstScope* const scopep = itpair.first;
         const AstNodeModule* const modp = itpair.second;
         if (modp->isTop()) continue;
+        if (modp->isPrecompiled()) continue;
         stmts.add("VL_INPLACE_DESTRUCT(vlSymsp->" + instName(scopep) + ");");
     }
     return stmts;
@@ -1785,6 +1806,20 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
     puts("VL_INPLACE_CONSTRUCT(" + topInst + ", vlSymsp, namep");
     if (v3Global.opt.precompiledCreate()) puts(EmitCUtil::libSchedArgs());
     puts(");\n");
+    if (v3Global.opt.linksWithPrecompiled()) {
+        puts("// Create the symbol tables of the precompiled class libraries\n");
+        for (const auto& link : v3Global.opt.links()) {
+            const std::string symsp = "vlSymsp->" + EmitCUtil::libSymsVarName(link.libPrefix());
+            puts(symsp + " = new " + EmitCUtil::symClassNamePrecompiled(link.libPrefix()) + "{");
+            puts("vlSymsp->_vm_contextp__, namep");
+            if (link.usesDelayScheduler()) puts(", vlSymsp->vlInst.TOP.__Vnontrivs.__VdlySched");
+            if (link.usesDynamicTriggerScheduler())
+                puts(", vlSymsp->vlInst.TOP.__Vnontrivs.__VdynSched");
+            if (link.usesEvents()) puts(", vlSymsp->__Vm_triggeredEvents");
+            if (link.usesClasses()) puts(", vlSymsp->__Vm_deleter");
+            puts(", vlSymsp->__Vm_didInit, vlSymsp};\n");
+        }
+    }
     for (const TextStmts::Stmt& stmt : ctorStmts) {
         ofp()->putsNoTracking("    ");
         ofp()->putsNoTracking(stmt.m_text);
@@ -1841,6 +1876,13 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
         ofp()->putsNoTracking("    ");
         ofp()->putsNoTracking(stmt.m_text);
         ofp()->putsNoTracking("\n");
+    }
+    if (v3Global.opt.linksWithPrecompiled()) {
+        puts("// Delete the libraries' symbol tables, which hold references into this model\n");
+        for (const auto& link : v3Global.opt.links()) {
+            const std::string symsp = "vlSymsp->" + EmitCUtil::libSymsVarName(link.libPrefix());
+            puts("VL_DO_CLEAR(delete " + symsp + ", " + symsp + " = nullptr);\n");
+        }
     }
     puts("// Tear down top module instance\n");
     puts("VL_INPLACE_DESTRUCT(" + topInst + ");\n");

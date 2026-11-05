@@ -570,17 +570,18 @@ conservative extractor.
 
    Same as :option:`no_inline` control file option.
 
+.. option:: /*verilator&32;precompiled_internal_name*/
+
+   Written by :vlopt:`--precompiled-create` into the generated
+   :file:`<prefix>.sv` header to describe the library, and before a class
+   specialization's internal name, which is read as is, unencoded. For
+   internal use only.
+
 .. option:: /*verilator&32;precompiled_lib_flags <flags>*/
 
 .. option:: /*verilator&32;precompiled_lib_prefix <prefix>*/
 
 .. option:: /*verilator&32;precompiled_lib_version <version>*/
-
-.. option:: /*verilator&32;precompiled_name <name>*/
-
-   Written by :vlopt:`--precompiled-create` into the generated
-   :file:`<prefix>.sv` header to describe the library and name its class
-   specializations. For internal use only.
 
 .. option:: /*verilator&32;public*/ (on parameter)
 
