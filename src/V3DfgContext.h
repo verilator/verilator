@@ -164,6 +164,7 @@ public:
     // Lowest hash table uniformity of the vertex caches measured, with --debug-check
     double m_hashTableUniformity = std::numeric_limits<double>::max();
     size_t m_vertexDataSlots = 0;  // Most VertexInfo slots allocated for one graph
+    size_t m_peakIterList = 0;  // Longest iteration list of any graph
 
 private:
     V3DfgPeepholeContext()
@@ -191,6 +192,7 @@ private:
         FOR_EACH_DFG_PEEPHOLE_OPTIMIZATION(OPTIMIZATION_EMIT_STATS)
 #undef OPTIMIZATION_EMIT_STATS
         addStat("vertex data slots allocated", m_vertexDataSlots);
+        addStat("peak iteration list length", m_peakIterList);
         if (m_hashTableUniformity < std::numeric_limits<double>::max()) {
             addStat("hash table uniformity ratio", m_hashTableUniformity, 3);
         }

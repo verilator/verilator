@@ -36,8 +36,11 @@ test.compile(verilator_flags2=["--stats"], make_main=False, verilator_make_gmake
 test.file_grep(test.stats, r'Optimizations, DFG, Peephole, remove sel from lhs of concat\s+(\d+)',
                30469)
 
-# Storage for peephole data stays bounded by the graph size, not the number of rewrites
+# Storage for peephole data and the iteration list stay bounded by the graph size, not the
+# number of rewrites
 test.file_grep(test.stats, r'Optimizations, DFG, Peephole, vertex data slots allocated\s+(\d+)',
                1792)
+test.file_grep(test.stats, r'Optimizations, DFG, Peephole, peak iteration list length\s+(\d+)',
+               3321)
 
 test.passes()
