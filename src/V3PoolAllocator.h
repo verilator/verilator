@@ -30,7 +30,7 @@
 // efficiency. Released elements are recycled via a free list stored in the
 // same storage. All memory is released when the pool is destroyed, so the
 // elements it handed out must not be used beyond its lifetime, and must all
-// have been released by then.
+// have been released by then, unless they need no destruction.
 template <typename T_Elem, size_t N_ChunkSize = 128>
 class PoolAllocator final {
     static_assert(N_ChunkSize > 0, "Chunk size must be non-zero");
@@ -54,6 +54,9 @@ public:
     VL_UNMOVABLE(PoolAllocator);
 
     // METHODS
+    // Number of slots allocated. No fewer than the most elements held at once.
+    size_t capacity() const { return m_allocated.size() * N_ChunkSize; }
+
     // Allocate an element, constructed with the given arguments
     template <typename... Args>
     T_Elem* alloc(Args&&... args) {

@@ -40,6 +40,7 @@
 #include "V3Global.h"
 #include "V3Hash.h"
 #include "V3List.h"
+#include "V3PoolAllocator.h"
 
 #include "V3Dfg__gen_forward_class_decls.h"  // From ./astgen
 
@@ -699,6 +700,17 @@ public:
     }
     // Same as above with pointer as key
     T_Value& at(const DfgVertex* vtxp) const { return (*this).at(*vtxp); }
+
+    // Number of values the map allocated storage for, none as they are all in the vertices
+    size_t capacity() const { return 0; }
+
+    // Remove mapped value of 'vtx', must be present. Values in the vertex are never destroyed.
+    void erase(const DfgVertex& vtx) {
+        static_assert(std::is_trivially_destructible<T_Value>::value,
+                      "'T_Value' stored in the vertex must be trivially destructible");
+        at(vtx);
+        vtx.m_userGeneration = 0;
+    }
 };
 
 // Specialization where T_Value does not fit in DfgVertex::m_userStorage directly
@@ -709,7 +721,10 @@ class DfgUserMap<T_Value, false> final : public DfgUserMapBase {
     friend class DfgGraph;
 
     // STATE
-    std::deque<T_Value> m_storage;  // Storage for T_Value instances
+    // Storage for T_Value instances, reusing that of erased ones. Held by pointer, as the
+    // allocator cannot be moved.
+    std::unique_ptr<PoolAllocator<T_Value>> m_poolp{new PoolAllocator<T_Value>};
+    size_t m_nValues = 0;  // Number of values in the map
 
     // CONSTRUCTOR
     explicit DfgUserMap(const DfgGraph* dfgp)
@@ -718,7 +733,18 @@ class DfgUserMap<T_Value, false> final : public DfgUserMapBase {
 
 public:
     DfgUserMap(DfgUserMap&&) = default;
-    ~DfgUserMap() = default;
+    // The allocator does not destroy the values it holds, so destroy those of the vertices
+    // in the graph, which must still exist. A vertex deleted from the graph must have its
+    // value erased first, unless values need no destruction: trivially destructible values
+    // may be left in the pool.
+    ~DfgUserMap() {
+        if (!m_poolp) return;  // Moved from
+        if (std::is_trivially_destructible<T_Value>::value) return;
+        m_dfgp->forEachVertex([this](const DfgVertex& vtx) {
+            if (vtx.m_userGeneration == m_currentGeneration) erase(vtx);
+        });
+        UASSERT(!m_nValues, "Values of vertices deleted from the graph not erased");
+    }
     DfgUserMap& operator=(DfgUserMap&&) = delete;
 
     // METHODS
@@ -729,8 +755,8 @@ public:
 #endif
         T_Value*& storagepr = reinterpret_cast<T_Value*&>(vtx.m_userStoragep);
         if (vtx.m_userGeneration != m_currentGeneration) {
-            m_storage.emplace_back();
-            storagepr = &m_storage.back();
+            storagepr = m_poolp->alloc();
+            ++m_nValues;
             vtx.m_userGeneration = m_currentGeneration;
         }
         return *storagepr;
@@ -748,6 +774,16 @@ public:
     }
     // Same as above with pointer as key
     T_Value& at(const DfgVertex* vtxp) const { return (*this).at(*vtxp); }
+
+    // Number of values the map allocated storage for
+    size_t capacity() const { return m_poolp->capacity(); }
+
+    // Remove mapped value of 'vtx', must be present, and reuse its storage
+    void erase(const DfgVertex& vtx) {
+        m_poolp->free(&at(vtx));
+        --m_nValues;
+        vtx.m_userGeneration = 0;
+    }
 };
 
 //------------------------------------------------------------------------------

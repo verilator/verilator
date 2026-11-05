@@ -163,6 +163,7 @@ public:
     std::array<VDouble0, VDfgPeepholePattern::_ENUM_END> m_count;
     // Lowest hash table uniformity of the vertex caches measured, with --debug-check
     double m_hashTableUniformity = std::numeric_limits<double>::max();
+    size_t m_vertexDataSlots = 0;  // Most VertexInfo slots allocated for one graph
 
 private:
     V3DfgPeepholeContext()
@@ -189,6 +190,7 @@ private:
 #define OPTIMIZATION_EMIT_STATS(id, name) emitStat(VDfgPeepholePattern::id);
         FOR_EACH_DFG_PEEPHOLE_OPTIMIZATION(OPTIMIZATION_EMIT_STATS)
 #undef OPTIMIZATION_EMIT_STATS
+        addStat("vertex data slots allocated", m_vertexDataSlots);
         if (m_hashTableUniformity < std::numeric_limits<double>::max()) {
             addStat("hash table uniformity ratio", m_hashTableUniformity, 3);
         }

@@ -329,6 +329,9 @@ class V3DfgPeephole final : public DfgVisitor {
             return false;
         });
 
+        // Release its VertexInfo for reuse, as replacements can create many vertices
+        m_vInfo.erase(*vtxp);
+
         // This pass only removes variables that are either not driven in this graph,
         // or are not observable outside the graph.
         VL_DO_DANGLING(vtxp->unlinkDelete(m_dfg), vtxp);
@@ -3515,6 +3518,7 @@ class V3DfgPeephole final : public DfgVisitor {
             m_iterList.resize(1);
         }
 
+        m_ctx.m_vertexDataSlots = std::max(m_ctx.m_vertexDataSlots, m_vInfo.capacity());
         if (v3Global.opt.debugCheck()) {
             m_ctx.m_hashTableUniformity
                 = std::min(m_ctx.m_hashTableUniformity, m_cache.uniformity());
