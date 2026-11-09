@@ -6869,6 +6869,17 @@ class LinkDotResolveVisitor final : public VNVisitor {
             UASSERT_OBJ(!VN_IS(cpackagep, Dot), cpackagep,
                         "Package/class scope operand should be reduced by now");
             if (AstClassOrPackageRef* const cpackagerefp = VN_CAST(cpackagep, ClassOrPackageRef)) {
+                if (m_statep->forParamed() && nodep->paramsp()) {
+                    const AstNodeModule* const scopep = cpackagerefp->classOrPackageSkipp();
+                    if (scopep && scopep->hasParameterList()) {
+                        nodep->v3warn(E_UNSUPPORTED,
+                                      "Unsupported: Deferred qualified type reference "
+                                      "during parameter specialization : "
+                                          << nodep->prettyNameQ());
+                        VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+                        return;
+                    }
+                }
                 iterate(cpackagerefp);
                 const AstClass* const clsp = VN_CAST(cpackagerefp->classOrPackageNodep(), Class);
                 if (clsp && clsp->hasGParam()) {
