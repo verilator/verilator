@@ -39,6 +39,7 @@
 #include "V3EmitV.h"
 #include "V3Graph.h"
 #include "V3Sched.h"
+#include "V3Scope.h"
 
 #include <tuple>
 #include <unordered_map>
@@ -128,8 +129,23 @@ class SchedGraphBuilder final {
     std::function<bool(AstVarScope*)> m_readTriggersThisLogic;
     // The DPI export trigger variable, if any
     AstVarScope* const m_dpiExportTriggerp = v3Global.rootp()->dpiExportTriggerp();
+    // Interface member AstVar -> shared virtual-interface proxy VarScope
+    const V3Scope::ProxyOfVar m_vifProxies = V3Scope::virtIfaceProxies(v3Global.rootp());
+    // Separate write-side hub vertex per interface member (ProxyWr -> concrete -> ProxyRd)
+    std::unordered_map<const AstVar*, SchedVarVertex*> m_vifProxyWr;
 
-    SchedVarVertex* getVarVertex(AstVarScope* vscp) const {
+    SchedVarVertex* getProxyWrVertex(const AstVar* memberp, AstVarScope* proxyp) {
+        SchedVarVertex*& vtxpr = m_vifProxyWr[memberp];
+        if (!vtxpr) {
+            vtxpr = new SchedVarVertex{m_graphp, proxyp};
+            // Connect virtual writes directly to virtual reads even if no concrete instance is
+            // seen
+            new V3GraphEdge{m_graphp, vtxpr, getVarVertex(proxyp), 1};
+        }
+        return vtxpr;
+    }
+
+    SchedVarVertex* getVarVertex(AstVarScope* vscp) {
         if (!vscp->user1p()) {
             SchedVarVertex* const vtxp = new SchedVarVertex{m_graphp, vscp};
             // If this variable can be written via a DPI export, add a source edge from the
@@ -139,6 +155,14 @@ class SchedGraphBuilder final {
                 new V3GraphEdge{m_graphp, getVarVertex(m_dpiExportTriggerp), vtxp, 1};
             }
             vscp->user1p(vtxp);
+            if (!m_vifProxies.empty()) {
+                const auto it = m_vifProxies.find(vscp->varp());
+                if (it != m_vifProxies.end()) {
+                    AstVarScope* const proxyp = it->second;
+                    new V3GraphEdge{m_graphp, getProxyWrVertex(vscp->varp(), proxyp), vtxp, 1};
+                    new V3GraphEdge{m_graphp, vtxp, getVarVertex(proxyp), 1};
+                }
+            }
         }
         return vscp->user1u().to<SchedVarVertex*>();
     }
@@ -199,7 +223,11 @@ class SchedGraphBuilder final {
                 new V3GraphEdge{m_graphp, getVarVertex(vscp), logicVtxp, 10};
             }
             if (vrefp->access().isWriteOrRW() && !vrefp->varp()->ignoreSchedWrite()) {
-                new V3GraphEdge{m_graphp, logicVtxp, getVarVertex(vscp), 10};
+                SchedVarVertex* const wrVtxp
+                    = vrefp->varp()->vifProxyForp()
+                          ? getProxyWrVertex(vrefp->varp()->vifProxyForp(), vscp)
+                          : getVarVertex(vscp);
+                new V3GraphEdge{m_graphp, logicVtxp, wrVtxp, 10};
             }
         });
 

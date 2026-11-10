@@ -101,6 +101,7 @@
 #include "V3Graph.h"
 #include "V3OrderGraph.h"
 #include "V3OrderMTaskGraph.h"
+#include "V3Scope.h"
 
 #include <algorithm>
 #include <set>
@@ -216,6 +217,7 @@ class FixDataHazards final {
 
     // Gather every variable access, resolved to the MTask performing it.
     std::vector<Access> gatherAccesses() {
+        const V3Scope::ProxyOfVar vifProxies = V3Scope::virtIfaceProxies(v3Global.rootp());
         std::vector<Access> accesses;
         int nVars = 0;
         for (V3GraphVertex& vtx : m_mTaskGraph.vertices()) {
@@ -224,7 +226,13 @@ class FixDataHazards final {
                 const OrderLogicVertex* const lVtxp = mVtx.logicp();
                 if (!lVtxp) continue;
                 for (const OrderLogicVertex::VarAccess& acc : lVtxp->varAccesses()) {
-                    AstVarScope* const vscp = acc.m_vscp;
+                    AstVarScope* vscp = acc.m_vscp;
+                    // Group concrete instances of a virtually-accessed interface member with its
+                    // proxy so virtual-vs-concrete hazards are serialized in O(S + N)
+                    if (!vifProxies.empty()) {
+                        const auto it = vifProxies.find(vscp->varp());
+                        if (it != vifProxies.end()) vscp = it->second;
+                    }
                     if (!vscp->user1()) vscp->user1(++nVars);
                     accesses.push_back({vscp, &mtask, acc.m_access});
                 }

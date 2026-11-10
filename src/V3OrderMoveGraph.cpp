@@ -170,7 +170,18 @@ class OrderMoveGraphBuilder final {
         for (const V3GraphEdge& edge : vvtxp->outEdges()) {
             if (edge.weight() == 0) continue;  // Was cut
 
-            // OrderGraph is a bipartite graph, so we know it's an OrderLogicVertex
+            // Virtual-interface proxy hub edges connect OrderVarVertex -> OrderVarVertex
+            if (const OrderVarVertex* const dstVvtxp = edge.top()->cast<OrderVarVertex>()) {
+                DomainMap& mapp = *static_cast<DomainMap*>(dstVvtxp->userp());
+                const auto pair = mapp.emplace(domainp, nullptr);
+                OrderMoveVertex*& dstMoveVtxp = pair.first->second;
+                if (pair.second) dstMoveVtxp = iterateVarVertex(dstVvtxp, domainp);
+                if (!dstMoveVtxp) continue;
+                if (!vMoveVtxp) vMoveVtxp = new OrderMoveVertex{*m_moveGraphp, nullptr, domainp};
+                addEdge(vMoveVtxp, dstMoveVtxp);
+                continue;
+            }
+
             const OrderLogicVertex* const lVtxp = edge.top()->as<OrderLogicVertex>();
 
             // Do not construct dependencies across exclusive domains.

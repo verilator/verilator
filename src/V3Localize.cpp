@@ -67,6 +67,7 @@ class LocalizeVisitor final : public VNVisitor {
             || varp->isFuncLocal()  // Not already a function local (e.g.: argument)
             || varp->isClassMember()  // Statically exists in design hierarchy
             || varp->sensIfacep()  // Not sensitive to an interface
+            || varp->vifProxyForp()  // Not a virtual interface proxy
             || varp->isVirtIface()  // Not interface pointer
             || varp->constPoolEntry()  // Not a const pool entry
             || varp == v3Global.rootp()->activityp()  // Not read by the runtime

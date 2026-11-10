@@ -332,6 +332,8 @@ class ActiveLatchCheckVisitor final : public VNVisitorConst {
             m_graph.addAssignment(nodep);
         }
     }
+    // Writes listed by AstHidden may not happen, so cannot satisfy or trigger latch checks
+    void visit(AstHidden* nodep) override { iterateAndNextConstNull(nodep->stmtsp()); }
     void visit(AstIf* nodep) override {
         if (nodep->isBoundsCheck()) {
             iterateChildrenConst(nodep);
@@ -470,6 +472,11 @@ class ActiveCanBeCombVisitor final : public VNVisitorConst {
                 m_canBeComb = false;
             }
         }
+    }
+    // Writes listed by AstHidden may not happen, so they do not write a variable before a read
+    void visit(AstHidden* nodep) override {
+        iterateAndNextConstNull(nodep->rdsp());
+        iterateAndNextConstNull(nodep->stmtsp());
     }
     void visit(AstAssignDly*) override { m_canBeComb = false; }
     void visit(AstFireEvent*) override { m_canBeComb = false; }

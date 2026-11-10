@@ -240,6 +240,14 @@ class DescopeVisitor final : public VNVisitor {
         // Convert the hierch name
         UINFO(9, "  ref-in " << nodep);
         UASSERT_OBJ(m_scopep, nodep, "Node not under scope");
+        if (AstVar* const memberp = nodep->varp()->vifProxyForp()) {
+            // Virtual-interface proxies exist only while scoped; point at the interface member so
+            // post-descope passes (e.g. V3MergeCond) see it and the proxy variable can be deleted
+            nodep->varp(memberp);
+            nodep->dtypeFrom(memberp);
+            nodep->varScopep(nullptr);
+            return;
+        }
         const AstVar* const varp = nodep->varScopep()->varp();
         const AstScope* const scopep = nodep->varScopep()->scopep();
         if (varp->isFuncLocal()) {
@@ -307,7 +315,9 @@ class DescopeVisitor final : public VNVisitor {
             }
         }
     }
-    void visit(AstVar*) override {}
+    void visit(AstVar* nodep) override {
+        if (nodep->vifProxyForp()) VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+    }
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
 public:

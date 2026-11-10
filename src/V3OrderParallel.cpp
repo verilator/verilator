@@ -29,6 +29,7 @@
 #include "V3OrderCFuncEmitter.h"
 #include "V3OrderInternal.h"
 #include "V3OrderMTaskGraph.h"
+#include "V3Scope.h"
 #include "V3VNUserAllocator.h"
 
 #include <map>
@@ -66,13 +67,18 @@ static void checkDataHazards(OrderMTaskGraph& mTaskGraph) {
     std::vector<AstVarScope*> vscps;
 
     // Gather how each MTask accesses each variable
+    const V3Scope::ProxyOfVar vifProxies = V3Scope::virtIfaceProxies(v3Global.rootp());
     for (V3GraphVertex& vtx : mTaskGraph.vertices()) {
         LogicMTask& mtask = static_cast<LogicMTask&>(vtx);
         for (const OrderMoveVertex& mVtx : mtask.vertexList()) {
             const OrderLogicVertex* const lVtxp = mVtx.logicp();
             if (!lVtxp) continue;  // A variable vertex, which performs no access itself
             for (const OrderLogicVertex::VarAccess& acc : lVtxp->varAccesses()) {
-                AstVarScope* const vscp = acc.m_vscp;
+                AstVarScope* vscp = acc.m_vscp;
+                if (!vifProxies.empty()) {
+                    const auto it = vifProxies.find(vscp->varp());
+                    if (it != vifProxies.end()) vscp = it->second;
+                }
                 VarInfo& varInfo = varInfos(vscp);
                 if (!varInfo.m_seen) {
                     varInfo.m_seen = true;

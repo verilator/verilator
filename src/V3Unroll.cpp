@@ -75,6 +75,8 @@ class UnrolllBindings final {
     // STATE
     // Map from AstVarScope::user1() to current variable value, nullptr if not bound - idx 0 unused
     std::vector<AstConst*> m_curr{nullptr};
+    // Map from AstVarScope::user1() to its AstVar* (for invalidating all instances of a member)
+    std::vector<const AstVar*> m_vars{nullptr};
     // Stack of binding checkpoints
     std::vector<std::vector<AstConst*>> m_checkpoints;
 
@@ -88,6 +90,7 @@ public:
     // METHODS
     void clear() {
         m_curr.resize(1);
+        m_vars.resize(1);
         m_checkpoints.clear();
         AstNode::user1ClearTree();
     }
@@ -103,11 +106,19 @@ public:
 
     void set(AstVarScope* vscp, AstConst* valp) {
         if (!vscp->user1()) {
-            vscp->user1(m_curr.size());
-            m_curr.push_back(nullptr);
+            vscp->user1(m_vars.size());
+            m_vars.push_back(vscp->varp());
         }
-        UINFO(6, "Binding SET " << vscp->name() << " / " << vscp->user1() << " := " << valp);
-        m_curr[vscp->user1()] = valp;
+        const size_t idx = vscp->user1();
+        if (idx >= m_curr.size()) m_curr.resize(idx + 1, nullptr);
+        UINFO(6, "Binding SET " << vscp->name() << " / " << idx << " := " << valp);
+        m_curr[idx] = valp;
+    }
+
+    void invalidateVar(const AstVar* varp) {
+        for (size_t i = 1; i < m_curr.size(); ++i) {
+            if (m_vars[i] == varp) m_curr[i] = nullptr;
+        }
     }
 
     AstConst* get(AstVarScope* vscp) {
@@ -247,8 +258,8 @@ class UnrollOneVisitor final : VNVisitor {
         return !m_loopp->exists([&](const AstNode* nodep) {
             if (VN_IS(nodep, JumpGo)) return true;
             const AstVarRef* const varRefp = VN_CAST(nodep, VarRef);
-            return varRefp && varRefp != lhsp && varRefp->varScopep() == vscp
-                   && varRefp->access().isWriteOrRW();
+            if (!varRefp || varRefp == lhsp || !varRefp->access().isWriteOrRW()) return false;
+            return varRefp->varScopep() == vscp || varRefp->varp()->vifProxyForp() == vscp->varp();
         });
     }
 
@@ -260,47 +271,67 @@ class UnrollOneVisitor final : VNVisitor {
         if (!nodep) return true;
         // Variable references we should try to substitute
         std::vector<AstVarRef*> toSubstitute;
-        // Iterate subtree
-        nodep->foreach([&](AstNode* np) {
-            // Failed earlier
-            if (m_state == State::FAILED) return;
-            // Check for AstLoopTest
-            if (AstLoopTest* const testp = VN_CAST(np, LoopTest)) {
-                // Nested loop is OK, bail only if the nested LoopTest is for the current loop
-                if (testp->loopp() == m_loopp) cantUnroll(np, m_stats.m_nFailNestedLoopTest);
-                return;
-            }
-            // Check for AstFork - can't unroll
-            if (VN_IS(np, Fork)) {
-                cantUnroll(np, m_stats.m_nFailFork);
-                return;
-            }
-            // Check for calls - can't unroll if not pure might modify bindings
-            if (AstNodeCCall* const callp = VN_CAST(np, NodeCCall)) {
-                if (!callp->isPure()) {
-                    cantUnroll(np, m_stats.m_nFailCall);
-                    return;
+        // Walk subtree, keeping AstHidden references intact while invalidating hidden writes
+        class ProcessVisitor final : public VNVisitor {
+            UnrollOneVisitor& m_outer;
+            std::vector<AstVarRef*>& m_toSubstitute;
+            void visit(AstHidden* np) override {
+                if (m_outer.m_state == State::FAILED) return;
+                iterateAndNextNull(np->stmtsp());
+                for (const AstVarRef* const refp : np->wrspList()) {
+                    const AstVar* const memberp = refp->varp()->vifProxyForp();
+                    UASSERT_OBJ(memberp, refp, "Expected virtual interface proxy");
+                    m_outer.m_bindings.invalidateVar(memberp);
                 }
             }
-            // Check for timing control - can't unroll, might modify bindings
-            if (np->isTimingControl()) {
-                cantUnroll(np, m_stats.m_nFailTimingControl);
-                return;
+            void visit(AstLoopTest* np) override {
+                if (m_outer.m_state == State::FAILED) return;
+                // Nested loop is OK, bail only if the nested LoopTest is for the current loop
+                if (np->loopp() == m_outer.m_loopp) {
+                    m_outer.cantUnroll(np, m_outer.m_stats.m_nFailNestedLoopTest);
+                    return;
+                }
+                iterateChildren(np);
             }
-            // Process variable references
-            AstVarRef* const refp = VN_CAST(np, VarRef);
-            if (!refp) return;
-            // Ignore if the referenced variable has no binding
-            AstConst* const valp = m_bindings.get(refp->varScopep());
-            if (!valp) return;
-            // If writen, remove the binding
-            if (refp->access().isWriteOrRW()) {
-                m_bindings.set(refp->varScopep(), nullptr);
-                return;
+            void visit(AstFork* np) override {
+                if (m_outer.m_state == State::FAILED) return;
+                m_outer.cantUnroll(np, m_outer.m_stats.m_nFailFork);
             }
-            // Otherwise add it to the list of variables to substitute
-            toSubstitute.push_back(refp);
-        });
+            void visit(AstNodeCCall* np) override {
+                if (m_outer.m_state == State::FAILED) return;
+                if (!np->isPure()) {
+                    m_outer.cantUnroll(np, m_outer.m_stats.m_nFailCall);
+                    return;
+                }
+                iterateChildren(np);
+            }
+            void visit(AstVarRef* np) override {
+                if (m_outer.m_state == State::FAILED) return;
+                AstConst* const valp = m_outer.m_bindings.get(np->varScopep());
+                if (!valp) return;
+                if (np->access().isWriteOrRW()) {
+                    m_outer.m_bindings.set(np->varScopep(), nullptr);
+                    return;
+                }
+                m_toSubstitute.push_back(np);
+            }
+            void visit(AstNode* np) override {
+                if (m_outer.m_state == State::FAILED) return;
+                if (np->isTimingControl()) {
+                    m_outer.cantUnroll(np, m_outer.m_stats.m_nFailTimingControl);
+                    return;
+                }
+                iterateChildren(np);
+            }
+
+        public:
+            ProcessVisitor(UnrollOneVisitor& outer, std::vector<AstVarRef*>& toSub, AstNode* np)
+                : m_outer{outer}
+                , m_toSubstitute{toSub} {
+                iterate(np);
+            }
+        };
+        ProcessVisitor{*this, toSubstitute, nodep};
         // Give up if we have to
         if (m_state == State::FAILED) return false;
         // Actually substitute the variables that still have bindings

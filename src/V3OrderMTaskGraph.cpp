@@ -594,6 +594,15 @@ class OrderMTaskGraphBuilder final {
         m_mtaskGraph.addEdge(srcp, dstp);
     }
 
+    // Add dependency edges from 'srcp' to 'dstp', stepping across any bypassed empty vertices
+    void addDeps(LogicMTask* srcp, V3GraphVertex* dstp) {
+        if (LogicMTask* const otherp = static_cast<LogicMTask*>(dstp->userp())) {
+            addEdge(srcp, otherp);
+            return;
+        }
+        for (const V3GraphEdge& tEdge : dstp->outEdges()) addDeps(srcp, tEdge.top());
+    }
+
     // CONSTRUCTORS
     explicit OrderMTaskGraphBuilder(OrderMTaskGraph& mtaskGraph)
         : m_mtaskGraph{mtaskGraph} {
@@ -643,24 +652,7 @@ class OrderMTaskGraphBuilder final {
             if (!mtaskp) continue;  // Bypassed
 
             // Iterate downstream direct dependents
-            for (const V3GraphEdge& dEdge : vtx.outEdges()) {
-                V3GraphVertex* const top = dEdge.top();
-
-                // If the opposite end of the edge is not a bypassed vertex, add direct dependency
-                if (LogicMTask* const otherp = static_cast<LogicMTask*>(top->userp())) {
-                    addEdge(mtaskp, otherp);
-                    continue;
-                }
-
-                // The opposite end of the edge is a bypassed vertex, add transitive dependencies
-                for (const V3GraphEdge& tEdge : top->outEdges()) {
-                    LogicMTask* const transp = static_cast<LogicMTask*>(tEdge.top()->userp());
-                    // The Move graph is bipartite (logic <-> var), and logic is never
-                    // bypassed, hence 'transp' must be non-nullptr.
-                    UASSERT_OBJ(transp, &vtx, "This cannot be a bypassed vertex");
-                    addEdge(mtaskp, transp);
-                }
-            }
+            for (const V3GraphEdge& dEdge : vtx.outEdges()) addDeps(mtaskp, dEdge.top());
         }
 
         // Create Dependencies to/from the entry/exit vertices, so all vertices are

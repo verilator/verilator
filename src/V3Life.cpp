@@ -417,6 +417,8 @@ class LifeVisitor final : public VNVisitor {
         // Don't treat as normal assign
         iterateChildren(nodep);
     }
+    // Virtual interface members are skipped via sensIfacep() in dontOptimize()
+    void visit(AstHidden* nodep) override { iterateAndNextNull(nodep->stmtsp()); }
 
     //---- Track control flow changes
     void visit(AstIf* nodep) override {

@@ -38,6 +38,7 @@
 
 #include "V3Graph.h"
 #include "V3Sched.h"
+#include "V3Scope.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
@@ -180,6 +181,31 @@ std::unique_ptr<Graph> buildGraph(const LogicRegions& logicRegions) {
         new V3GraphEdge{graphp.get(), fromp, top, 1};
     };
 
+    // Separate write-side and read-side hub vertices per virtual-interface member
+    std::unordered_map<const AstVar*, SchedReplicateVarVertex*> proxyWr;
+    std::unordered_map<const AstVar*, SchedReplicateVarVertex*> proxyRd;
+    std::vector<const AstVar*> proxyOrder;
+    V3Scope::VarScopesOfVar ifaceVscps;
+    bool haveIfaceVscps = false;
+    const auto ensureIfaceVscps = [&]() {
+        if (!haveIfaceVscps) {
+            ifaceVscps = V3Scope::virtIfaceVscps(v3Global.rootp());
+            haveIfaceVscps = true;
+        }
+    };
+    const auto getProxyVertex
+        = [&](std::unordered_map<const AstVar*, SchedReplicateVarVertex*>& map,
+              const std::unordered_map<const AstVar*, SchedReplicateVarVertex*>& otherMap,
+              const AstVar* memberp, AstVarScope* proxyp) -> SchedReplicateVarVertex* {
+        const auto pair = map.emplace(memberp, nullptr);
+        if (pair.second) {
+            if (!otherMap.count(memberp)) proxyOrder.push_back(memberp);
+            pair.first->second = new SchedReplicateVarVertex{graphp.get(), proxyp};
+        }
+        return pair.first->second;
+    };
+
+    const VNUser4InUse user4InUse;  // AstVarScope::user4() -> bool: explicit hybrid sensitivity
     const auto addLogic = [&](RegionFlags region, const ProcessList& procList) {
         for (const Process& process : procList) {
             AstNodeProcedure* const nodep = process.m_procp;
@@ -188,8 +214,46 @@ std::unique_ptr<Graph> buildGraph(const LogicRegions& logicRegions) {
             const VNUser2InUse user2InUse;
             const VNUser3InUse user3InUse;
 
+            const bool isHybrid = process.m_senTreep->hasHybrid();
+            if (isHybrid) {
+                AstNode::user4ClearTree();
+                process.m_senTreep->foreach([](const AstVarRef* refp) {  //
+                    refp->varScopep()->user4(true);
+                });
+            }
+
             nodep->foreach([&](AstVarRef* refp) {
                 AstVarScope* const vscp = refp->varScopep();
+                if (const AstVar* const memberp = vscp->varp()->vifProxyForp()) {
+                    if (refp->access().isWriteOrRW() && !vscp->user2SetOnce()
+                        && !VN_IS(nodep, AlwaysPostponed)) {
+                        addEdge(lvtxp, getProxyVertex(proxyWr, proxyRd, memberp, vscp));
+                    }
+                    if (refp->access().isReadOrRW() && !vscp->user3SetOnce()
+                        && process.m_implicitSen.count(vscp)) {
+                        bool hasCut = false;
+                        if (isHybrid) {
+                            ensureIfaceVscps();
+                            const auto it = ifaceVscps.find(memberp);
+                            if (it != ifaceVscps.end()) {
+                                for (const AstVarScope* const ivscp : it->second) {
+                                    if (ivscp->user4()) {
+                                        hasCut = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (hasCut) {
+                            for (AstVarScope* const ivscp : ifaceVscps.at(memberp)) {
+                                if (!ivscp->user4()) addEdge(getVarVertex(ivscp), lvtxp);
+                            }
+                        } else {
+                            addEdge(getProxyVertex(proxyRd, proxyWr, memberp, vscp), lvtxp);
+                        }
+                    }
+                    return;
+                }
                 SchedReplicateVarVertex* const vvtxp = getVarVertex(vscp);
                 // If written, add logic -> var edge
                 // Note: See V3Order for why AlwaysPostponed is safe to be ignored. We ignore
@@ -212,6 +276,23 @@ std::unique_ptr<Graph> buildGraph(const LogicRegions& logicRegions) {
     addLogic(NBA, logicRegions.m_nba);
     addLogic(OBSERVED, logicRegions.m_obs);
     addLogic(REACTIVE, logicRegions.m_react);
+
+    if (!proxyOrder.empty()) {
+        ensureIfaceVscps();
+        for (const AstVar* const memberp : proxyOrder) {
+            const auto it = ifaceVscps.find(memberp);
+            if (it == ifaceVscps.end()) continue;
+            const auto wrIt = proxyWr.find(memberp);
+            const auto rdIt = proxyRd.find(memberp);
+            SchedReplicateVarVertex* const wrp = wrIt != proxyWr.end() ? wrIt->second : nullptr;
+            SchedReplicateVarVertex* const rdp = rdIt != proxyRd.end() ? rdIt->second : nullptr;
+            for (AstVarScope* const vscp : it->second) {
+                SchedReplicateVarVertex* const vvtxp = getVarVertex(vscp);
+                if (wrp) addEdge(wrp, vvtxp);
+                if (rdp) addEdge(vvtxp, rdp);
+            }
+        }
+    }
 
     return graphp;
 }

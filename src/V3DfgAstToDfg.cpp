@@ -53,6 +53,9 @@ class AstToDfgAddAstRefs final : public VNVisitorConst {
         iterateChildrenConst(nodep);
     }
 
+    // The references only show accesses to analyses, they are not expressions
+    void visit(AstHidden* nodep) override { iterateAndNextConstNull(nodep->stmtsp()); }
+
     void visit(AstVarRef* nodep) override {
         // Disguised hierarchical reference handled as external reference, ignore
         if (nodep->classOrPackagep()) return;
