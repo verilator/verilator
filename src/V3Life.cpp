@@ -150,6 +150,12 @@ public:
         , m_statep{statep}
         , m_generation{++statep->m_lastGeneration} {}
     ~LifeBlock() = default;
+
+    // STATIC METHODS
+    static bool dontOptimize(const AstVar* varp) {
+        return varp->isSigPublic() || varp->sensIfacep();
+    }
+
     // METHODS
     LifeVarEntry& entry(AstVarScope* const vscp) {
         LifeVarEntry& entr = m_map[vscp];
@@ -160,11 +166,7 @@ public:
         return entr.generation() == m_generation && entr.setBeforeUse();
     }
     void checkRemoveAssign(const AstVarScope* vscp, LifeVarEntry& entr) {
-        const AstVar* const varp = vscp->varp();
-        // We don't optimize any public sigs
-        if (varp->isSigPublic()) return;
-        if (varp->isReadByDpi()) return;
-        if (varp->sensIfacep()) return;
+        if (dontOptimize(vscp->varp()) || vscp->varp()->isReadByDpi()) return;
         // Check the var entry, and remove if appropriate
         AstNodeStmt* const oldassp = entr.assignp();
         if (!oldassp) return;
@@ -211,7 +213,7 @@ public:
             entr.init(false);
         } else {
             if (AstConst* const constp = entr.constNodep()) {
-                if (!varrefp->varp()->isSigPublic() && !varrefp->varp()->isWrittenByDpi()
+                if (!dontOptimize(varrefp->varp()) && !varrefp->varp()->isWrittenByDpi()
                     && !varrefp->varp()->isVirtIface()) {
                     // Aha, variable is constant; substitute in.
                     // We'll later constant propagate
