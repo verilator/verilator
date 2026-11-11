@@ -198,6 +198,7 @@ private:
     // TYPES
     using ScopeAliasMap = std::unordered_map<VSymEnt*, VSymEnt*>;
     using IfaceModSyms = std::vector<std::pair<AstIface*, VSymEnt*>>;
+    using VarAliases = std::vector<std::pair<AstAlias*, VSymEnt*>>;
 
     static LinkDotState* s_errorThisp;  // Last self, for error reporting only
 
@@ -216,6 +217,7 @@ private:
     // Each instance of a module, as modp->user1p() keeps only the last
     std::unordered_map<const AstNodeModule*, std::vector<VSymEnt*>> m_modInstSyms;
     IfaceModSyms m_ifaceModSyms;  // List of AstIface+Symbols to be processed
+    VarAliases m_varAliases;  // Variable aliases and their enclosing scopes
     const VLinkDotStep m_step;  // Operational step
 
 public:
@@ -278,6 +280,7 @@ public:
 
     // ACCESSORS
     VSymGraph* symsp() { return &m_syms; }
+    VarAliases& varAliases() { return m_varAliases; }
     int stepNumber() const { return static_cast<int>(m_step); }
     bool forPrimary() const { return m_step == LDS_PRIMARY; }
     bool forParamed() const { return m_step == LDS_PARAMED; }
@@ -2953,9 +2956,10 @@ private:
         getAlias(vscp)->user2p(getAlias(aliasp));
     }
 
+public:
     // Alias two variables. An output port in the lower scope survives, unless the other
     // must keep its own storage.
-    void setVarAlias(AstVarScope* ap, AstVarScope* bp) {
+    static void setVarAlias(AstVarScope* ap, AstVarScope* bp) {
         UASSERT_OBJ(!ap->varp()->isIfaceRef(), ap, "Variable alias of interface");
         UASSERT_OBJ(!bp->varp()->isIfaceRef(), bp, "Variable alias of interface");
         ap = getAlias(ap);
@@ -3000,6 +3004,7 @@ private:
         }
     }
 
+private:
     // VISITORS
     void visit(AstNetlist* nodep) override {  // ScopeVisitor::
         // Recurse..., backward as must do packages before using packages
@@ -3079,33 +3084,8 @@ private:
         iterateChildren(nodep);
     }
     void visit(AstAlias* nodep) override {  // ScopeVisitor::
-        // Track aliases
-        UINFOTREE(9, nodep, "", "alias");
-        AstVarScope* aliasVscp = nullptr;
-        for (AstNode* const itemp : nodep->itemspList()) {
-            AstVarScope* vscp = nullptr;
-            if (const AstVarRef* const refp = VN_CAST(itemp, VarRef)) {
-                vscp = refp->varScopep();
-            } else {
-                // Reaches into the scope of an instance, look it up by name
-                const AstVarXRef* const xrefp = VN_AS(itemp, VarXRef);
-                const string scopename = xrefp->dotted() + "." + xrefp->name();
-                string baddot;
-                VSymEnt* okSymp;
-                VSymEnt* const symp = m_statep->findDotted(xrefp->fileline(), m_modSymp, scopename,
-                                                           baddot, okSymp, false);
-                UASSERT_OBJ(symp, nodep, "No symbol for alias item: " << scopename);
-                vscp = VN_CAST(symp->nodep(), VarScope);
-            }
-            UASSERT_OBJ(vscp, nodep, "VarScope unset");
-            if (aliasVscp) {
-                setVarAlias(aliasVscp, vscp);
-            } else {
-                aliasVscp = vscp;
-            }
-        }
-        iterateChildren(nodep);
-        VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+        // Linked by LinkDotResolveVisitor, which can find any hierarchical reference
+        m_statep->varAliases().emplace_back(nodep, m_modSymp);
     }
     void visit(AstRtmdIfaceRef* nodep) override {  // ScopeVisitor::
         // Defer until all alias scopes are resolved
@@ -7357,6 +7337,27 @@ class LinkDotResolveVisitor final : public VNVisitor {
         iterateChildren(nodep);
     }
 
+    void resolveVarAliases() {
+        VL_RESTORER(m_curSymp);
+        VL_RESTORER(m_modSymp);
+        for (const auto& pair : m_statep->varAliases()) {
+            AstAlias* const aliasp = pair.first;
+            m_curSymp = m_modSymp = pair.second;
+            iterateAndNextNull(aliasp->itemsp());  // Replaces each VarXRef with a VarRef
+            AstVarScope* firstp = nullptr;
+            for (AstNodeExpr* const itemp : aliasp->itemspList()) {
+                const AstVarRef* const refp = VN_CAST(itemp, VarRef);
+                UASSERT_OBJ(refp, itemp, "Unresolved alias item");
+                if (firstp) {
+                    LinkDotScopeVisitor::setVarAlias(firstp, refp->varScopep());
+                } else {
+                    firstp = refp->varScopep();
+                }
+            }
+            VL_DO_DANGLING(pushDeletep(aliasp->unlinkFrBack()), aliasp);
+        }
+    }
+
 public:
     // CONSTRUCTORS
     LinkDotResolveVisitor(AstNetlist* rootp, LinkDotState* statep)
@@ -7368,6 +7369,8 @@ public:
         // nodes via the generation counter.  The ledger may also hold stale
         // refp pointers to deleted AST nodes, so iterating it is unsafe.
 
+        // Before any reference is replaced with the variable it aliases
+        resolveVarAliases();
         iterate(rootp);
         const std::map<std::string, AstNodeModule*> modulesToRevisit
             = std::move(m_modulesToRevisit);
