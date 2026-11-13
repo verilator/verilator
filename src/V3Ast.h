@@ -400,6 +400,9 @@ protected:
     AstNode* m_backp = nullptr;  // Saved AstNode::m_backp of the unlinked node, to relink
     AstNode** m_iterpp = nullptr;  // Iterator pointer of the unlinked node, to restore
     RelinkWhatEn m_chg = RELINK_BAD;  // Kind of link the node previously had, to restore
+    // Source range of the unlinked expression, taken over by whatever is relinked in its place.
+    // This includes expressions wrapping the original, as V3Width does to convert its width.
+    uint32_t m_sourceId = 0;
 
 public:
     VNRelinker() = default;
@@ -463,8 +466,9 @@ class AstNode VL_NOT_FINAL {
         bool didWidth : 1;  // Did V3Width computation
         bool doingWidth : 1;  // Inside V3Width
         bool protect : 1;  // Protect name if protection is on
+        bool hasSourceId : 1;  // AstNodeExpr might have a source range in AstNetlist
         // Space for more flags here (there must be 8 bits in total)
-        uint8_t unused : 5;
+        uint8_t unused : 4;
     } m_flags;  // Attribute flags
 
     // State variable used by V3Broken for consistency checking. The top bit of this is byte is a
@@ -711,6 +715,8 @@ public:
     void doingWidth(bool flag) { m_flags.doingWidth = flag; }
     bool protect() const VL_MT_SAFE { return m_flags.protect; }
     void protect(bool flag) { m_flags.protect = flag; }
+    bool hasSourceId() const { return m_flags.hasSourceId; }
+    void hasSourceId(bool flag) { m_flags.hasSourceId = flag; }
 
     // TODO stomp these width functions out, and call via dtypep() instead
     inline int width() const VL_MT_STABLE;
