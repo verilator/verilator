@@ -17,11 +17,13 @@ test.execute()
 
 id_map = ElementTree.parse(test.obj_dir + '/' + test.vm_prefix + '__idmap.xml')
 assert any(entry.get('to') == '<' for entry in id_map.getroot())
+assert any(entry.get('to') == 'secret_index' for entry in id_map.getroot())
 
 for filename in test.glob_some(test.obj_dir + '/*.[ch]*') + [test.coverage_filename]:
     test.file_grep_not(filename, r'secret_')
 test.file_grep_count(test.coverage_filename, r"^C .*' [1-9][0-9]*$", 6)
 test.file_grep(test.coverage_filename, r'\x01Er\x020\x01')
 test.file_grep(test.coverage_filename, r'\x01Er\x021\x01')
+test.file_grep_not(test.coverage_filename, r'\x01E[st]\x02')
 
 test.passes()
