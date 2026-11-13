@@ -45,6 +45,8 @@ VLCOVGEN_ITEM("'name':'bin_type',    'short':'Bt', 'group':0, 'default':'',   'd
 VLCOVGEN_ITEM("'name':'comment',     'short':'o',  'group':0, 'default':'',   'descr':'Textual description for the item'")
 VLCOVGEN_ITEM("'name':'cross',       'short':'C',  'group':0, 'default':0,    'descr':'True for cross coverage points'")
 VLCOVGEN_ITEM("'name':'cross_bins',   'short':'Cb', 'group':0, 'default':'',   'descr':'Comma-separated per-dimension bin names for cross coverage points'")
+VLCOVGEN_ITEM("'name':'expr_source',  'short':'Es', 'group':0, 'default':'',   'descr':'Expression source text before elaboration, with macros expanded'")
+VLCOVGEN_ITEM("'name':'expr_terms',   'short':'Et', 'group':0, 'default':'',   'descr':'Expression source requirements: version result followed by begin:end:bit:value entries'")
 VLCOVGEN_ITEM("'name':'fsm_from',    'short':'Ff', 'group':0, 'default':'',   'descr':'FSM source state name for structured FSM coverage points'")
 VLCOVGEN_ITEM("'name':'fsm_tag',     'short':'Fg', 'group':0, 'default':'',   'descr':'FSM point tag such as reset, reset_include, or default'")
 VLCOVGEN_ITEM("'name':'fsm_to',      'short':'Ft', 'group':0, 'default':'',   'descr':'FSM destination state name for structured FSM coverage points'")
@@ -63,6 +65,8 @@ VLCOVGEN_ITEM("'name':'weight',      'short':'w',  'group':0, 'default':None, 'd
 #define VL_CIK_COMMENT "o"
 #define VL_CIK_CROSS "C"
 #define VL_CIK_CROSS_BINS "Cb"
+#define VL_CIK_EXPR_SOURCE "Es"
+#define VL_CIK_EXPR_TERMS "Et"
 #define VL_CIK_FILENAME "f"
 #define VL_CIK_FSM_FROM "Ff"
 #define VL_CIK_FSM_TAG "Fg"
@@ -132,6 +136,8 @@ public:
         if (key == "comment") return VL_CIK_COMMENT;
         if (key == "cross") return VL_CIK_CROSS;
         if (key == "cross_bins") return VL_CIK_CROSS_BINS;
+        if (key == "expr_source") return VL_CIK_EXPR_SOURCE;
+        if (key == "expr_terms") return VL_CIK_EXPR_TERMS;
         if (key == "filename") return VL_CIK_FILENAME;
         if (key == "fsm_from") return VL_CIK_FSM_FROM;
         if (key == "fsm_tag") return VL_CIK_FSM_TAG;

@@ -414,6 +414,23 @@ was hit. A single evaluation can hit more than one combination.
    -000003  point: type=expr comment=(t2==0 && t4==0) result=0 hier=top.t
    -000002  point: type=expr comment=(t3==0 && t4==1) result=1 hier=top.t
 
+Expression records also retain the complete expression before elaboration,
+with macros expanded. The ``expr_source`` field (``Es`` in coverage files)
+contains this text; ``expr_terms`` (``Et``) describes each bucket without
+requiring a tool to parse the comment or reconstruct lowered expressions.
+Only the relevant expression text is stored, not the complete source file.
+
+``expr_terms`` has the space-separated format ``1 RESULT
+BEGIN:END:BIT:VALUE ...``. The first field is the format version;
+``RESULT`` is ``0`` or ``1``. Each operand uses a zero-based, half-open
+byte range in the decoded ``expr_source`` text. ``BIT`` is ``-1`` for the
+whole operand, or a bit offset from its least significant bit for
+reductions. ``VALUE`` is ``0``, ``1``, or ``u`` when that operand is
+unconstrained by the bucket. Unconstrained does not mean that the operand
+was not evaluated. Repeated operands retain all their source occurrences.
+These fields are omitted when complete source ranges are unavailable or
+identifiers are protected with :vlopt:`--protect-ids`.
+
 .. _suppressing coverage:
 
 Suppressing Coverage
