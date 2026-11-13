@@ -932,10 +932,26 @@ void V3ParseImp::tokenPipelineSym() {
     // effectively returns yylval
 }
 
+void V3ParseImp::setExprSource(AstNodeExpr* nodep, int firstLine, int firstColumn, int lastLine,
+                               int lastColumn) {
+    if (!v3Global.opt.coverageExpr() || !nodep) return;
+    const VFileContent* const contentp = m_lexFileline->contentp();
+    const VSourceRange range{contentp, contentp->sourceOffset(firstLine, firstColumn),
+                             contentp->sourceOffset(lastLine, lastColumn)};
+    nodep->sourceId(m_rootp->addSourceRange(range));
+}
+
 int V3ParseImp::tokenToBison() {
     // Called as global since bison doesn't have our pointer
     tokenPipelineSym();  // sets yylval
     m_bisonLastFileline = yylval.fl;
+    if (yylval.token) {
+        yylloc.first_line
+            = yylval.fl->contentLineno() - (yylval.fl->lastLineno() - yylval.fl->firstLineno());
+        yylloc.last_line = yylval.fl->contentLineno();
+        yylloc.first_column = yylval.fl->firstColumn();
+        yylloc.last_column = yylval.fl->lastColumn();
+    }
     if (m_tokenLastBison.token == '!'
         && (yylval.token == '&' || yylval.token == '|' || yylval.token == '^'
             || yylval.token == yP_NAND || yylval.token == yP_NOR || yylval.token == yP_XNOR)) {

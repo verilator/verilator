@@ -1,0 +1,62 @@
+$unsigned(t2) && t4 | 1 0 0:13:-1:0 17:19:-1:u | top.t | 5
+$unsigned(t2) && t4 | 1 0 0:13:-1:u 17:19:-1:0 | top.t | 7
+$unsigned(t2) && t4 | 1 1 0:13:-1:1 17:19:-1:1 | top.t | 0
+(record.payload.flag && t1) || (record.payload.flag && t2) | 1 0 1:20:-1:0 24:26:-1:0 32:51:-1:0 55:57:-1:u | top.t | 3
+(record.payload.flag && t1) || (record.payload.flag && t2) | 1 0 1:20:-1:0 24:26:-1:u 32:51:-1:0 55:57:-1:0 | top.t | 3
+(record.payload.flag && t1) || (record.payload.flag && t2) | 1 0 1:20:-1:0 24:26:-1:u 32:51:-1:0 55:57:-1:u | top.t | 7
+(record.payload.flag && t1) || (record.payload.flag && t2) | 1 0 1:20:-1:u 24:26:-1:0 32:51:-1:u 55:57:-1:0 | top.t | 2
+(record.payload.flag && t1) || (record.payload.flag && t2) | 1 1 1:20:-1:1 24:26:-1:1 32:51:-1:1 55:57:-1:u | top.t | 1
+(record.payload.flag && t1) || (record.payload.flag && t2) | 1 1 1:20:-1:1 24:26:-1:u 32:51:-1:1 55:57:-1:1 | top.t | 0
+(record.payload.flag) && %0A                         (record.payload.value == 3'b001) | 1 0 1:20:-1:0 52:82:-1:u | top.t | 7
+(record.payload.flag) && %0A                         (record.payload.value == 3'b001) | 1 0 1:20:-1:u 52:82:-1:0 | top.t | 7
+(record.payload.flag) && %0A                         (record.payload.value == 3'b001) | 1 1 1:20:-1:1 52:82:-1:1 | top.t | 1
+(record.payload.value ==%0A         3'b010) && t1 | 1 0 1:40:-1:0 45:47:-1:u | top.t | 8
+(record.payload.value ==%0A         3'b010) && t1 | 1 0 1:40:-1:u 45:47:-1:0 | top.t | 4
+(record.payload.value ==%0A         3'b010) && t1 | 1 1 1:40:-1:1 45:47:-1:1 | top.t | 0
+(value[0]==0) | result=0 | top.t.params_3 | 4
+(value[0]==0) | result=0 | top.t.params_5 | 4
+(value[0]==1 && value[1]==1 && value[2]==1) | result=1 | top.t.params_3 | 1
+(value[0]==1 && value[1]==1 && value[2]==1) | result=1 | top.t.params_5 | 1
+(value[1]==0) | result=0 | top.t.params_3 | 5
+(value[1]==0) | result=0 | top.t.params_5 | 5
+(value[2]==0) | result=0 | top.t.params_3 | 5
+(value[2]==0) | result=0 | top.t.params_5 | 5
+^cyc[2:0] | 1 0 1:9:0:0 1:9:1:0 1:9:2:0 | top.t | 1
+^cyc[2:0] | 1 0 1:9:0:0 1:9:1:1 1:9:2:1 | top.t | 1
+^cyc[2:0] | 1 0 1:9:0:1 1:9:1:0 1:9:2:1 | top.t | 1
+^cyc[2:0] | 1 0 1:9:0:1 1:9:1:1 1:9:2:0 | top.t | 1
+^cyc[2:0] | 1 1 1:9:0:0 1:9:1:0 1:9:2:1 | top.t | 1
+^cyc[2:0] | 1 1 1:9:0:0 1:9:1:1 1:9:2:0 | top.t | 1
+^cyc[2:0] | 1 1 1:9:0:1 1:9:1:0 1:9:2:0 | top.t | 2
+^cyc[2:0] | 1 1 1:9:0:1 1:9:1:1 1:9:2:1 | top.t | 1
+lane == 0 && value < LIMIT | 1 0 0:9:-1:0 13:26:-1:u | top.t.params_3.g_lane[0] | 0
+lane == 0 && value < LIMIT | 1 0 0:9:-1:0 13:26:-1:u | top.t.params_3.g_lane[1] | 9
+lane == 0 && value < LIMIT | 1 0 0:9:-1:0 13:26:-1:u | top.t.params_5.g_lane[0] | 0
+lane == 0 && value < LIMIT | 1 0 0:9:-1:0 13:26:-1:u | top.t.params_5.g_lane[1] | 9
+lane == 0 && value < LIMIT | 1 0 0:9:-1:u 13:26:-1:0 | top.t.params_3.g_lane[0] | 7
+lane == 0 && value < LIMIT | 1 0 0:9:-1:u 13:26:-1:0 | top.t.params_3.g_lane[1] | 7
+lane == 0 && value < LIMIT | 1 0 0:9:-1:u 13:26:-1:0 | top.t.params_5.g_lane[0] | 5
+lane == 0 && value < LIMIT | 1 0 0:9:-1:u 13:26:-1:0 | top.t.params_5.g_lane[1] | 5
+lane == 0 && value < LIMIT | 1 1 0:9:-1:1 13:26:-1:1 | top.t.params_3.g_lane[0] | 2
+lane == 0 && value < LIMIT | 1 1 0:9:-1:1 13:26:-1:1 | top.t.params_3.g_lane[1] | 0
+lane == 0 && value < LIMIT | 1 1 0:9:-1:1 13:26:-1:1 | top.t.params_5.g_lane[0] | 4
+lane == 0 && value < LIMIT | 1 1 0:9:-1:1 13:26:-1:1 | top.t.params_5.g_lane[1] | 0
+overlay.alternate.flag && t1 | 1 0 0:22:-1:0 26:28:-1:u | top.t | 7
+overlay.alternate.flag && t1 | 1 0 0:22:-1:u 26:28:-1:0 | top.t | 4
+overlay.alternate.flag && t1 | 1 1 0:22:-1:1 26:28:-1:1 | top.t | 1
+overlay.primary.flag && !overlay.alternate.flag | 1 0 0:20:-1:0 25:47:-1:0 | top.t | 7
+overlay.primary.flag && !overlay.alternate.flag | 1 0 0:20:-1:1 25:47:-1:1 | top.t | 2
+overlay.primary.flag && t1 | 1 0 0:20:-1:0 24:26:-1:u | top.t | 7
+overlay.primary.flag && t1 | 1 0 0:20:-1:u 24:26:-1:0 | top.t | 4
+overlay.primary.flag && t1 | 1 1 0:20:-1:1 24:26:-1:1 | top.t | 1
+overlay.raw[3] && !overlay.primary.flag | 1 0 0:14:-1:0 19:39:-1:0 | top.t | 7
+overlay.raw[3] && !overlay.primary.flag | 1 0 0:14:-1:1 19:39:-1:1 | top.t | 2
+record.payload.flag && record.payload.value == 3'b001 | 1 0 0:19:-1:0 23:53:-1:u | top.t | 7
+record.payload.flag && record.payload.value == 3'b001 | 1 0 0:19:-1:u 23:53:-1:0 | top.t | 7
+record.payload.flag && record.payload.value == 3'b001 | 1 1 0:19:-1:1 23:53:-1:1 | top.t | 1
+records[cyc %25 2].payload.flag && 32'(cyc[2:0]) <= coverage_pkg::LIMIT | 1 0 0:29:-1:0 33:69:-1:u | top.t | 4
+records[cyc %25 2].payload.flag && 32'(cyc[2:0]) <= coverage_pkg::LIMIT | 1 0 0:29:-1:u 33:69:-1:0 | top.t | 4
+records[cyc %25 2].payload.flag && 32'(cyc[2:0]) <= coverage_pkg::LIMIT | 1 1 0:29:-1:1 33:69:-1:1 | top.t | 3
+records[t1].payload.flag || records[t2].payload.value[1] | 1 0 0:24:-1:0 28:56:-1:0 | top.t | 4
+records[t1].payload.flag || records[t2].payload.value[1] | 1 1 0:24:-1:1 28:56:-1:u | top.t | 5
+records[t1].payload.flag || records[t2].payload.value[1] | 1 1 0:24:-1:u 28:56:-1:1 | top.t | 0

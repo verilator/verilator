@@ -255,7 +255,7 @@ class EmitCImp final : public EmitCFunc {
             puts("const char* hierp, const char* pagep, const char* commentp, "
                  "const char* resultp, const char* linescovp,\n");
             puts("const char* fsmVarp, const char* fsmFromp, const char* fsmTop, const char* "
-                 "fsmTagp) {\n");
+                 "fsmTagp, const char* exprSourcep, const char* exprTermsp) {\n");
             if (v3Global.opt.threads() > 1) {
                 puts("assert(sizeof(uint32_t) == sizeof(std::atomic<uint32_t>));\n");
                 puts("uint32_t* count32p = reinterpret_cast<uint32_t*>(countp);\n");
@@ -284,7 +284,9 @@ class EmitCImp final : public EmitCFunc {
             puts("  (fsmVarp[0] ? \"fsm_var\" : \"\"), fsmVarp,");
             puts("  (fsmFromp[0] ? \"fsm_from\" : \"\"), fsmFromp,");
             puts("  (fsmTop[0] ? \"fsm_to\" : \"\"), fsmTop,");
-            puts("  (fsmTagp[0] ? \"fsm_tag\" : \"\"), fsmTagp);\n");
+            puts("  (fsmTagp[0] ? \"fsm_tag\" : \"\"), fsmTagp,");
+            puts("  (exprSourcep[0] ? \"expr_source\" : \"\"), exprSourcep,");
+            puts("  (exprTermsp[0] ? \"expr_terms\" : \"\"), exprTermsp);\n");
             puts("}\n");
         }
         if (v3Global.opt.coverageToggle()) {

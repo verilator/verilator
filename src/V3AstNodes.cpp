@@ -1713,6 +1713,8 @@ void AstCoverOtherDecl::dump(std::ostream& str) const {
     if (!fsmFrom().empty()) str << " ff=" << fsmFrom();
     if (!fsmTo().empty()) str << " ft=" << fsmTo();
     if (!fsmTag().empty()) str << " fg=" << fsmTag();
+    if (exprSourceId()) str << " exprSourceId=" << exprSourceId();
+    if (!exprTerms().empty()) str << " exprTerms=" << exprTerms();
     if (offset()) str << " offset=" << offset();
 }
 void AstCoverOtherDecl::dumpJson(std::ostream& str) const {
@@ -1723,6 +1725,8 @@ void AstCoverOtherDecl::dumpJson(std::ostream& str) const {
     dumpJsonStrFunc(str, fsmFrom);
     dumpJsonStrFunc(str, fsmTo);
     dumpJsonStrFunc(str, fsmTag);
+    dumpJsonNumFunc(str, exprSourceId);
+    dumpJsonStrFunc(str, exprTerms);
     dumpJsonNumFunc(str, offset);
 }
 void AstCoverOtherDecl::selfTest() {
@@ -2499,12 +2503,14 @@ void AstNetlist::deleteContents() {
 }
 void AstNetlist::dump(std::ostream& str) const {
     Super::dump(str);
+    if (m_sourceRanges.size() > 1) str << " sourceRanges=" << m_sourceRanges.size() - 1;
     if (timescaleSpecified()) str << " [TIMESCALES]";
     str << " [" << timeunit() << "/" << timeprecision() << "]";
     if (resolvedTopModuleName() != "") str << " top=" << resolvedTopModuleName();
     for (const std::string& name : l2Names()) str << " l2Name=" << name;
 }
 void AstNetlist::dumpJson(std::ostream& str) const {
+    if (m_sourceRanges.size() > 1) dumpJsonNum(str, "sourceRanges", m_sourceRanges.size() - 1);
     dumpJsonBoolIf(str, "timescaleSpecified", timescaleSpecified());
     dumpJsonStr(str, "timeunit", timeunit().ascii());
     dumpJsonStr(str, "timeprecision", timeprecision().ascii());
@@ -3207,6 +3213,10 @@ int AstNodeDType::widthStream() const {
     }
     return dtypep->width();
 }
+AstNodeExpr::AstNodeExpr(const AstNodeExpr& other)
+    : AstNode{other} {
+    if (const uint32_t id = other.sourceId()) v3Global.rootp()->exprSourceId(this, id);
+}
 // What is the base variable (or const) this dereferences?
 AstNode* AstNodeExpr::baseFromp(bool overMembers) {
     AstNode* nodep = this;
@@ -3235,8 +3245,14 @@ AstNode* AstNodeExpr::baseFromp(bool overMembers) {
     }
     return nodep;
 }
-void AstNodeExpr::dump(std::ostream& str) const { Super::dump(str); }
-void AstNodeExpr::dumpJson(std::ostream& str) const { dumpJsonGen(str); }
+void AstNodeExpr::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (sourceId()) str << " sourceId=" << sourceId();
+}
+void AstNodeExpr::dumpJson(std::ostream& str) const {
+    dumpJsonGen(str);
+    if (sourceId()) dumpJsonNum(str, "sourceId", sourceId());
+}
 VAccess AstNodeExpr::getVAccessRecurse() const {
     const AstNodeExpr* const exprp = getVAccessTargetRecurse();
     if (!exprp) return VAccess::READ;  // nothing found so, it is rvalue
@@ -3300,6 +3316,17 @@ bool AstNodeExpr::isConstantTree() const {
         static bool apply(AstNodeExpr* nodep) { return IsConstantTreeVisitor{nodep}.m_constant; }
     };
     return IsConstantTreeVisitor::apply(const_cast<AstNodeExpr*>(this));
+}
+uint32_t AstNodeExpr::sourceId() const {
+    return hasSourceId() ? v3Global.rootp()->exprSourceId(this) : 0;
+}
+void AstNodeExpr::sourceId(uint32_t id) {
+    v3Global.rootp()->exprSourceId(this, id);
+    hasSourceId(true);
+}
+AstNodeExpr::~AstNodeExpr() {
+    // Erase the entry before this address can be reused by a different node
+    if (hasSourceId()) v3Global.rootp()->exprSourceIdErase(this);
 }
 const char* AstNodeFTask::broken() const {
     BROKEN_RTN(m_purity.isCached() && m_purity.get() != getPurityRecurse());
