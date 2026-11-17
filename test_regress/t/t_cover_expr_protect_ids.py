@@ -20,6 +20,6 @@ assert any(entry.get('to') == '<' for entry in id_map.getroot())
 
 for filename in test.glob_some(test.obj_dir + '/*.[ch]*') + [test.coverage_filename]:
     test.file_grep_not(filename, r'secret_')
-test.file_grep_count(test.coverage_filename, r"^C .*' [1-9][0-9]*$", 3)
+test.file_grep_count(test.coverage_filename, r"^C .*' [1-9][0-9]*$", 6)
 
 test.passes()

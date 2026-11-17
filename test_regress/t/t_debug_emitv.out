@@ -460,6 +460,9 @@ module t;
             if (after_struct_packed) begin
                 $write("");
             end
+            if (((ps[2'h0])[2:0] == ONE)) begin
+                $write("");
+            end
             if (ascending_packed[$unsigned(2'((32'h3 
                                                - 32'sh2))) + 2
                 +:1]) begin
