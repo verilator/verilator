@@ -249,8 +249,8 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
             puts(v3Global.opt.threads() > 1 ? "std::atomic<uint32_t>" : "uint32_t");
             puts("* countp, bool enable, bool localCounter, const char* filenamep, int lineno, "
                  "int column,\n");
-            puts("const char* hierp, const char* pagep, const char* commentp, const char* "
-                 "linescovp,\n");
+            puts("const char* hierp, const char* pagep, const char* commentp, "
+                 "const char* resultp, const char* linescovp,\n");
             puts("const char* fsmVarp, const char* fsmFromp, const char* fsmTop, const char* "
                  "fsmTagp);\n");
         }

@@ -3141,6 +3141,7 @@ class AstCoverOtherDecl final : public AstNodeCoverDecl {
     // Coverage analysis point declaration
     // Used for other than toggle types of coverage
     string m_linescov;
+    int8_t m_exprResult = -1;  // Expression bucket result, or -1 for other point types
     string m_fsmVar;  // FSM state variable name
     string m_fsmFrom;  // FSM source state label
     string m_fsmTo;  // FSM destination state label
@@ -3159,10 +3160,13 @@ public:
         , m_fsmTag{fsmTag}
         , m_offset{offset} {}
     ASTGEN_MEMBERS_AstCoverOtherDecl;
+    static void selfTest();  // Check coverage bucket identity
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     int offset() const { return m_offset; }
     int size() const override { return 1; }
+    int exprResult() const { return m_exprResult; }
+    void exprResult(bool result) { m_exprResult = result; }
     const string& linescov() const { return m_linescov; }
     const string& fsmVar() const { return m_fsmVar; }
     const string& fsmFrom() const { return m_fsmFrom; }
@@ -3170,7 +3174,8 @@ public:
     const string& fsmTag() const { return m_fsmTag; }
     bool sameNode(const AstNode* samep) const override {
         const AstCoverOtherDecl* const asamep = VN_DBG_AS(samep, CoverOtherDecl);
-        return Super::sameNode(samep) && linescov() == asamep->linescov();
+        return Super::sameNode(samep) && linescov() == asamep->linescov()
+               && exprResult() == asamep->exprResult();
     }
 };
 class AstCoverToggleDecl final : public AstNodeCoverDecl {

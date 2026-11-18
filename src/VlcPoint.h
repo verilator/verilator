@@ -63,6 +63,7 @@ public:
     // KEY ACCESSORS
     string filename() const { return keyExtract(VL_CIK_FILENAME, m_name.c_str()); }
     string comment() const { return keyExtract(VL_CIK_COMMENT, m_name.c_str()); }
+    string result() const { return keyExtract(VL_CIK_RESULT, m_name.c_str()); }
     string hier() const { return keyExtract(VL_CIK_HIER, m_name.c_str()); }
     string page() const { return keyExtract("page", m_name.c_str()); }
     string type() const { return typeExtract(m_name.c_str()); }
@@ -133,8 +134,10 @@ public:
     void dumpAnnotate(std::ostream& os, unsigned annotateMin) const {
         os << (ok(annotateMin) ? "+" : "-");
         os << std::setw(6) << std::setfill('0') << count();
-        os << "  point: type=" << type() << " comment=" << comment() << " hier=" << hier();
-        os << "\n";
+        os << "  point: type=" << type() << " comment=" << comment();
+        const string exprResult = result();
+        if (!exprResult.empty()) os << " result=" << exprResult;
+        os << " hier=" << hier() << "\n";
         if (isCross()) {
             const string bins = crossBins();
             if (!bins.empty()) {

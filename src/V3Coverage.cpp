@@ -925,10 +925,10 @@ class CoverageVisitor final : public VNVisitor {
                 }
                 first = false;
             }
-            comment += ") => ";
-            comment += (m_objective ? '1' : '0');
+            comment += ')';
             AstCoverOtherDecl* const declp = new AstCoverOtherDecl{
                 nodep->fileline(), "v_expr/" + m_modp->prettyName(), comment, "", 0};
+            declp->exprResult(m_objective);
             setCoverageHier(declp);
             m_modp->addStmtsp(declp);
             AstCoverInc* const newp = newCoverInc(fl, declp, traceNameForLine(nodep, name));
