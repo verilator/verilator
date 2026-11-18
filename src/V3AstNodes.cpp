@@ -1705,6 +1705,7 @@ void AstCoverOption::dumpJson(std::ostream& str) const {
 }
 void AstCoverOtherDecl::dump(std::ostream& str) const {
     Super::dump(str);
+    if (exprResult() >= 0) str << " result=" << exprResult();
     if (!linescov().empty()) str << " lc=" << linescov();
     if (!fsmVar().empty()) str << " fv=" << fsmVar();
     if (!fsmFrom().empty()) str << " ff=" << fsmFrom();
@@ -1714,12 +1715,24 @@ void AstCoverOtherDecl::dump(std::ostream& str) const {
 }
 void AstCoverOtherDecl::dumpJson(std::ostream& str) const {
     Super::dumpJson(str);
+    if (exprResult() >= 0) dumpJsonNum(str, "exprResult", exprResult());
     dumpJsonStrFunc(str, linescov);
     dumpJsonStrFunc(str, fsmVar);
     dumpJsonStrFunc(str, fsmFrom);
     dumpJsonStrFunc(str, fsmTo);
     dumpJsonStrFunc(str, fsmTag);
     dumpJsonNumFunc(str, offset);
+}
+void AstCoverOtherDecl::selfTest() {
+    FileLine* const fl = new FileLine{FileLine::commandLineFilename()};
+    AstCoverOtherDecl* const zerop = new AstCoverOtherDecl{fl, "v_expr", "(a==1)", "", 0};
+    zerop->exprResult(false);
+    AstCoverOtherDecl* const onep = zerop->cloneTree(false);
+    UASSERT_OBJ(zerop->sameNode(onep), zerop, "Cloning changed expression bucket identity");
+    onep->exprResult(true);
+    UASSERT_OBJ(!zerop->sameNode(onep), zerop, "Distinct expression results share a bucket");
+    VL_DO_DANGLING(onep->deleteTree(), onep);
+    VL_DO_DANGLING(zerop->deleteTree(), zerop);
 }
 void AstCoverToggleDecl::dump(std::ostream& str) const {
     Super::dump(str);
