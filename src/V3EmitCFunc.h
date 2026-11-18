@@ -214,6 +214,8 @@ protected:
         puts(", ");
         putsQuoted(VIdProtect::protectWordsIf(nodep->comment(), nodep->protect()));
         puts(", ");
+        putsQuoted(nodep->exprResult() >= 0 ? std::to_string(nodep->exprResult()) : "");
+        puts(", ");
         putsQuoted(nodep->linescov());
         puts(", ");
         putsQuoted(VIdProtect::protectWordsIf(nodep->fsmVar(), nodep->protect()));
