@@ -1710,7 +1710,9 @@ List Of Warnings
    other simulators, by the ascending range ``[0:size-1]``. Likewise, a
    keyed assignment pattern without the leading apostrophe, such as
    ``{default: 0}`` as accepted by other simulators, is replaced by
-   ``'{default: 0}``.
+   ``'{default: 0}``. An event control on an unpacked array or structure,
+   such as ``@(arr)``, is replaced by event controls on its elements, or by
+   ``always_comb``.
 
    Also warns when ``posedge`` or ``negedge`` is used on a class handle,
    as accepted by other simulators, which is treated as ``edge``.
