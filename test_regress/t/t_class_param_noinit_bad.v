@@ -12,11 +12,29 @@ class Cls #(
 );
 endclass
 
+// Don't revisit dead class templates during error recovery.
+class Base #(
+    type T
+);
+  function new();
+    $write("Base::new()");
+  endfunction
+endclass
+
+class Derived #(
+    type K = int
+) extends Base #(K);
+  function new();
+    super.new();
+  endfunction
+endclass
+
 module t;
+  Derived d;
   initial begin
     Cls #(1) c;  // Bad: missing B
+    d = new();
     $write("*-* All Finished *-*\n");
     $finish;
   end
-
 endmodule
