@@ -49,6 +49,12 @@
 // to an input and the __out port carries the output driver signal and
 // the __en port carried the output enable for that driver.
 //
+// Unpacked arrays preserve their dimensions in the driver and enable signals.
+// Resolution operations recursively traverse unpacked dimensions until reaching
+// the packed data, then apply bitwise operations to whole packed vectors.
+// Element and slice selections apply to both the data and its enable mask.
+// The mask marks the driven bits within the selection.
+//
 // Note 1800-2012 adds user defined resolution functions. This suggests
 // long term this code should be scoped-based and resolve all nodes at once
 // rather than hierarchically. If/when that is done, make sure to avoid
@@ -565,15 +571,94 @@ class TristateVisitor final : public TristateBaseVisitor {
     void associateLogic(AstNode* fromp, AstNode* top) {
         if (m_logicp) m_tgraph.associate(fromp, top);
     }
-    AstConst* newAllZerosOrOnes(AstNode* nodep, bool ones) {
+    static AstNodeExpr* newAllZerosOrOnes(AstNode* const nodep, const bool ones) {
+        if (const AstUnpackArrayDType* const arrayp
+            = VN_CAST(nodep->dtypep()->skipRefp(), UnpackArrayDType)) {
+            return new AstConsArray{nodep->fileline(), nodep->dtypep(),
+                                    newAllZerosOrOnes(arrayp->subDTypep(), ones)};
+        }
         V3Number num{nodep, nodep->width()};
         if (ones) num.setAllBits1();
         AstConst* const newp = new AstConst{nodep->fileline(), num};
         return newp;
     }
+    static AstSliceSel* newSliceSelect(const AstSliceSel* const slicep, AstNodeExpr* const fromp) {
+        AstSliceSel* const newp = new AstSliceSel{slicep->fileline(), fromp, slicep->declRange()};
+        newp->dtypeFrom(slicep);
+        return newp;
+    }
+    AstVar* newTristateTemp(FileLine* const fl, AstNodeDType* const dtypep) {
+        AstVar* const varp
+            = new AstVar{fl, VVarType::MODULETEMP, "__VtriTemp" + cvtToStr(m_unique++), dtypep};
+        varp->setDfgTriLowered();
+        m_modp->addStmtsp(varp);
+        return varp;
+    }
+    AstVarRef* newArrayDeposit(AstVar* const varp, AstAssign* const selectedp) {
+        FileLine* const fl = varp->fileline();
+        // Clear the enable outside the selected element or slice on every evaluation.
+        AstAssign* const clearp = new AstAssign{fl, new AstVarRef{fl, varp, VAccess::WRITE},
+                                                newAllZerosOrOnes(varp, false)};
+        clearp->user2Or(U2_BOTH);
+        selectedp->user2Or(U2_BOTH);
+        clearp->addNext(selectedp);
+        m_modp->addStmtsp(new AstAlways{fl, VAlwaysKwd::ALWAYS_COMB, nullptr, clearp});
+        return new AstVarRef{fl, varp, VAccess::READ};
+    }
+    AstNodeExpr* materializeArrayOperand(AstNodeExpr* const operandp) {
+        if (!VN_IS(operandp, ConsArray)) return operandp;
+        // Array constructors need storage before they can be indexed by a loop variable.
+        FileLine* const fl = operandp->fileline();
+        AstVar* const varp = newTristateTemp(fl, operandp->dtypep());
+        AstAssignW* const assp
+            = new AstAssignW{fl, new AstVarRef{fl, varp, VAccess::WRITE}, operandp};
+        assp->user2Or(U2_BOTH);
+        m_modp->addStmtsp(new AstAlways{assp});
+        return new AstVarRef{fl, varp, VAccess::READ};
+    }
+    template <typename T_Node, typename... T_Operands>
+    AstNodeStmt* newTristateArrayAssign(FileLine* const fl, AstNodeExpr* const lhsp,
+                                        T_Operands* const... operandps) {
+        if (const AstUnpackArrayDType* const arrayp
+            = VN_CAST(lhsp->dtypep()->skipRefp(), UnpackArrayDType)) {
+            AstVar* const indexp = newTristateTemp(fl, lhsp->findUInt32DType());
+            indexp->usedLoopIdx(true);
+            AstAssign* const initp = new AstAssign{fl, new AstVarRef{fl, indexp, VAccess::WRITE},
+                                                   new AstConst{fl, 0U}};
+            initp->user2Or(U2_BOTH);
+            AstLoop* const loopp = new AstLoop{fl};
+            // Preserve compact resolution logic instead of expanding it once per element.
+            loopp->unroll(VOptionBool::OPT_FALSE);
+            loopp->addStmtsp(new AstLoopTest{
+                fl, loopp,
+                new AstLt{fl, new AstVarRef{fl, indexp, VAccess::READ},
+                          new AstConst{fl, static_cast<uint32_t>(arrayp->elementsConst())}}});
+            loopp->addStmtsp(newTristateArrayAssign<T_Node>(
+                fl, new AstArraySel{fl, lhsp, new AstVarRef{fl, indexp, VAccess::READ}},
+                new AstArraySel{fl, operandps, new AstVarRef{fl, indexp, VAccess::READ}}...));
+            AstAssign* const incp = new AstAssign{
+                fl, new AstVarRef{fl, indexp, VAccess::WRITE},
+                new AstAdd{fl, new AstVarRef{fl, indexp, VAccess::READ}, new AstConst{fl, 1U}}};
+            incp->user2Or(U2_BOTH);
+            loopp->addStmtsp(incp);
+            return AstNode::addNext<AstNodeStmt>(initp, loopp);
+        }
+        AstAssign* const assp = new AstAssign{fl, lhsp, new T_Node{fl, operandps...}};
+        assp->user2Or(U2_BOTH);
+        return assp;
+    }
+    // Unpacked arrays are not integral operands. Resolve their packed elements in nested loops.
     template <typename T_Node, typename... T_Operands>
     AstNodeExpr* newTristateOp(FileLine* const fl, AstNodeExpr* const op1p,
                                T_Operands* const... operandps) {
+        if (VN_IS(op1p->dtypep()->skipRefp(), UnpackArrayDType)) {
+            AstVar* const varp = newTristateTemp(fl, op1p->dtypep());
+            AstNodeStmt* const bodyp = newTristateArrayAssign<T_Node>(
+                fl, new AstVarRef{fl, varp, VAccess::WRITE}, materializeArrayOperand(op1p),
+                materializeArrayOperand(operandps)...);
+            m_modp->addStmtsp(new AstAlways{fl, VAlwaysKwd::ALWAYS_COMB, nullptr, bodyp});
+            return new AstVarRef{fl, varp, VAccess::READ};
+        }
         return new T_Node{fl, op1p, operandps...};
     }
     // Create AstVarXRef with inlinedDots copied from a source xref
@@ -696,6 +781,11 @@ class TristateVisitor final : public TristateBaseVisitor {
             AstNodeExpr* const enLhsp = getEnExprBasedOnOriginalp(lhsp);
             enExtendp->lhsp(new AstNot{enLhsp->fileline(), enLhsp});
             return new AstNot{enExtendp->fileline(), enExtendp};
+        } else if (AstArraySel* const selp = VN_CAST(nodep, ArraySel)) {
+            return new AstArraySel{selp->fileline(), getEnExprBasedOnOriginalp(selp->fromp()),
+                                   selp->bitp()->cloneTreePure(false)};
+        } else if (AstSliceSel* const selp = VN_CAST(nodep, SliceSel)) {
+            return newSliceSelect(selp, getEnExprBasedOnOriginalp(selp->fromp()));
         } else if (AstSel* const selp = VN_CAST(nodep, Sel)) {
             AstNodeExpr* const fromp = selp->fromp()->unlinkFrBack();
             AstSel* const enSelp = selp->cloneTree(false);
@@ -868,23 +958,19 @@ class TristateVisitor final : public TristateBaseVisitor {
         }
     }
 
-    AstConst* createPerBitPullConst(AstVar* const varp) {
-        // Create a constant with per-bit pull values.
+    AstNodeExpr* newPullValue(AstVar* const varp) {
+        const AuxAstVar& aux = m_varAux(varp);
+        const bool pullup = aux.pullp && aux.pullp->direction() == 1;
+        if (aux.bitPulls.empty()) return newAllZerosOrOnes(varp, pullup);
+
         // Bits without explicit pull retain the whole-variable pull direction.
         // V3Number::setBit silently no-ops if bitIndex exceeds the variable width.
-        const auto& bitPulls = m_varAux(varp).bitPulls;
-        const AstPull* const pullp = m_varAux(varp).pullp;
         V3Number num{varp, varp->width(), 0};
-        if (pullp && pullp->direction() == 1) num.setAllBits1();
-        for (const auto& pair : bitPulls) {
+        if (pullup) num.setAllBits1();
+        for (const auto& pair : aux.bitPulls) {
             num.setBit(pair.first, pair.second);
         }  // LCOV_EXCL_LINE
         return new AstConst{varp->fileline(), num};
-    }
-
-    bool hasPerBitPulls(AstVar* varp) {
-        // Note: Not const - m_varAux allocates on access
-        return !m_varAux(varp).bitPulls.empty();
     }
 
     void checkUnhandled(AstNode* nodep) {
@@ -921,9 +1007,9 @@ class TristateVisitor final : public TristateBaseVisitor {
             UINFO(8, "  Adding driver to var " << varp);
             const AstPull* const pullp = m_varAux(varp).pullp;
             const bool pullValue = pullp && pullp->direction() == 1;
-            AstConst* const constp = newAllZerosOrOnes(varp, pullValue);
+            AstNodeExpr* const valuep = newAllZerosOrOnes(varp, pullValue);
             AstVarRef* const varrefp = new AstVarRef{varp->fileline(), varp, VAccess::WRITE};
-            AstAssignW* const newp = new AstAssignW{varp->fileline(), varrefp, constp};
+            AstAssignW* const newp = new AstAssignW{varp->fileline(), varrefp, valuep};
             UINFO(9, "       newoev " << newp);
             varrefp->user1p(newAllZerosOrOnes(varp, false));  // en=0 for floating/pullup vars
             nodep->addStmtsp(new AstAlways{newp});
@@ -1001,6 +1087,13 @@ class TristateVisitor final : public TristateBaseVisitor {
             m_lhsmap.erase(invarp);
             VL_DO_DANGLING(delete refsp, refsp);
         }
+    }
+
+    static AstNodeExpr* selectFromp(AstNodeExpr* const nodep) {
+        if (const AstSel* const selp = VN_CAST(nodep, Sel)) return selp->fromp();
+        if (const AstArraySel* const selp = VN_CAST(nodep, ArraySel)) return selp->fromp();
+        if (const AstSliceSel* const selp = VN_CAST(nodep, SliceSel)) return selp->fromp();
+        return nullptr;
     }
 
     void aggregateTriSameStrength(AstNodeModule* nodep, AstVar* const varp, AstVar* const envarp,
@@ -1127,9 +1220,45 @@ class TristateVisitor final : public TristateBaseVisitor {
         nodep->addStmtsp(new AstAlways{enAssp});
     }
 
+    void insertUnpackedProceduralEnables(AstNodeAssign* const assignp,
+                                         const std::vector<ProceduralEnable>& enables) {
+        FileLine* const fl = assignp->fileline();
+        if (assignp->timingControlp()) {
+            assignp->v3warn(
+                E_UNSUPPORTED,
+                "Unsupported: Intra-assignment timing control on a tristate unpacked array.");
+        }
+        const int count = static_cast<int>(enables.size());
+        AstUnpackArrayDType* const sampleDTypep
+            = new AstUnpackArrayDType{fl, assignp->lhsp()->dtypep(), new AstRange{fl, 0, count}};
+        v3Global.rootp()->typeTablep()->addTypesp(sampleDTypep);
+        AstConsArray* const valuesp = new AstConsArray{fl, sampleDTypep};
+        valuesp->valuep(0, assignp->rhsp()->unlinkFrBack());
+        for (int i = 0; i < count; ++i) valuesp->valuep(i + 1, enables[i].m_rhsp);
+
+        // Sample the right-hand sides before either result changes. Unpacked arrays cannot be
+        // operands of the packed concatenation used for integral assignments.
+        AstVar* const samplep = newTristateTemp(fl, sampleDTypep);
+        assignp->addHereThisAsNext(
+            new AstAssign{fl, new AstVarRef{fl, samplep, VAccess::WRITE}, valuesp});
+        for (int i = 0; i < count; ++i) {
+            AstNodeAssign* const enableAssignp = assignp->cloneType(
+                enables[i].m_lhsp,
+                new AstArraySel{fl, new AstVarRef{fl, samplep, VAccess::READ}, i + 1});
+            enableAssignp->dtypeFrom(enableAssignp->lhsp());
+            assignp->addHereThisAsNext(enableAssignp);
+        }
+        assignp->rhsp(new AstArraySel{fl, new AstVarRef{fl, samplep, VAccess::READ}, 0});
+        assignp->dtypeFrom(assignp->lhsp());
+    }
+
     void insertProceduralEnableAssignments(AstNodeModule* nodep) {
         for (auto& assignEnables : m_proceduralEnables) {
             AstNodeAssign* const assignp = assignEnables.first;
+            if (VN_IS(assignp->lhsp()->dtypep()->skipRefp(), UnpackArrayDType)) {
+                insertUnpackedProceduralEnables(assignp, assignEnables.second);
+                continue;
+            }
             AstNodeExpr* combinedLhsp = assignp->lhsp()->unlinkFrBack();
             AstNodeExpr* combinedRhsp = assignp->rhsp()->unlinkFrBack();
             for (ProceduralEnable& enable : assignEnables.second) {
@@ -1174,6 +1303,24 @@ class TristateVisitor final : public TristateBaseVisitor {
         UINFO(8, "  TRISTATE EXPANDING:" << invarp);
         ++m_statTriSigs;
         m_tgraph.didProcess(invarp);
+        if (const AstUnpackArrayDType* const arrayp
+            = VN_CAST(invarp->dtypep()->skipRefp(), UnpackArrayDType)) {
+            if (isIfaceTri) {
+                refsp->front().m_varrefp->v3warn(
+                    E_UNSUPPORTED,
+                    "Unsupported: Tristate resolution of unpacked array in interface: "
+                        << invarp->prettyNameQ() << ".");
+                return;
+            }
+            const AstStructDType* const structp = VN_CAST(arrayp->elemDTypep(), StructDType);
+            if (structp && !structp->packed()) {
+                invarp->v3warn(
+                    E_UNSUPPORTED,
+                    "Unsupported: Tristate resolution of array with unpacked struct elements: "
+                        << invarp->prettyNameQ() << ".");
+                return;
+            }
+        }
 
         // If the lhs var is a port, then we need to create ports for
         // the output (__out) and output enable (__en) signals. The
@@ -1350,7 +1497,8 @@ class TristateVisitor final : public TristateBaseVisitor {
         // so this is semantically a no-op but it links enp into the tree.
         // Also run at intermediate levels when there's a pull, so the pull is baked into
         // the contribution flowing up the hierarchy.
-        const bool hasPull = m_varAux(lhsp).pullp || hasPerBitPulls(lhsp);
+        const AuxAstVar& aux = m_varAux(lhsp);
+        const bool hasPull = aux.pullp || !aux.bitPulls.empty();
         if (!outvarp || hasPull) {
             AstNodeExpr* undrivenp;
             if (envarp) {
@@ -1363,9 +1511,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                 undrivenp = newAllZerosOrOnes(invarp, true);  // LCOV_EXCL_LINE
             }
 
-            AstConst* const pullConstp = createPerBitPullConst(lhsp);
-
-            undrivenp = newTristateOp<AstAnd>(invarp->fileline(), undrivenp, pullConstp);
+            AstNodeExpr* const pullValuep = newPullValue(lhsp);
+            undrivenp = newTristateOp<AstAnd>(invarp->fileline(), undrivenp, pullValuep);
             orp = orp ? newTristateOp<AstOr>(invarp->fileline(), orp, undrivenp) : undrivenp;
         }
 
@@ -1573,25 +1720,30 @@ class TristateVisitor final : public TristateBaseVisitor {
         // non-tristate RHS are removed. Strengths are compared according to their smaller values,
         // because the values of RHSs are unknown. (Assignments not stronger than strongest
         // constant are already removed.)
-        for (auto& varpAssigns : m_assigns) {
-            Assigns& assigns = varpAssigns.second;
+        for (auto& entry : m_assigns) {
+            Assigns& assigns = entry.second;
             if (assigns.size() <= 1) continue;
-            auto maxIt = std::max_element(
-                assigns.begin(), assigns.end(), [&](const AstAssignW* ap, const AstAssignW* bp) {
-                    if (m_tgraph.isTristate(ap)) return !m_tgraph.isTristate(bp);
-                    if (m_tgraph.isTristate(bp)) return false;
-                    const uint8_t minStrengthA = std::min(getStrength(ap, 0), getStrength(ap, 1));
-                    const uint8_t minStrengthB = std::min(getStrength(bp, 0), getStrength(bp, 1));
-                    return minStrengthA < minStrengthB;
-                });
-            // If RHSs of all assignments are tristate, 1st element is returned, so it is
-            // needed to check if it is non-tristate.
-            const AstAssignW* const strongestp = m_tgraph.isTristate(*maxIt) ? nullptr : *maxIt;
-            if (strongestp) {
-                const uint8_t greatestKnownStrength
-                    = std::min(getStrength(strongestp, 0), getStrength(strongestp, 1));
-                removeNotStrongerAssignments(assigns, strongestp, greatestKnownStrength);
+            const bool unpacked = VN_IS(entry.first->dtypep()->skipRefp(), UnpackArrayDType);
+            const AstAssignW* strongestp = nullptr;
+            uint8_t greatestKnownStrength = 0;
+            for (const AstAssignW* const assignp : assigns) {
+                if (m_tgraph.isTristate(assignp)) continue;
+                // A forwarded array can carry Z through its enable even if forward propagation
+                // stopped at the source variable.
+                if (unpacked && assignp->rhsp()->exists([this](const AstNodeVarRef* const refp) {
+                        return m_tgraph.isTristate(refp->varp()) && m_tgraph.feedsTri(refp);
+                    })) {
+                    continue;
+                }
+                const uint8_t strength
+                    = std::min(getStrength(assignp, 0), getStrength(assignp, 1));
+                if (!strongestp || strength > greatestKnownStrength) {
+                    strongestp = assignp;
+                    greatestKnownStrength = strength;
+                }
             }
+            if (strongestp)
+                removeNotStrongerAssignments(assigns, strongestp, greatestKnownStrength);
         }
     }
 
@@ -1684,6 +1836,88 @@ class TristateVisitor final : public TristateBaseVisitor {
         } else if (nodep->resultp()->user1p()) {
             nodep->user1p(getEnp(nodep->resultp()));
             nodep->resultp()->user1p(nullptr);
+            m_tgraph.didProcess(nodep);
+        }
+    }
+
+    void visit(AstCvtUnpackToUnpack* nodep) override {
+        iterateChildren(nodep);
+        if (m_graphing) {
+            associateLogic(nodep->fromp(), nodep);
+        } else if (nodep->fromp()->user1p()) {
+            nodep->user1p(new AstCvtUnpackToUnpack{nodep->fileline(), getEnp(nodep->fromp()),
+                                                   nodep->dtypep()});
+            nodep->fromp()->user1p(nullptr);
+            m_tgraph.didProcess(nodep);
+        }
+    }
+
+    void visit(AstArraySel* nodep) override {
+        if (!m_alhs) {
+            iterateChildren(nodep);
+            AstNodeExpr* const fromp = nodep->fromp();
+            if (m_graphing) {
+                associateLogic(fromp, nodep);
+            } else if (fromp->user1p()) {
+                nodep->user1p(new AstArraySel{nodep->fileline(), getEnp(fromp),
+                                              nodep->bitp()->cloneTreePure(false)});
+                m_tgraph.didProcess(nodep);
+            }
+            return;
+        }
+
+        AstNodeExpr* const fromp = nodep->fromp();
+        if (m_graphing) associateLogic(nodep, fromp);
+        {
+            VL_RESTORER(m_alhs);
+            m_alhs = false;
+            iterateAndNextNull(nodep->bitp());
+        }
+        if (!m_graphing && nodep->user1p()) {
+            FileLine* const fl = nodep->fileline();
+            if (m_assignEnps.count(m_assignp) && !m_assignp->timingControlp()
+                && !VN_IS(nodep->bitp(), Const)) {
+                // Evaluate the lowered index once before cloning the procedural LHS for enables.
+                AstNodeExpr* const indexp = nodep->bitp()->unlinkFrBack();
+                AstVar* const indexVarp = newTristateTemp(fl, indexp->dtypep());
+                AstAssign* const samplep
+                    = new AstAssign{fl, new AstVarRef{fl, indexVarp, VAccess::WRITE}, indexp};
+                samplep->user2Or(U2_BOTH);
+                m_assignp->addHereThisAsNext(samplep);
+                nodep->bitp(new AstVarRef{fl, indexVarp, VAccess::READ});
+            }
+            AstNodeExpr* const enp = VN_AS(nodep->user1p(), NodeExpr);
+            nodep->user1p(nullptr);
+            AstVar* const varp = newTristateTemp(fl, fromp->dtypep());
+            AstArraySel* const lhsp = new AstArraySel{fl, new AstVarRef{fl, varp, VAccess::WRITE},
+                                                      nodep->bitp()->cloneTreePure(false)};
+            fromp->user1p(newArrayDeposit(varp, new AstAssign{fl, lhsp, enp}));
+            m_tgraph.didProcess(nodep);
+        }
+        iterateAndNextNull(fromp);
+    }
+
+    void visit(AstSliceSel* nodep) override {
+        AstNodeExpr* const fromp = nodep->fromp();
+        if (!m_graphing && m_alhs && nodep->user1p()) {
+            FileLine* const fl = nodep->fileline();
+            AstVar* const varp = newTristateTemp(fl, fromp->dtypep());
+            AstSliceSel* const lhsp
+                = newSliceSelect(nodep, new AstVarRef{fl, varp, VAccess::WRITE});
+            AstNodeExpr* const enp = VN_AS(nodep->user1p(), NodeExpr);
+            fromp->user1p(newArrayDeposit(varp, new AstAssign{fl, lhsp, enp}));
+            nodep->user1p(nullptr);
+            m_tgraph.didProcess(nodep);
+        }
+        iterateAndNextNull(fromp);
+        if (m_graphing) {
+            if (m_alhs) {
+                associateLogic(nodep, fromp);
+            } else {
+                associateLogic(fromp, nodep);
+            }
+        } else if (!m_alhs && fromp->user1p()) {
+            nodep->user1p(newSliceSelect(nodep, materializeArrayOperand(getEnp(fromp))));
             m_tgraph.didProcess(nodep);
         }
     }
@@ -1806,10 +2040,49 @@ class TristateVisitor final : public TristateBaseVisitor {
         }
     }
 
+    AstNodeExpr* takeArrayItemEnable(AstNodeExpr* const valuep) {
+        AstNode* const oldEnp = valuep->user1p();
+        AstNodeExpr* const enp = getEnp(valuep);
+        if (oldEnp && oldEnp != enp) pushDeletep(oldEnp);
+        valuep->user1p(nullptr);
+        return enp;
+    }
+
+    void visit(AstConsArray* nodep) override {
+        const bool propagates = m_graphing ? m_logicp != nullptr : m_tgraph.feedsTri(nodep);
+        if (m_alhs || !propagates) {
+            if (!m_graphing && m_tgraph.isTristate(nodep)) m_tgraph.didProcess(nodep);
+            visit(static_cast<AstNode*>(nodep));
+            return;
+        }
+
+        bool hasEnable = false;
+        if (nodep->defaultp()) {
+            iterateAndNextNull(nodep->defaultp());
+            if (m_graphing) associateLogic(nodep->defaultp(), nodep);
+            hasEnable = nodep->defaultp()->user1p() != nullptr;
+        }
+        for (AstConsArrayItem* const itemp : VNList<AstConsArrayItem>{nodep->itemsp()}) {
+            iterateAndNextNull(itemp->valuep());
+            if (m_graphing) associateLogic(itemp->valuep(), nodep);
+            hasEnable |= itemp->valuep()->user1p() != nullptr;
+        }
+        if (m_graphing || !hasEnable) return;
+
+        // Construct the enable array with the same normalized indices and default as the data.
+        AstNodeExpr* const defaultp
+            = nodep->defaultp() ? takeArrayItemEnable(nodep->defaultp()) : nullptr;
+        AstConsArray* const enp = new AstConsArray{nodep->fileline(), nodep->dtypep(), defaultp};
+        for (AstConsArrayItem* const itemp : VNList<AstConsArrayItem>{nodep->itemsp()}) {
+            enp->valuep(itemp->index(), takeArrayItemEnable(itemp->valuep()));
+        }
+        nodep->user1p(enp);
+        m_tgraph.didProcess(nodep);
+    }
+
     void visit(AstNodeConsItem* nodep) override {
         iterateChildren(nodep);
-        // Unpacked aggregates have no enables, so Z bits of an item read as 0,
-        // as they do for a Z assigned to a non-tristate variable
+        // Items outside a tristate unpacked array constructor have no enables.
         if (m_graphing) return;
         if (AstNode* const enp = nodep->valuep()->user1p()) {
             nodep->valuep()->user1p(nullptr);
@@ -1968,25 +2241,14 @@ class TristateVisitor final : public TristateBaseVisitor {
                 UINFO(9, "   enp<-rhs " << nodep->lhsp()->user1p());
                 m_tgraph.didProcess(nodep);
             } else {
-                // Non-tristate RHS. For SEL assigns to tristate variables, we still
-                // need to track which bits are driven by creating a proper enable.
-                if (AstSel* const selp = VN_CAST(nodep->lhsp(), Sel)) {
-                    if (AstNodeVarRef* const varrefp = VN_CAST(selp->fromp(), NodeVarRef)) {
-                        if (m_tgraph.isTristate(varrefp->varp())) {
-                            // Create an all-1s enable for the SEL width - this will be
-                            // deposited into the correct bit positions by newEnableDeposit
-                            nodep->lhsp()->user1p(newAllZerosOrOnes(nodep->lhsp(), true));
-                            UINFO(9, "   enp<-nonTri SEL " << nodep->lhsp()->user1p());
-                            m_tgraph.didProcess(nodep);
-                        } else {
-                            m_tgraph.didProcess(nodep, true);
-                        }
-                    } else {
-                        m_tgraph.didProcess(nodep, true);  // LCOV_EXCL_LINE
-                    }
+                // Non-tristate partial writes still drive only their selected footprint.
+                AstNodeExpr* basep = nodep->lhsp();
+                while (AstNodeExpr* const fromp = selectFromp(basep)) basep = fromp;
+                const AstNodeVarRef* const refp = VN_CAST(basep, NodeVarRef);
+                if (basep != nodep->lhsp() && refp && m_tgraph.isTristate(refp->varp())) {
+                    nodep->lhsp()->user1p(newAllZerosOrOnes(nodep->lhsp(), true));
+                    m_tgraph.didProcess(nodep);
                 } else {
-                    // Don't set user1p here as there are no handlers for many LHS node types
-                    // (ArraySel, MemberRef, StructSel, etc.) and checkUnhandled() would error.
                     m_tgraph.didProcess(nodep, true);
                 }
             }
@@ -2306,9 +2568,9 @@ class TristateVisitor final : public TristateBaseVisitor {
             // Therefore, create the enable, output and separate input pin,
             // then pinReconnectSimple all
             // Create the output enable pin, connect to new signal
-            AstVar* const enVarp = new AstVar{nodep->fileline(), VVarType::MODULETEMP,
-                                              nodep->name() + "__en" + cvtToStr(m_unique++),
-                                              VFlagBitPacked{}, enModVarp->width()};
+            AstVar* const enVarp
+                = new AstVar{nodep->fileline(), VVarType::MODULETEMP,
+                             nodep->name() + "__en" + cvtToStr(m_unique++), enModVarp->dtypep()};
             if (inDeclProcessing) {  // __en(from-resolver-const) or __en(from-resolver-wire)
                 enModVarp->varType2In();
             } else {

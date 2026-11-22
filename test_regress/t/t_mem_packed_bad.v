@@ -24,6 +24,8 @@ module t (
     ch03 <= 56'd0;
     // LHS is 1D packed, 1D unpacked, this should never work.
     ch04 <= 56'd0;
+    // A packed value matching one element's width is also invalid.
+    ch04 <= 28'd0;
     $display("ch01: %0x %0x", ch01[0], ch01[1]);
     $display("ch01: %0x %0x", ch02[0], ch02[1]);
     $display("ch01: %0x %0x", ch03[0], ch03[1]);
