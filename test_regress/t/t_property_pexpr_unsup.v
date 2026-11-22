@@ -104,6 +104,12 @@ module t (
   endproperty
 `endif
 
+  // Compare assertcontrols before removing them
+  property p_control(property p = ((a, $asserton(0)) iff (a, $asserton(0, t))));
+    p;
+  endproperty
+  cover property (@(posedge clk) p_control());
+
   assert property ((s_eventually a) implies (s_eventually a));
 
   assert property ((s_eventually a) iff (s_eventually a));
