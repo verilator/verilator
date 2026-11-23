@@ -318,29 +318,10 @@ static AstNodeExpr* assertPassOnCond(FileLine* flp, VAssertType type,
         1};
 }
 
-static AstNodeExpr* assertFailOnCond(FileLine* flp, VAssertType type,
-                                     VAssertDirectiveType directiveType) {
-    return new AstCExpr{
-        flp, AstCExpr::Pure{},
-        assertActionControlPrefix(directiveType)
-            + V3AssertCommon::assertCtlGetCall("ASSERT_CTL_FAIL_ON", type, directiveType) + "))"s,
-        1};
-}
-
 static AstIf* newPassOnIf(FileLine* flp, AstNodeExpr* firep, AstNodeStmt* bodyp, VAssertType type,
                           VAssertDirectiveType directiveType, bool vacuous) {
     AstNodeExpr* const condp
         = new AstLogAnd{flp, firep, assertPassOnCond(flp, type, directiveType, vacuous)};
-    AstIf* const ifp = new AstIf{flp, condp, bodyp};
-    ifp->isBoundsCheck(true);
-    ifp->user1(true);
-    return ifp;
-}
-
-static AstNodeStmt* newIfAssertFailOn(AstNodeStmt* bodyp, VAssertDirectiveType directiveType,
-                                      VAssertType type) {
-    FileLine* const flp = bodyp->fileline();
-    AstNodeExpr* const condp = assertFailOnCond(flp, type, directiveType);
     AstIf* const ifp = new AstIf{flp, condp, bodyp};
     ifp->isBoundsCheck(true);
     ifp->user1(true);
@@ -551,6 +532,7 @@ class SvaNfaBuilder final {
         if (cloneCount < kHoistThreshold) return nullptr;
         AstVar* const tempVarp
             = new AstVar{flp, VVarType::MODULETEMP, m_propTempNames.get(exprp), exprp->dtypep()};
+        tempVarp->lifetime(VLifetime::STATIC_EXPLICIT);
         m_modp->addStmtsp(tempVarp);
         AstAssign* const assignp = new AstAssign{flp, new AstVarRef{flp, tempVarp, VAccess::WRITE},
                                                  sampledClone(exprp)};
@@ -3104,7 +3086,6 @@ class AssertNfaVisitor final : public VNVisitor {
 
     // Install pass-action gating and replay simultaneous per-thread failures.
     void attachActionHandlers(AstAssert* const assertp, AstNodeExpr* matchExprp,
-                              AstSenTree* const threadFailReplaySenTreep,
                               AstNodeExpr* const threadFailCountp) {
         // Gate pass handler on match to prevent vacuous-pass firings.
         if (matchExprp) {
@@ -3123,35 +3104,37 @@ class AssertNfaVisitor final : public VNVisitor {
         }
 
         if (threadFailCountp) {
-            UASSERT_OBJ(threadFailReplaySenTreep, assertp,
-                        "Thread fail count missing sensitivity tree");
-            AstNodeStmt* const failsp = assertp->failsp();
             FileLine* const flp = assertp->fileline();
-            // IEEE 1800-2023 16.12 requires one action-block evaluation per failed
-            // thread. AstAssert handles the first, so replay the rest here.
-            AstVar* const remainingFailCountVarp
+            AstNodeStmt* actionsp = assertp->failsp()->unlinkFrBackWithNext();
+            // Without timing nothing waits, and no pass lowers the fork
+            if (v3Global.opt.timing().isSetTrue()) {
+                // Each action runs as its own process, so it delays neither the other actions
+                // nor the next check of the assertion.
+                AstFork* const forkp = new AstFork{flp, VJoinType::JOIN_NONE};
+                forkp->immediateStart(true);
+                forkp->addForksp(new AstForkItem{flp, actionsp});
+                actionsp = forkp;
+            }
+            // IEEE 1800-2023 16.12 requires one action-block evaluation per failed thread. The
+            // threads are counted before the first action runs, so an action cannot change it.
+            AstVar* const remainingVarp
                 = new AstVar{flp, VVarType::MODULETEMP, m_failCountNames.get(""),
                              m_modp->findBasicDType(VBasicDTypeKwd::UINT32)};
-            remainingFailCountVarp->lifetime(VLifetime::STATIC_EXPLICIT);
-            m_modp->addStmtsp(remainingFailCountVarp);
-            AstNodeStmt* const replayStmtsp = new AstAssign{
-                flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::WRITE}, threadFailCountp};
-            AstLoop* const replayLoopp = new AstLoop{flp};
-            replayLoopp->addStmtsp(new AstLoopTest{
-                flp, replayLoopp,
-                new AstGt{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::READ},
-                          newTypedConstp(flp, remainingFailCountVarp->dtypep(), 1)}});
-            replayLoopp->addStmtsp(newIfAssertFailOn(failsp->cloneTree(true), assertp->directive(),
-                                                     assertp->userType()));
-            AstSub* const decrementedFailCountp
-                = new AstSub{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::READ},
-                             newTypedConstp(flp, remainingFailCountVarp->dtypep(), 1)};
-            replayLoopp->addStmtsp(
-                new AstAssign{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::WRITE},
-                              decrementedFailCountp});
-            replayStmtsp->addNext(replayLoopp);
-            m_modp->addStmtsp(
-                newAssertAlways(flp, VAlwaysKwd::ALWAYS, threadFailReplaySenTreep, replayStmtsp));
+            remainingVarp->lifetime(VLifetime::STATIC_EXPLICIT);
+            m_modp->addStmtsp(remainingVarp);
+            AstLoop* const loopp = new AstLoop{flp};
+            loopp->addStmtsp(actionsp);
+            loopp->addStmtsp(
+                new AstLoopTest{flp, loopp,
+                                new AstGt{flp, new AstVarRef{flp, remainingVarp, VAccess::READ},
+                                          newTypedConstp(flp, remainingVarp->dtypep(), 1)}});
+            loopp->addStmtsp(
+                new AstAssign{flp, new AstVarRef{flp, remainingVarp, VAccess::WRITE},
+                              new AstSub{flp, new AstVarRef{flp, remainingVarp, VAccess::READ},
+                                         newTypedConstp(flp, remainingVarp->dtypep(), 1)}});
+            assertp->addFailsp(new AstAssign{
+                flp, new AstVarRef{flp, remainingVarp, VAccess::WRITE}, threadFailCountp});
+            assertp->addFailsp(loopp);
         }
     }
 
@@ -3164,8 +3147,8 @@ class AssertNfaVisitor final : public VNVisitor {
 
     // Takes ownership of outputp, and of matchp, matchCountp and threadFailCountp if non-null
     void finishDirective(AstNodeCoverOrAssert* assertp, const PropertyParts& parts,
-                         AstSenTree* senTreep, AstNodeExpr* outputp, AstNodeExpr* matchp,
-                         AstNodeExpr* matchCountp, AstNodeExpr* threadFailCountp) {
+                         AstNodeExpr* outputp, AstNodeExpr* matchp, AstNodeExpr* matchCountp,
+                         AstNodeExpr* threadFailCountp) {
         AstNodeExpr* outputExprp = outputp;
         FileLine* const flp = assertp->fileline();
         AstPropSpec* const propp = VN_AS(assertp->propp(), PropSpec);
@@ -3181,9 +3164,7 @@ class AssertNfaVisitor final : public VNVisitor {
         if (splitsImplicationPasssp(assertp, parts)) {
             splitImplicationPassActions(assertAssertp, parts, matchp);
         } else {
-            attachActionHandlers(assertAssertp, matchp,
-                                 threadFailCountp ? senTreep->cloneTree(false) : nullptr,
-                                 threadFailCountp);
+            attachActionHandlers(assertAssertp, matchp, threadFailCountp);
         }
 
         AstNode* const innerPropp = propp->propp();
@@ -3442,7 +3423,7 @@ class AssertNfaVisitor final : public VNVisitor {
         AstNodeExpr* const outputExprp = m_loweringp->assembleResult(
             assertp, negated, result.finalCondp, signals, needMatch ? &matchExprp : nullptr);
         if (result.finalCondp && !result.finalCondp->backp()) pushDeletep(result.finalCondp);
-        finishDirective(assertp, parts, senTreep, outputExprp, matchExprp, signals.matchCountp,
+        finishDirective(assertp, parts, outputExprp, matchExprp, signals.matchCountp,
                         signals.threadFailCountp);
         VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
 
