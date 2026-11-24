@@ -24,6 +24,7 @@ class AstClass;
 class AstFunc;
 class AstNetlist;
 class AstNodeModule;
+class AstVar;
 
 class VMemberMap;
 
@@ -38,6 +39,9 @@ public:
     static AstFunc* newRandomizeStdFunc(AstNodeModule* nodep,
                                         const std::string& name) VL_MT_DISABLED;
     static AstFunc* newSRandomFunc(VMemberMap& memberMap, AstClass* nodep) VL_MT_DISABLED;
+    // Name of member 'varp' of 'classp' or a base class in solver and global constraint paths
+    static std::string memberPathName(VMemberMap& memberMap, const AstClass* classp,
+                                      const AstVar* varp) VL_MT_DISABLED;
 };
 
 #endif  // Guard

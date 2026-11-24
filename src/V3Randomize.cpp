@@ -258,6 +258,7 @@ class RandomizeMarkVisitor final : public VNVisitor {
     std::set<AstNodeVarRef*> m_staticRefs;  // References to static variables under `with` clauses
     AstWith* m_withp = nullptr;  // Current 'with' constraint node
     const AstClass* m_constraintClassp = nullptr;  // Class of the current class constraint
+    VMemberMap m_memberMap;  // Member names cached for fast lookup
 
     // METHODS
     // Mark all rand variables in IS_RANDOMIZED_GLOBAL classes as globalConstrained
@@ -409,9 +410,14 @@ class RandomizeMarkVisitor final : public VNVisitor {
     // Process a single constraint during nested constraint cloning
     void processNestedConstraint(AstConstraint* const constrp, AstVarRef* rootVarRefp,
                                  const std::vector<AstVar*>& newPath, AstClass* targetClassp) {
-        std::string pathPrefix = rootVarRefp->name();
-        for (AstVar* pathMemberVarp : newPath) {
-            pathPrefix += GLOBAL_CONSTRAINT_SEPARATOR + pathMemberVarp->name();
+        const AstVar* fromVarp = rootVarRefp->varp();
+        std::string pathPrefix = V3Randomize::memberPathName(m_memberMap, targetClassp, fromVarp);
+        for (const AstVar* const pathMemberVarp : newPath) {
+            const AstClass* const fromClassp
+                = VN_AS(fromVarp->dtypep()->skipRefp(), ClassRefDType)->classp();
+            pathPrefix += GLOBAL_CONSTRAINT_SEPARATOR
+                          + V3Randomize::memberPathName(m_memberMap, fromClassp, pathMemberVarp);
+            fromVarp = pathMemberVarp;
         }
 
         const std::string newName = pathPrefix + GLOBAL_CONSTRAINT_SEPARATOR + constrp->name();
@@ -463,6 +469,11 @@ class RandomizeMarkVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(funcRefp), funcRefp);
         }
         funcRefps.clear();
+        // A constraint copied from a copy keeps the source of that copy, rerooted above
+        if (!cloneConstrp->sourcep()) {
+            cloneConstrp->sourcep(new AstConstraintRef{
+                constrp->fileline(), buildMemberRefChain(rootVarRefp, newPath), constrp});
+        }
 
         // Add constraint directly to the target class
         targetClassp->addMembersp(cloneConstrp);
@@ -489,23 +500,23 @@ class RandomizeMarkVisitor final : public VNVisitor {
             }
         }
 
-        for (AstNode* const memberNodep : classp->memberspList()) {
-            AstVar* const memberVarp = VN_CAST(memberNodep, Var);
-            if (!memberVarp) continue;
-            if (!memberVarp->rand().isRandomizable()) continue;
+        classp->foreachMember([&](AstClass* const ownerp, AstVar* const memberVarp) {
+            if (!memberVarp->rand().isRandomizable()) return;
+            // An inherited static handle is randomized as a static of its own class
+            if (ownerp != classp && memberVarp->lifetime().isStatic()) return;
             const AstClassRefDType* const memberClassRefp
                 = VN_CAST(memberVarp->dtypep()->skipRefp(), ClassRefDType);
-            if (!memberClassRefp || !memberClassRefp->classp()) continue;
+            if (!memberClassRefp || !memberClassRefp->classp()) return;
 
             AstClass* nestedClassp = memberClassRefp->classp();
-            if (!activeClasses.insert(nestedClassp).second) continue;
+            if (!activeClasses.insert(nestedClassp).second) return;
 
             std::vector<AstVar*> newPath = pathToClass;
             newPath.push_back(memberVarp);
             cloneNestedConstraintsRecurse(rootVarRefp, nestedClassp, newPath, targetClassp,
                                           activeClasses);
             activeClasses.erase(nestedClassp);
-        }
+        });
     }
 
     // Get randomized variables from (std::)randomize() arguments
@@ -2927,6 +2938,27 @@ AstFunc* V3Randomize::newRandomizeFunc(VMemberMap& memberMap, AstClass* nodep,
         memberMap.insert(nodep, funcp);
     }
     return funcp;
+}
+
+std::string V3Randomize::memberPathName(VMemberMap& memberMap, const AstClass* classp,
+                                        const AstVar* varp) {
+    // A member hiding one of a base class gets the number of base classes of its class as a
+    // suffix, distinct within the hierarchy whichever class it is reached through. No source
+    // identifier contains '__' followed by a nonzero digit, so the names cannot collide.
+    static constexpr const char* HIDING_DEPTH_SEPARATOR = "__";
+    bool found = false;
+    bool hides = false;
+    int depth = 0;
+    for (; classp; classp = classp->extendsp() ? classp->extendsp()->classp() : nullptr) {
+        const AstNode* const memberp = memberMap.findMember(classp, varp->name());
+        if (found) {
+            ++depth;
+            hides |= memberp != nullptr;
+        } else {
+            found = memberp == varp;
+        }
+    }
+    return hides ? varp->name() + HIDING_DEPTH_SEPARATOR + std::to_string(depth) : varp->name();
 }
 
 AstFunc* V3Randomize::newRandomizeStdFunc(AstNodeModule* nodep, const std::string& name) {

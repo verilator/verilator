@@ -1050,7 +1050,20 @@ void VlRandomizer::emitDefines(std::ostream& os) const {
     os << "(define-fun __Vbool ((v (_ BitVec 1))) Bool (= #b1 v))\n";
 }
 
+void VlRandomizer::unwrite_var(const std::string& name) {
+    const std::string memberPrefix = name + ".";
+    auto it = m_vars.find(name);
+    if (it == m_vars.end()) it = m_vars.lower_bound(memberPrefix);
+    while (
+        it != m_vars.end()
+        && (it->first == name || it->first.compare(0, memberPrefix.size(), memberPrefix) == 0)) {
+        it = m_vars.erase(it);
+    }
+}
+
 void VlRandomizer::emitDeclares(std::ostream& os, bool pinCurrent) const {
+    // Variables registered through different handles to one object are one variable
+    std::map<std::tuple<const void*, int, int>, const std::string*> sameVarNames;
     for (const auto& var : m_vars) {
         if (var.second->dimension() > 0) {
             auto arrVarsp = std::make_shared<const ArrayInfoMap>(m_arr_vars);
@@ -1066,6 +1079,12 @@ void VlRandomizer::emitDeclares(std::ostream& os, bool pinCurrent) const {
             var.second->emitConcreteValue(os);
             os << "))\n";
         }
+        // The variable's own storage: an array's container, not one of its elements
+        const auto it
+            = sameVarNames.emplace(std::make_tuple(var.second->VlRandomVar::datap(0),
+                                                   var.second->width(), var.second->dimension()),
+                                   &var.first);
+        if (!it.second) os << "(assert (= " << *it.first->second << ' ' << var.first << "))\n";
     }
 }
 
