@@ -16,6 +16,14 @@ module t;
   bit  nif[10], nelse[10];
 
   initial begin
+    // A null action leaves the else for the enclosing if.
+    if (wif[0])
+      wait_order (b, a);
+    else
+      welse[0] = 1;
+  end
+
+  initial begin
     wait_order (a, b) wif[0] = '1;
   end
 `ifdef FAIL_ASSERT_1
@@ -46,6 +54,8 @@ module t;
     #10;
     -> c;
     #10;
+
+    `checkd(welse[0], 1'b1);
 
     `checkd(wif[0], 1'b1);
     `checkd(nif[0], 1'b0);
