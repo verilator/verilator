@@ -98,10 +98,10 @@ class InstVisitor final : public VNVisitor {
         // An input port stays a variable of its own if its module is not inlined, so the
         // instances can share their code; V3Inline and V3Coalesce remove the rest. A
         // --lib-create wrapper calls into the library and an interface has no code of its
-        // own, so neither has code to share. Inputs written by the design or read at time
-        // zero are not kept, as initial blocks run before continuous assignments settle; a
-        // read in any function or task counts, conservatively, as one might be called from
-        // an initial block.
+        // own, so neither has code to share. An initial block can read an input before its
+        // continuous assignment settles. Treat function and task reads the same way because
+        // an initial block may call them. For clocks, V3Sched initializes kept input ports
+        // from their drivers before sampling edge history.
         if (modVarp->direction() == VDirection::INPUT && !m_cellp->modp()->verilatorLib()
             && !VN_IS(m_cellp->modp(), Iface) && !modVarp->user3() && !modVarp->user4()) {
             modVarp->keepPort(true);
