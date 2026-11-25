@@ -21,14 +21,35 @@ class A;
   constraint delay_bounds {delay inside {[0 : 2]};}
 endclass
 
+class Base #(type T = int);
+  T inh;
+endclass
+
+class Derived extends Base #(B);
+endclass
+
+interface cfg_if;
+  int delay;
+endinterface
+
 module t;
+  cfg_if cfg ();
+  virtual cfg_if vif;
   A a;
   int i;
   int delay;
   logic [31:0] rdata;
   int b;
   initial begin
+    automatic Derived derived = new;
+    derived.inh = new;
+    if (derived.inh.randomize() with {insideB == 7;} == 0) $stop;
+    if (derived.inh.insideB != 7) $stop;
     a = new;
+    vif = cfg;
+    cfg.delay = 1;
+    if (a.randomize() with {delay == vif.delay + 1;} == 0) $stop;
+    if (a.delay != 2) $stop;
     i = 7;
     repeat (120) begin
       a.b.insideB = 3;

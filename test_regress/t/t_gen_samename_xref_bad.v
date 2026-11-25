@@ -39,6 +39,7 @@ module mid #(
     core_a u_core ();
     if (R) begin : h
       int h1;
+      struct packed { logic [3:0] a; } p1;
     end
     else begin : h
       int h2;
@@ -95,6 +96,7 @@ module t;
     $display("%0d", u_r1.g.u_core.fb());
     $display("%0d", u_r1.g.h.h2);
     $display("%0d", u_r0.g.h.h1);
+    $display("%0d", u_r0.g.h.p1.a);
     $display("%0d", u_r0.g.h.h3);
   end
 endmodule
