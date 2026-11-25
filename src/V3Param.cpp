@@ -3886,15 +3886,20 @@ class ParamVisitor final : public VNVisitor {
     }
 
     void visit(AstUnlinkedRef* nodep) override {
+        VL_RESTORER_COPY(m_unlinkedTxt);
         AstVarXRef* const varxrefp = VN_CAST(nodep->refp(), VarXRef);
         AstNodeFTaskRef* const taskrefp = VN_CAST(nodep->refp(), NodeFTaskRef);
         AstEnumItemRef* const enumrefp = VN_CAST(nodep->refp(), EnumItemRef);
+        AstMemberRef* const memberp = VN_CAST(nodep->refp(), MemberRef);
         if (varxrefp) {
             m_unlinkedTxt = varxrefp->dotted();
         } else if (taskrefp) {
             m_unlinkedTxt = taskrefp->dotted();
         } else if (enumrefp) {
             m_unlinkedTxt = enumrefp->dotted();
+        } else if (memberp) {
+            iterateAndNextNull(memberp->fromp());
+            m_unlinkedTxt = memberp->name();
         } else {
             nodep->v3fatalSrc("Unexpected AstUnlinkedRef node");
             return;
@@ -3905,8 +3910,10 @@ class ParamVisitor final : public VNVisitor {
             varxrefp->dotted(m_unlinkedTxt);
         } else if (taskrefp) {
             taskrefp->dotted(m_unlinkedTxt);
-        } else {
+        } else if (enumrefp) {
             enumrefp->dotted(m_unlinkedTxt);
+        } else {
+            memberp->name(m_unlinkedTxt);
         }
         nodep->replaceWith(nodep->refp()->unlinkFrBack());
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
