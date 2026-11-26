@@ -571,6 +571,11 @@ class TristateVisitor final : public TristateBaseVisitor {
         AstConst* const newp = new AstConst{nodep->fileline(), num};
         return newp;
     }
+    template <typename T_Node, typename... T_Operands>
+    AstNodeExpr* newTristateOp(FileLine* const fl, AstNodeExpr* const op1p,
+                               T_Operands* const... operandps) {
+        return new T_Node{fl, op1p, operandps...};
+    }
     // Create AstVarXRef with inlinedDots copied from a source xref
     AstVarXRef* newVarXRef(FileLine* fl, AstVar* varp, const string& dotted, VAccess access,
                            const string& inlinedDots) {
@@ -1103,13 +1108,13 @@ class TristateVisitor final : public TristateBaseVisitor {
             FileLine* const fl = driver.m_refsp.front()->m_varrefp->fileline();
             AstNodeExpr* const ref1p = new AstVarRef{fl, newLhsp, VAccess::READ};
             AstNodeExpr* const ref2p = new AstVarRef{fl, newEnLhsp, VAccess::READ};
-            AstNodeExpr* const andp = new AstAnd{fl, ref1p, ref2p};
+            AstNodeExpr* const andp = newTristateOp<AstAnd>(fl, ref1p, ref2p);
 
             // or this to the others
-            orp = (!orp) ? andp : new AstOr{fl, orp, andp};
+            orp = (!orp) ? andp : newTristateOp<AstOr>(fl, orp, andp);
 
             AstNodeExpr* const ref3p = new AstVarRef{fl, newEnLhsp, VAccess::READ};
-            enp = (!enp) ? ref3p : new AstOr{ref3p->fileline(), enp, ref3p};
+            enp = (!enp) ? ref3p : newTristateOp<AstOr>(ref3p->fileline(), enp, ref3p);
         }
         AstAssignW* const assp = new AstAssignW{
             varp->fileline(), new AstVarRef{varp->fileline(), varp, VAccess::WRITE}, orp};
@@ -1260,17 +1265,18 @@ class TristateVisitor final : public TristateBaseVisitor {
             if (enp) {
                 // If weaker driver should be overwritten by a stronger, replace its value with z
                 exprCurrentStrengthp
-                    = new AstAnd{fl, new AstVarRef{fl, varStrengthp, VAccess::READ},
-                                 new AstNot{fl, enp->cloneTreePure(false)}};
+                    = newTristateOp<AstAnd>(fl, new AstVarRef{fl, varStrengthp, VAccess::READ},
+                                            newTristateOp<AstNot>(fl, enp->cloneTreePure(false)));
             } else {
                 exprCurrentStrengthp = new AstVarRef{fl, varStrengthp, VAccess::READ};
             }
-            orp = (!orp) ? exprCurrentStrengthp : new AstOr{fl, orp, exprCurrentStrengthp};
+            orp = (!orp) ? exprCurrentStrengthp
+                         : newTristateOp<AstOr>(fl, orp, exprCurrentStrengthp);
 
             AstNodeExpr* const enVarStrengthRefp
                 = new AstVarRef{fl, enVarStrengthp, VAccess::READ};
 
-            enp = (!enp) ? enVarStrengthRefp : new AstOr{fl, enp, enVarStrengthRefp};
+            enp = (!enp) ? enVarStrengthRefp : newTristateOp<AstOr>(fl, enp, enVarStrengthRefp);
 
             beginStrength = endStrength;
         }
@@ -1348,10 +1354,10 @@ class TristateVisitor final : public TristateBaseVisitor {
         if (!outvarp || hasPull) {
             AstNodeExpr* undrivenp;
             if (envarp) {
-                undrivenp = new AstNot{envarp->fileline(),
-                                       new AstVarRef{envarp->fileline(), envarp, VAccess::READ}};
+                undrivenp = newTristateOp<AstNot>(
+                    envarp->fileline(), new AstVarRef{envarp->fileline(), envarp, VAccess::READ});
             } else if (enp) {
-                undrivenp = new AstNot{enp->fileline(), enp};
+                undrivenp = newTristateOp<AstNot>(enp->fileline(), enp);
                 enp = nullptr;  // moved into undrivenp
             } else {
                 undrivenp = newAllZerosOrOnes(invarp, true);  // LCOV_EXCL_LINE
@@ -1359,8 +1365,8 @@ class TristateVisitor final : public TristateBaseVisitor {
 
             AstConst* const pullConstp = createPerBitPullConst(lhsp);
 
-            undrivenp = new AstAnd{invarp->fileline(), undrivenp, pullConstp};
-            orp = orp ? new AstOr{invarp->fileline(), orp, undrivenp} : undrivenp;
+            undrivenp = newTristateOp<AstAnd>(invarp->fileline(), undrivenp, pullConstp);
+            orp = orp ? newTristateOp<AstOr>(invarp->fileline(), orp, undrivenp) : undrivenp;
         }
 
         if (enFromParent) {
