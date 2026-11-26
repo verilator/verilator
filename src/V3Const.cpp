@@ -1969,8 +1969,6 @@ class ConstVisitor final : public VNVisitor {
     void replaceNum(AstNode* oldp, const V3Number& num, const string& origParamName = "") {
         // Replace oldp node with a constant set to specified value
         UASSERT(oldp, "Null old");
-        UASSERT_OBJ(!(VN_IS(oldp, Const) && !VN_AS(oldp, Const)->num().isFourState()), oldp,
-                    "Already constant??");
         AstConst* const newp = new AstConst{oldp->fileline(), num};
         if (!origParamName.empty()) newp->origParamName(origParamName);
         oldp->replaceWithKeepDType(newp);
@@ -1984,25 +1982,40 @@ class ConstVisitor final : public VNVisitor {
     }
     // Replace 'nodep' with constant 'val', keeping the side effects of impure operands as
     // statements of an AstExprStmt
-    void replaceValChkPure(AstNodeBiop* nodep, uint32_t val) {
-        if (nodep->lhsp()->isPure() && nodep->rhsp()->isPure()) {
-            VL_DO_DANGLING(replaceNum(nodep, val), nodep);
-            return;
-        }
+    void replaceValImpure(AstNodeExpr* nodep, uint32_t val) {
         FileLine* const flp = nodep->fileline();
         // The operand values are intentionally discarded
         FileLine* const stmtFlp = new FileLine{flp};
         stmtFlp->warnOff(V3ErrorCode::IGNOREDRETURN, true);
         AstNodeStmt* stmtsp = nullptr;
-        for (AstNodeExpr* const opp : {nodep->lhsp(), nodep->rhsp()}) {
-            if (!opp->isPure()) {
-                stmtsp = AstNode::addNext(stmtsp, new AstStmtExpr{stmtFlp, opp->unlinkFrBack()});
+        for (AstNode* const opp : {nodep->op1p(), nodep->op2p()}) {
+            if (opp && !opp->isPure()) {
+                stmtsp = AstNode::addNext(
+                    stmtsp, new AstStmtExpr{stmtFlp, VN_AS(opp->unlinkFrBack(), NodeExpr)});
             }
         }
         AstConst* const constp = new AstConst{flp, V3Number{nodep, nodep->width(), val}};
         constp->dtypeFrom(nodep);
         nodep->replaceWithKeepDType(new AstExprStmt{flp, stmtsp, constp});
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    // Replace 'nodep' with constant 'val', keeping the side effects of impure operands as
+    // statements of an AstExprStmt
+    void replaceValChkPure(AstNodeExpr* nodep, uint32_t val) {
+        if (nodep->isPure()) {
+            VL_DO_DANGLING(replaceNum(nodep, val), nodep);
+            return;
+        }
+        replaceValImpure(nodep, val);
+    }
+    // Replace 'nodep' with constant 'val', keeping the side effects of impure operands as
+    // statements of an AstExprStmt
+    void replaceValChkPure(AstNodeBiop* nodep, uint32_t val) {
+        if (nodep->lhsp()->isPure() && nodep->rhsp()->isPure()) {
+            VL_DO_DANGLING(replaceNum(nodep, val), nodep);
+            return;
+        }
+        replaceValImpure(nodep, val);
     }
     void replaceNumSigned(AstNodeBiop* nodep, uint32_t val) {
         // We allow both sides to be constant, as one may have come from
@@ -3269,6 +3282,504 @@ class ConstVisitor final : public VNVisitor {
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
 
+    void replaceABBitsIntoConcat(AstNodeUniop* const nodep) {
+        const bool bbits = VN_IS(nodep, BBits);
+        UASSERT_OBJ(bbits || VN_IS(nodep, ABits), nodep, "This function is meant for Ast[AB]Bits");
+        AstConcat* const concatp = VN_AS(nodep->lhsp(), Concat)->unlinkFrBack();
+        nodep->replaceWith(concatp);
+        concatp->dtypeChgStates(false);
+        if (concatp->lhsp()->isFourstateOrNoDtype()) {
+            AstNodeUniop* const newp = nodep->cloneTree(false);
+            newp->lhsp(concatp->lhsp()->unlinkFrBack());
+            newp->dtypeChgWidth(newp->lhsp()->width(), newp->lhsp()->widthMin());
+            concatp->lhsp(newp);
+        } else if (bbits) {
+            replaceValChkPure(concatp->lhsp(), 0);
+        }
+        if (concatp->rhsp()->isFourstateOrNoDtype()) {
+            nodep->lhsp(concatp->rhsp()->unlinkFrBack());
+            nodep->dtypeChgWidth(nodep->lhsp()->width(), nodep->lhsp()->widthMin());
+            concatp->rhsp(nodep);
+        } else if (bbits) {
+            replaceValChkPure(concatp->rhsp(), 0);
+        }
+    }
+    void replaceABBitsIntoAnd(AstNodeUniop* const nodep) {
+        AstAnd* const andp = VN_AS(nodep->lhsp(), And)->unlinkFrBack();
+        AstNodeExpr* const lhsp = andp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = andp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        if (VN_IS(nodep, ABits)) {
+            andp->lhsp(new AstOr{flp, new AstABits{flp, lhsp->cloneTreePure(false)},
+                                 new AstBBits{flp, lhsp}});
+            andp->rhsp(new AstOr{flp, new AstABits{flp, rhsp->cloneTreePure(false)},
+                                 new AstBBits{flp, rhsp}});
+            nodep->replaceWithKeepDType(andp);
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "Nodep is not of an expected type");
+            pushDeletep(andp);
+            nodep->replaceWithKeepDType(
+                new AstOr{flp,
+                          new AstOr{flp,
+                                    new AstAnd{flp, new AstABits{flp, lhsp->cloneTreePure(false)},
+                                               new AstBBits{flp, rhsp->cloneTreePure(false)}},
+                                    new AstAnd{flp, new AstABits{flp, rhsp->cloneTreePure(false)},
+                                               new AstBBits{flp, lhsp->cloneTreePure(false)}}},
+                          new AstAnd{flp, new AstBBits{flp, lhsp}, new AstBBits{flp, rhsp}}});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoNot(AstNodeUniop* const nodep) {
+        AstNot* const notp = VN_AS(nodep->lhsp(), Not)->unlinkFrBack();
+        AstNodeExpr* const lhsp = notp->lhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        if (VN_IS(nodep, ABits)) {
+            notp->lhsp(new AstABits{flp, lhsp->cloneTreePure(false)});
+            notp->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(new AstOr{flp, notp, new AstBBits{flp, lhsp}});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            pushDeletep(notp);
+            nodep->replaceWithKeepDType(new AstBBits{flp, lhsp});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoOr(AstNodeUniop* const nodep) {
+        AstOr* const orp = VN_AS(nodep->lhsp(), Or)->unlinkFrBack();
+        AstNodeExpr* const lhsp = orp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = orp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        if (VN_IS(nodep, ABits)) {
+            orp->lhsp(new AstABits{flp, lhsp->cloneTreePure(false)});
+            orp->rhsp(new AstABits{flp, rhsp->cloneTreePure(false)});
+            orp->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(new AstOr{
+                flp, new AstOr{flp, orp, new AstBBits{flp, lhsp}}, new AstBBits{flp, rhsp}});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            pushDeletep(orp);
+            nodep->replaceWithKeepDType(new AstOr{
+                flp,
+                new AstOr{
+                    flp,
+                    new AstAnd{flp, new AstBBits{flp, lhsp->cloneTreePure(false)},
+                               new AstBBits{flp, rhsp->cloneTreePure(false)}},
+                    new AstAnd{flp, new AstBBits{flp, lhsp->cloneTreePure(false)},
+                               new AstNot{flp, new AstABits{flp, rhsp->cloneTreePure(false)}}}},
+                new AstAnd{flp, new AstBBits{flp, rhsp},
+                           new AstNot{flp, new AstABits{flp, lhsp}}}});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoXor(AstNodeUniop* const nodep) {
+        AstXor* const xorp = VN_AS(nodep->lhsp(), Xor)->unlinkFrBack();
+        AstNodeExpr* const lhsp = xorp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = xorp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        if (VN_IS(nodep, ABits)) {
+            xorp->lhsp(new AstABits{flp, lhsp->cloneTreePure(false)});
+            xorp->rhsp(new AstABits{flp, rhsp->cloneTreePure(false)});
+            xorp->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(new AstOr{
+                flp, new AstOr{flp, xorp, new AstBBits{flp, lhsp}}, new AstBBits{flp, rhsp}});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            pushDeletep(xorp);
+            nodep->replaceWithKeepDType(
+                new AstOr{flp, new AstBBits{flp, lhsp}, new AstBBits{flp, rhsp}});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoReplicate(AstNodeUniop* const nodep) {
+        AstReplicate* const replicatep = VN_AS(nodep->lhsp(), Replicate)->unlinkFrBack();
+        AstNodeExpr* const srcp = replicatep->srcp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        if (VN_IS(nodep, ABits)) {
+            replicatep->srcp(new AstABits{flp, srcp});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            replicatep->srcp(new AstBBits{flp, srcp});
+        }
+        replicatep->dtypeChgStates(false);
+        nodep->replaceWithKeepDType(replicatep);
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    AstConst* newAllZerosOrOnes(AstNode* const nodep, const bool ones) {
+        V3Number num{nodep, nodep->width(), 0};
+        if (ones) num.setAllBits1();
+        return new AstConst{nodep->fileline(), num};
+    }
+    void replaceABBitsIntoArithmetic(AstNodeUniop* const nodep) {
+        AstNodeBiop* const opp = VN_AS(nodep->lhsp(), NodeBiop)->unlinkFrBack();
+        AstNodeExpr* const lhsp = opp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = opp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        AstNodeExpr* const unknownp
+            = new AstRedOr{flp, new AstOr{flp, new AstBBits{flp, lhsp->cloneTreePure(false)},
+                                          new AstBBits{flp, rhsp->cloneTreePure(false)}}};
+        if (VN_IS(nodep, ABits)) {
+            opp->lhsp(new AstABits{flp, lhsp});
+            opp->rhsp(new AstABits{flp, rhsp});
+            opp->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(
+                new AstCond{flp, unknownp, newAllZerosOrOnes(nodep, true), opp});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            pushDeletep(opp);
+            pushDeletep(lhsp);
+            pushDeletep(rhsp);
+            nodep->replaceWithKeepDType(new AstCond{flp, unknownp, newAllZerosOrOnes(nodep, true),
+                                                    newAllZerosOrOnes(nodep, false)});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoDivMod(AstNodeUniop* const nodep) {
+        AstNodeBiop* const opp = VN_AS(nodep->lhsp(), NodeBiop)->unlinkFrBack();
+        AstNodeExpr* const lhsp = opp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = opp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        AstNodeExpr* const unknownp = new AstOr{
+            flp,
+            new AstRedOr{flp, new AstOr{flp, new AstBBits{flp, lhsp->cloneTreePure(false)},
+                                        new AstBBits{flp, rhsp->cloneTreePure(false)}}},
+            new AstLogNot{flp, new AstRedOr{flp, new AstABits{flp, rhsp->cloneTreePure(false)}}}};
+        if (VN_IS(nodep, ABits)) {
+            opp->lhsp(new AstABits{flp, lhsp});
+            opp->rhsp(new AstABits{flp, rhsp});
+            opp->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(
+                new AstCond{flp, unknownp, newAllZerosOrOnes(nodep, true), opp});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            pushDeletep(opp);
+            pushDeletep(lhsp);
+            pushDeletep(rhsp);
+            nodep->replaceWithKeepDType(new AstCond{flp, unknownp, newAllZerosOrOnes(nodep, true),
+                                                    newAllZerosOrOnes(nodep, false)});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoPow(AstNodeUniop* const nodep) {
+        AstPow* const powp = VN_AS(nodep->lhsp(), Pow)->unlinkFrBack();
+        AstNodeExpr* const lhsp = powp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = powp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        AstNodeExpr* const unknownp
+            = new AstLogOr{flp, new AstRedOr{flp, new AstBBits{flp, lhsp->cloneTreePure(false)}},
+                           new AstRedOr{flp, new AstBBits{flp, rhsp->cloneTreePure(false)}}};
+        if (VN_IS(nodep, ABits)) {
+            AstNodeExpr* const exponentZerop = new AstAnd{
+                flp,
+                new AstLogNot{flp,
+                              new AstRedOr{flp, new AstBBits{flp, rhsp->cloneTreePure(false)}}},
+                new AstLogNot{flp,
+                              new AstRedOr{flp, new AstABits{flp, rhsp->cloneTreePure(false)}}}};
+            powp->lhsp(new AstABits{flp, lhsp});
+            powp->rhsp(new AstABits{flp, rhsp});
+            powp->dtypeChgStates(false);
+            V3Number one{nodep, nodep->width(), 1};
+            nodep->replaceWithKeepDType(
+                new AstCond{flp, unknownp, newAllZerosOrOnes(nodep, true),
+                            new AstCond{flp, exponentZerop, new AstConst{flp, one}, powp}});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            pushDeletep(powp);
+            pushDeletep(lhsp);
+            pushDeletep(rhsp);
+            nodep->replaceWithKeepDType(new AstCond{flp, unknownp, newAllZerosOrOnes(nodep, true),
+                                                    newAllZerosOrOnes(nodep, false)});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoNegate(AstNodeUniop* const nodep) {
+        AstNegate* const negatep = VN_AS(nodep->lhsp(), Negate)->unlinkFrBack();
+        AstNodeExpr* const lhsp = negatep->lhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        AstNodeExpr* const unknownp
+            = new AstRedOr{flp, new AstBBits{flp, lhsp->cloneTreePure(false)}};
+        if (VN_IS(nodep, ABits)) {
+            negatep->lhsp(new AstABits{flp, lhsp});
+            negatep->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(
+                new AstCond{flp, unknownp, newAllZerosOrOnes(nodep, true), negatep});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            pushDeletep(negatep);
+            pushDeletep(lhsp);
+            nodep->replaceWithKeepDType(new AstCond{flp, unknownp, newAllZerosOrOnes(nodep, true),
+                                                    newAllZerosOrOnes(nodep, false)});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoEq(AstNodeUniop* const nodep) {
+        AstEq* const eqp = VN_AS(nodep->lhsp(), Eq)->unlinkFrBack();
+        AstNodeExpr* const lhsp = eqp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = eqp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        AstNodeExpr* const unknownp = new AstOr{flp, new AstBBits{flp, lhsp->cloneTreePure(false)},
+                                                new AstBBits{flp, rhsp->cloneTreePure(false)}};
+        if (VN_IS(nodep, ABits)) {
+            eqp->lhsp(new AstOr{flp, new AstABits{flp, lhsp}, unknownp->cloneTreePure(false)});
+            eqp->rhsp(new AstOr{flp, new AstABits{flp, rhsp}, unknownp});
+            eqp->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(eqp);
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            eqp->lhsp(new AstOr{flp, new AstABits{flp, lhsp}, unknownp->cloneTreePure(false)});
+            eqp->rhsp(new AstOr{flp, new AstABits{flp, rhsp}, unknownp->cloneTreePure(false)});
+            eqp->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(new AstAnd{flp, eqp, new AstRedOr{flp, unknownp}});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoNeq(AstNodeUniop* const nodep) {
+        AstNeq* const neqp = VN_AS(nodep->lhsp(), Neq)->unlinkFrBack();
+        AstNodeExpr* const lhsp = neqp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = neqp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        if (VN_IS(nodep, ABits)) {
+            pushDeletep(neqp);
+            nodep->replaceWithKeepDType(new AstRedOr{
+                flp, new AstOr{flp,
+                               new AstXor{flp, new AstABits{flp, lhsp->cloneTreePure(false)},
+                                          new AstABits{flp, rhsp->cloneTreePure(false)}},
+                               new AstOr{flp, new AstBBits{flp, lhsp}, new AstBBits{flp, rhsp}}}});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            pushDeletep(neqp);
+            AstNodeExpr* const unknownp
+                = new AstOr{flp, new AstBBits{flp, lhsp->cloneTreePure(false)},
+                            new AstBBits{flp, rhsp->cloneTreePure(false)}};
+            nodep->replaceWithKeepDType(new AstAnd{
+                flp,
+                new AstEq{flp,
+                          new AstOr{flp, new AstABits{flp, lhsp}, unknownp->cloneTreePure(false)},
+                          new AstOr{flp, new AstABits{flp, rhsp}, unknownp->cloneTreePure(false)}},
+                new AstRedOr{flp, unknownp}});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoRelational(AstNodeUniop* const nodep) {
+        AstNodeBiop* const comparep = VN_AS(nodep->lhsp(), NodeBiop)->unlinkFrBack();
+        AstNodeExpr* const lhsp = comparep->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = comparep->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        if (VN_IS(nodep, ABits)) {
+            AstNodeExpr* const unknownp
+                = new AstRedOr{flp, new AstOr{flp, new AstBBits{flp, lhsp->cloneTreePure(false)},
+                                              new AstBBits{flp, rhsp->cloneTreePure(false)}}};
+            comparep->lhsp(new AstABits{flp, lhsp});
+            comparep->rhsp(new AstABits{flp, rhsp});
+            comparep->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(new AstOr{flp, unknownp, comparep});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            pushDeletep(comparep);
+            nodep->replaceWithKeepDType(new AstRedOr{
+                flp, new AstOr{flp, new AstBBits{flp, lhsp}, new AstBBits{flp, rhsp}}});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoShift(AstNodeUniop* const nodep) {
+        AstNodeBiop* const shiftp = VN_AS(nodep->lhsp(), NodeBiop)->unlinkFrBack();
+        AstNodeExpr* const lhsp = shiftp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = shiftp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        AstNodeExpr* const unknownp
+            = new AstRedOr{flp, new AstBBits{flp, rhsp->cloneTreePure(false)}};
+        if (VN_IS(nodep, ABits)) {
+            shiftp->lhsp(new AstABits{flp, lhsp});
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            shiftp->lhsp(new AstBBits{flp, lhsp});
+        }
+        shiftp->rhsp(new AstABits{flp, rhsp});
+        shiftp->dtypeChgStates(false);
+        nodep->replaceWithKeepDType(
+            new AstCond{flp, unknownp, newAllZerosOrOnes(nodep, true), shiftp});
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoLogAnd(AstNodeUniop* const nodep) {
+        AstLogAnd* const logp = VN_AS(nodep->lhsp(), LogAnd)->unlinkFrBack();
+        AstNodeExpr* const lhsp = logp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = logp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        AstNodeExpr* const lhsPossiblep
+            = new AstRedOr{flp, new AstOr{flp, new AstABits{flp, lhsp->cloneTreePure(false)},
+                                          new AstBBits{flp, lhsp->cloneTreePure(false)}}};
+        AstNodeExpr* const rhsPossiblep
+            = new AstRedOr{flp, new AstOr{flp, new AstABits{flp, rhsp->cloneTreePure(false)},
+                                          new AstBBits{flp, rhsp->cloneTreePure(false)}}};
+        logp->lhsp(lhsPossiblep);
+        logp->rhsp(rhsPossiblep);
+        logp->dtypeChgStates(false);
+        if (VN_IS(nodep, ABits)) {
+            pushDeletep(lhsp);
+            pushDeletep(rhsp);
+            nodep->replaceWithKeepDType(logp);
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            AstLogAnd* const definitep = new AstLogAnd{
+                flp,
+                new AstRedOr{flp, new AstAnd{flp, new AstABits{flp, lhsp->cloneTreePure(false)},
+                                             new AstNot{flp, new AstBBits{flp, lhsp}}}},
+                new AstRedOr{flp, new AstAnd{flp, new AstABits{flp, rhsp->cloneTreePure(false)},
+                                             new AstNot{flp, new AstBBits{flp, rhsp}}}}};
+            definitep->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(new AstAnd{flp, logp, new AstNot{flp, definitep}});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoLogOr(AstNodeUniop* const nodep) {
+        AstLogOr* const logp = VN_AS(nodep->lhsp(), LogOr)->unlinkFrBack();
+        AstNodeExpr* const lhsp = logp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const rhsp = logp->rhsp()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+        AstNodeExpr* const lhsPossiblep
+            = new AstRedOr{flp, new AstOr{flp, new AstABits{flp, lhsp->cloneTreePure(false)},
+                                          new AstBBits{flp, lhsp->cloneTreePure(false)}}};
+        AstNodeExpr* const rhsPossiblep
+            = new AstRedOr{flp, new AstOr{flp, new AstABits{flp, rhsp->cloneTreePure(false)},
+                                          new AstBBits{flp, rhsp->cloneTreePure(false)}}};
+        logp->lhsp(lhsPossiblep);
+        logp->rhsp(rhsPossiblep);
+        logp->dtypeChgStates(false);
+        if (VN_IS(nodep, ABits)) {
+            pushDeletep(lhsp);
+            pushDeletep(rhsp);
+            nodep->replaceWithKeepDType(logp);
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            AstLogOr* const definitep = new AstLogOr{
+                flp,
+                new AstRedOr{flp, new AstAnd{flp, new AstABits{flp, lhsp->cloneTreePure(false)},
+                                             new AstNot{flp, new AstBBits{flp, lhsp}}}},
+                new AstRedOr{flp, new AstAnd{flp, new AstABits{flp, rhsp->cloneTreePure(false)},
+                                             new AstNot{flp, new AstBBits{flp, rhsp}}}}};
+            definitep->dtypeChgStates(false);
+            nodep->replaceWithKeepDType(new AstAnd{flp, logp, new AstNot{flp, definitep}});
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void replaceABBitsIntoCond(AstNodeUniop* const nodep) {
+        AstCond* const condp = VN_AS(nodep->lhsp(), Cond)->unlinkFrBack();
+        AstNodeExpr* const conditionp = condp->condp()->unlinkFrBack();
+        AstNodeExpr* const thenp = condp->thenp()->unlinkFrBack();
+        AstNodeExpr* const elsep = condp->elsep()->unlinkFrBack();
+        FileLine* const flp = nodep->fileline();
+
+        AstNodeExpr* const conditionAp = new AstABits{flp, conditionp->cloneTreePure(false)};
+        AstNodeExpr* const conditionBp = new AstBBits{flp, conditionp};
+        AstNodeExpr* const definitelyTruep
+            = new AstRedOr{flp, new AstAnd{flp, conditionAp->cloneTreePure(false),
+                                           new AstNot{flp, conditionBp->cloneTreePure(false)}}};
+        AstNodeExpr* const possiblyTruep
+            = new AstRedOr{flp, new AstOr{flp, conditionAp, conditionBp}};
+        AstNodeExpr* const ambiguousp
+            = new AstLogAnd{flp, new AstLogNot{flp, definitelyTruep->cloneTreePure(false)},
+                            possiblyTruep->cloneTreePure(false)};
+
+        AstNodeExpr* const thenAp = new AstABits{flp, thenp->cloneTreePure(false)};
+        AstNodeExpr* const thenBp = new AstBBits{flp, thenp};
+        AstNodeExpr* const elseAp = new AstABits{flp, elsep->cloneTreePure(false)};
+        AstNodeExpr* const elseBp = new AstBBits{flp, elsep};
+        AstNodeExpr* resultp;
+        if (VN_IS(nodep, ABits)) {
+            resultp = new AstOr{
+                flp, new AstCond{flp, possiblyTruep, thenAp, newAllZerosOrOnes(nodep, false)},
+                new AstOr{flp,
+                          new AstCond{flp, new AstLogNot{flp, definitelyTruep}, elseAp,
+                                      newAllZerosOrOnes(nodep, false)},
+                          new AstCond{flp, ambiguousp, new AstOr{flp, thenBp, elseBp},
+                                      newAllZerosOrOnes(nodep, false)}}};
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+            resultp = new AstOr{
+                flp, new AstCond{flp, possiblyTruep, thenBp, newAllZerosOrOnes(nodep, false)},
+                new AstOr{flp,
+                          new AstCond{flp, new AstLogNot{flp, definitelyTruep}, elseBp,
+                                      newAllZerosOrOnes(nodep, false)},
+                          new AstCond{flp, ambiguousp, new AstXor{flp, thenAp, elseAp},
+                                      newAllZerosOrOnes(nodep, false)}}};
+        }
+        pushDeletep(condp);
+        nodep->replaceWithKeepDType(resultp);
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    AstNodeExpr* newProjectedCountBits(AstCountBits* const countp) {
+        FileLine* const flp = countp->fileline();
+        AstNodeExpr* const sourcep = countp->lhsp()->unlinkFrBack();
+        AstNodeExpr* const ctrl1p = countp->rhsp()->unlinkFrBack();
+        AstNodeExpr* const ctrl2p = countp->thsp()->unlinkFrBack();
+        AstNodeExpr* const ctrl3p = countp->fhsp()->unlinkFrBack();
+
+        const auto newControlSelector
+            = [flp](AstNodeExpr* const controlp, const unsigned category) -> AstNodeExpr* {
+            AstNodeExpr* const ap
+                = new AstABits{flp, new AstSel{flp, controlp->cloneTreePure(false), 0, 1}};
+            AstNodeExpr* const bp = new AstBBits{
+                flp,
+                new AstSel{flp, category == 3 ? controlp : controlp->cloneTreePure(false), 0, 1}};
+            switch (category) {
+            case 0: return new AstAnd{flp, new AstNot{flp, ap}, new AstNot{flp, bp}};
+            case 1: return new AstAnd{flp, ap, new AstNot{flp, bp}};
+            case 2: return new AstAnd{flp, ap, bp};
+            case 3: return new AstAnd{flp, new AstNot{flp, ap}, bp};
+            default: controlp->v3fatalSrc("Invalid $countbits control category"); return nullptr;
+            }
+        };
+        const auto newCategorySelector = [&](const unsigned category) -> AstNodeExpr* {
+            return new AstOr{flp,
+                             new AstOr{flp, newControlSelector(ctrl1p, category),
+                                       newControlSelector(ctrl2p, category)},
+                             newControlSelector(ctrl3p, category)};
+        };
+
+        AstNodeExpr* const k0p
+            = new AstAnd{flp, new AstNot{flp, new AstABits{flp, sourcep->cloneTreePure(false)}},
+                         new AstNot{flp, new AstBBits{flp, sourcep->cloneTreePure(false)}}};
+        AstNodeExpr* const k1p
+            = new AstAnd{flp, new AstABits{flp, sourcep->cloneTreePure(false)},
+                         new AstNot{flp, new AstBBits{flp, sourcep->cloneTreePure(false)}}};
+        AstNodeExpr* const kxp = new AstAnd{flp, new AstABits{flp, sourcep->cloneTreePure(false)},
+                                            new AstBBits{flp, sourcep->cloneTreePure(false)}};
+        AstNodeExpr* const kzp
+            = new AstAnd{flp, new AstNot{flp, new AstABits{flp, sourcep->cloneTreePure(false)}},
+                         new AstBBits{flp, sourcep}};
+        AstNodeExpr* const maskp = new AstOr{
+            flp,
+            new AstOr{
+                flp,
+                new AstCond{flp, newCategorySelector(0), k0p, newAllZerosOrOnes(sourcep, false)},
+                new AstCond{flp, newCategorySelector(1), k1p, newAllZerosOrOnes(sourcep, false)}},
+            new AstOr{
+                flp,
+                new AstCond{flp, newCategorySelector(2), kxp, newAllZerosOrOnes(sourcep, false)},
+                new AstCond{flp, newCategorySelector(3), kzp, newAllZerosOrOnes(sourcep, false)}}};
+        return new AstCountOnes{flp, maskp};
+    }
+    void replaceABBitsIntoCountBits(AstNodeUniop* const nodep) {
+        AstCountBits* const countp = VN_AS(nodep->lhsp(), CountBits);
+        if (VN_IS(countp->lhsp(), VarRef)) {
+            if (VN_IS(nodep, ABits)) {
+                replaceWChild(nodep, countp);
+            } else {
+                UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+                replaceZero(nodep);
+            }
+            return;
+        }
+        countp->unlinkFrBack();
+        if (VN_IS(nodep, BBits)) {
+            pushDeletep(countp);
+            nodep->replaceWithKeepDType(newAllZerosOrOnes(nodep, false));
+        } else {
+            UASSERT_OBJ(VN_IS(nodep, ABits), nodep, "This function is meant for Ast[AB]Bits");
+            nodep->replaceWithKeepDType(newProjectedCountBits(countp));
+            pushDeletep(countp);
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
     void replaceSelConcat(AstSel* nodep) {
         // SEL(CONCAT(a,b),c,d) => SEL(a or b, . .)
         AstConcat* const conp = VN_AS(nodep->fromp(), Concat);
@@ -3994,7 +4505,9 @@ class ConstVisitor final : public VNVisitor {
                 ifp->branchPred(nodep->branchPred().invert());
                 nodep->replaceWith(ifp);
                 VL_DO_DANGLING(pushDeletep(nodep), nodep);
-            } else if (ifSameAssign(nodep)) {
+            } else if (!nodep->condp()->isFourstateOrNoDtype() && ifSameAssign(nodep)) {
+                // if ('x) a = 1 else a = 0 is not the same as a = 'x ? 1 : 0 therefore, this
+                // omptimization must no occur when condp() is a four-state expression
                 UINFO(4,
                       "IF({a}) ASSIGN({b},{c}) else ASSIGN({b},{d}) => ASSIGN({b}, {a}?{c}:{d})");
                 AstNodeAssign* const thensp = VN_AS(nodep->thensp(), NodeAssign);
@@ -4752,6 +5265,59 @@ class ConstVisitor final : public VNVisitor {
     // Custom
     // Implied by AstIsUnbounded::numberOperate: V("AstIsUnbounded{$lhsp.castConst}", "replaceNum(nodep, 0)");
     TREEOPV("AstIsUnbounded{$lhsp.castUnbounded}", "replaceNum(nodep, 1)");
+    // Four-state expressions
+    TREEOP ("AstABits{$lhsp.castCountBits}", "replaceABBitsIntoCountBits(nodep)");
+    TREEOP ("AstBBits{$lhsp.castCountBits}", "replaceABBitsIntoCountBits(nodep)");
+    TREEOP ("AstABits{!$lhsp->isFourstateOrNoDtype()}", "replaceWChild(nodep, nodep->lhsp())");
+    TREEOP ("AstBBits{!$lhsp->isFourstateOrNoDtype()}", "replaceZero(nodep)");
+    TREEOP ("AstABits{$lhsp.castConcat}", "replaceABBitsIntoConcat(nodep)");
+    TREEOP ("AstBBits{$lhsp.castConcat}", "replaceABBitsIntoConcat(nodep)");
+    TREEOP ("AstABits{$lhsp.castReplicate}", "replaceABBitsIntoReplicate(nodep)");
+    TREEOP ("AstBBits{$lhsp.castReplicate}", "replaceABBitsIntoReplicate(nodep)");
+    TREEOP ("AstABits{$lhsp.castAnd}", "replaceABBitsIntoAnd(nodep)");
+    TREEOP ("AstBBits{$lhsp.castAnd}", "replaceABBitsIntoAnd(nodep)");
+    TREEOP ("AstABits{$lhsp.castNot}", "replaceABBitsIntoNot(nodep)");
+    TREEOP ("AstBBits{$lhsp.castNot}", "replaceABBitsIntoNot(nodep)");
+    TREEOP ("AstABits{$lhsp.castOr}", "replaceABBitsIntoOr(nodep)");
+    TREEOP ("AstBBits{$lhsp.castOr}", "replaceABBitsIntoOr(nodep)");
+    TREEOP ("AstABits{$lhsp.castXor}", "replaceABBitsIntoXor(nodep)");
+    TREEOP ("AstBBits{$lhsp.castXor}", "replaceABBitsIntoXor(nodep)");
+    TREEOP ("AstABits{$lhsp.castAdd}", "replaceABBitsIntoArithmetic(nodep)");
+    TREEOP ("AstBBits{$lhsp.castAdd}", "replaceABBitsIntoArithmetic(nodep)");
+    TREEOP ("AstABits{$lhsp.castSub}", "replaceABBitsIntoArithmetic(nodep)");
+    TREEOP ("AstBBits{$lhsp.castSub}", "replaceABBitsIntoArithmetic(nodep)");
+    TREEOP ("AstABits{$lhsp.castMul}", "replaceABBitsIntoArithmetic(nodep)");
+    TREEOP ("AstBBits{$lhsp.castMul}", "replaceABBitsIntoArithmetic(nodep)");
+    TREEOP ("AstABits{$lhsp.castDiv}", "replaceABBitsIntoDivMod(nodep)");
+    TREEOP ("AstBBits{$lhsp.castDiv}", "replaceABBitsIntoDivMod(nodep)");
+    TREEOP ("AstABits{$lhsp.castModDiv}", "replaceABBitsIntoDivMod(nodep)");
+    TREEOP ("AstBBits{$lhsp.castModDiv}", "replaceABBitsIntoDivMod(nodep)");
+    TREEOP ("AstABits{$lhsp.castPow}", "replaceABBitsIntoPow(nodep)");
+    TREEOP ("AstBBits{$lhsp.castPow}", "replaceABBitsIntoPow(nodep)");
+    TREEOP ("AstABits{$lhsp.castNegate}", "replaceABBitsIntoNegate(nodep)");
+    TREEOP ("AstBBits{$lhsp.castNegate}", "replaceABBitsIntoNegate(nodep)");
+    TREEOP ("AstABits{$lhsp.castEq}", "replaceABBitsIntoEq(nodep)");
+    TREEOP ("AstBBits{$lhsp.castEq}", "replaceABBitsIntoEq(nodep)");
+    TREEOP ("AstABits{$lhsp.castNeq}", "replaceABBitsIntoNeq(nodep)");
+    TREEOP ("AstBBits{$lhsp.castNeq}", "replaceABBitsIntoNeq(nodep)");
+    TREEOP ("AstABits{$lhsp.castGt}", "replaceABBitsIntoRelational(nodep)");
+    TREEOP ("AstBBits{$lhsp.castGt}", "replaceABBitsIntoRelational(nodep)");
+    TREEOP ("AstABits{$lhsp.castGte}", "replaceABBitsIntoRelational(nodep)");
+    TREEOP ("AstBBits{$lhsp.castGte}", "replaceABBitsIntoRelational(nodep)");
+    TREEOP ("AstABits{$lhsp.castLt}", "replaceABBitsIntoRelational(nodep)");
+    TREEOP ("AstBBits{$lhsp.castLt}", "replaceABBitsIntoRelational(nodep)");
+    TREEOP ("AstABits{$lhsp.castLte}", "replaceABBitsIntoRelational(nodep)");
+    TREEOP ("AstBBits{$lhsp.castLte}", "replaceABBitsIntoRelational(nodep)");
+    TREEOP ("AstABits{$lhsp.castShiftL}", "replaceABBitsIntoShift(nodep)");
+    TREEOP ("AstBBits{$lhsp.castShiftL}", "replaceABBitsIntoShift(nodep)");
+    TREEOP ("AstABits{$lhsp.castShiftR}", "replaceABBitsIntoShift(nodep)");
+    TREEOP ("AstBBits{$lhsp.castShiftR}", "replaceABBitsIntoShift(nodep)");
+    TREEOP ("AstABits{$lhsp.castLogAnd}", "replaceABBitsIntoLogAnd(nodep)");
+    TREEOP ("AstBBits{$lhsp.castLogAnd}", "replaceABBitsIntoLogAnd(nodep)");
+    TREEOP ("AstABits{$lhsp.castLogOr}", "replaceABBitsIntoLogOr(nodep)");
+    TREEOP ("AstBBits{$lhsp.castLogOr}", "replaceABBitsIntoLogOr(nodep)");
+    TREEOP ("AstABits{$lhsp.castCond}", "replaceABBitsIntoCond(nodep)");
+    TREEOP ("AstBBits{$lhsp.castCond}", "replaceABBitsIntoCond(nodep)");
     // Sampled value functions of a constant.
     // $rose/$fell/$stable/$changed are lowered to $past by V3AssertPre, so they fold via AstPast
     TREEOPV("AstSampled{$exprp.castConst}", "replaceWChild(nodep, VN_AS(nodep->exprp(), NodeExpr))");

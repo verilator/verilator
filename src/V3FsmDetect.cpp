@@ -28,6 +28,7 @@
 #include "V3FsmDetect.h"
 
 #include "V3Ast.h"
+#include "V3Case.h"
 #include "V3Control.h"
 #include "V3Graph.h"
 #include "V3SharedTmps.h"
@@ -2535,7 +2536,7 @@ class FsmCoverIncBuilder final {
                 arcCasep->addItemsp(new AstCaseItem{m_flp, nullptr, nullptr});
             }
         }
-        return arcCasep;
+        return V3Case::caseEdit(arcCasep);
     }
     AstNodeStmt* buildUnxpandedTransitionHandler(const FsmStateVertex* const toStatep) {
         AstCase* const arcCasep = new AstCase{
@@ -2554,7 +2555,7 @@ class FsmCoverIncBuilder final {
             }
         }
         arcCasep->addItemsp(new AstCaseItem{m_flp, nullptr, nullptr});
-        return arcCasep;
+        return V3Case::caseEdit(arcCasep);
     }
 
 public:
@@ -2648,8 +2649,8 @@ public:
                 initialStateCasep->addItemsp(new AstCaseItem{m_flp, nullptr, nullptr});
             }
         }
-        m_coverIncp = arcCasep;
-        m_initialCoverIncp = initialStateCasep;
+        m_coverIncp = V3Case::caseEdit(arcCasep);
+        m_initialCoverIncp = V3Case::caseEdit(initialStateCasep);
     }
     VL_UNCOPYABLE(FsmCoverIncBuilder);
     ~FsmCoverIncBuilder() = default;

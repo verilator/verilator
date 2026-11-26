@@ -38,9 +38,11 @@
 
 #include "V3Case.h"
 
+#include "V3Const.h"
 #include "V3ConstPool.h"
-#include "V3SharedTmps.h"
 #include "V3Stats.h"
+#include "V3UniqueNames.h"
+#include "V3Unknown.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
@@ -166,7 +168,7 @@ class CaseVisitor final : public VNVisitor {
     };
 
     // NODE STATE:
-    // AstVarScope::user1() -> bool: true if written to, only in parts of analysis phase
+    // AstVar::user1() -> bool: true if written to, only in parts of analysis phase
 
     // STATE
     // Statistics tracking, as a struct so can be passed to 'const' methods
@@ -181,12 +183,11 @@ class CaseVisitor final : public VNVisitor {
     const AstNode* m_alwaysp = nullptr;  // Always in which case is located
     // Temporary variables, shared by instances
     // For table lookup results
-    V3SharedTmps m_tableOutTmps{"__VcaseTableOut", VVarType::MODULETEMP};
+    V3UniqueNames m_tableOutTmps{"__VcaseTableOut"};
     // For decoder results
-    V3SharedTmps m_decoderOutTmps{"__VcaseDecoderOut", VVarType::MODULETEMP};
+    V3UniqueNames m_decoderOutTmps{"__VcaseDecoderOut"};
     // For item conditions with side effects
-    V3SharedTmps m_condTmps{"__VcaseCond", VVarType::MODULETEMP};
-    AstScope* m_scopep = nullptr;  // Current scope
+    V3UniqueNames m_condTmps{"__VcaseCond"};
     // Coverage points of dropped implicit defaults, deleted once every clone is processed
     std::unordered_set<AstNodeCoverDecl*> m_droppedCoverDecls;
 
@@ -210,8 +211,30 @@ class CaseVisitor final : public VNVisitor {
         // Map from value (index) to the CaseRecord that covers this value
         std::array<CaseRecord, 1U << CASE_DETAILS_MAX_WIDTH> records;
     } m_caseDetails;
+    AstNodeFTask* m_currentFTaskp = nullptr;  // Current FTask
+    AstModule* m_modp = nullptr;  // Current module
 
     // METHODS
+
+    // Takes expression or AstVar and creates a new temporary variable
+    AstVar* createTmp(FileLine* const flp, AstNodeDType* const dtypep, V3UniqueNames& nameGen) {
+        AstVar* const varp
+            = new AstVar{flp, m_currentFTaskp ? VVarType::STMTTEMP : VVarType::MODULETEMP,
+                         nameGen.get((dtypep->isFourstate() ? "4"s : "2"s)
+                                     + (dtypep->numeric().isSigned() ? "s" : "u") + "w"
+                                     + std::to_string(dtypep->width())),
+                         dtypep};
+        if (m_currentFTaskp) {
+            m_currentFTaskp->addDeclsp(varp);
+            varp->funcLocal(true);
+        } else {
+            UASSERT_OBJ(m_modp, flp, "Not under module?");
+            m_modp->addStmtsp(varp);
+        }
+        varp->noSubst(true);
+        varp->noReset(true);
+        return varp;
+    }
 
     // Xs in case or casez are impossible due to two state simulations.
     // Returns true if the item is never possible
@@ -262,7 +285,7 @@ class CaseVisitor final : public VNVisitor {
     // Analyze if the given case item fits the decoder pattern, return true iff so.
     // Updates 'm_caseLhsRecords'.
     bool analyzeDecoderCaseItem(AstCaseItem* cip) {
-        // AstVarScope::user1() -> bool: true if written to
+        // AstVar::user1() -> bool: true if written to
         const VNUser1InUse user1InUse;
         for (AstNode* const stmtp : cip->stmtspList()) {
             // Must be an assignment that fits the decoder pattern
@@ -270,7 +293,7 @@ class CaseVisitor final : public VNVisitor {
             if (!assp) return false;
             // Must assign each LHS exactly once - RHS is Const
             const bool multipleAssignments = assp->lhsp()->exists([](AstVarRef* refp) {  //
-                return refp->varScopep()->user1SetOnce();
+                return refp->varp()->user1SetOnce();
             });
             if (multipleAssignments) return false;
             // Update LhsRecord
@@ -588,14 +611,14 @@ class CaseVisitor final : public VNVisitor {
 
         // Gather pre-default assignments of decoder pattern
         {
-            // AstVarScope::user1() -> bool: true if written to
+            // AstVar::user1() -> bool: true if written to
             const VNUser1InUse user1InUse;
             for (AstNode* prevp = nodep->prevp(); prevp; prevp = prevp->prevp()) {
                 AstNodeAssign* const assp = checkDecoderAssign(prevp);
                 if (!assp) break;  // Stop if not a decoder assignment
                 // Stop if multiple assignments
                 const bool multipleAssignments = assp->lhsp()->exists([&](AstVarRef* refp) {  //
-                    return refp->varScopep()->user1SetOnce();
+                    return refp->varp()->user1SetOnce();
                 });
                 if (multipleAssignments) break;
                 // Store pre-default assignment
@@ -636,7 +659,7 @@ class CaseVisitor final : public VNVisitor {
         if (canBeDecoder) analyzeDecoderPattern(nodep);
     }
 
-    AstNodeStmt* connectDecoderOutputs(AstCase* nodep, AstNodeExpr* exprp, V3SharedTmps& tmps) {
+    AstNodeStmt* connectDecoderOutputs(AstCase* nodep, AstNodeExpr* exprp, V3UniqueNames& tmps) {
         FileLine* const flp = nodep->fileline();
 
         // If there is only one LHS, just use the result
@@ -656,15 +679,19 @@ class CaseVisitor final : public VNVisitor {
         }
 
         // There are multiple LHSs, store the lookup result in a temporary
-        AstVarScope* const tempVscp = tmps.make(flp, m_scopep, m_caseDecoderEntryWidth);
-        AstNodeExpr* const tempWritep = new AstVarRef{flp, tempVscp, VAccess::WRITE};
+        AstVar* const tempVarp
+            = createTmp(flp,
+                        nodep->findBitDType(m_caseDecoderEntryWidth, m_caseDecoderEntryWidth,
+                                            VSigning::UNSIGNED),
+                        tmps);
+        AstNodeExpr* const tempWritep = new AstVarRef{flp, tempVarp, VAccess::WRITE};
         AstNodeStmt* const resultp = new AstAssign{flp, tempWritep, exprp};
 
         // For each LHS, select out the result
         for (const LhsRecord& lhsRecord : m_caseDecoderRecords) {
             const int width = lhsRecord.lhsp->width();
             const int lsb = lhsRecord.offset;
-            AstNodeExpr* const tempReadp = new AstVarRef{flp, tempVscp, VAccess::READ};
+            AstNodeExpr* const tempReadp = new AstVarRef{flp, tempVarp, VAccess::READ};
             AstNodeExpr* const rhsp = new AstSel{flp, tempReadp, lsb, width};
             AstNodeExpr* const lhsp = lhsRecord.lhsp->cloneTreePure(false);
             if (lhsRecord.nCaseAssigns) {
@@ -931,6 +958,127 @@ class CaseVisitor final : public VNVisitor {
         return ifrootp && ifrootp->backp() ? ifrootp->cloneTree(true) : ifrootp;
     }
 
+    struct ProjectedCaseExpr final {
+        AstNodeStmt* stmtsp = nullptr;
+        AstNodeExpr* ap = nullptr;
+        AstNodeExpr* bp = nullptr;
+    };
+
+    ProjectedCaseExpr newProjectedCaseExpr(AstNodeExpr* exprp) {
+        UASSERT_OBJ(exprp->isPure(), exprp, "Impure case item was not lifted");
+        FileLine* const flp = exprp->fileline();
+        const int width = exprp->width();
+        ProjectedCaseExpr result;
+        if (AstCond* const condp = VN_CAST(exprp, Cond)) {
+            AstNodeExpr* const conditionp = condp->condp()->unlinkFrBack();
+            AstNodeExpr* const thenp = condp->thenp()->unlinkFrBack();
+            AstNodeExpr* const elsep = condp->elsep()->unlinkFrBack();
+            VL_DO_DANGLING(pushDeletep(condp), condp);
+            ProjectedCaseExpr condition = newProjectedCaseExpr(conditionp);
+            ProjectedCaseExpr thenArm = newProjectedCaseExpr(thenp);
+            ProjectedCaseExpr elseArm = newProjectedCaseExpr(elsep);
+            result.stmtsp = AstNode::addNext(condition.stmtsp, thenArm.stmtsp);
+            result.stmtsp = AstNode::addNext(result.stmtsp, elseArm.stmtsp);
+
+            AstNodeExpr* const definitelyTruep = new AstRedOr{
+                flp, new AstAnd{flp, condition.ap->cloneTreePure(false),
+                                new AstNot{flp, condition.bp->cloneTreePure(false)}}};
+            AstNodeExpr* const possiblyTruep
+                = new AstRedOr{flp, new AstOr{flp, condition.ap, condition.bp}};
+            AstNodeExpr* const ambiguousp
+                = new AstLogAnd{flp, new AstLogNot{flp, definitelyTruep->cloneTreePure(false)},
+                                possiblyTruep->cloneTreePure(false)};
+
+            AstNodeExpr* const definitelyTrueBp = definitelyTruep->cloneTreePure(false);
+            AstNodeExpr* const possiblyTrueBp = possiblyTruep->cloneTreePure(false);
+            AstNodeExpr* const ambiguousBp = ambiguousp->cloneTreePure(false);
+            AstNodeExpr* const thenABp = thenArm.ap->cloneTreePure(false);
+            AstNodeExpr* const elseABp = elseArm.ap->cloneTreePure(false);
+            result.ap = new AstOr{
+                flp,
+                new AstCond{flp, possiblyTruep, thenArm.ap,
+                            new AstConst{flp, AstConst::WidthedValue{}, width, 0}},
+                new AstOr{flp,
+                          new AstCond{flp, new AstLogNot{flp, definitelyTruep}, elseArm.ap,
+                                      new AstConst{flp, AstConst::WidthedValue{}, width, 0}},
+                          new AstCond{flp, ambiguousp,
+                                      new AstOr{flp, thenArm.bp->cloneTreePure(false),
+                                                elseArm.bp->cloneTreePure(false)},
+                                      new AstConst{flp, AstConst::WidthedValue{}, width, 0}}}};
+            result.bp = new AstOr{
+                flp,
+                new AstCond{flp, possiblyTrueBp, thenArm.bp,
+                            new AstConst{flp, AstConst::WidthedValue{}, width, 0}},
+                new AstOr{flp,
+                          new AstCond{flp, new AstLogNot{flp, definitelyTrueBp}, elseArm.bp,
+                                      new AstConst{flp, AstConst::WidthedValue{}, width, 0}},
+                          new AstCond{flp, ambiguousBp, new AstXor{flp, thenABp, elseABp},
+                                      new AstConst{flp, AstConst::WidthedValue{}, width, 0}}}};
+        } else {
+            result.bp = new AstBBits{flp, exprp->cloneTreePure(false)};
+            result.ap = new AstABits{flp, exprp};
+        }
+
+        const auto materialize = [&](AstNodeExpr* valuep) -> AstNodeExpr* {
+            valuep = V3Const::constifyEdit(valuep);
+            valuep = V3Const::constifyEdit(valuep);
+            valuep = V3Const::constifyEdit(valuep);
+            AstVar* const varp = createTmp(
+                flp, valuep->findBitDType(valuep->width(), valuep->width(), VSigning::UNSIGNED),
+                m_condTmps);
+            result.stmtsp = AstNode::addNext(
+                result.stmtsp,
+                new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, valuep});
+            return new AstVarRef{flp, varp, VAccess::READ};
+        };
+        result.ap = materialize(result.ap);
+        result.bp = materialize(result.bp);
+        return result;
+    }
+
+    AstNodeExpr* newCaseComparePlanes(const AstCase* const casep, AstNodeExpr* const caseAp,
+                                      AstNodeExpr* const caseBp, AstNodeExpr* const itemAp,
+                                      AstNodeExpr* const itemBp,
+                                      const AstConst* const itemConstp = nullptr) {
+        FileLine* const flp = itemAp->fileline();
+        AstNodeExpr* differencep;
+        AstNodeExpr* wildcardp = nullptr;
+        if (casep->casez()) {
+            if (itemConstp) {
+                V3Number itemA{flp, itemConstp->width(), 0};
+                V3Number itemB{flp, itemConstp->width(), 0};
+                itemA.opExtractABits(itemConstp->num());
+                itemB.opExtractBBits(itemConstp->num());
+                pushDeletep(itemAp);
+                pushDeletep(itemBp);
+                differencep = new AstOr{flp, new AstXor{flp, caseAp, new AstConst{flp, itemA}},
+                                        caseBp->cloneTreePure(false)};
+                wildcardp = new AstOr{
+                    flp, new AstAnd{flp, new AstNot{flp, caseAp->cloneTreePure(false)}, caseBp},
+                    new AstConst{flp, itemB}};
+            } else {
+                differencep = new AstOr{
+                    flp,
+                    new AstXor{flp, caseAp->cloneTreePure(false), itemAp->cloneTreePure(false)},
+                    new AstXor{flp, caseBp->cloneTreePure(false), itemBp->cloneTreePure(false)}};
+                wildcardp = new AstOr{flp, new AstAnd{flp, new AstNot{flp, caseAp}, caseBp},
+                                      new AstAnd{flp, new AstNot{flp, itemAp}, itemBp}};
+            }
+        } else if (casep->casex()) {
+            differencep = new AstXor{flp, caseAp, itemAp};
+            wildcardp = new AstOr{flp, caseBp, itemBp};
+        } else if (casep->caseInside() || casep->caseMatches()) {
+            differencep = new AstOr{flp, new AstXor{flp, caseAp, itemAp},
+                                    new AstXor{flp, caseBp, itemBp->cloneTreePure(false)}};
+            wildcardp = itemBp;
+        } else {
+            differencep
+                = new AstOr{flp, new AstXor{flp, caseAp, itemAp}, new AstXor{flp, caseBp, itemBp}};
+        }
+        if (wildcardp) { differencep = new AstAnd{flp, differencep, new AstNot{flp, wildcardp}}; }
+        return V3Const::constifyEdit(new AstLogNot{flp, new AstRedOr{flp, differencep}});
+    }
+
     AstNodeExpr* newCaseCompare(const AstCase* casep, AstNodeExpr* itemExprp) {
         FileLine* const flp = itemExprp->fileline();
         if (neverItem(casep, itemExprp)) {
@@ -938,7 +1086,103 @@ class CaseVisitor final : public VNVisitor {
             return new AstConst{flp, AstConst::BitFalse{}};
         }
 
-        if (AstCond* const condp = VN_CAST(itemExprp, Cond)) {
+        // $countbits returns two-state, so explicitly project its four-state operand.
+        std::function<AstNodeExpr*(AstNodeExpr*)> lowerCountBits;
+        lowerCountBits = [&](AstNodeExpr* exprp) -> AstNodeExpr* {
+            if (AstCountBits* const countp = VN_CAST(exprp, CountBits)) {
+                if (VN_IS(countp->lhsp(), VarRef)) return exprp;
+                exprp = V3Const::constifyEdit(new AstABits{flp, exprp});
+                // The expansion projects the source, then structural operands, then leaves.
+                exprp = V3Const::constifyEdit(exprp);
+                return V3Const::constifyEdit(exprp);
+            }
+            if (AstInsideRange* const rangep = VN_CAST(exprp, InsideRange)) {
+                rangep->lhsp(lowerCountBits(rangep->lhsp()->unlinkFrBack()));
+                rangep->rhsp(lowerCountBits(rangep->rhsp()->unlinkFrBack()));
+                return exprp;
+            }
+            if (AstNodeUniop* const uniop = VN_CAST(exprp, NodeUniop)) {
+                uniop->lhsp(lowerCountBits(uniop->lhsp()->unlinkFrBack()));
+            } else if (AstNodeBiop* const biop = VN_CAST(exprp, NodeBiop)) {
+                biop->lhsp(lowerCountBits(biop->lhsp()->unlinkFrBack()));
+                biop->rhsp(lowerCountBits(biop->rhsp()->unlinkFrBack()));
+            } else if (AstNodeTriop* const triop = VN_CAST(exprp, NodeTriop)) {
+                triop->lhsp(lowerCountBits(triop->lhsp()->unlinkFrBack()));
+                triop->rhsp(lowerCountBits(triop->rhsp()->unlinkFrBack()));
+                triop->thsp(lowerCountBits(triop->thsp()->unlinkFrBack()));
+            } else if (AstNodeQuadop* const quadop = VN_CAST(exprp, NodeQuadop)) {
+                quadop->lhsp(lowerCountBits(quadop->lhsp()->unlinkFrBack()));
+                quadop->rhsp(lowerCountBits(quadop->rhsp()->unlinkFrBack()));
+                quadop->thsp(lowerCountBits(quadop->thsp()->unlinkFrBack()));
+                quadop->fhsp(lowerCountBits(quadop->fhsp()->unlinkFrBack()));
+            }
+            return exprp;
+        };
+        itemExprp = lowerCountBits(itemExprp);
+
+        // Consumes exprp
+        const auto abits = [flp](AstNodeExpr* const exprp) -> AstNodeExpr* {
+            if (exprp->isFourstateOrNoDtype()) return new AstABits{flp, exprp};
+            return exprp;
+        };
+        // Copies exprp
+        const auto bbits = [flp](AstNodeExpr* const exprp) -> AstNodeExpr* {
+            if (exprp->isFourstateOrNoDtype()) {
+                return new AstBBits{flp, exprp->cloneTreePure(false)};
+            }
+            return new AstConst{flp, AstConst::WidthedValue{}, exprp->width(), 0};
+        };
+
+        if (AstArraySel* const arraySelp = VN_CAST(itemExprp, ArraySel)) {
+            if (!arraySelp->boundsCheckHandled()) {
+                if (AstNodeArrayDType* const arrayDTypep
+                    = VN_CAST(arraySelp->fromp()->dtypep()->skipRefp(), NodeArrayDType)) {
+                    arraySelp->boundsCheckHandled(true);
+                    V3Number elementCount{flp, arraySelp->bitp()->width(),
+                                          static_cast<uint32_t>(arrayDTypep->elementsConst())};
+                    if (!V3Unknown::isStaticlyGte(elementCount, arraySelp->bitp())) {
+                        AstNodeExpr* const bitp = arraySelp->bitp()->cloneTreePure(false);
+                        AstNodeExpr* const testp = new AstLogAnd{
+                            flp,
+                            new AstEq{
+                                flp, bbits(bitp),
+                                new AstConst{flp, AstConst::WidthedValue{}, bitp->width(), 0}},
+                            new AstGte{flp, new AstConst{flp, elementCount}, abits(bitp)}};
+                        AstNodeExpr* const thenp = newCaseCompare(casep, arraySelp);
+                        AstConst* const constp
+                            = new AstConst{flp, AstConst::WidthedValue{}, arraySelp->width(), 0};
+                        constp->num().setAllBitsX();
+                        AstNodeExpr* const elsep = newCaseCompare(casep, constp);
+                        return new AstCond{flp, testp, thenp, elsep};
+                    }
+                }
+            }
+        }
+
+        if (AstSel* const selp = VN_CAST(itemExprp, Sel)) {
+            if (!selp->boundsCheckHandled()) {
+                selp->boundsCheckHandled(true);
+                V3Number elementCount{flp, selp->lsbp()->width(),
+                                      static_cast<uint32_t>(selp->fromp()->width() - 1)};
+                if (!V3Unknown::isStaticlyGte(elementCount, selp->lsbp())) {
+                    AstNodeExpr* const bitp = selp->lsbp()->cloneTreePure(false);
+                    AstNodeExpr* const testp = new AstLogAnd{
+                        flp,
+                        new AstEq{flp, bbits(bitp),
+                                  new AstConst{flp, AstConst::WidthedValue{}, bitp->width(), 0}},
+                        new AstGte{flp, new AstConst{flp, elementCount}, abits(bitp)}};
+                    AstNodeExpr* const thenp = newCaseCompare(casep, selp);
+                    AstConst* const constp
+                        = new AstConst{flp, AstConst::WidthedValue{}, selp->width(), 0};
+                    constp->num().setAllBitsX();
+                    AstNodeExpr* const elsep = newCaseCompare(casep, constp);
+                    return new AstCond{flp, testp, thenp, elsep};
+                }
+            }
+        }
+
+        if (AstCond* const condp = VN_CAST(itemExprp, Cond);
+            condp && !condp->condp()->isFourstateOrNoDtype()) {
             // Bounds checks can leave X-valued branches in case items. Compare each
             // branch using case semantics before lowering to two-state expressions.
             AstNodeExpr* const testp = condp->condp()->unlinkFrBack();
@@ -947,26 +1191,36 @@ class CaseVisitor final : public VNVisitor {
             VL_DO_DANGLING2(pushDeletep(itemExprp), itemExprp, condp);
             return new AstCond{flp, testp, thenp, elsep};
         }
+        if (VN_IS(itemExprp, Cond) && itemExprp->isPure()
+            && itemExprp->dtypep()->skipRefp()->isIntegralOrPacked()) {
+            ProjectedCaseExpr item = newProjectedCaseExpr(itemExprp);
+            AstNodeExpr* const caseExprp = lowerCountBits(casep->exprp()->cloneTreePure(false));
+            AstNodeExpr* const caseBp = bbits(caseExprp);
+            AstNodeExpr* const caseAp = abits(caseExprp);
+            AstNodeExpr* const resultp
+                = newCaseComparePlanes(casep, caseAp, caseBp, item.ap, item.bp);
+            return new AstExprStmt{flp, item.stmtsp, resultp};
+        }
 
-        AstNodeExpr* const caseExprp = casep->exprp()->cloneTreePure(false);
+        AstNodeExpr* const caseExprp = lowerCountBits(casep->exprp()->cloneTreePure(false));
         // InsideRange: Similar logic in V3Width::visit(AstInside)
         if (AstInsideRange* const itemRangep = VN_CAST(itemExprp, InsideRange)) {
             AstNodeExpr* const resultp = itemRangep->newAndFromInside(
                 caseExprp, itemRangep->lhsp()->unlinkFrBack(), itemRangep->rhsp()->unlinkFrBack());
             VL_DO_DANGLING2(pushDeletep(itemExprp), itemExprp, itemRangep);
-            return resultp;
+            if (!resultp->isFourstateOrNoDtype()) return resultp;
+            AstNodeExpr* const bbitsp = new AstBBits{flp, resultp->cloneTreePure(false)};
+            return V3Const::constifyEdit(
+                new AstAnd{flp, new AstABits{flp, resultp}, new AstNot{flp, bbitsp}});
         }
 
-        if (AstConst* const itemConstp = VN_CAST(itemExprp, Const)) {
-            // neverItem has already rejected X/Z values that cannot match.
-            if (itemConstp->num().isFourState()) {
-                const auto& match = matchPattern(casep, itemConstp);
-                const V3Number& matchMask = match.first;
-                const V3Number& matchBits = match.second;
-                VL_DO_DANGLING2(pushDeletep(itemExprp), itemExprp, itemConstp);
-                return AstEq::newTyped(flp, new AstConst{flp, matchBits},
-                                       new AstAnd{flp, caseExprp, new AstConst{flp, matchMask}});
-            }
+        if (caseExprp->isFourstateOrNoDtype() || itemExprp->isFourstateOrNoDtype()) {
+            const AstConst* const itemConstp = VN_CAST(itemExprp, Const);
+            AstNodeExpr* const caseBp = bbits(caseExprp);
+            AstNodeExpr* const itemBp = bbits(itemExprp);
+            AstNodeExpr* const caseAp = abits(caseExprp);
+            AstNodeExpr* const itemAp = abits(itemExprp);
+            return newCaseComparePlanes(casep, caseAp, caseBp, itemAp, itemBp, itemConstp);
         }
 
         return AstEq::newTyped(flp, caseExprp, itemExprp);
@@ -975,7 +1229,8 @@ class CaseVisitor final : public VNVisitor {
     // Return an AstExprStmt 'or'-ing the given terms, evaluating them in order until one is true:
     // ExprStmt{s1; tmp = r1; if (!tmp) {s2; tmp = r2; if (!tmp) ...}; tmp}
     AstExprStmt* newOrderedOrp(FileLine* flp, const std::vector<AstNodeExpr*>& termps) {
-        AstVarScope* const vscp = m_condTmps.make(flp, m_scopep, 1);
+        AstVar* const varp
+            = createTmp(flp, termps.at(0)->findBitDType(1, 1, VSigning::UNSIGNED), m_condTmps);
         AstNodeStmt* stmtsp = nullptr;
         for (AstNodeExpr* termp : vlstd::reverse_view(termps)) {
             AstNodeStmt* termStmtsp = nullptr;
@@ -985,15 +1240,15 @@ class CaseVisitor final : public VNVisitor {
                 VL_DO_DANGLING(pushDeletep(exprStmtp), exprStmtp);
             }
             AstNodeStmt* const thisp = AstNode::addNext(
-                termStmtsp, new AstAssign{flp, new AstVarRef{flp, vscp, VAccess::WRITE}, termp});
+                termStmtsp, new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, termp});
             if (stmtsp) {
                 AstNodeExpr* const notp
-                    = new AstLogNot{flp, new AstVarRef{flp, vscp, VAccess::READ}};
+                    = new AstLogNot{flp, new AstVarRef{flp, varp, VAccess::READ}};
                 thisp->addNext(new AstIf{flp, notp, stmtsp});
             }
             stmtsp = thisp;
         }
-        return new AstExprStmt{flp, stmtsp, new AstVarRef{flp, vscp, VAccess::READ}};
+        return new AstExprStmt{flp, stmtsp, new AstVarRef{flp, varp, VAccess::READ}};
     }
 
     // Convet case statement using generic if/else tree
@@ -1040,7 +1295,12 @@ class CaseVisitor final : public VNVisitor {
                     itemHasExprStmt = true;
                     hasExprStmt = true;
                 } else {
-                    termps.push_back(newCaseCompare(nodep, itemExprp));
+                    AstNodeExpr* const termp = newCaseCompare(nodep, itemExprp);
+                    termps.push_back(termp);
+                    if (VN_IS(termp, ExprStmt)) {
+                        itemHasExprStmt = true;
+                        hasExprStmt = true;
+                    }
                 }
             }
 
@@ -1274,13 +1534,17 @@ class CaseVisitor final : public VNVisitor {
         VL_DO_DANGLING(nodep->deleteTree(), nodep);
     }
 
-    void visit(AstScope* nodep) override {
-        VL_RESTORER(m_scopep);
-        m_scopep = nodep;
+    void visit(AstNodeFTask* const nodep) override {
+        VL_RESTORER(m_currentFTaskp);
+        m_currentFTaskp = nodep;
         iterateChildren(nodep);
     }
-
-    void visit(AstAlways* nodep) override {
+    void visit(AstModule* const nodep) override {
+        VL_RESTORER(m_modp);
+        m_modp = nodep;
+        iterateChildren(nodep);
+    }
+    void visit(AstAlways* const nodep) override {
         VL_RESTORER(m_alwaysp);
         m_alwaysp = nodep;
         iterateChildren(nodep);
@@ -1289,7 +1553,7 @@ class CaseVisitor final : public VNVisitor {
 
 public:
     // CONSTRUCTORS
-    explicit CaseVisitor(AstNetlist* nodep) { iterate(nodep); }
+    explicit CaseVisitor(AstNode* nodep) { iterate(nodep); }
     ~CaseVisitor() override {
         // After the increments that refer to them, which pushDeletep queued earlier
         for (AstNodeCoverDecl* const declp : m_droppedCoverDecls) {
@@ -1313,6 +1577,17 @@ void V3Case::caseAll(AstNetlist* nodep) {
     UINFO(2, __FUNCTION__ << ":");
     { CaseVisitor{nodep}; }  // Destruct before checking
     V3Global::dumpCheckGlobalTree("case", 0, dumpTreeEitherLevel() >= 3);
+}
+AstNodeStmt* V3Case::caseEdit(AstCase* const casep) {
+    UINFO(4, __FUNCTION__ << ": ");
+    UASSERT_OBJ(!casep->backp(), casep, "Case passed to caseEdit should not be in the netlist");
+    UASSERT_OBJ(!casep->nextp(), casep, "Case passed to caseEdit should not have nextp()");
+    UASSERT_OBJ(casep->caseSimple(), casep, "Case passed to caseEdit can only be a simple case");
+    AstBegin* const placeholderp = new AstBegin{casep->fileline(), "", casep, true};
+    { CaseVisitor{casep}; }  // Destruct before checking
+    AstNodeStmt* const resultp = placeholderp->stmtsp()->unlinkFrBackWithNext();
+    placeholderp->deleteTree();
+    return resultp;
 }
 void V3Case::caseLint(AstGenCase* nodep) {
     UINFO(4, __FUNCTION__ << ": ");

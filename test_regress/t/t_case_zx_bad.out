@@ -1,4 +1,5 @@
 %Warning-CASEWITHX: t/t_case_zx_bad.v:16:7: Use of x constant in casez statement, (perhaps intended ?/z in constant)
+                                          : ... note: In instance 't'
    16 |       4'b1xxx: $stop;
       |       ^~~~~~~
                     ... For warning description see https://verilator.org/warn/CASEWITHX?v=latest

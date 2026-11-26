@@ -1233,6 +1233,8 @@ uint32_t V3Number::edataWord(int eword) const {
     UASSERT(!isFourState(), "edataWord with 4-state " << *this);
     return m_data.num()[eword].m_value;
 }
+uint32_t V3Number::edataWordABits(int eword) const { return m_data.num()[eword].m_value; }
+uint32_t V3Number::edataWordBBits(int eword) const { return m_data.num()[eword].m_valueX; }
 
 uint8_t V3Number::dataByte(int byte) const {
     return (edataWord(byte / (VL_EDATASIZE / 8)) >> ((byte * 8) % VL_EDATASIZE)) & 0xff;
@@ -2620,6 +2622,22 @@ V3Number& V3Number::opCleanTwoStateNumber(const AstNodeDType* dtypep, const int 
     return *this;
 }
 
+V3Number& V3Number::opExtractABits(const V3Number& lhs) {
+    for (int i = 0; i < std::min(words(), lhs.words()); ++i) {
+        m_data.num()[i] = {lhs.edataWordABits(i), 0};
+    }
+    for (int i = words(); i < lhs.words(); ++i) m_data.num()[i] = {0, 0};
+    opCleanThis();
+    return *this;
+}
+V3Number& V3Number::opExtractBBits(const V3Number& lhs) {
+    for (int i = 0; i < std::min(words(), lhs.words()); ++i) {
+        m_data.num()[i] = {lhs.edataWordBBits(i), 0};
+    }
+    for (int i = words(); i < lhs.words(); ++i) m_data.num()[i] = {0, 0};
+    opCleanThis();
+    return *this;
+}
 V3Number& V3Number::opAssign(const V3Number& lhs) { return opAssignNonXZ(lhs, false); }
 V3Number& V3Number::opAssignNonXZ(const V3Number& lhs, bool ignoreXZ) {
     // Note may be a width change during the assign.

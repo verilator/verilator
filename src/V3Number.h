@@ -735,6 +735,8 @@ public:
     double toDouble() const VL_MT_SAFE;
     V3Hash toHash() const;
     uint32_t edataWord(int eword) const;
+    uint32_t edataWordABits(int eword) const;
+    uint32_t edataWordBBits(int eword) const;
     uint8_t dataByte(int byte) const;
     uint32_t countBits(const V3Number& ctrl) const;
     uint32_t countBits(const V3Number& ctrl1, const V3Number& ctrl2, const V3Number& ctrl3) const;
@@ -754,6 +756,8 @@ public:
 
     // MATH
     // "this" is the output, as we need the output width before some computations
+    V3Number& opExtractABits(const V3Number& lhs);
+    V3Number& opExtractBBits(const V3Number& lhs);
     V3Number& opBitsNonXZ(const V3Number& lhs);  // 0/1->1, X/Z->0
     V3Number& opBitsOne(const V3Number& lhs);  // 1->1, 0/X/Z->0
     V3Number& opBitsXZ(const V3Number& lhs);  // 0/1->0, X/Z->1

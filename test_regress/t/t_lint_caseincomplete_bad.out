@@ -1,4 +1,5 @@
 %Warning-CASEINCOMPLETE: t/t_lint_caseincomplete_bad.v:12:5: Case values incompletely covered (example pattern 0x1)
+                                                           : ... note: In instance 't'
    12 |     case (i)
       |     ^~~~
                          ... For warning description see https://verilator.org/warn/CASEINCOMPLETE?v=latest
