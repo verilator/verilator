@@ -30,8 +30,8 @@
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
-// Widest value a DPI function may return (IEEE 1800 35.5.5) (wider targets use
-// a task with an output argument instead)
+// Widest value a DPI function may return (IEEE 1800 35.5.5) (wider targets return a
+// non-standard vector, which C takes as the first argument)
 static constexpr int DPIHOOK_MAX_FUNC_WIDTH = 64;
 
 static int dpiHookSlots() {
@@ -1532,8 +1532,7 @@ class DpiOverrideBuilder final {
     // MEMBERS
     AstBasicDType* m_idDTypep = nullptr;  // Dtype of the id argument of the callback
     AstNodeModule* m_targetModp;  // Provided by constructor (module or interface)
-    AstFunc* m_funcp = nullptr;  // DPI import function of the callback (targets up to 64 bits)
-    AstTask* m_taskp = nullptr;  // DPI import task of the callback (targets wider than 64 bits)
+    AstFunc* m_funcp = nullptr;  // DPI import function of the callback
     AstTypeTable* m_typeTablep;  // Provided by constructor
     AstVar* m_condVarp = nullptr;  // Set while the target is bound (`__Vdpihook_sel_cond__*`)
     AstVar* m_caseIdVarp
@@ -1561,17 +1560,10 @@ class DpiOverrideBuilder final {
         AstVar* const sourceVarp = m_preVarp ? m_preVarp : targetVarp;
 
         // Only evaluate fault callback when hook is actually bound at runtime
-        AstNodeStmt* thenp = nullptr;
-        if (m_taskp) {
-            AstTaskRef* const taskRefp = new AstTaskRef{fl, m_taskp, nullptr};
-            taskRefp->addArgsp(new AstArg{fl, "", new AstVarRef{fl, hookedVarp, VAccess::WRITE}});
-            finalizeFtaskRef(taskRefp, sourceVarp);
-            thenp = new AstStmtExpr{fl, taskRefp};
-        } else {
-            AstFuncRef* const funcRefp = new AstFuncRef{fl, m_funcp, nullptr};
-            finalizeFtaskRef(funcRefp, sourceVarp);
-            thenp = new AstAssign{fl, new AstVarRef{fl, hookedVarp, VAccess::WRITE}, funcRefp};
-        }
+        AstFuncRef* const funcRefp = new AstFuncRef{fl, m_funcp, nullptr};
+        finalizeFtaskRef(funcRefp, sourceVarp);
+        AstNodeStmt* const thenp
+            = new AstAssign{fl, new AstVarRef{fl, hookedVarp, VAccess::WRITE}, funcRefp};
         // Otherwise the unmodified value of the signal (== Passthrough)
         AstNodeStmt* const elsep = new AstAssign{fl, new AstVarRef{fl, hookedVarp, VAccess::WRITE},
                                                  new AstVarRef{fl, sourceVarp, VAccess::READ}};
@@ -1641,15 +1633,11 @@ class DpiOverrideBuilder final {
         const string callback = m_targetEntry.callback;
         if (targetVarp->basicp()->isLiteralType()) {
             if (targetVarp->width() > DPIHOOK_MAX_FUNC_WIDTH) {
-                AstTask* const taskp = new AstTask{m_targetModp->fileline(), callback};
-                AstVar* const resultVarp
-                    = new AstVar{m_targetModp->fileline(), VVarType::PORT, "__Vdpihook_result",
-                                 dpiValueDTypep(targetVarp)};
-                resultVarp->direction(VDirection::OUTPUT);
-                resultVarp->lifetime(VLifetime::AUTOMATIC_IMPLICIT);
-                resultVarp->funcLocal(true);
-                taskp->addDeclsp(resultVarp);
-                return finalizeFtaskp(taskp, targetVarp);
+                FileLine* const fl = new FileLine{m_targetModp->fileline()};
+                fl->modifyWarnOff(V3ErrorCode::NONSTD, true);
+                AstFunc* const funcp = new AstFunc{fl, callback, dpiValueDTypep(targetVarp)};
+                funcp->dtypep(targetVarp->dtypep());
+                return finalizeFtaskp(funcp, targetVarp);
             }
             AstBasicDType* const returnDTypep
                 = new AstBasicDType{m_targetModp->fileline(), dpiReturnKwd(targetVarp->width())};
@@ -2228,10 +2216,7 @@ class DpiOverrideBuilder final {
         m_caseIdVarp->trace(false);
         m_targetModp->addStmtsp(m_caseIdVarp);
     }
-    static int callbackWidth(const AstNodeFTask* ftaskp) {
-        if (VN_IS(ftaskp, Func)) return ftaskp->dtypep()->width();
-        return VN_AS(ftaskp->declsp(), Var)->width();
-    }
+    static int callbackWidth(const AstNodeFTask* ftaskp) { return ftaskp->dtypep()->width(); }
     // Insert import of callback, or reuse import from earlier target in this container
     bool insertDpiImport() {
         AstVar* const targetVarp = m_targetEntry.hookedVarp;
@@ -2261,11 +2246,10 @@ class DpiOverrideBuilder final {
             ftaskp = newDpiImportp();
             ftaskp->dpiImport(true);
             ftaskp->prototype(true);
-            if (AstFunc* const funcp = VN_CAST(ftaskp, Func)) funcp->verilogFunction(true);
+            VN_AS(ftaskp, Func)->verilogFunction(true);
             m_targetModp->addStmtsp(ftaskp);
         }
-        m_funcp = VN_CAST(ftaskp, Func);
-        m_taskp = VN_CAST(ftaskp, Task);
+        m_funcp = VN_AS(ftaskp, Func);
         return true;
     }
     void insertHandler(AstVar* hookedVarp, AstVar* targetVarp) {

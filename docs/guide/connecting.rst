@@ -534,15 +534,14 @@ above, or once per clock cycle.
 
 There are some special cases to consider when using DPI hooks. The callback
 function must return a value of the same width as the hooked signal. A
-target wider than 64 bits cannot be returned, and instead takes a ``void``
-callback and needs a helper signal defined, which is also added as first
-argument, e.g. ``output logic [W-1:0] result``. If multiple signals are
-hooked to the same callback, the callback must return a value of the same
-width as the other hooked signals. Additionally the hooked signals must be
-of the same kind, since 4-state vectors, 2-state vectors and integer atoms
-such as ``int`` have different C types. If this can not be guaranteed, the
-signal must use another callback function. Additionally a signal can only
-be hooked once.
+target wider than 64 bits is returned through the first argument of a
+``void`` callback, see :option:`import&32;"DPI-C"&32;function`. If multiple
+signals are hooked to the same callback, the callback must return a value
+of the same width as the other hooked signals. Additionally the hooked
+signals must be of the same kind, since 4-state vectors, 2-state vectors
+and integer atoms such as ``int`` have different C types. If this can not
+be guaranteed, the signal must use another callback function. Additionally
+a signal can only be hooked once.
 
 The hook carries no information about specific bit positions or bit ranges.
 Instead it hands the whole signal to the callback and takes the whole value
