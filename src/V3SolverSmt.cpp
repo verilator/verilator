@@ -889,18 +889,53 @@ class ConstraintExprVisitor final : public VNVisitor {
         }
     }
 
-    void markRandc(AstVar* const varp, const std::string& smtName, AstBegin* const initp) {
+    // Returns the member of the class declaring randc varp holding its cycle state (IEEE
+    // 1800-2023 18.4.2), created on first use. Static if varp is, so all objects share one cycle.
+    AstVar* randcStateVarp(AstVar* const varp) const {
+        AstClass* const classp = VN_AS(varp->user2p(), Class);
+        const std::string name = varp->name() + "__Vrandc_history";
+        if (AstVar* const statep = VN_CAST(m_memberMap.findMember(classp, name), Var)) {
+            return statep;
+        }
+        FileLine* const fl = varp->fileline();
+        AstCDType* const dtypep = new AstCDType{fl, "VlRandcHistory"};
+        v3Global.rootp()->typeTablep()->addTypesp(dtypep);
+        AstVar* const statep = new AstVar{fl, VVarType::MEMBER, name, dtypep};
+        statep->isInternal(true);
+        // V3Class moves a static one to the class package
+        statep->lifetime(varp->lifetime());
+        statep->user2p(classp);
+        classp->addMembersp(statep);
+        m_memberMap.insert(classp, statep);
+        return statep;
+    }
+    // Statement marking varp randc, with its cycle state held by the object owning varp:
+    // fromp when reached through a handle, else this object, or the class if static
+    AstNodeStmt* newMarkRandcp(AstVar* const varp, AstNodeExpr* const nameExprp,
+                               AstNodeExpr* const fromp) const {
+        FileLine* const fl = varp->fileline();
         AstCMethodHard* const markp = new AstCMethodHard{
-            varp->fileline(),
-            new AstVarRef{varp->fileline(), VN_AS(m_genp->user2p(), NodeModule), m_genp,
-                          VAccess::READWRITE},
+            fl, new AstVarRef{fl, VN_AS(m_genp->user2p(), NodeModule), m_genp, VAccess::READWRITE},
             VCMethod::RANDOMIZER_MARK_RANDC};
         markp->dtypeSetVoid();
+        markp->addPinsp(nameExprp);
+        AstVar* const statep = randcStateVarp(varp);
+        if (fromp) {
+            AstMemberRef* const memberRefp = new AstMemberRef{fl, fromp->cloneTree(false), statep};
+            memberRefp->access(VAccess::READWRITE);
+            markp->addPinsp(memberRefp);
+        } else {
+            markp->addPinsp(
+                new AstVarRef{fl, VN_AS(statep->user2p(), Class), statep, VAccess::READWRITE});
+        }
+        return markp->makeStmt();
+    }
+    void markRandc(AstVar* const varp, const std::string& smtName, AstBegin* const initp,
+                   AstNodeExpr* const fromp) {
         AstNodeExpr* const nameExprp
             = m_nestedAccessp ? m_nestedAccessp->cloneName()
                               : new AstSFormatF{varp->fileline(), smtName, false, nullptr};
-        markp->addPinsp(nameExprp);
-        addRegistrationStmt(markp->makeStmt(), initp);
+        addRegistrationStmt(newMarkRandcp(varp, nameExprp, fromp), initp);
     }
 
     AstNodeModule* getLeftmostVarModulep(AstMemberRef* const memberRefp,
@@ -981,11 +1016,17 @@ class ConstraintExprVisitor final : public VNVisitor {
                 writeVarp->addPinsp(memberRefp);
                 writeVarp->addPinsp(
                     new AstConst{fl, AstConst::Unsized64{}, static_cast<uint64_t>(memberWidth)});
-                writeVarp->addPinsp(
-                    new AstSFormatF{fl, smtName + "." + idxFmt + "." + memberVarp->name(), false,
-                                    new AstVarRef{fl, iterVarp, VAccess::READ}});
+                AstSFormatF* const namep
+                    = new AstSFormatF{fl, smtName + "." + idxFmt + "." + memberVarp->name(), false,
+                                      new AstVarRef{fl, iterVarp, VAccess::READ}};
+                writeVarp->addPinsp(namep);
                 writeVarp->addPinsp(new AstConst{fl, AstConst::Unsized64{}, 0ULL});
                 ifNonNullp->addThensp(writeVarp->makeStmt());
+                // Randc cycle state is held by the element, not the array
+                if (memberVarp->isRandC()) {
+                    ifNonNullp->addThensp(
+                        newMarkRandcp(memberVarp, namep->cloneTree(false), atWritep));
+                }
             }
         }
     }
@@ -1134,7 +1175,9 @@ class ConstraintExprVisitor final : public VNVisitor {
             setRandMode(varp, memberRefp, smtName, randMode, initp);
         }
         // If randc, also emit markRandc() for cyclic tracking
-        if (varp->isRandC()) markRandc(varp, smtName, initp);
+        if (varp->isRandC()) {
+            markRandc(varp, smtName, initp, memberRefp ? memberRefp->fromp() : nullptr);
+        }
     }
 
     AstNodeExpr* createVarExprp(AstNodeVarRef* nodep, const RandomizeMode randMode,
@@ -1418,13 +1461,15 @@ class ConstraintExprVisitor final : public VNVisitor {
             AstBegin* const initp
                 = getInitp(varp, memberRefp || structSelOrCMeth || foreignStatic, classp);
             if (m_nestedAccessp) {
+                // Before makeWriteVarStmt takes the access tree
+                AstNodeExpr* const ownerp = m_nestedAccessp->accessTree()->fromp();
                 AstStmtExpr* const writeVarStmtp = m_nestedAccessp->makeWriteVarStmt(varp, m_genp);
                 addRegistrationStmt(writeVarStmtp, initp);
                 if (isGlobalConstrained && memberRefp && randMode.usesMode) {
                     setRandMode(varp, memberRefp, smtName, randMode, initp);
                 }
                 // If randc, also emit markRandc() for cyclic tracking
-                if (varp->isRandC()) markRandc(varp, smtName, initp);
+                if (varp->isRandC()) markRandc(varp, smtName, initp, ownerp);
             } else if (isClassRefArray && !memberRefp) {
                 createSolverArrayHandle(varp, elemClassRefDtp, classOrPackagep,
                                         isUnpackedClassRefArray, smtName);
@@ -3322,7 +3367,17 @@ class SolverSmtLowering final : public V3SolverLowering {
             AstStmtExpr* const stmtExprp = VN_CAST(stmtp, StmtExpr);
             if (!stmtExprp) continue;
             AstCMethodHard* const methodp = VN_CAST(stmtExprp->exprp(), CMethodHard);
-            if (!methodp || methodp->method() != VCMethod::RANDOMIZER_WRITE_VAR) continue;
+            if (!methodp) continue;
+            if (methodp->method() == VCMethod::RANDOMIZER_MARK_RANDC) {
+                // Clone has its own copy of the randc history, unless static
+                const AstNodeVarRef* const historyRefp
+                    = VN_AS(methodp->pinsp()->nextp(), NodeVarRef);
+                if (!historyRefp->varp()->lifetime().isStatic()) {
+                    updatep->addStmtsp(stmtExprp->cloneTree(false));
+                }
+                continue;
+            }
+            if (methodp->method() != VCMethod::RANDOMIZER_WRITE_VAR) continue;
 
             AstNodeVarRef* const varRefp = VN_AS(methodp->pinsp(), NodeVarRef);
             if (varRefp->varp()->lifetime().isStatic()) {
