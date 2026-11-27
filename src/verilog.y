@@ -6616,8 +6616,7 @@ property_declaration<propertyp>:  // ==IEEE: property_declaration
                           $$->addDeclsp($2);
                           $$->specp($4);
                           GRAMMARP->endLabel($<fl>6, $$, $6);
-                          GRAMMARP->m_insideProperty = false;
-                          GRAMMARP->m_typedPropertyPort = false; }
+                          GRAMMARP->m_insideProperty = false; }
         |       property_declarationFront property_port_listE ';' assertion_variable_declarationList
                         property_declarationBody yENDPROPERTY endLabelE
                         { $$ = $1;
@@ -6625,14 +6624,14 @@ property_declaration<propertyp>:  // ==IEEE: property_declaration
                           $$->addDeclsp($4);
                           $$->specp($5);
                           GRAMMARP->endLabel($<fl>7, $$, $7);
-                          GRAMMARP->m_insideProperty = false;
-                          GRAMMARP->m_typedPropertyPort = false; }
+                          GRAMMARP->m_insideProperty = false; }
         ;
 
 property_declarationFront<propertyp>:  // IEEE: part of property_declaration
                 yPROPERTY idAny/*property_identifier*/
                         { $$ = new AstProperty{$<fl>2, *$2};
-                          GRAMMARP->m_insideProperty = true; }
+                          GRAMMARP->m_insideProperty = true;
+                          GRAMMARP->m_typedPropertyPort = false; }
         ;
 
 property_port_listE<nodep>:  // IEEE: [ ( [ property_port_list ] ) ]
