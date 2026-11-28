@@ -62,6 +62,7 @@ struct SvaVertexData final {
     AstNodeExpr* stateSigp = nullptr;  // Combinational state signal; OWNED during lowering
     AstNodeExpr* stateCountSigp = nullptr;  // Cover-sequence match count; OWNED during lowering
     AstNodeExpr* stateCountOverflowSigp = nullptr;  // Count overflow; OWNED during lowering
+    AstNodeExpr* threadFailCondp = nullptr;  // When this vertex's threads fail; OWNED
     bool delayRingCounts = false;  // Ring slots hold cover-sequence match counts
     bool needsReg = false;  // True if vertex has incoming clocked edge
 };
@@ -2220,7 +2221,10 @@ class SvaNfaLowering final {
     // Builder only adds Links (non-clocked) to matchVertex via addLink in
     // wireMatchAndMidSources. For cover sequence, also count each end-of-match
     // so the action can be replayed without unrolling endpoints.
-    void computeTerminalMatchAndReject(LowerCtx& c, SignalSet& sigs, const bool needMatchCount) {
+    void computeTerminalMatchAndReject(LowerCtx& c, SignalSet& sigs, const bool needMatchCount,
+                                       bool needThreadFailCount) {
+        // Without a final condition a terminal thread never fails
+        needThreadFailCount &= c.matchCondp != nullptr;
         for (const SvaTransEdge* const tedgep : c.graph.allEdges()) {
             if (tedgep->toVtxp() != c.graph.m_matchVertexp) continue;
             SvaStateVertex* const fromVtxp = tedgep->fromVtxp();
@@ -2253,6 +2257,13 @@ class SvaNfaLowering final {
                 // reject |= (wrapped || idx == size - 1) && head && final_condition;
                 AstNodeExpr* expireContribp = delayRingOutputCount(c.flp, fromVtxp);
                 expireContribp = andCond(c.flp, expireContribp, tedgep->m_condp);
+                if (needThreadFailCount) {
+                    AstNodeExpr* const countp
+                        = addCountp(c.flp, nullptr, delayRingOutputCount(c.flp, fromVtxp),
+                                    andCond(c.flp, newNotMatchCondp(c), tedgep->m_condp));
+                    sigs.threadFailCountp = addCountp(c.flp, sigs.threadFailCountp,
+                                                      newStepFailCountp(c, fromVtxp, countp));
+                }
                 sigs.rejectBasep = orExprs(c.flp, sigs.rejectBasep, expireContribp);
                 VL_DO_DANGLING(srcSigp->deleteTree(), srcSigp);
             } else if (fromVtxp->m_isUnbounded || fromVtxp->m_isAndCombiner) {
@@ -2260,6 +2271,10 @@ class SvaNfaLowering final {
             } else {
                 sigs.terminalActivep
                     = orExprs(c.flp, sigs.terminalActivep, srcSigp->cloneTreePure(false));
+                if (needThreadFailCount) {
+                    addThreadFail(c, fromVtxp,
+                                  andCond(c.flp, newNotMatchCondp(c), tedgep->m_condp));
+                }
                 sigs.rejectBasep = orExprs(c.flp, sigs.rejectBasep, srcSigp);
             }
         }
@@ -2280,13 +2295,54 @@ class SvaNfaLowering final {
         return addCountp(c.flp, nullptr, activeThreadCountp, enablep);
     }
 
+    // Condition under which a throughout drop or abort rejects every thread in vtxp
+    static AstNodeExpr* newThroughoutRejectCondp(LowerCtx& c, const SvaStateVertex* const vtxp) {
+        const bool guardRejects = !vtxp->m_throughoutConds.empty() && !vtxp->m_isAntecedent;
+        if (!guardRejects && !vtxp->m_abortRejectp) return nullptr;
+        if (vtxp->m_isAndCombiner) return nullptr;
+        AstNodeExpr* guardp
+            = guardRejects ? sampledConjunction(c.flp, vtxp->m_throughoutConds) : nullptr;
+        if (vtxp->m_abortRejectp) {
+            AstNodeExpr* const notAbortp
+                = new AstLogNot{c.flp, sampledClone(vtxp->m_abortRejectp)};
+            guardp = guardp ? static_cast<AstNodeExpr*>(new AstLogAnd{c.flp, guardp, notAbortp})
+                            : notAbortp;
+        }
+        AstNodeExpr* rejectCondp = new AstLogNot{c.flp, guardp};
+        if (vtxp->m_abortClearp) {
+            // Any abort clears the ring. Accept aborts suppress a simultaneous guard failure;
+            // reject aborts are restored below so they still force rejection.
+            AstNodeExpr* const notAbortClearp
+                = new AstLogNot{c.flp, sampledClone(vtxp->m_abortClearp)};
+            rejectCondp = new AstLogAnd{c.flp, rejectCondp, notAbortClearp};
+            if (vtxp->m_abortRejectp) {
+                rejectCondp = new AstLogOr{c.flp, rejectCondp, sampledClone(vtxp->m_abortRejectp)};
+            }
+        }
+        return rejectCondp;
+    }
+    static AstNodeExpr* newNotMatchCondp(LowerCtx& c) {
+        return new AstLogNot{c.flp, sampledClone(c.matchCondp)};
+    }
+    static void addThreadFail(LowerCtx& c, const SvaStateVertex* const vtxp,
+                              AstNodeExpr* const failCondp) {
+        AstNodeExpr*& threadFailCondp = vtxp->datap()->threadFailCondp;
+        threadFailCondp = orExprs(c.flp, threadFailCondp, failCondp);
+    }
+    // A thread already counted by its vertex's throughout reject must not be counted again
+    static AstNodeExpr* newStepFailCountp(LowerCtx& c, const SvaStateVertex* const vtxp,
+                                          AstNodeExpr* const countp) {
+        AstNodeExpr* const throughoutRejectp = newThroughoutRejectCondp(c, vtxp);
+        return addCountp(c.flp, nullptr, countp,
+                         throughoutRejectp ? new AstLogNot{c.flp, throughoutRejectp} : nullptr);
+    }
+
     // Phase 3b: Throughout-drop and ring-wide abort rejection.
     void computeThroughoutReject(LowerCtx& c, SignalSet& sigs, const bool needThreadFailCount) {
         for (const V3GraphVertex& vtxr : c.graph.m_graph.vertices()) {
             const SvaStateVertex* const vtxp = static_cast<const SvaStateVertex*>(&vtxr);
-            const bool guardRejects = !vtxp->m_throughoutConds.empty() && !vtxp->m_isAntecedent;
-            if (!guardRejects && !vtxp->m_abortRejectp) continue;
-            if (vtxp->m_isAndCombiner) continue;
+            AstNodeExpr* const rejectCondp = newThroughoutRejectCondp(c, vtxp);
+            if (!rejectCondp) continue;
             AstNodeExpr* stateExprp = nullptr;
             if (vtxp->datap()->stateVarp) {
                 stateExprp = new AstVarRef{c.flp, vtxp->datap()->stateVarp, VAccess::READ};
@@ -2297,27 +2353,6 @@ class SvaNfaLowering final {
                 UASSERT_OBJ(vtxp->datap()->stateSigp, vtxp,
                             "Throughout-conds vertex missing state representation");
                 stateExprp = vtxp->datap()->stateSigp->cloneTreePure(false);
-            }
-            AstNodeExpr* guardp
-                = guardRejects ? sampledConjunction(c.flp, vtxp->m_throughoutConds) : nullptr;
-            if (vtxp->m_abortRejectp) {
-                AstNodeExpr* const notAbortp
-                    = new AstLogNot{c.flp, sampledClone(vtxp->m_abortRejectp)};
-                guardp = guardp
-                             ? static_cast<AstNodeExpr*>(new AstLogAnd{c.flp, guardp, notAbortp})
-                             : notAbortp;
-            }
-            AstNodeExpr* rejectCondp = new AstLogNot{c.flp, guardp};
-            if (vtxp->m_abortClearp) {
-                // Any abort clears the ring. Accept aborts suppress a simultaneous guard failure;
-                // reject aborts are restored below so they still force rejection.
-                AstNodeExpr* const notAbortClearp
-                    = new AstLogNot{c.flp, sampledClone(vtxp->m_abortClearp)};
-                rejectCondp = new AstLogAnd{c.flp, rejectCondp, notAbortClearp};
-                if (vtxp->m_abortRejectp) {
-                    rejectCondp
-                        = new AstLogOr{c.flp, rejectCondp, sampledClone(vtxp->m_abortRejectp)};
-                }
             }
             if (needThreadFailCount) {
                 AstNodeExpr* const contributionp
@@ -2341,11 +2376,12 @@ class SvaNfaLowering final {
         }
     }
 
+    // A thread failing several ways on one tick is counted once
     SignalSet computeSignals(LowerCtx& c, const bool needThreadFailCount,
-                             const bool needThroughoutThreadFailCount, const bool needMatchCount) {
+                             const bool needMatchCount) {
         SignalSet sigs;
 
-        computeTerminalMatchAndReject(c, sigs, needMatchCount);
+        computeTerminalMatchAndReject(c, sigs, needMatchCount, needThreadFailCount);
 
         // Phase 3a: required-step rejection.
         // Builder only sets m_rejectOnFail on non-clocked Links with m_condp
@@ -2370,17 +2406,25 @@ class SvaNfaLowering final {
             }
             AstNodeExpr* const notCondp = new AstLogNot{c.flp, condp};
             AstNodeExpr* const rawFailp = new AstLogAnd{c.flp, srcSigp, notCondp};
-            if (needThreadFailCount) {
-                // thread_fail_count += fail;
-                sigs.threadFailCountp = addCountp(
-                    c.flp, sigs.threadFailCountp,
-                    new AstExtend{c.flp, rawFailp->cloneTreePure(false), m_u32DTypep->width()});
-            }
+            if (needThreadFailCount) addThreadFail(c, fromVtxp, notCondp->cloneTreePure(false));
             AstNodeExpr* const failp = gateNotKill(c, rawFailp);
             sigs.requiredStepRejectp = orExprs(c.flp, sigs.requiredStepRejectp, failp);
         }
 
-        computeThroughoutReject(c, sigs, needThroughoutThreadFailCount);
+        for (const V3GraphVertex& vtxr : c.graph.m_graph.vertices()) {
+            const SvaStateVertex* const vtxp = static_cast<const SvaStateVertex*>(&vtxr);
+            AstNodeExpr*& threadFailCondp = vtxp->datap()->threadFailCondp;
+            if (!threadFailCondp) continue;
+            AstNodeExpr* const countp = new AstExtend{
+                c.flp,
+                new AstLogAnd{c.flp, vtxp->datap()->stateSigp->cloneTreePure(false),
+                              threadFailCondp},
+                m_u32DTypep->width()};
+            sigs.threadFailCountp
+                = addCountp(c.flp, sigs.threadFailCountp, newStepFailCountp(c, vtxp, countp));
+            threadFailCondp = nullptr;
+        }
+        computeThroughoutReject(c, sigs, needThreadFailCount);
         if (sigs.threadFailCountp) {
             sigs.threadFailCountp
                 = addCountp(c.flp, nullptr, sigs.threadFailCountp, notKillActive(c));
@@ -2434,6 +2478,11 @@ class SvaNfaLowering final {
                 sigs.matchCountp = gateCheckedCountp(
                     c.flp, sigs.matchCountp, sigs.matchCountOverflowp,
                     new AstLogNot{c.flp, c.disableExprp->cloneTreePure(false)});
+            }
+            if (sigs.threadFailCountp) {
+                sigs.threadFailCountp
+                    = addCountp(c.flp, nullptr, sigs.threadFailCountp,
+                                new AstLogNot{c.flp, c.disableExprp->cloneTreePure(false)});
             }
         }
 
@@ -2655,8 +2704,7 @@ public:
     // Links are combinational; Edges are registered (NBA).
     SignalSet lower(AstNodeCoverOrAssert* const assertp, SvaGraph& graph,
                     AstSenTree* const senTreep, AstNodeExpr* const matchCondp,
-                    AstNodeExpr* const disableExprp, const bool needThreadFailCount,
-                    const bool needThroughoutThreadFailCount) {
+                    AstNodeExpr* const disableExprp, const bool needThreadFailCount) {
         FileLine* const flp = assertp->fileline();
         AstCover* const coverp = VN_CAST(assertp, Cover);
         const bool isSeqEvent = coverp && coverp->isSeqEvent();
@@ -2823,8 +2871,7 @@ public:
         emitKillAckNba(c);
 
         // Phase 3/3a/3b: Compute terminal match/reject signals (cleans up stateSig).
-        const SignalSet sigs
-            = computeSignals(c, needThreadFailCount, needThroughoutThreadFailCount, countMatches);
+        const SignalSet sigs = computeSignals(c, needThreadFailCount, countMatches);
 
         // Strong s_always[m:n] end-of-simulation liveness: if any in-window state
         // is still set at $finish, the universal-quantifier window never completed
@@ -2999,6 +3046,8 @@ class AssertNfaVisitor final : public VNVisitor {
             = newPassOnIf(flp, nonvacuousMatchp, passsp, assertp->userType(), assertp->directive(),
                           /*vacuous=*/false);
         splitsp = AstNode::addNextNull<AstNodeStmt>(splitsp, nonvacuousp);
+        // Another attempt failing at the same tick does not stop these passes
+        assertp->prependFailsp(splitsp->cloneTree(true));
         assertp->addPasssp(splitsp);
     }
 
@@ -3056,22 +3105,7 @@ class AssertNfaVisitor final : public VNVisitor {
     void attachActionHandlers(AstAssert* const assertp, AstNodeExpr* matchExprp,
                               AstSenTree* const threadFailReplaySenTreep,
                               AstNodeExpr* const threadFailCountp) {
-        // Gate pass handler on match to prevent vacuous-pass firings.
-        if (matchExprp) {
-            // needMatch implies passsp() was non-null when evaluated above;
-            // lowering does not mutate the assert's pass-action between the
-            // two reads, so passsp() is still non-null here.
-            AstNodeStmt* passsp = assertp->passsp();
-            UASSERT_OBJ(passsp, assertp, "needMatch set but passsp is null");
-            passsp->unlinkFrBackWithNext();
-            FileLine* const flp = assertp->fileline();
-            AstIf* const ifp = new AstIf{flp, matchExprp, passsp, nullptr};
-            assertp->addPasssp(ifp);
-            // Fail-handler prefix for overlapping instances (IEEE 16.12):
-            // fires when reject=1 && match=1 in the same cycle.
-            if (assertp->failsp()) assertp->prependFailsp(ifp->cloneTree(false));
-        }
-
+        // Before the pass prefix is prepended, so a replay does not rerun the pass action
         if (threadFailCountp) {
             UASSERT_OBJ(threadFailReplaySenTreep, assertp,
                         "Thread fail count missing sensitivity tree");
@@ -3102,6 +3136,22 @@ class AssertNfaVisitor final : public VNVisitor {
             replayStmtsp->addNext(replayLoopp);
             m_modp->addStmtsp(
                 newAssertAlways(flp, VAlwaysKwd::ALWAYS, threadFailReplaySenTreep, replayStmtsp));
+        }
+
+        // Gate pass handler on match to prevent vacuous-pass firings.
+        if (matchExprp) {
+            // needMatch implies passsp() was non-null when evaluated above;
+            // lowering does not mutate the assert's pass-action between the
+            // two reads, so passsp() is still non-null here.
+            AstNodeStmt* passsp = assertp->passsp();
+            UASSERT_OBJ(passsp, assertp, "needMatch set but passsp is null");
+            passsp->unlinkFrBackWithNext();
+            FileLine* const flp = assertp->fileline();
+            AstIf* const ifp = new AstIf{flp, matchExprp, passsp, nullptr};
+            assertp->addPasssp(ifp);
+            // Fail-handler prefix for overlapping instances (IEEE 16.12):
+            // fires when reject=1 && match=1 in the same cycle.
+            assertp->prependFailsp(ifp->cloneTree(false));
         }
     }
 
@@ -3383,11 +3433,11 @@ class AssertNfaVisitor final : public VNVisitor {
         const bool needMatch = assertAssertp && assertAssertp->passsp()
                                && (!parts.hasImplication || splitImplicationPasssp);
 
+        // A negated property's thread failures are its passes
         const bool needsThreadFailReplay
-            = assertAssertp && assertAssertp->failsp() && !parts.hasImplication;
-        const auto signals
-            = m_loweringp->lower(assertp, graph, senTreep, result.finalCondp, disableExprp,
-                                 needsThreadFailReplay, needsThreadFailReplay && !negated);
+            = assertAssertp && assertAssertp->failsp() && !parts.hasImplication && !negated;
+        const auto signals = m_loweringp->lower(assertp, graph, senTreep, result.finalCondp,
+                                                disableExprp, needsThreadFailReplay);
         AstNodeExpr* matchExprp = nullptr;
         AstNodeExpr* const outputExprp = m_loweringp->assembleResult(
             assertp, negated, result.finalCondp, signals, needMatch ? &matchExprp : nullptr);

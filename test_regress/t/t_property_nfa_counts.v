@@ -189,11 +189,32 @@ module t (
   assert property (@(posedge clk) p_goto_chain(inst_b, 1'b0))
   else inst_goto_fail++;
 
+  // A later step of one attempt and the first step of the next failing on the same tick
+  wire same_a = cyc % 3 == 0;
+  wire same_b = cyc % 2 == 1;
+  wire same_c = cyc % 4 != 0;
+  wire same_d = cyc % 7 == 0;
+  bit same_dis = 0;
+  int same_pass = 0, same_fail = 0, same_dis_fail = 0, same_thr_fail = 0, same_range_fail = 0;
+
+  always @(negedge clk) same_dis <= cyc == 4;
+
+  assert property (@(posedge clk) same_a ##1 same_b) same_pass++;
+  else same_fail++;
+  assert property (@(posedge clk) disable iff (same_dis) same_a ##1 same_b)
+  else same_dis_fail++;
+  assert property (@(posedge clk) same_a ##1 (same_c throughout same_b))
+  else same_thr_fail++;
+  assert property (@(posedge clk) same_a ##[1:2] same_d)
+  else same_range_fail++;
+  int same_pass_only = 0;
+  assert property (@(posedge clk) same_a ##1 same_b) same_pass_only++;
+
   always @(negedge clk) begin
     if (cyc == 12) begin
-      `checkd(imp_pass, 10);
+      `checkd(imp_pass, 11);
       `checkd(imp_fail, 1);
-      `checkd(chain_pass, 2);
+      `checkd(chain_pass, 1);
       `checkd(chain_fail, 11);
       `checkd(range_pass, 1);
       `checkd(range_fail, 10);
@@ -204,8 +225,8 @@ module t (
       `checkd(large_imp_at_b, 2);
       `checkd(neg_fail_at_b, 1);
       `checkd(neg_large_fail_at_b, 1);
-      `checkd(neg_chain_pass, 2);
-      `checkd(neg_chain_fail, 2);
+      `checkd(neg_chain_pass, 1);
+      `checkd(neg_chain_fail, 1);
       `checkd(neg_chain_cover, 1);
       `checkd(neg_imp_pass, 2);
       `checkd(vacuous_pass, 12);
@@ -214,6 +235,12 @@ module t (
       `checkd(throughout_or_fail, 3);
       `checkd(inst_or_fail, 1);
       `checkd(inst_goto_fail, 3);
+      `checkd(same_pass, 2);
+      `checkd(same_fail, 10);
+      `checkd(same_dis_fail, 8);
+      `checkd(same_thr_fail, 10);
+      `checkd(same_range_fail, 11);
+      `checkd(same_pass_only, 2);
       $write("*-* All Finished *-*\n");
       $finish;
     end
