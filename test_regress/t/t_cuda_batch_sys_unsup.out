@@ -1,0 +1,10 @@
+%Error-UNSUPPORTED: Unsupported: GPU-resident mode: '_eval_act': coverage
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: Unsupported: GPU-resident mode: '_eval_nba': $sformat
+%Error-UNSUPPORTED: t/t_cuda_batch_sys_unsup.v:20:9: Unsupported: GPU-resident mode: '_nba_sequent__TOP__0': $sformat
+   20 |     cyc <= cyc + 1;
+      |         ^~
+%Error-UNSUPPORTED: t/t_cuda_batch_sys_unsup.v:7:8: Unsupported: GPU-resident mode: '_eval_initial__TOP__Vtiming__0__Vgpu_step0': coverage
+    7 | module t;
+      |        ^
+%Error: Exiting due to

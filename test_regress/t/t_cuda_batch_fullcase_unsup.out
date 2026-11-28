@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: Unsupported: GPU-resident mode: '_eval_nba': raw C: vlSymsp->_vm_contextp__->assertOn()
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_cuda_batch_fullcase_unsup.v:17:11: Unsupported: GPU-resident mode: '_nba_sequent__TOP__0': raw C: vlSymsp->_vm_contextp__->assertOn()
+   17 |       2'd0: r <= 1;
+      |           ^
+%Error: Exiting due to

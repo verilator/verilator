@@ -33,7 +33,10 @@ if not have_clang_check():
 
 # some of the files are only used in Verilation
 # and are only in "include" folder
-srcfiles = test.glob_some(test.root + "/include/*.cpp")
+srcfiles = [
+    filename for filename in test.glob_some(test.root + "/include/*.cpp")
+    if not filename.endswith("/verilated_cuda_batch.cpp")
+]
 srcfiles_str = " ".join(srcfiles)
 clang_args = "-I" + test.root + "/include/ -I" + test.root + "/include/vltstd/ -fcoroutines-ts"
 
