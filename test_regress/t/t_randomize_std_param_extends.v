@@ -64,6 +64,30 @@ endclass
 class mid_c extends base_c #(int);
 endclass
 
+class item_c;
+  logic [15:0] reqid;
+endclass
+
+class seq_base #(
+    type REQ = int
+);
+  REQ req;
+endclass
+
+class seq_c extends seq_base #(item_c);
+  bit [13:0] tag;
+  bit [29:0] used_q[$];
+  task test_std_rand_member();
+    int ok;
+    req = new;
+    req.reqid = 16'h1;
+    used_q.push_back({16'h1, 14'h0});
+    ok = std::randomize(tag) with {!({req.reqid, tag} inside {used_q});};
+    `checkd(ok, 1);
+    `checkd(tag != 14'h0, 1);
+  endtask
+endclass
+
 class leaf_c extends mid_c;
   task test_std_rand();
     int unsigned v;
@@ -79,6 +103,7 @@ module t;
     automatic my_pkg::bar_t bar = new;
     automatic my_pkg::rand_t rt = new;
     automatic leaf_c lc = new;
+    automatic seq_c sc = new;
     int ok;
 
     // Issue #7409 exact scenario: std::randomize in package class
@@ -97,6 +122,9 @@ module t;
 
     // Multi-level parameterized inheritance outside package
     lc.test_std_rand();
+
+    // Issue #9391: inherited member of parameterized base used in 'with'
+    sc.test_std_rand_member();
 
     $write("*-* All Finished *-*\n");
     $finish;
