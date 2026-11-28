@@ -11,7 +11,7 @@ import vltest_bootstrap
 
 test.scenarios('dist')
 
-TEST_FILENAME_RE = r'test_regress/t/.*\.(c|cpp|cppm|dat|gitattributes|gprof|h|ixx|map|mem|mk|out|pf|py|tree|vc|vh|vlt)$'
+TEST_FILENAME_RE = r'test_regress/t/.*\.(c|cpp|cppm|cu|dat|gitattributes|gprof|h|ixx|map|mem|mk|out|pf|py|tree|vc|vh|vlt)$'
 
 # Large files to skip
 TEST_NO_CONTENTS_RE = r'\.(dat|gprof|mem|out|tree)$'
