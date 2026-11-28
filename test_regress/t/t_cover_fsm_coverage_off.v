@@ -115,4 +115,133 @@ module t (
     else if (on_if_state == I_DONE) on_if_state <= I_IDLE;
   end
 
+  typedef enum logic [1:0] {
+    C_IDLE = 2'd0,
+    C_RUN = 2'd1,
+    C_DONE = 2'd2,
+    C_ERR = 2'd3
+  } combo_state_t;
+
+  combo_state_t off_combo_q /*verilator fsm_state*/;
+  combo_state_t off_combo_d;
+  // verilator coverage_off
+  always_comb begin
+    off_combo_d = off_combo_q;
+    case (off_combo_q)
+      C_IDLE: if (start) off_combo_d = C_RUN;
+      C_RUN: off_combo_d = C_DONE;
+      default: off_combo_d = C_ERR;
+    endcase
+  end
+  // verilator coverage_on
+  always_ff @(posedge clk) begin
+    if (rst) off_combo_q <= C_IDLE;
+    else off_combo_q <= off_combo_d;
+  end
+
+  combo_state_t on_combo_q /*verilator fsm_state*/;
+  combo_state_t on_combo_d;
+  always_comb begin
+    on_combo_d = on_combo_q;
+    case (on_combo_q)
+      C_IDLE: if (start) on_combo_d = C_RUN;
+      C_RUN: on_combo_d = C_DONE;
+      default: on_combo_d = C_ERR;
+    endcase
+  end
+  always_ff @(posedge clk) begin
+    if (rst) on_combo_q <= C_IDLE;
+    else on_combo_q <= on_combo_d;
+  end
+
+  combo_state_t reg_off_combo_q /*verilator fsm_state*/;
+  combo_state_t reg_off_combo_d;
+  always_comb begin
+    reg_off_combo_d = reg_off_combo_q;
+    case (reg_off_combo_q)
+      C_IDLE: if (start) reg_off_combo_d = C_RUN;
+      C_RUN: reg_off_combo_d = C_DONE;
+      default: reg_off_combo_d = C_ERR;
+    endcase
+  end
+  // verilator coverage_off
+  always_ff @(posedge clk) begin
+    if (rst) reg_off_combo_q <= C_IDLE;
+    else reg_off_combo_q <= reg_off_combo_d;
+  end
+  // verilator coverage_on
+
+  typedef enum logic [1:0] {
+    CI_IDLE = 2'd0,
+    CI_RUN = 2'd1,
+    CI_DONE = 2'd2
+  } combo_if_state_t;
+
+  combo_if_state_t off_combo_if_q /*verilator fsm_state*/;
+  combo_if_state_t off_combo_if_d;
+  // verilator coverage_off
+  always_comb begin
+    off_combo_if_d = off_combo_if_q;
+    if (off_combo_if_q == CI_IDLE) off_combo_if_d = start ? CI_RUN : CI_IDLE;
+    else if (off_combo_if_q == CI_RUN) off_combo_if_d = CI_DONE;
+    else if (off_combo_if_q == CI_DONE) off_combo_if_d = CI_IDLE;
+  end
+  // verilator coverage_on
+  always_ff @(posedge clk) begin
+    if (rst) off_combo_if_q <= CI_IDLE;
+    else off_combo_if_q <= off_combo_if_d;
+  end
+
+  combo_if_state_t on_combo_if_q /*verilator fsm_state*/;
+  combo_if_state_t on_combo_if_d;
+  always_comb begin
+    on_combo_if_d = on_combo_if_q;
+    if (on_combo_if_q == CI_IDLE) on_combo_if_d = start ? CI_RUN : CI_IDLE;
+    else if (on_combo_if_q == CI_RUN) on_combo_if_d = CI_DONE;
+    else if (on_combo_if_q == CI_DONE) on_combo_if_d = CI_IDLE;
+  end
+  always_ff @(posedge clk) begin
+    if (rst) on_combo_if_q <= CI_IDLE;
+    else on_combo_if_q <= on_combo_if_d;
+  end
+
+  combo_if_state_t reg_off_combo_if_q /*verilator fsm_state*/;
+  combo_if_state_t reg_off_combo_if_d;
+  always_comb begin
+    reg_off_combo_if_d = reg_off_combo_if_q;
+    if (reg_off_combo_if_q == CI_IDLE) reg_off_combo_if_d = start ? CI_RUN : CI_IDLE;
+    else if (reg_off_combo_if_q == CI_RUN) reg_off_combo_if_d = CI_DONE;
+    else if (reg_off_combo_if_q == CI_DONE) reg_off_combo_if_d = CI_IDLE;
+  end
+  // verilator coverage_off
+  always_ff @(posedge clk) begin
+    if (rst) reg_off_combo_if_q <= CI_IDLE;
+    else reg_off_combo_if_q <= reg_off_combo_if_d;
+  end
+  // verilator coverage_on
+
+  typedef enum logic [1:0] {
+    M_IDLE = 2'd0,
+    M_RUN = 2'd1,
+    M_DONE = 2'd2,
+    M_ERR = 2'd3
+  } multi_state_t;
+
+  multi_state_t multi_off_state /*verilator fsm_state*/;
+  multi_state_t multi_on_state /*verilator fsm_state*/;
+  always_ff @(posedge clk) begin
+    // verilator coverage_off
+    case (multi_off_state)
+      M_IDLE: if (start) multi_off_state <= M_RUN;
+      M_RUN: multi_off_state <= M_DONE;
+      default: multi_off_state <= M_ERR;
+    endcase
+    // verilator coverage_on
+    case (multi_on_state)
+      M_IDLE: if (start) multi_on_state <= M_RUN;
+      M_RUN: multi_on_state <= M_DONE;
+      default: multi_on_state <= M_ERR;
+    endcase
+  end
+
 endmodule
