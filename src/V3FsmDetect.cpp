@@ -1015,6 +1015,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
         for (AstNode* const nodep : VNList<AstNode>{stmtsp}) {
             AstCase* const casep = VN_CAST(nodep, Case);
             if (!casep) continue;
+            if (!fsmCoverageOn(casep)) continue;
             if (analyzer.shouldWarnUnsupported(stmtsp, casep)) {
                 casep->v3warn(COVERIGN, "Ignoring unsupported: FSM coverage on non-clocked always "
                                         "blocks requires a combinational sensitivity list or "
@@ -1969,6 +1970,9 @@ class FsmDetectVisitor final : public VNVisitorConst {
         }
     }
 
+    // Whether coverage_off covers this FSM candidate's source location.
+    static bool fsmCoverageOn(const AstNode* nodep) { return nodep->fileline()->coverageOn(); }
+
     // Turn one candidate case statement into the graph representation that the
     // later lowering phase will consume directly, while reviewers can still
     // inspect the extracted machine via DOT dumps.
@@ -2049,6 +2053,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
 
         FsmCaseCandidate firstCand;
         for (const std::pair<AstCase*, FsmResetCondDesc>& cand : candidates) {
+            if (!fsmCoverageOn(cand.first)) continue;
             AstVarRef* const selp = VN_CAST(cand.first->exprp(), VarRef);
             AstVarScope* const vscp = selp ? selp->varScopep() : nullptr;
             if (!vscp) continue;
@@ -2080,6 +2085,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
         const std::vector<std::pair<AstIf*, FsmResetCondDesc>> ifCandidates
             = analyzer.oneBlockIfCandidates(alwaysp);
         for (const std::pair<AstIf*, FsmResetCondDesc>& cand : ifCandidates) {
+            if (!fsmCoverageOn(cand.first)) continue;
             const FsmAliasMap aliases = localAliasesBefore(alwaysp->stmtsp(), cand.first);
             FsmIfChainCandidate chain;
             if (!collectIfChain(cand.first, aliases, chain)) continue;
@@ -2125,6 +2131,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
         for (AstNode* const nodep : VNList<AstNode>{stmtsp}) {
             AstCase* const casep = VN_CAST(nodep, Case);
             if (!casep) continue;
+            if (!fsmCoverageOn(casep)) continue;
             const ComboAlwaysAnalyzer::ComboMatch match = analyzer.matchCase(stmtsp, casep);
             const FsmRegisterCandidate* const matchedp = match.matchedp;
             AstNode* const matchedWarnNodep = match.warnNodep;
@@ -2167,6 +2174,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
             AstIf* const ifp = VN_CAST(nodep, If);
             AstNodeAssign* const assp = VN_CAST(nodep, NodeAssign);
             if (!ifp && !(assp && VN_IS(assp->rhsp(), Cond))) continue;
+            if (!fsmCoverageOn(nodep)) continue;
             FsmIfChainCandidate chain;
             const FsmAliasMap aliases = localAliasesBefore(stmtsp, nodep);
             if (ifp ? !collectIfChain(ifp, aliases, chain)
