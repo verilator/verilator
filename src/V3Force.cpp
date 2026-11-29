@@ -93,7 +93,10 @@ public:
         // Each path forced or released by path, by key.  Sorted, so a path precedes the paths
         // below it
         std::map<string, ForcedPath> m_forcedPaths;
-        std::vector<string> m_forcedArrayPaths;  // Keys of forced paths with an array select
+        // Keys of the paths above the forced paths with an array select, up to the variable,
+        // which has the empty key.  Derived from m_forcedPaths, so a read is checked with one
+        // lookup instead of a scan of the paths below it
+        std::unordered_set<string> m_aboveForcedArrays;
 
     private:
         // Return false if a selector cannot be on a forced path, with its type in 'out'.  Only a
@@ -138,11 +141,21 @@ public:
         }
 
         void addForcedPath(AstNodeExpr* nodep, int index) {
-            const string key = forcePathKey(nodep);
+            string key = forcePathKey(nodep);
             ForcedPath& pathr = m_forcedPaths[key];
             if (pathr.m_targetp) return;
             pathr = {index, nodep};
-            if (key.find("|A") != string::npos) m_forcedArrayPaths.push_back(key);
+            if (key.find("|A") == string::npos) return;
+            // Each path above one with an array select, up to the variable
+            do {
+                key.erase(key.rfind('|'));
+            } while (m_aboveForcedArrays.emplace(key).second && !key.empty());
+        }
+
+        // True if a force targets the path of the key
+        bool isForcedKey(const string& key) const {
+            const auto it = m_forcedPaths.find(key);
+            return it != m_forcedPaths.end() && it->second.m_targetp;
         }
 
         // Force targets of the forced paths below the path, with their indices, each before
@@ -165,24 +178,20 @@ public:
             return it != m_forcedPaths.end() ? it->second.m_index : -1;
         }
 
+        // True if a forced path with an array select is below the path
+        bool isAboveForcedArray(AstNodeExpr* nodep) const {
+            string key;
+            return buildForcePathKeyRecurse(nodep, key) && m_aboveForcedArrays.count(key);
+        }
+
         // True if a forced path is an element of the array or below one, or the array is
         // below a forced path, so a non-constant index into it may select a forced value
         bool isForcedArray(AstNodeExpr* arrayp) const {
             string key;
             if (!buildForcePathKeyRecurse(arrayp, key)) return false;
-            for (const string& forced : m_forcedArrayPaths) {
-                if (VString::startsWith(forced, key + "|A")) return true;
-                if (VString::startsWith(key + "|", forced + "|")) return true;
-            }
-            return false;
-        }
-
-        // True if a forced path with an array select is in the union
-        bool isForcedArrayUnion(AstNodeExpr* unionp) const {
-            string key;
-            if (!buildForcePathKeyRecurse(unionp, key)) return false;
-            for (const string& forced : m_forcedArrayPaths) {
-                if (VString::startsWith(forced, key + "|")) return true;
+            if (m_aboveForcedArrays.count(key)) return true;
+            for (; key.find("|A") != string::npos; key.erase(key.rfind('|'))) {
+                if (isForcedKey(key)) return true;
             }
             return false;
         }
@@ -1719,10 +1728,10 @@ class ForceReplaceVisitor final : public VNVisitor {
 
     // Reading a forced array element of a struct needs its index to be constant
     static void warnNonConstArraySel(const ForceState::VarForceInfo& varInfo, AstNodeExpr* exprp) {
-        if (varInfo.m_forcedArrayPaths.empty()) return;
+        if (varInfo.m_aboveForcedArrays.empty()) return;
         // Members of a union are overlaid, so any forced array element in it may be the one read
         AstNodeExpr* const unionp = ForceState::firstUnionp(exprp);
-        const bool viaUnion = unionp && varInfo.isForcedArrayUnion(unionp);
+        const bool viaUnion = unionp && varInfo.isAboveForcedArray(unionp);
         for (const AstArraySel* const selp : ForceState::getArraySelInfo(exprp).m_sels) {
             if (VN_IS(selp->bitp(), Const)) continue;
             if (!viaUnion && !varInfo.isForcedArray(selp->fromp())) continue;
