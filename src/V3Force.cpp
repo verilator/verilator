@@ -1793,9 +1793,10 @@ class ForceReplaceVisitor final : public VNVisitor {
                             // reference
                             if (baseRefp->access().isRW()
                                 && !ForceState::getArraySelInfo(exprp).m_sels.empty()) {
-                                nodep->v3warn(E_UNSUPPORTED, "Unsupported: Signals used via "
-                                                             "read-write reference cannot be "
-                                                             "forced");
+                                nodep->v3warn(E_UNSUPPORTED,
+                                              "Unsupported: reading a forced path through a "
+                                              "read-write reference: "
+                                                  << varInfop->m_varp->prettyNameQ());
                                 return;
                             }
                             if (!baseRefp->access().isReadOnly()) return;
