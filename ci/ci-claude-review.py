@@ -35,7 +35,7 @@ When you think the pull request is ready to merge, and all tests are passing, \
 make a comment to "Request a human review or merge"."""
 
 # Ends every comment, as each is a conversation to resolve
-FOOTER = '(Reminder to click "Resolve conversation" and do not reply unless needs human attention.)'
+FOOTER = '(Reminder to eventually click "Resolve conversation" and do not reply unless needs human attention.)'
 
 # GraphQL, as REST does not tell whether a thread is resolved
 THREADS_QUERY = """
