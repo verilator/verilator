@@ -2517,21 +2517,20 @@ class FsmCoverIncBuilder final {
         }
         for (const FsmStateVertex* const fromp : m_states) {
             const auto it = sourceCovered.find(fromp);
-            if (it == sourceCovered.end()) continue;
-            arcCasep->addItemsp(
-                new AstCaseItem{m_flp, makeConst(fromp->value().num().toUQuad()),
-                                (fromp != toStatep && it->second)
-                                    ? buildCoverIncStmtp(fromp->label(), toStateLabel)
-                                    : nullptr});
-        }
-        for (const FsmStateVertex* const fromp : m_states) {
-            if (sourceCovered.find(fromp) != sourceCovered.end()) continue;
-            arcCasep->addItemsp(new AstCaseItem{
-                m_flp, makeConst(fromp->value().num().toUQuad()),
-                (fromp != toStatep
-                 && (!expandOnlyWithTerminalVerticies || fromp->outEdges().empty()))
-                    ? buildCoverIncStmtp(fromp->label(), toStateLabel, "artificial")
-                    : nullptr});
+            if (it != sourceCovered.end()) {
+                AstNodeStmt* const coverp = (fromp != toStatep && it->second)
+                                                ? buildCoverIncStmtp(fromp->label(), toStateLabel)
+                                                : nullptr;
+                arcCasep->addItemsp(
+                    new AstCaseItem{m_flp, makeConst(fromp->value().num().toUQuad()), coverp});
+            } else {
+                arcCasep->addItemsp(new AstCaseItem{
+                    m_flp, makeConst(fromp->value().num().toUQuad()),
+                    (fromp != toStatep
+                     && (!expandOnlyWithTerminalVerticies || fromp->outEdges().empty()))
+                        ? buildCoverIncStmtp(fromp->label(), toStateLabel, "artificial")
+                        : nullptr});
+            }
         }
         if (!m_isComplete) {
             if (considerUndefs) {
