@@ -8,16 +8,13 @@
 
 module t;
   logic a;
-  logic b;
-  logic c;
-  logic d;
-  logic e;
-  logic f;
 
   // Explicit sensitivity list with a delay is fine
+  logic b;
   always @(a) b = #1 a;
 
   // 'fork ... join_none' does not suspend the parent process
+  logic c;
   always @* begin
     fork
       #1 c = a;
@@ -25,6 +22,7 @@ module t;
   end
 
   // Constant wait conditions are removed and do not suspend
+  logic d;
   /* verilator lint_off WAITCONST */
   always @* begin
     wait (1);
@@ -35,31 +33,26 @@ module t;
     d = a;
   end
   /* verilator lint_on WAITCONST */
+  logic e;
   always @* begin
     wait (0);
     e = a;
   end
 
   // A called task without a timing control is fine
+  logic f;
   function automatic logic nop(input logic x);
     return x;
   endfunction
   always @* f = nop(a);
 
   // Mutually recursive tasks without a timing control are fine (cycle guard)
+  logic g;
   function automatic logic rec_a(input logic x);
     return x ? rec_b(x) : x;
   endfunction
   function automatic logic rec_b(input logic x);
     return rec_a(x);
   endfunction
-  always @* f = rec_a(a);
-
-  initial begin
-    a = 1'b0;
-    #10 a = 1'b1;
-    #10;
-    $write("*-* All Finished *-*\n");
-    $finish;
-  end
+  always @* g = rec_a(a);
 endmodule

@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: CC0-1.0
 
 module t;
-  int a;
+  logic a;
 
   class waiter;
     task inner();
@@ -19,12 +19,5 @@ module t;
   waiter w = new;
 
   // Timing control is only in a task called through another task
-  always @* if (a >= 0) w.outer();
-
-  initial begin
-    #1 a = 1;
-    #20;
-    $write("*-* All Finished *-*\n");
-    $finish;
-  end
+  always @* if (a) w.outer();
 endmodule
