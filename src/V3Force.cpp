@@ -342,7 +342,8 @@ public:
         return forceps;
     }
 
-    // Not a select of an associative array: its elements cannot be forced, the array can
+    // Of the array selects only ArraySel: elements of dynamically sized arrays cannot be
+    // forced, only the whole array
     static bool isOpaquePathSelector(const AstNode* nodep) {
         return VN_IS(nodep, Sel) || VN_IS(nodep, ArraySel) || VN_IS(nodep, StructSel);
     }
