@@ -11023,7 +11023,7 @@ class WidthVisitor final : public VNVisitor {
         } else if (expDTypep == underp->dtypep()) {  // Perfect
             underp = userIterateSubtreeReturnEdits(underp,
                                                    WidthVP{expDTypep, FINAL, childStreamUse}.p());
-        } else if (determ == ASSIGN && underp->isString()
+        } else if (underp->isString()
                    && (expDTypep->skipRefp()->isIntegralOrPacked() || expDTypep->isDouble())) {
             underp->v3error(ucfirst(side)
                             << " of string type is not implicitly convertible to the "
