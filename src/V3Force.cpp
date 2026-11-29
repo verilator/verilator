@@ -1015,6 +1015,17 @@ public:
                                    indexExprp);
     }
 
+    // forceVec.release(lsb, msb)
+    static AstCMethodHard* newReleaseCall(const VarForceInfo& varInfo, FileLine* flp, int lsb,
+                                          int msb) {
+        AstCMethodHard* const callp
+            = new AstCMethodHard{flp, new AstVarRef{flp, varInfo.m_forceVecVscp, VAccess::WRITE},
+                                 VCMethod::FORCE_RELEASE, makeConst32(flp, lsb)};
+        callp->addPinsp(makeConst32(flp, msb));
+        callp->dtypeSetVoid();
+        return callp;
+    }
+
     // Release the forces of the paths below the path of a variable.  With 'keep' the variable
     // first takes their values.
     AstNodeStmt* createReleaseBelow(const VarForceInfo& varInfo, AstNodeExpr* exprp,
@@ -1030,12 +1041,8 @@ public:
                                   createForceReadIndexExpression(varInfo, below.first,
                                                                  makeConst32(flp, below.second))});
             }
-            AstCMethodHard* const callp = new AstCMethodHard{
-                flp, new AstVarRef{flp, varInfo.m_forceVecVscp, VAccess::WRITE},
-                VCMethod::FORCE_RELEASE, makeConst32(flp, below.second)};
-            callp->addPinsp(makeConst32(flp, below.second));
-            callp->dtypeSetVoid();
-            releasesp = AstNode::addNext(releasesp, callp->makeStmt());
+            releasesp = AstNode::addNext(
+                releasesp, newReleaseCall(varInfo, flp, below.second, below.second)->makeStmt());
         }
         return AstNode::addNextNull(keepsp, releasesp);
     }
@@ -1418,15 +1425,12 @@ class ForceConvertVisitor final : public VNVisitor {
             = rangeInfo.m_hasArraySel && selLhsp && rangeInfo.m_arrayInfo.m_hasBitSel
               && ForceState::isBitwiseDType(selLhsp->fromp())
               && (rangeInfo.m_padMsb - rangeInfo.m_padLsb + 1) < selLhsp->fromp()->width();
-        AstCMethodHard* const releaseCallp = new AstCMethodHard{
-            flp, new AstVarRef{flp, varInfop->m_forceVecVscp, VAccess::WRITE},
-            VCMethod::FORCE_RELEASE, ForceState::makeConst32(flp, rangeInfo.m_rangeLsb)};
-        releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_rangeMsb));
+        AstCMethodHard* const releaseCallp = ForceState::newReleaseCall(
+            *varInfop, flp, rangeInfo.m_rangeLsb, rangeInfo.m_rangeMsb);
         if (arrayBitSel) {
             releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_padLsb));
             releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_padMsb));
         }
-        releaseCallp->dtypeSetVoid();
         // forceVec.release(range_lsb, range_msb [, bit_lsb, bit_msb]);
         AstNodeStmt* const releasep = releaseCallp->makeStmt();
 
