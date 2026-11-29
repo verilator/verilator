@@ -95,4 +95,28 @@ module t (
     else if (arc_if == AI_DONE) arc_if <= AI_IDLE;
   end
 
+  // One off arc targets the expanded reset state, next to an on arc.
+  typedef enum logic [1:0] {
+    AR_IDLE = 2'd0,
+    AR_RUN = 2'd1,
+    AR_DONE = 2'd2,
+    AR_ERR = 2'd3
+  } arc_reset_t;
+
+  arc_reset_t arc_reset /*verilator fsm_state*/;
+
+  always_ff @(posedge clk) begin
+    if (rst) arc_reset <= AR_IDLE;
+    else begin
+      case (arc_reset)
+        AR_IDLE: arc_reset <= AR_RUN;
+        AR_RUN: arc_reset <= AR_DONE;
+        // verilator coverage_off
+        AR_DONE: arc_reset <= AR_IDLE;
+        // verilator coverage_on
+        AR_ERR: arc_reset <= AR_IDLE;
+      endcase
+    end
+  end
+
 endmodule
