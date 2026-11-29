@@ -76,7 +76,7 @@ public:
         //
         ALWCOMBORDER,   // Always_comb with unordered statements
         ALWNEVER,       // Always will never execute
-        ALWSTARW,       // Always @* with a timing control never waits on its inputs
+        ALWNOWAIT,      // Always @* with a timing control never waits on its inputs
         ASCRANGE,       // Ascending bit range vector
         ASSIGNDLY,      // Assignment delays
         ASSIGNEQEXPR,   // Assignment equal (=) in expression
@@ -234,7 +234,7 @@ public:
             "CONTASSINIT", "CONSTWRITTEN", "LIFETIME", "NEEDTIMINGOPT", "NOTIMING", "PORTSHORT",
             "TASKNSVAR", "UNSUPPORTED",
             // Warnings
-            " EC_FIRST_WARN", "ALWCOMBORDER", "ALWNEVER", "ALWSTARW", "ASCRANGE", "ASSIGNDLY",
+            " EC_FIRST_WARN", "ALWCOMBORDER", "ALWNEVER", "ALWNOWAIT", "ASCRANGE", "ASSIGNDLY",
             "ASSIGNEQEXPR", "ASSIGNIN", "BADSTDPRAGMA", "BADVLTPRAGMA", "BLKANDNBLK",
             "BLKLOOPINIT", "BLKSEQ", "BSSPACE", "CASEINCOMPLETE", "CASEOVERLAP", "CASEWITHX",
             "CASEX", "CASTCONST", "CDCRSTLOGIC", "CLKDATA", "CMPCONST", "COLONPLUS", "COMBDLY",

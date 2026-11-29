@@ -4,7 +4,7 @@
 // SPDX-FileCopyrightText: 2026 Hyeonggyu Kim
 // SPDX-License-Identifier: CC0-1.0
 
-// 'always @*' forms that do not suspend the process must not warn ALWSTARW.
+// 'always @*' forms that do not suspend the process must not warn ALWNOWAIT.
 
 module t;
   logic a;

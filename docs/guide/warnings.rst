@@ -135,7 +135,7 @@ List Of Warnings
    simulate correctly.
 
 
-.. option:: ALWSTARW
+.. option:: ALWNOWAIT
 
    Warning that an `always @*` statement contains a timing control (a
    delay, event control, or wait, possibly inside a called task). Verilator
@@ -145,11 +145,11 @@ List Of Warnings
 
    Faulty example:
 
-   .. include:: ../../docs/gen/ex_ALWSTARW_faulty.rst
+   .. include:: ../../docs/gen/ex_ALWNOWAIT_faulty.rst
 
    Results in:
 
-   .. include:: ../../docs/gen/ex_ALWSTARW_msg.rst
+   .. include:: ../../docs/gen/ex_ALWNOWAIT_msg.rst
 
    To repair, use an explicit sensitivity list, e.g. `always @(a or b)`,
    so the process waits for its inputs between activations.

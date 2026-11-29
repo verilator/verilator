@@ -14,11 +14,11 @@ test.scenarios('linter')
 test.lint(fails=True, expect_filename=test.golden_filename)
 
 test.extract(in_filename=test.top_filename,
-             out_filename=test.root + "/docs/gen/ex_ALWSTARW_faulty.rst",
+             out_filename=test.root + "/docs/gen/ex_ALWNOWAIT_faulty.rst",
              lines="10-10")
 
 test.extract(in_filename=test.golden_filename,
-             out_filename=test.root + "/docs/gen/ex_ALWSTARW_msg.rst",
+             out_filename=test.root + "/docs/gen/ex_ALWNOWAIT_msg.rst",
              lines="1-1")
 
 test.passes()

@@ -160,9 +160,9 @@ private:
     // never waits on its inputs, so it spins instead of suspending (#9373).
     void warnStarAlwaysTiming() {
         for (AstAlways* const alwaysp : m_starAlwaysps) {
-            if (alwaysp->fileline()->warnIsOff(V3ErrorCode::ALWSTARW)) continue;
+            if (alwaysp->fileline()->warnIsOff(V3ErrorCode::ALWNOWAIT)) continue;
             if (hasSuspendingControl(alwaysp)) {
-                alwaysp->v3warn(ALWSTARW,
+                alwaysp->v3warn(ALWNOWAIT,
                                 "'always @*' with a timing control never waits on its inputs, "
                                 "so it may loop without advancing time\n"
                                     << alwaysp->warnMore()
@@ -183,7 +183,7 @@ private:
                 return false;
             });
             if (foundp) {
-                alwaysp->v3warn(ALWSTARW,
+                alwaysp->v3warn(ALWNOWAIT,
                                 "'always @*' calling task "
                                     << foundp->prettyNameQ()
                                     << " with a timing control never waits on its inputs, "
