@@ -173,6 +173,16 @@ public:
             return result;
         }
 
+        // True if a force or release target has an array select below a variable forced by
+        // path, and a selector that cannot be on a forced path, such as of a class member
+        static bool isUnsupportedPath(AstNodeExpr* lhsp) {
+            const AstVar* const varp = getOneVarRef(lhsp)->varp();
+            string key;
+            return !isBitwiseDType(varp) && !isUnpackedArrayDType(varp->dtypep())
+                   && !getArraySelInfo(lhsp).m_sels.empty()
+                   && !buildForcePathKeyRecurse(lhsp, key);
+        }
+
         // Index of the forced path, or -1, also if the path is only released
         int findForcePathIndex(AstNodeExpr* nodep) const {
             string key;
@@ -1128,6 +1138,8 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
 
     void visit(AstAssignForce* nodep) override {
         if (nodep->user2()) return;  // External force statements are pre-registered.
+        // Reported when converted
+        if (ForceState::VarForceInfo::isUnsupportedPath(nodep->lhsp())) return;
         UINFO(2, "Discovering force statement: " << nodep << "\n");
 
         AstVarRef* const lhsVarRefp = m_state.getOneVarRef(nodep->lhsp());
@@ -1254,8 +1266,23 @@ class ForceConvertVisitor final : public VNVisitor {
     ForceState& m_state;  // Force state shared across passes
     VDouble0 m_releaseReadSels;  // Statistic tracking
 
+    // Report and remove the statement if its target is an unsupported path
+    bool removeUnsupportedPath(AstNodeStmt* nodep, AstNodeExpr* lhsp, const char* whatp) {
+        if (!ForceState::VarForceInfo::isUnsupportedPath(lhsp)) return false;
+        nodep->v3warn(E_UNSUPPORTED,
+                      "Unsupported: " << whatp
+                                      << " of a path through a selector other than a struct "
+                                         "member or a fixed-size array element: "
+                                      << ForceState::getOneVarRef(lhsp)->varp()->prettyNameQ());
+        VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+        return true;
+    }
+
     void visit(AstAssignForce* nodep) override {
         UINFO(2, "Converting force statement: " << nodep << "\n");
+        const char* const whatp
+            = m_state.doingAssign() ? "procedural continuous assignment" : "force";
+        if (removeUnsupportedPath(nodep, nodep->lhsp(), whatp)) return;
 
         AstNodeExpr* const lhsp = nodep->lhsp();
         AstVarRef* const lhsVarRefp = m_state.getOneVarRef(lhsp);
@@ -1377,6 +1404,8 @@ class ForceConvertVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
             return;
         }
+        if (removeUnsupportedPath(nodep, lhsp, m_state.doingAssign() ? "deassign" : "release"))
+            return;
         UASSERT_OBJ(!varInfop->m_forces.empty(), nodep, "Var info for variable with no forces");
 
         FileLine* const flp = nodep->fileline();

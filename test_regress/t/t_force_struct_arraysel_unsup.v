@@ -4,6 +4,16 @@
 // SPDX-FileCopyrightText: 2026 BRDR LIFE
 // SPDX-License-Identifier: CC0-1.0
 
+typedef logic [6:0] row_t[3:2];
+
+class Cls;
+  row_t pa;
+endclass
+
+interface ifc_t;
+  row_t f;
+endinterface
+
 module t;
   // Non-constant indices of the reads
   int i;
@@ -80,5 +90,33 @@ module t;
     force sf = sc;
     force sx.arr[3].value = 7'h61;
     qx = get(sx.arr[3].value);
+  end
+
+  // Element paths through an associative array element, or a class or virtual interface member
+  typedef struct {
+    row_t ar[int];
+    row_t f;
+  } dyn_t;
+  dyn_t sd;
+  row_t w[*];
+  Cls c;
+  ifc_t ifc ();
+  virtual ifc_t vi;
+  initial begin
+    c = new;
+    vi = ifc;
+    force sd.ar[3][2] = 7'h71;
+    force sd.f[2] = 7'h72;
+    release sd.ar[3][2];
+    force sd.ar[3] = sd.f;
+    force w[3][2] = 7'h73;
+    force c.pa[2] = 7'h74;
+    force c.pa = sd.f;
+    force vi.f[2] = 7'h75;
+    // verilator lint_off IEEEMAYDEPRECATE
+    assign vi.f[3] = 7'h76;
+    assign sd.f[3] = 7'h77;
+    deassign sd.ar[3][2];
+    // verilator lint_on IEEEMAYDEPRECATE
   end
 endmodule
