@@ -263,7 +263,7 @@ public:
 
 class FsmStateVertex final : public FsmVertex {
     VL_RTTI_IMPL(FsmStateVertex, FsmVertex)
-    bool m_cover;  // Whether this state gets a state coverage point.
+    const bool m_cover;  // Whether this state gets a state coverage point.
 
 public:
     FsmStateVertex(V3Graph* graphp, const string& label, const FsmStateValue& value,
@@ -294,7 +294,7 @@ class FsmArcEdge final : public V3GraphEdge {
     bool m_isReset = false;  // Arc originates from the synthetic reset source.
     bool m_isCond = false;  // Arc came from a conditional next-state split.
     bool m_isDefault = false;  // Arc represents a case default source.
-    bool m_cover = true;  // Whether this arc gets an arc coverage point.
+    const bool m_cover;  // Whether this arc gets an arc coverage point.
     FileLine* m_flp = nullptr;  // Source location for emitted coverage metadata.
 
 public:
@@ -396,6 +396,10 @@ public:
         } else {
             fromp = m_stateVertices.at(fromValue);
         }
+        if (!top->cover()) cover = false;
+        if (const FsmStateVertex* const fromStatep = fromp->cast<FsmStateVertex>()) {
+            if (!fromStatep->cover()) cover = false;
+        }
         return new FsmArcEdge{this, fromp, top, isReset, isCond, isDefault, cover, flp};
     }
 
@@ -472,6 +476,7 @@ struct FsmStateSpace final {
     std::unordered_set<FsmStateValue, FsmStateValueHash>
         noStateCover;  // States declared under coverage_off
     AstVar* stateVarp = nullptr;  // Tracked FSM state variable
+    AstNodeModule* modp = nullptr;  // Module owning the state variable
     bool enumBacked = false;  // Whether states came from an enum declaration
 };
 
@@ -1662,8 +1667,24 @@ class FsmDetectVisitor final : public VNVisitorConst {
         return true;
     }
 
+    // Localparams in the state variable's module only; imported package params
+    // keep coverage enabled because their declaration is not visible here.
+    static bool paramCoverageOn(AstNodeModule* modp, const string& name) {
+        for (AstNode* itemp = modp->stmtsp(); itemp; itemp = itemp->nextp()) {
+            AstVar* const varp = VN_CAST(itemp, Var);
+            if (varp && varp->isParam()
+                && (varp->prettyName() == name || varp->origName() == name)) {
+                return varp->fileline()->coverageOn();
+            }
+        }
+        return true;
+    }
+
     static bool addValueToStateSpace(AstNode* nodep, FsmStateSpace& stateSpace,
                                      const FsmStateValue& value, StateConstLabel label) {
+        if (label.fromParam && !paramCoverageOn(stateSpace.modp, label.text)) {
+            stateSpace.noStateCover.insert(value);
+        }
         const auto labelIt = stateSpace.labels.find(value);
         if (labelIt != stateSpace.labels.end()) {
             StateConstLabel& existingLabel = labelIt->second;
@@ -1744,6 +1765,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
         if (!enump) enump = VN_CAST(unwrapEnumCandidate(stateVarp->dtypep()), EnumDType);
         const bool forced = stateVarp->attrFsmState();
         stateSpace.stateVarp = stateVarp;
+        stateSpace.modp = stateVscp->scopep()->modp();
 
         if (enump) {
             stateSpace.enumBacked = true;
@@ -2509,9 +2531,8 @@ class FsmCoverIncBuilder final {
         if (toStatep) {
             for (const V3GraphEdge& edge : toStatep->inEdges()) {
                 if (const FsmStateVertex* const fromp = edge.fromp()->cast<FsmStateVertex>()) {
-                    const bool cover = edge.as<FsmArcEdge>()->cover();
-                    const auto it = sourceCovered.emplace(fromp, cover);
-                    if (!it.second) it.first->second |= cover;
+                    // Duplicate source edges only come from overlapping cases, which warn.
+                    sourceCovered.emplace(fromp, edge.as<FsmArcEdge>()->cover());
                 }
             }
         }
@@ -2526,7 +2547,7 @@ class FsmCoverIncBuilder final {
             } else {
                 arcCasep->addItemsp(new AstCaseItem{
                     m_flp, makeConst(fromp->value().num().toUQuad()),
-                    (fromp != toStatep
+                    (fromp != toStatep && fromp->cover() && (!toStatep || toStatep->cover())
                      && (!expandOnlyWithTerminalVerticies || fromp->outEdges().empty()))
                         ? buildCoverIncStmtp(fromp->label(), toStateLabel, "artificial")
                         : nullptr});
@@ -2560,9 +2581,8 @@ class FsmCoverIncBuilder final {
             UASSERT_OBJ(!arcp->isDefault(), m_graph.stateVarScopep(),
                         "This function should never be called on a target of a default arc");
             const FsmStateVertex* const fromp = arcp->fromp()->as<FsmStateVertex>();
-            const auto it = sourceCovered.emplace(fromp, arcp->cover());
-            if (!it.second) it.first->second |= arcp->cover();
-            if (it.second) sources.push_back(fromp);
+            // Duplicate source edges only come from overlapping cases, which warn.
+            if (sourceCovered.emplace(fromp, arcp->cover()).second) sources.push_back(fromp);
         }
         for (const FsmStateVertex* const fromp : sources) {
             if (fromp == toStatep) continue;

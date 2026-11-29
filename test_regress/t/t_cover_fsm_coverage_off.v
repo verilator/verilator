@@ -244,4 +244,116 @@ module t (
     endcase
   end
 
+  // Partial coverage_off: one state declaration is under coverage_off.
+  typedef enum logic [1:0] {
+    SS_IDLE = 2'd0,
+    SS_RUN = 2'd1,
+    // verilator coverage_off
+    SS_DONE_COVOFF = 2'd2,
+    // verilator coverage_on
+    SS_ERR = 2'd3
+  } state_off_t;
+
+  state_off_t state_off /*verilator fsm_state*/;
+
+  always_ff @(posedge clk) begin
+    if (rst) state_off <= SS_IDLE;
+    else begin
+      case (state_off)
+        SS_IDLE: state_off <= SS_RUN;
+        SS_RUN: state_off <= SS_DONE_COVOFF;
+        SS_DONE_COVOFF: state_off <= SS_ERR;
+        SS_ERR: state_off <= SS_IDLE;
+      endcase
+    end
+  end
+
+  // One case item defining an arc is under coverage_off.
+  typedef enum logic [1:0] {
+    AC_IDLE = 2'd0,
+    AC_RUN = 2'd1,
+    AC_DONE = 2'd2,
+    AC_ERR = 2'd3
+  } arc_case_t;
+
+  arc_case_t arc_case /*verilator fsm_state*/;
+
+  always_ff @(posedge clk) begin
+    if (rst) arc_case <= AC_IDLE;
+    else begin
+      case (arc_case)
+        AC_IDLE: arc_case <= AC_RUN;
+        AC_RUN: arc_case <= AC_DONE;
+        // verilator coverage_off
+        AC_DONE: arc_case <= AC_ERR;
+        // verilator coverage_on
+        AC_ERR: arc_case <= AC_IDLE;
+      endcase
+    end
+  end
+
+  // One if-chain branch defining an arc is under coverage_off.
+  typedef enum logic [1:0] {
+    AI_IDLE = 2'd0,
+    AI_RUN = 2'd1,
+    AI_DONE = 2'd2
+  } arc_if_t;
+
+  arc_if_t arc_if /*verilator fsm_state*/;
+
+  always_ff @(posedge clk) begin
+    if (rst) arc_if <= AI_IDLE;
+    else if (arc_if == AI_IDLE) arc_if <= start ? AI_RUN : AI_IDLE;
+    // verilator coverage_off
+    else if (arc_if == AI_RUN) arc_if <= AI_DONE;
+    // verilator coverage_on
+    else if (arc_if == AI_DONE) arc_if <= AI_IDLE;
+  end
+
+  // One off arc targets the expanded reset state, next to an on arc.
+  typedef enum logic [1:0] {
+    AR_IDLE = 2'd0,
+    AR_RUN = 2'd1,
+    AR_DONE = 2'd2,
+    AR_ERR = 2'd3
+  } arc_reset_t;
+
+  arc_reset_t arc_reset /*verilator fsm_state*/;
+
+  always_ff @(posedge clk) begin
+    if (rst) arc_reset <= AR_IDLE;
+    else begin
+      case (arc_reset)
+        AR_IDLE: arc_reset <= AR_RUN;
+        AR_RUN: arc_reset <= AR_DONE;
+        // verilator coverage_off
+        AR_DONE: arc_reset <= AR_IDLE;
+        // verilator coverage_on
+        AR_ERR: arc_reset <= AR_IDLE;
+      endcase
+    end
+  end
+
+  // Non-enum states come from localparams; one declaration is under coverage_off.
+  localparam logic [1:0] NS_IDLE = 2'd0;
+  localparam logic [1:0] NS_RUN = 2'd1;
+  // verilator coverage_off
+  localparam logic [1:0] NS_DONE_COVOFF = 2'd2;
+  // verilator coverage_on
+  localparam logic [1:0] NS_ERR = 2'd3;
+
+  logic [1:0] nonenum_off /*verilator fsm_state*/;
+
+  always_ff @(posedge clk) begin
+    if (rst) nonenum_off <= NS_IDLE;
+    else begin
+      case (nonenum_off)
+        NS_IDLE: nonenum_off <= NS_RUN;
+        NS_RUN: nonenum_off <= NS_DONE_COVOFF;
+        NS_DONE_COVOFF: nonenum_off <= NS_ERR;
+        NS_ERR: nonenum_off <= NS_IDLE;
+      endcase
+    end
+  end
+
 endmodule
