@@ -152,7 +152,67 @@ module t;
     `checkd(code, 2);
     `checkd(idx, 15);
 
+    // Format is a string expression (IEEE 1800-2023 21.3.4.3)
+    code = $sscanf("1 2", {"%d ", "%d"}, idx, val);
+    `checkd(code, 2);
+    `checkd(idx, 1);
+    `checkd(val, 2);
+  end
+
+  string fmt = {"%d", " %h"};
+  initial begin
+    string str;
+    int unsigned a;
+    int unsigned b;
+    int c;
+    str = "10 1f";
+    c = $sscanf(str, fmt, a, b);
+    `checkd(c, 2);
+    `checkd(a, 10);
+    `checkh(b, 32'h1f);
+    fmt = "%s";
+    c = $sscanf(str, fmt, s1);
+    `checkd(c, 1);
+    `checks(s1, "10");
+    fmt = "%d";
+    c = $sscanf("7", fmt, a, b);
+    `checkd(c, 1);
+    `checkd(a, 7);
     $finish;
+  end
+
+  parameter string PFMT = "%h";
+  initial begin
+    string vfmt;
+    int cnt;
+    logic [31:0] a1;
+    logic [31:0] a2;
+    logic [31:0] a3;
+
+    // Single conversion through a string variable
+    vfmt = "%d";
+    cnt = $sscanf("42", vfmt, a1);
+    `checkh(cnt, 1);
+    `checkh(a1, 32'd42);
+
+    // Empty format matches nothing
+    vfmt = "";
+    cnt = $sscanf("42", vfmt, a1);
+    `checkh(cnt, 0);
+
+    // Multiple conversions
+    vfmt = "%d hex %h bin %b";
+    cnt = $sscanf("123 hex beaf bin 0101", vfmt, a1, a2, a3);
+    `checkh(cnt, 3);
+    `checkh(a1, 32'd123);
+    `checkh(a2, 32'hbeaf);
+    `checkh(a3, 32'b0101);
+
+    // String parameter format
+    a1 = 'x;
+    cnt = $sscanf("beaf", PFMT, a1);
+    `checkh(cnt, 1);
+    `checkh(a1, 32'hbeaf);
   end
 
 endmodule
