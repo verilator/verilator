@@ -1049,7 +1049,7 @@ class SvaNfaBuilder final {
 
     // Build done-latch combiner for SAnd/SIntersect (IEEE 1800-2023 16.9.5).
     BuildResult buildAndCombiner(AstNodeExpr* lhsExprp, AstNodeExpr* rhsExprp,
-                                 SvaStateVertex* entryVtxp, FileLine* flp) {
+                                 SvaStateVertex* entryVtxp, FileLine* flp, bool propertyControl) {
         // Snapshot-restore scope so LHS liveness does not leak into RHS.
         const bool savedScope = m_inUnboundedScope;
         const BuildResult lhs = buildExpr(lhsExprp, entryVtxp);
@@ -1063,7 +1063,9 @@ class SvaNfaBuilder final {
             freeUnlinkedCondp(rhs.finalCondp);
             return BuildResult::fail(lhs.errorEmitted || rhs.errorEmitted);
         }  // LCOV_EXCL_STOP
-        if (isPropertyLeaf(lhs.finalCondp) || isPropertyLeaf(rhs.finalCondp)) {
+        // A property if/case reports its own unsupported shapes after the build
+        if (!propertyControl
+            && (isPropertyLeaf(lhs.finalCondp) || isPropertyLeaf(rhs.finalCondp))) {
             flp->v3warn(E_UNSUPPORTED, "Unsupported: property operator in an operand of 'and'"
                                        " (IEEE 1800-2023 16.12.5)");
             freeUnlinkedCondp(lhs.finalCondp);
@@ -1673,7 +1675,8 @@ public:
                                 wantBoolLeaf);
         }
         if (AstSAnd* const andp = VN_CAST(nodep, SAnd)) {
-            return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline());
+            return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline(),
+                                    andp->propertyControl());
         }
         if (AstSIntersect* const intp = VN_CAST(nodep, SIntersect)) {
             // IEEE 1800-2023 16.9.6: both operands match over one window with
@@ -1694,7 +1697,8 @@ public:
                     = conjoinFixedSeqs(intp->lhsp(), intp->rhsp(), intp->fileline())) {
                     return buildFromLoweringTree(conjp, entryVtxp, isTopLevelStep);
                 }
-                return buildAndCombiner(intp->lhsp(), intp->rhsp(), entryVtxp, intp->fileline());
+                return buildAndCombiner(intp->lhsp(), intp->rhsp(), entryVtxp, intp->fileline(),
+                                        false);
             }
             return buildVarLenIntersect(intp, entryVtxp, isTopLevelStep);
         }
