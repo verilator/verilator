@@ -2049,6 +2049,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
 
         FsmCaseCandidate firstCand;
         for (const std::pair<AstCase*, FsmResetCondDesc>& cand : candidates) {
+            if (!cand.first->fileline()->coverageOn()) continue;
             AstVarRef* const selp = VN_CAST(cand.first->exprp(), VarRef);
             AstVarScope* const vscp = selp ? selp->varScopep() : nullptr;
             if (!vscp) continue;
@@ -2080,6 +2081,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
         const std::vector<std::pair<AstIf*, FsmResetCondDesc>> ifCandidates
             = analyzer.oneBlockIfCandidates(alwaysp);
         for (const std::pair<AstIf*, FsmResetCondDesc>& cand : ifCandidates) {
+            if (!cand.first->fileline()->coverageOn()) continue;
             const FsmAliasMap aliases = localAliasesBefore(alwaysp->stmtsp(), cand.first);
             FsmIfChainCandidate chain;
             if (!collectIfChain(cand.first, aliases, chain)) continue;
@@ -2125,10 +2127,12 @@ class FsmDetectVisitor final : public VNVisitorConst {
         for (AstNode* const nodep : VNList<AstNode>{stmtsp}) {
             AstCase* const casep = VN_CAST(nodep, Case);
             if (!casep) continue;
+            if (!casep->fileline()->coverageOn()) continue;
             const ComboAlwaysAnalyzer::ComboMatch match = analyzer.matchCase(stmtsp, casep);
             const FsmRegisterCandidate* const matchedp = match.matchedp;
             AstNode* const matchedWarnNodep = match.warnNodep;
             if (!matchedp) continue;
+            if (!matchedp->fileline()->coverageOn()) continue;
             if (!firstCand.stateVscp) {
                 const auto insertPair = m_comboPaired.emplace(
                     matchedp->stateVscp(),
@@ -2167,6 +2171,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
             AstIf* const ifp = VN_CAST(nodep, If);
             AstNodeAssign* const assp = VN_CAST(nodep, NodeAssign);
             if (!ifp && !(assp && VN_IS(assp->rhsp(), Cond))) continue;
+            if (!nodep->fileline()->coverageOn()) continue;
             FsmIfChainCandidate chain;
             const FsmAliasMap aliases = localAliasesBefore(stmtsp, nodep);
             if (ifp ? !collectIfChain(ifp, aliases, chain)
@@ -2177,6 +2182,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
             const FsmRegisterCandidate* const matchedp = match.matchedp;
             AstNode* const matchedWarnNodep = match.warnNodep;
             if (!matchedp) continue;
+            if (!matchedp->fileline()->coverageOn()) continue;
             if (!firstCand.stateVscp) {
                 const std::pair<std::unordered_map<const AstVarScope*, FsmCaseCandidate>::iterator,
                                 bool>
