@@ -135,17 +135,24 @@ private:
         });
     }
     // Return true if calling the task suspends, directly or through a callee. Memoized in
-    // user3; the in-progress state breaks recursion cycles conservatively as not suspending.
-    bool taskSuspends(AstNodeFTask* taskp) {
+    // user3. A cycle back to an in-progress task contributes nothing; the outer evaluation
+    // of that task keeps searching its other callees, so a suspending path is still found.
+    // Only cache a 'does not suspend' result when no cycle was cut, as a cycle participant
+    // may yet be found suspending by an outer evaluation.
+    bool taskSuspends(AstNodeFTask* taskp, bool& cycledr) {
         if (taskp->user3() >= 2) return taskp->user3() == 3;
-        if (taskp->user3() == 1) return false;  // Cycle; assume not suspending
+        if (taskp->user3() == 1) {  // Cycle; contribute nothing, don't cache the caller
+            cycledr = true;
+            return false;
+        }
         taskp->user3(1);  // In progress
+        bool cycled = false;
         bool suspends = hasSuspendingControl(taskp);
         if (!suspends) {
             foreachSkippingJoinNone(taskp, [&](AstNode* const np) {
                 if (AstNodeFTaskRef* const refp = VN_CAST(np, NodeFTaskRef)) {
                     AstNodeFTask* const calleep = refp->taskp();
-                    if (calleep && !calleep->dpiImport() && taskSuspends(calleep)) {
+                    if (calleep && !calleep->dpiImport() && taskSuspends(calleep, cycled)) {
                         suspends = true;
                         return true;
                     }
@@ -153,8 +160,19 @@ private:
                 return false;
             });
         }
-        taskp->user3(suspends ? 3 : 2);
+        if (suspends) {
+            taskp->user3(3);
+        } else if (!cycled) {
+            taskp->user3(2);
+        } else {
+            taskp->user3(0);  // Uncertain due to cycle; recompute on next call
+            cycledr = true;
+        }
         return suspends;
+    }
+    bool taskSuspends(AstNodeFTask* taskp) {
+        bool cycled = false;
+        return taskSuspends(taskp, cycled);
     }
     // Warn on 'always @*' containing a timing control. Verilator lowers it to a process that
     // never waits on its inputs, so it spins instead of suspending (#9373).
