@@ -305,6 +305,48 @@ module t;
     `checkh(sa.ae["k"].arr[3], 7'h26);
   end
 
+  // Elements of queue and dynamic array members that are forced
+  typedef struct {
+    logic [6:0] dq[$];
+    elem_t eq[$];
+    logic [6:0] dd[];
+    logic flag;
+  } dyn_force_t;
+  dyn_force_t sq;
+  logic [6:0] vdq[$];
+  elem_t veq[$];
+  logic [6:0] vdd[];
+  initial begin
+    sq.dq = '{7'h10, 7'h11};
+    sq.eq = '{'{v: 7'h12, arr: '{7'h13, 7'h14}}};
+    sq.dd = '{7'h15, 7'h16};
+    vdq = '{7'h20, 7'h21};
+    veq = '{'{v: 7'h22, arr: '{7'h23, 7'h24}}};
+    vdd = '{7'h25, 7'h26};
+    force sq.dq = vdq;
+    force sq.eq = veq;
+    force sq.dd = vdd;
+    #1;
+    `checkh(sq.dq[1], 7'h21);
+    `checkh(sq.dq[$], 7'h21);
+    `checkh(sq.eq[0].arr[2], 7'h24);
+    `checkh(sq.dd[0], 7'h25);
+    sq.dq[0] = 7'h30;
+    sq.eq[0].v = 7'h31;
+    sq.dd[1] = 7'h32;
+    #1;
+    `checkh(sq.dq[0], 7'h20);
+    `checkh(sq.eq[0].v, 7'h22);
+    `checkh(sq.dd[1], 7'h26);
+    release sq.dq;
+    release sq.eq;
+    release sq.dd;
+    #1;
+    `checkh(sq.dq[0], 7'h20);
+    `checkh(sq.eq[0].v, 7'h22);
+    `checkh(sq.dd[1], 7'h26);
+  end
+
   typedef struct {
     logic [6:0] m[3:1];
     logic [4:0] m2[1:2][5:3];
