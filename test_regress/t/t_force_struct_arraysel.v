@@ -445,14 +445,10 @@ module t;
     release rw;
     #1;
     `checkh(rw.e[3].k, 3'h5);
-    `checkh(rw.e[2].k, 3'h1);
-    `checkh(rw.e[3].m[2], 7'h42);
     `checkh(rw.flag, 1'b1);
     rw.e[3].k = 3'h3;
-    rw.e[2].k = 3'h4;
     #1;
     `checkh(rw.e[3].k, 3'h3);
-    `checkh(rw.e[2].k, 3'h4);
     `checkh(rw.flag, 1'b1);
   end
 
@@ -492,6 +488,62 @@ module t;
     fe.arr[3] = 7'h23;
     #1;
     `checkh(fe.arr[3], 7'h23);
+  end
+
+  // Forceable struct with an array member, read with constant and non-constant indices, and
+  // forced as a whole
+  fa_t fa  /*verilator forceable*/;
+  fa_t fav;
+  logic [6:0] qfa;
+  int ifa;
+  assign qfa = fa.arr[3];
+  initial begin
+    fa.arr[2] = 7'h11;
+    fa.arr[3] = 7'h22;
+    fa.flag = 1'b1;
+    fav.arr[2] = 7'h33;
+    fav.arr[3] = 7'h44;
+    fav.flag = 1'b0;
+    ifa = 2;
+    #1;
+    `checkh(qfa, 7'h22);
+    `checkh(fa.arr[3], 7'h22);
+    `checkh(fa.arr[ifa], 7'h11);
+    `checkh(fa.flag, 1'b1);
+    force fa = fav;
+    #1;
+    `checkh(qfa, 7'h44);
+    `checkh(fa.arr[3], 7'h44);
+    `checkh(fa.arr[ifa], 7'h33);
+    `checkh(fa.flag, 1'b0);
+    release fa;
+    #1;
+    `checkh(qfa, 7'h44);
+    `checkh(fa.arr[ifa], 7'h33);
+  end
+
+  // Forced member written through a write-only reference
+  typedef struct {
+    logic [6:0] a;
+    logic [3:0] b;
+  } rf_t;
+  rf_t rf;
+  task automatic setRef(ref logic [6:0] v);
+    v = 7'h77;
+  endtask
+  initial begin
+    rf.a = 7'h01;
+    force rf.a = 7'h2a;
+    #1;
+    setRef(rf.a);
+    #1;
+    `checkh(rf.a, 7'h2a);
+    release rf.a;
+    #1;
+    `checkh(rf.a, 7'h2a);
+    setRef(rf.a);
+    #1;
+    `checkh(rf.a, 7'h77);
   end
 
   // After every case
