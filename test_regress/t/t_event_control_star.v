@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: CC0-1.0
 
 // Based on ivtest's nested_impl_event1.v by Martin Whitaker.
+// verilator lint_off ALWSTARW
 
 module t;
 

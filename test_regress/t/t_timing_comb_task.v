@@ -29,7 +29,9 @@ module t;
   waiter w = new;
 
   // Timing control is only in a called (not inlined) task
+  /* verilator lint_off ALWSTARW */
   always @* if (a >= 0) w.wait5();
+  /* verilator lint_on ALWSTARW */
 
   initial begin
     #1 a = 1;

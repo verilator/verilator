@@ -1,0 +1,10 @@
+%Warning-ALWSTARW: t/t_event_control_star_task2.v:22:3: 'always @*' calling task 'outer' with a timing control never waits on its inputs, so it may loop without advancing time
+                                                      : ... note: In instance 't'
+                                                      : ... Suggest an explicit sensitivity list, e.g. 'always @(a or b)'
+   14 |     task outer();
+      |          ^~~~~
+   22 |   always @* if (a >= 0) w.outer();
+      |   ^~~~~~
+                   ... For warning description see https://verilator.org/warn/ALWSTARW?v=latest
+                   ... Use "/* verilator lint_off ALWSTARW */" and lint_on around source to disable this message.
+%Error: Exiting due to
