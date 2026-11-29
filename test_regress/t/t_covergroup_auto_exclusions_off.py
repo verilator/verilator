@@ -13,7 +13,7 @@ test.scenarios('vlt_all')
 
 test.top_filename = 't/t_covergroup_auto_exclusions.v'
 
-test.compile(verilator_flags2=['--timing'], threads=(2 if test.vltmt else 1))
+test.compile(verilator_flags2=['--binary'], threads=(2 if test.vltmt else 1))
 
 test.execute()
 

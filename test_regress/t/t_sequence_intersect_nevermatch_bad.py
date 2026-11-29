@@ -12,8 +12,6 @@ import vltest_bootstrap
 test.scenarios('vlt')
 test.top_filename = 't/t_sequence_intersect_nevermatch.v'
 
-test.compile(verilator_flags2=['--assert --timing'],
-             fails=True,
-             expect_filename=test.golden_filename)
+test.compile(verilator_flags2=['--binary'], fails=True, expect_filename=test.golden_filename)
 
 test.passes()

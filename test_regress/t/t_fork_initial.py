@@ -11,12 +11,8 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.compile(
-    verilator_flags2=["--exe --main --timing"],
-    # issue #4471 - remove this
-    verilator_make_gmake=False)
+test.compile(verilator_flags2=["--binary"])
 
-# issue #4471 - add this
-#test.execute()
+test.execute()
 
 test.passes()

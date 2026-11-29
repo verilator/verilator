@@ -11,7 +11,7 @@ import vltest_bootstrap
 
 test.scenarios('vlt_all')
 
-test.compile(verilator_flags2=["--timing", "--binary"])
+test.compile(verilator_flags2=["--binary"])
 
 test.execute()
 
