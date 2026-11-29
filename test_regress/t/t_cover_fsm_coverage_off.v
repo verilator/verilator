@@ -4,6 +4,15 @@
 // SPDX-FileCopyrightText: 2026 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+package nonenum_pkg;
+  localparam logic [1:0] PK_IDLE = 2'd0;
+  localparam logic [1:0] PK_RUN = 2'd1;
+  // verilator coverage_off
+  localparam logic [1:0] PK_DONE_COVOFF = 2'd2;
+  // verilator coverage_on
+  localparam logic [1:0] PK_ERR = 2'd3;
+endpackage
+
 module t (
     input clk
 );
@@ -352,6 +361,21 @@ module t (
         NS_RUN: nonenum_off <= NS_DONE_COVOFF;
         NS_DONE_COVOFF: nonenum_off <= NS_ERR;
         NS_ERR: nonenum_off <= NS_IDLE;
+      endcase
+    end
+  end
+
+  // Package params are not resolved, so their coverage_off is ignored.
+  logic [1:0] pkg_nonenum /*verilator fsm_state*/;
+
+  always_ff @(posedge clk) begin
+    if (rst) pkg_nonenum <= nonenum_pkg::PK_IDLE;
+    else begin
+      case (pkg_nonenum)
+        nonenum_pkg::PK_IDLE: pkg_nonenum <= nonenum_pkg::PK_RUN;
+        nonenum_pkg::PK_RUN: pkg_nonenum <= nonenum_pkg::PK_DONE_COVOFF;
+        nonenum_pkg::PK_DONE_COVOFF: pkg_nonenum <= nonenum_pkg::PK_ERR;
+        nonenum_pkg::PK_ERR: pkg_nonenum <= nonenum_pkg::PK_IDLE;
       endcase
     end
   end
