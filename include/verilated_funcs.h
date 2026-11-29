@@ -939,9 +939,8 @@ inline IData VL_COUNTBITS_Q(int lbits, QData lhs, IData ctrl0, IData ctrl1, IDat
 inline IData VL_COUNTBITS_W(int lbits, int words, WDataInP const lwp, IData ctrl0, IData ctrl1,
                             IData ctrl2) VL_MT_SAFE {
     EData r = 0;
-    IData wordLbits = 32;
     for (int i = 0; i < words; ++i) {
-        if (i == words - 1) wordLbits = VL_BITBIT_I(lbits);
+        const IData wordLbits = (i == words - 1) ? lbits - i * VL_EDATASIZE : VL_EDATASIZE;
         r += VL_COUNTBITS_E(wordLbits, lwp[i], ctrl0, ctrl1, ctrl2);
     }
     return r;
