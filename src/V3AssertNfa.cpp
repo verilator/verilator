@@ -985,6 +985,12 @@ class SvaNfaBuilder final {
             [](const AstNodeExpr* np) { return np->isMultiCycleSva() || VN_IS(np, Implication); });
     }
 
+    // A property operator, e.g. 'not' of a sequence, that buildExpr left as a boolean leaf
+    static bool isPropertyLeaf(const AstNodeExpr* condp) {
+        if (!condp) return false;
+        return !isPlainBoolean(condp) || condp->exists([](const AstEventually*) { return true; });
+    }
+
     // Build merge vertex for SOr / LogOr: both branches feed into one vertex.
     BuildResult buildOrMerge(AstNodeExpr* lhsp, AstNodeExpr* rhsp, SvaStateVertex* entryVtxp,
                              FileLine* flp, bool wantBoolLeaf) {
@@ -1057,6 +1063,13 @@ class SvaNfaBuilder final {
             freeUnlinkedCondp(rhs.finalCondp);
             return BuildResult::fail(lhs.errorEmitted || rhs.errorEmitted);
         }  // LCOV_EXCL_STOP
+        if (isPropertyLeaf(lhs.finalCondp) || isPropertyLeaf(rhs.finalCondp)) {
+            flp->v3warn(E_UNSUPPORTED, "Unsupported: property operator in an operand of 'and'"
+                                       " (IEEE 1800-2023 16.12.5)");
+            freeUnlinkedCondp(lhs.finalCondp);
+            freeUnlinkedCondp(rhs.finalCondp);
+            return BuildResult::failWithError();
+        }
 
         // Single-cycle operands: use boolean AND (done-latch would fire across cycles).
         // If both operands stayed at entry, they must be boolean leaves which

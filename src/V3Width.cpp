@@ -2323,6 +2323,13 @@ class WidthVisitor final : public VNVisitor {
         m_hasSExpr = true;
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
+            AstNodeExpr* const lhsp = nodep->lhsp();
+            if (lhsp->exists([](const AstNodeExpr* np) { return np->isMultiCycleSva(); })) {
+                lhsp->v3error("Left operand of 'throughout' is a sequence, but must be an"
+                              " expression (IEEE 1800-2023 16.9.9)");
+                lhsp->replaceWith(new AstConst{lhsp->fileline(), AstConst::BitTrue{}});
+                VL_DO_DANGLING(pushDeletep(lhsp), lhsp);
+            }
             // lhsp is a boolean expression, not a sequence -- clear m_underSExpr temporarily
             VL_RESTORER(m_underSExpr);
             m_underSExpr = false;

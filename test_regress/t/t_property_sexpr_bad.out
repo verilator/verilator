@@ -7,4 +7,8 @@
                                       : ... note: In instance 't'
    19 |   assert property (@(posedge clk) (@(posedge clk) not val) ##1 val);
       |                                                   ^~~
+%Error: t/t_property_sexpr_bad.v:21:35: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   21 |   assert property (@(posedge clk) ##2 !val throughout val);
+      |                                   ^~
 %Error: Exiting due to

@@ -17,4 +17,6 @@ module t (
 
   assert property (@(posedge clk) ##1 not val);
   assert property (@(posedge clk) (@(posedge clk) not val) ##1 val);
+  // '##' binds tighter than 'throughout', so the left operand is a sequence
+  assert property (@(posedge clk) ##2 !val throughout val);
 endmodule
