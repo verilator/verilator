@@ -173,11 +173,12 @@ public:
             return result;
         }
 
+        // Index of the forced path, or -1, also if the path is only released
         int findForcePathIndex(AstNodeExpr* nodep) const {
             string key;
             if (!buildForcePathKeyRecurse(nodep, key)) return -1;
             const auto it = m_forcedPaths.find(key);
-            return it != m_forcedPaths.end() ? it->second.m_index : -1;
+            return it != m_forcedPaths.end() && it->second.m_targetp ? it->second.m_index : -1;
         }
 
         // True if a forced path with an array select is below the path
@@ -1265,7 +1266,7 @@ class ForceConvertVisitor final : public VNVisitor {
         // keep the public __VforceEn/__VforceVal signals in sync with the procedural force too.
         // Don't do this for array selections; those are represented only in VlForceVec.
         if (!nodep->user2() && varInfop->m_forceEnVscp && varInfop->m_forceValVscp
-            && !info.m_hasArraySel) {
+            && ForceState::getArraySelInfo(lhsp).m_sels.empty()) {
             AstNodeExpr* baseExprp = nodep->rhsp()->cloneTreePure(false);
             baseExprp->foreach(
                 [](AstVarRef* const refp) { ForceState::markNonReplaceable(refp); });
@@ -1389,7 +1390,8 @@ class ForceConvertVisitor final : public VNVisitor {
         // Releases must also clear the external/public force-enable, but only for
         // directly forceable variables and only for non-array-select cases that use that external
         // force.
-        if (releasedVarp->isForceable() && varInfop->m_forceEnVscp && !rangeInfo.m_hasArraySel) {
+        if (releasedVarp->isForceable() && varInfop->m_forceEnVscp
+            && rangeInfo.m_arrayInfo.m_sels.empty()) {
             AstNodeExpr* const enWritep
                 = new AstVarRef{flp, varInfop->m_forceEnVscp, VAccess::WRITE};
             if (ForceState::isBitwiseDType(releasedVarp)) {

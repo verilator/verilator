@@ -470,6 +470,30 @@ module t;
     `checkh(rc.m[1], 7'h31);
   end
 
+  // Forceable struct with an element of its array member forced
+  typedef struct {
+    logic [6:0] arr[3:2];
+    logic flag;
+  } fa_t;
+  fa_t fe  /*verilator forceable*/;
+  initial begin
+    fe.arr[2] = 7'h11;
+    fe.arr[3] = 7'h22;
+    fe.flag = 1'b1;
+    force fe.arr[3] = 7'h55;
+    #1;
+    `checkh(fe.arr[3], 7'h55);
+    `checkh(fe.arr[2], 7'h11);
+    `checkh(fe.flag, 1'b1);
+    release fe.arr[3];
+    #1;
+    `checkh(fe.arr[3], 7'h55);
+    `checkh(fe.flag, 1'b1);
+    fe.arr[3] = 7'h23;
+    #1;
+    `checkh(fe.arr[3], 7'h23);
+  end
+
   // After every case
   initial begin
     #20;
