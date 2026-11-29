@@ -3101,18 +3101,24 @@ class AssertNfaVisitor final : public VNVisitor {
                                              parts.triggerExprp, flp);
     }
 
-    // Install pass-action gating and replay simultaneous per-thread failures.
+    // Install pass-action gating and replay simultaneous per-thread verdicts.
     void attachActionHandlers(AstAssert* const assertp, AstNodeExpr* matchExprp,
                               AstSenTree* const threadFailReplaySenTreep,
-                              AstNodeExpr* const threadFailCountp) {
-        // Before the pass prefix is prepended, so a replay does not rerun the pass action
+                              AstNodeExpr* const threadFailCountp, const bool negated) {
+        // Before the pass gating and fail prefix are added, so a replay runs only one branch
         if (threadFailCountp) {
             UASSERT_OBJ(threadFailReplaySenTreep, assertp,
                         "Thread fail count missing sensitivity tree");
-            AstNodeStmt* const failsp = assertp->failsp();
             FileLine* const flp = assertp->fileline();
             // IEEE 1800-2023 16.12 requires one action-block evaluation per failed
             // thread. AstAssert handles the first, so replay the rest here.
+            // A negated property's failed threads are its passes.
+            AstNodeStmt* const replayActionp
+                = negated ? newPassOnIf(flp, new AstConst{flp, AstConst::BitTrue{}},
+                                        assertp->passsp()->cloneTree(true), assertp->userType(),
+                                        assertp->directive(), /*vacuous=*/false)
+                          : newIfAssertFailOn(assertp->failsp()->cloneTree(true),
+                                              assertp->directive(), assertp->userType());
             AstVar* const remainingFailCountVarp
                 = new AstVar{flp, VVarType::MODULETEMP, m_failCountNames.get(""),
                              m_modp->findBasicDType(VBasicDTypeKwd::UINT32)};
@@ -3125,8 +3131,7 @@ class AssertNfaVisitor final : public VNVisitor {
                 flp, replayLoopp,
                 new AstGt{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::READ},
                           newTypedConstp(flp, remainingFailCountVarp->dtypep(), 1)}});
-            replayLoopp->addStmtsp(newIfAssertFailOn(failsp->cloneTree(true), assertp->directive(),
-                                                     assertp->userType()));
+            replayLoopp->addStmtsp(replayActionp);
             AstSub* const decrementedFailCountp
                 = new AstSub{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::READ},
                              newTypedConstp(flp, remainingFailCountVarp->dtypep(), 1)};
@@ -3165,7 +3170,8 @@ class AssertNfaVisitor final : public VNVisitor {
     // Takes ownership of outputp, and of matchp, matchCountp and threadFailCountp if non-null
     void finishDirective(AstNodeCoverOrAssert* assertp, const PropertyParts& parts,
                          AstSenTree* senTreep, AstNodeExpr* outputp, AstNodeExpr* matchp,
-                         AstNodeExpr* matchCountp, AstNodeExpr* threadFailCountp) {
+                         AstNodeExpr* matchCountp, AstNodeExpr* threadFailCountp,
+                         const bool negated) {
         AstNodeExpr* outputExprp = outputp;
         FileLine* const flp = assertp->fileline();
         AstPropSpec* const propp = VN_AS(assertp->propp(), PropSpec);
@@ -3183,7 +3189,7 @@ class AssertNfaVisitor final : public VNVisitor {
         } else {
             attachActionHandlers(assertAssertp, matchp,
                                  threadFailCountp ? senTreep->cloneTree(false) : nullptr,
-                                 threadFailCountp);
+                                 threadFailCountp, negated);
         }
 
         AstNode* const innerPropp = propp->propp();
@@ -3433,9 +3439,9 @@ class AssertNfaVisitor final : public VNVisitor {
         const bool needMatch = assertAssertp && assertAssertp->passsp()
                                && (!parts.hasImplication || splitImplicationPasssp);
 
-        // A negated property's thread failures are its passes
         const bool needsThreadFailReplay
-            = assertAssertp && assertAssertp->failsp() && !parts.hasImplication && !negated;
+            = assertAssertp && !parts.hasImplication
+              && (negated ? assertAssertp->passsp() : assertAssertp->failsp());
         const auto signals = m_loweringp->lower(assertp, graph, senTreep, result.finalCondp,
                                                 disableExprp, needsThreadFailReplay);
         AstNodeExpr* matchExprp = nullptr;
@@ -3443,7 +3449,7 @@ class AssertNfaVisitor final : public VNVisitor {
             assertp, negated, result.finalCondp, signals, needMatch ? &matchExprp : nullptr);
         if (result.finalCondp && !result.finalCondp->backp()) pushDeletep(result.finalCondp);
         finishDirective(assertp, parts, senTreep, outputExprp, matchExprp, signals.matchCountp,
-                        signals.threadFailCountp);
+                        signals.threadFailCountp, negated);
         VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
 
         UINFO(4, "NFA converted assertion at " << flp << endl);

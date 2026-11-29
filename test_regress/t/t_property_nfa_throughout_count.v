@@ -67,7 +67,7 @@ module t (
     @(negedge clk) begin
       `checkd(fixed_fail, 1);
       `checkd(range_fail, 1);
-      `checkd(negated_pass, 1);
+      `checkd(negated_pass, 4);
       `checkd(negated_cover, 1);
       `checkd(disabled_fail, 0);
       drop_tag = 0;
