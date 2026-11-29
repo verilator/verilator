@@ -71,6 +71,35 @@ class Foo;
 endclass
 
 module t;
+  int obs_init = 0;
+  int obs_task = 0;
+
+  task automatic run_task();
+    int x = 10;
+    fork
+      obs_task = x;
+    join_none
+    x = 99;
+    #2;
+  endtask
+
+  // A join_none branch only starts once the parent blocks, so it sees later parent writes
+  initial begin
+    automatic int y = 10;
+    fork
+      begin
+        #5;
+        obs_init = y;
+      end
+    join_none
+    #2;
+    y = 99;
+    run_task();
+    #5;
+    if (obs_init != 99) $stop;
+    if (obs_task != 99) $stop;
+  end
+
   initial begin
     Foo foo;
     foo = new;
