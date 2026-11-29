@@ -263,12 +263,15 @@ public:
 
 class FsmStateVertex final : public FsmVertex {
     VL_RTTI_IMPL(FsmStateVertex, FsmVertex)
+    bool m_cover;  // Whether this state gets a state coverage point.
 
 public:
-    FsmStateVertex(V3Graph* graphp, const string& label, const FsmStateValue& value) VL_MT_DISABLED
-        : FsmVertex{graphp, Kind::STATE, label, value} {}
+    FsmStateVertex(V3Graph* graphp, const string& label, const FsmStateValue& value,
+                   bool cover) VL_MT_DISABLED : FsmVertex{graphp, Kind::STATE, label, value},
+                                                m_cover{cover} {}
     ~FsmStateVertex() override = default;
 
+    bool cover() const { return m_cover; }
     string dotColor() const override { return "lightblue"; }
     string dotShape() const override { return "ellipse"; }
 };
@@ -291,20 +294,24 @@ class FsmArcEdge final : public V3GraphEdge {
     bool m_isReset = false;  // Arc originates from the synthetic reset source.
     bool m_isCond = false;  // Arc came from a conditional next-state split.
     bool m_isDefault = false;  // Arc represents a case default source.
+    bool m_cover = true;  // Whether this arc gets an arc coverage point.
     FileLine* m_flp = nullptr;  // Source location for emitted coverage metadata.
 
 public:
     FsmArcEdge(V3Graph* graphp, FsmVertex* fromp, FsmStateVertex* top, bool isReset, bool isCond,
-               bool isDefault, FileLine* flp) VL_MT_DISABLED : V3GraphEdge{graphp, fromp, top, 1},
-                                                               m_isReset{isReset},
-                                                               m_isCond{isCond},
-                                                               m_isDefault{isDefault},
-                                                               m_flp{flp} {}
+               bool isDefault, bool cover, FileLine* flp) VL_MT_DISABLED
+        : V3GraphEdge{graphp, fromp, top, 1},
+          m_isReset{isReset},
+          m_isCond{isCond},
+          m_isDefault{isDefault},
+          m_cover{cover},
+          m_flp{flp} {}
     ~FsmArcEdge() override = default;
 
     bool isReset() const { return m_isReset; }
     bool isCond() const { return m_isCond; }
     bool isDefault() const { return m_isDefault; }
+    bool cover() const { return m_cover; }
     FileLine* fileline() const { return m_flp; }
 
     string dotLabel() const override {
@@ -370,16 +377,16 @@ public:
     FileLine* fileline() const { return m_flp; }
     void fileline(FileLine* flp) { m_flp = flp; }
 
-    FsmStateVertex* addStateVertex(const string& label,
-                                   const FsmStateValue& value) VL_MT_DISABLED {
-        FsmStateVertex* const vertexp = new FsmStateVertex{this, label, value};
+    FsmStateVertex* addStateVertex(const string& label, const FsmStateValue& value,
+                                   bool cover) VL_MT_DISABLED {
+        FsmStateVertex* const vertexp = new FsmStateVertex{this, label, value, cover};
         m_stateVertices.emplace(value, vertexp);
         return vertexp;
     }
     FsmPseudoVertex* resetAnyVertex() VL_MT_DISABLED { return m_resetVertexp; }
     FsmPseudoVertex* defaultAnyVertex() VL_MT_DISABLED { return m_defaultVertexp; }
     FsmArcEdge* addArc(FsmStateValue fromValue, const FsmStateValue& toValue, bool isReset,
-                       bool isCond, bool isDefault, FileLine* flp) VL_MT_DISABLED {
+                       bool isCond, bool isDefault, bool cover, FileLine* flp) VL_MT_DISABLED {
         FsmStateVertex* const top = m_stateVertices.at(toValue);
         FsmVertex* fromp = nullptr;
         if (isReset) {
@@ -389,7 +396,7 @@ public:
         } else {
             fromp = m_stateVertices.at(fromValue);
         }
-        return new FsmArcEdge{this, fromp, top, isReset, isCond, isDefault, flp};
+        return new FsmArcEdge{this, fromp, top, isReset, isCond, isDefault, cover, flp};
     }
 
     string name() const VL_MT_SAFE {
@@ -462,6 +469,8 @@ struct FsmStateSpace final {
     std::vector<std::pair<string, FsmStateValue>> states;  // User label and encoded value
     std::unordered_map<FsmStateValue, StateConstLabel, FsmStateValueHash>
         labels;  // Encoded value to label
+    std::unordered_set<FsmStateValue, FsmStateValueHash>
+        noStateCover;  // States declared under coverage_off
     AstVar* stateVarp = nullptr;  // Tracked FSM state variable
     bool enumBacked = false;  // Whether states came from an enum declaration
 };
@@ -1745,6 +1754,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
                 stateSpace.states.emplace_back(itemp->name(), value);
                 stateSpace.labels.emplace(value,
                                           StateConstLabel{itemp->name(), false, stateIndex});
+                if (!itemp->fileline()->coverageOn()) stateSpace.noStateCover.insert(value);
             }
             return stateSpace.states.size() >= 2;
         }
@@ -1882,7 +1892,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
                 if (!validateKnownStateValue(assp, stateSpace, toValue, "target")) return true;
                 for (const std::pair<string, FsmStateValue>& from : froms) {
                     graph.addArc(from.second, toValue, false, false, itemp->isDefault(),
-                                 assp->fileline());
+                                 assp->fileline()->coverageOn(), assp->fileline());
                 }
                 return true;
             }
@@ -1899,6 +1909,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
             for (const std::pair<FsmStateValue, AstNode*>& target : targets) {
                 for (const std::pair<string, FsmStateValue>& from : froms) {
                     graph.addArc(from.second, target.first, false, true, itemp->isDefault(),
+                                 target.second->fileline()->coverageOn(),
                                  target.second->fileline());
                 }
             }
@@ -1928,7 +1939,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
             // Preserve the user's guard in coverage by marking this arc
             // conditional even when the branch body is a direct assignment.
             graph.addArc(branch.fromValue, toValue, false, branch.hasTopGuard, false,
-                         assignNodep->fileline());
+                         assignNodep->fileline()->coverageOn(), assignNodep->fileline());
             return;
         }
 
@@ -1941,7 +1952,8 @@ class FsmDetectVisitor final : public VNVisitorConst {
         if (!validateKnownStateValue(bodyNodep, stateSpace, thenValue, "target")) return;
         if (!validateKnownStateValue(bodyNodep, stateSpace, elseValue, "target")) return;
         for (const FsmStateValue& branchValue : {thenValue, elseValue}) {
-            graph.addArc(branch.fromValue, branchValue, false, true, false, bodyNodep->fileline());
+            graph.addArc(branch.fromValue, branchValue, false, true, false,
+                         bodyNodep->fileline()->coverageOn(), bodyNodep->fileline());
         }
     }
 
@@ -1965,7 +1977,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
                                          "target"))
                 continue;
             graph.addArc(FsmStateValue{}, resetArc.toValue(), true, false, false,
-                         resetArc.nodep()->fileline());
+                         resetArc.nodep()->fileline()->coverageOn(), resetArc.nodep()->fileline());
         }
     }
 
@@ -1995,7 +2007,9 @@ class FsmDetectVisitor final : public VNVisitorConst {
             entry.graphp->inclCond(reg.inclCond());
             entry.graphp->fileline(casep->fileline());
             for (const std::pair<string, FsmStateValue>& state : stateSpace.states) {
-                entry.graphp->addStateVertex(state.first, state.second);
+                entry.graphp->addStateVertex(state.first, state.second,
+                                             stateSpace.noStateCover.find(state.second)
+                                                 == stateSpace.noStateCover.end());
             }
             addResetArcs(*entry.graphp, reg.resetArcs(), stateSpace);
         }
@@ -2029,7 +2043,9 @@ class FsmDetectVisitor final : public VNVisitorConst {
         entry.graphp->inclCond(reg.inclCond());
         entry.graphp->fileline(chain.stmtp->fileline());
         for (const std::pair<string, FsmStateValue>& state : stateSpace.states) {
-            entry.graphp->addStateVertex(state.first, state.second);
+            entry.graphp->addStateVertex(state.first, state.second,
+                                         stateSpace.noStateCover.find(state.second)
+                                             == stateSpace.noStateCover.end());
         }
         addResetArcs(*entry.graphp, reg.resetArcs(), stateSpace);
         emitIfChainArcs(*entry.graphp, chain, assignVscp, stateSpace);
@@ -2489,20 +2505,27 @@ class FsmCoverIncBuilder final {
                                                 const FsmStateVertex* const toStatep = nullptr) {
         AstCase* const arcCasep = new AstCase{
             m_flp, VCaseType::CT_CASE, new AstVarRef{m_flp, m_prevVscp, VAccess::READ}, nullptr};
-        std::unordered_set<const FsmStateVertex*> handledSoureces;
+        std::unordered_map<const FsmStateVertex*, bool> sourceCovered;
         if (toStatep) {
             for (const V3GraphEdge& edge : toStatep->inEdges()) {
                 if (const FsmStateVertex* const fromp = edge.fromp()->cast<FsmStateVertex>()) {
-                    if (!handledSoureces.emplace(fromp).second) continue;
-                    arcCasep->addItemsp(new AstCaseItem{
-                        m_flp, makeConst(fromp->value().num().toUQuad()),
-                        (fromp != toStatep) ? buildCoverIncStmtp(fromp->label(), toStateLabel)
-                                            : nullptr});
+                    const bool cover = edge.as<FsmArcEdge>()->cover();
+                    const auto it = sourceCovered.emplace(fromp, cover);
+                    if (!it.second) it.first->second |= cover;
                 }
             }
         }
         for (const FsmStateVertex* const fromp : m_states) {
-            if (handledSoureces.find(fromp) != handledSoureces.end()) continue;
+            const auto it = sourceCovered.find(fromp);
+            if (it == sourceCovered.end()) continue;
+            arcCasep->addItemsp(
+                new AstCaseItem{m_flp, makeConst(fromp->value().num().toUQuad()),
+                                (fromp != toStatep && it->second)
+                                    ? buildCoverIncStmtp(fromp->label(), toStateLabel)
+                                    : nullptr});
+        }
+        for (const FsmStateVertex* const fromp : m_states) {
+            if (sourceCovered.find(fromp) != sourceCovered.end()) continue;
             arcCasep->addItemsp(new AstCaseItem{
                 m_flp, makeConst(fromp->value().num().toUQuad()),
                 (fromp != toStatep
@@ -2529,6 +2552,8 @@ class FsmCoverIncBuilder final {
     AstNodeStmt* buildUnxpandedTransitionHandler(const FsmStateVertex* const toStatep) {
         AstCase* const arcCasep = new AstCase{
             m_flp, VCaseType::CT_CASE, new AstVarRef{m_flp, m_prevVscp, VAccess::READ}, nullptr};
+        std::vector<const FsmStateVertex*> sources;
+        std::unordered_map<const FsmStateVertex*, bool> sourceCovered;
         for (const V3GraphEdge& edge : toStatep->inEdges()) {
             const FsmArcEdge* const arcp = edge.as<FsmArcEdge>();
             UASSERT_OBJ(!arcp->isReset(), m_graph.stateVarScopep(),
@@ -2536,11 +2561,16 @@ class FsmCoverIncBuilder final {
             UASSERT_OBJ(!arcp->isDefault(), m_graph.stateVarScopep(),
                         "This function should never be called on a target of a default arc");
             const FsmStateVertex* const fromp = arcp->fromp()->as<FsmStateVertex>();
-            if (fromp != toStatep) {
-                arcCasep->addItemsp(
-                    new AstCaseItem{m_flp, makeConst(fromp->value().num().toUQuad()),
-                                    buildCoverIncStmtp(fromp->label(), toStatep->label())});
-            }
+            const auto it = sourceCovered.emplace(fromp, arcp->cover());
+            if (!it.second) it.first->second |= arcp->cover();
+            if (it.second) sources.push_back(fromp);
+        }
+        for (const FsmStateVertex* const fromp : sources) {
+            if (fromp == toStatep) continue;
+            arcCasep->addItemsp(new AstCaseItem{
+                m_flp, makeConst(fromp->value().num().toUQuad()),
+                sourceCovered[fromp] ? buildCoverIncStmtp(fromp->label(), toStatep->label())
+                                     : nullptr});
         }
         arcCasep->addItemsp(new AstCaseItem{m_flp, nullptr, nullptr});
         return arcCasep;
@@ -2600,22 +2630,30 @@ public:
         for (const FsmStateVertex* const statep : m_states) {
             // State coverage fires when the FSM enters a state from any other
             // value, so repeated self-holds do not count as new entries.
-            AstCoverOtherDecl* const declp = buildStateCoverDecl(statep->label());
-            initialStateCasep->addItemsp(
-                new AstCaseItem{m_flp, makeConst(statep->value().num().toUQuad()),
-                                new AstCoverInc{m_flp, declp, true}});
+            AstCoverOtherDecl* declp = nullptr;
+            if (statep->cover()) {
+                declp = buildStateCoverDecl(statep->label());
+                initialStateCasep->addItemsp(
+                    new AstCaseItem{m_flp, makeConst(statep->value().num().toUQuad()),
+                                    new AstCoverInc{m_flp, declp, true}});
+            } else {
+                initialStateCasep->addItemsp(
+                    new AstCaseItem{m_flp, makeConst(statep->value().num().toUQuad()), nullptr});
+            }
             const bool expandAllOrReset
                 = expandAll || (resetTargets.find(statep) != resetTargets.end());
             const bool defaultExpantion
                 = !expandAllOrReset && (defaultTargets.find(statep) != defaultTargets.end());
-            arcCasep->addItemsp(new AstCaseItem{
-                m_flp, makeConst(statep->value().num().toUQuad()),
-                AstNode::addNext<AstNodeStmt>(
-                    new AstCoverInc{m_flp, declp},
-                    expandAllOrReset || defaultExpantion
-                        ? buildExpandedTransitionHandler(statep->label(), isFullExpansion,
-                                                         defaultExpantion, statep)
-                        : buildUnxpandedTransitionHandler(statep))});
+            AstNodeStmt* const transitionp
+                = expandAllOrReset || defaultExpantion
+                      ? buildExpandedTransitionHandler(statep->label(), isFullExpansion,
+                                                       defaultExpantion, statep)
+                      : buildUnxpandedTransitionHandler(statep);
+            AstNodeStmt* const stmtp
+                = declp ? AstNode::addNext<AstNodeStmt>(new AstCoverInc{m_flp, declp}, transitionp)
+                        : transitionp;
+            arcCasep->addItemsp(
+                new AstCaseItem{m_flp, makeConst(statep->value().num().toUQuad()), stmtp});
         }
         if (!m_isComplete) {
             // Case is incomplete default CaseItem is needed
