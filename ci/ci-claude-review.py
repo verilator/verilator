@@ -34,6 +34,9 @@ only describes how it was resolved. \
 When you think the pull request is ready to merge, and all tests are passing, \
 make a comment to "Request a human review or merge"."""
 
+# Ends every comment, as each is a conversation to resolve
+FOOTER = '(Reminder to click "Resolve conversation" and do not reply unless needs human attention.)'
+
 # GraphQL, as REST does not tell whether a thread is resolved
 THREADS_QUERY = """
 query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
@@ -212,6 +215,7 @@ def place(comment, lines):
     body = comment["body"]
     if (at.path, at.side, at.line) != (path, side, line):
         body = f"`{path}:{line}`: {body}"
+    body += "\n\n" + FOOTER
     return {"path": at.path, "side": at.side, "line": at.line, "body": body}
 
 
