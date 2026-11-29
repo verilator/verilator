@@ -7,6 +7,8 @@
 # SPDX-FileCopyrightText: 2026 Wilson Snyder
 # SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
+import os
+
 import vltest_bootstrap
 
 test.scenarios('simulator')
@@ -16,19 +18,15 @@ test.compile(verilator_flags2=['--cc', '--coverage-fsm'])
 test.execute()
 
 test.file_grep_not(test.compile_log_filename, r"FSMMULTI|COVERIGN")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.off_state::")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.inner_off_state::")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.off_if_state::")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.off_combo_q::")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.reg_off_combo_q::")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.off_combo_if_q::")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.reg_off_combo_if_q::")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.multi_off_state::")
-test.file_grep(test.obj_dir + "/coverage.dat", r"t\.on_state::S_IDLE")
-test.file_grep(test.obj_dir + "/coverage.dat", r"t\.on_state::S_IDLE->S_RUN")
-test.file_grep(test.obj_dir + "/coverage.dat", r"t\.on_if_state::I_IDLE")
-test.file_grep(test.obj_dir + "/coverage.dat", r"t\.on_combo_q::C_IDLE")
-test.file_grep(test.obj_dir + "/coverage.dat", r"t\.on_combo_if_q::CI_IDLE")
-test.file_grep(test.obj_dir + "/coverage.dat", r"t\.multi_on_state::M_IDLE")
+
+test.run(cmd=[
+    os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
+    "--annotate",
+    test.obj_dir + "/annotated",
+    test.obj_dir + "/coverage.dat",
+],
+         verilator_run=True)
+
+test.files_identical(test.obj_dir + "/annotated/" + test.name + ".v", test.golden_filename)
 
 test.passes()
