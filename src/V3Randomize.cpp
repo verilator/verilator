@@ -2237,7 +2237,10 @@ class RandomizeVisitor final : public VNVisitor {
             if (!varp->rand().isRandomizable()) return;
             if (onlyDeclClassp && declClassp != onlyDeclClassp) return;
             const auto newRefp = [&](const VAccess access) -> AstNodeExpr* {
-                if (!fromp) return new AstVarRef{fl, declClassp, varp, access};
+                // A static member belongs to its class, not to the object fromp refers to
+                if (!fromp || varp->lifetime().isStatic()) {
+                    return new AstVarRef{fl, declClassp, varp, access};
+                }
                 AstMemberRef* const selp = new AstMemberRef{fl, fromp->cloneTree(false), varp};
                 V3LinkLValue::linkLValueSet(selp, access);
                 return selp;
