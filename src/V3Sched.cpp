@@ -243,7 +243,13 @@ LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
                 if (senTreep->hasCombo()) {
                     implicitSensitivities = util::computeImplicitSensitivities(procp);
                 }
-                logicClassp->add({scopep, senTreep, procp, std::move(implicitSensitivities)});
+                // Combinational logic without implicit sensitivities is really an
+                // initial block in disguise, V3Order would prune it otherwise.
+                ProcessList& procList
+                    = logicClassp == &result.m_comb && implicitSensitivities.empty()
+                          ? result.m_initial
+                          : *logicClassp;
+                procList.add({scopep, senTreep, procp, std::move(implicitSensitivities)});
             }
             VL_DO_DANGLING(deleter.pushDeletep(activep->unlinkFrBack()), activep);
         });
