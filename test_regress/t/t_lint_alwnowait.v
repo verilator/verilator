@@ -4,10 +4,42 @@
 // SPDX-FileCopyrightText: 2026 Hyeonggyu Kim
 // SPDX-License-Identifier: CC0-1.0
 
-// 'always @*' forms that do not suspend the process must not warn ALWNOWAIT.
-
 module t;
   logic a;
+
+  // Delay directly in the always @*
+  logic q;
+  always @* if (a) q <= #5 ~q;
+
+  // Timing control in a called (not inlined) task
+  class waiter;
+    task wait5();
+      #5;
+    endtask
+    task outer();
+      wait5();
+    endtask
+  endclass
+  waiter w = new;
+  always @* if (a) w.wait5();
+  // Timing control in a task called through another task
+  always @* if (a) w.outer();
+
+  // A task in a call cycle must still be reported when a cycle partner suspends
+  task cyc_a();
+    cyc_c();
+    cyc_b();
+  endtask
+  task cyc_b();
+    cyc_a();
+  endtask
+  task cyc_c();
+    #1;
+  endtask
+  always @* if (a) cyc_a();
+  always @* if (a) cyc_b();
+
+  // Forms that do not suspend the process must not warn:
 
   // Explicit sensitivity list with a delay is fine
   logic b;
