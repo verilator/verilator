@@ -929,9 +929,8 @@ class ParamProcessor final {
             }
 
             const size_t dotPos = dotted.find('.');
-            // An interface array port arrives dotted as "ports__BRA__??__KET__", so drop
-            // the array suffix to recover the port's declared name.  nameNoArray finds the
-            // first "__BRA__", so a multi-dimensional array is stripped of every dimension.
+            // Interface array ports are dotted as "name__BRA__..__KET__"; strip to the
+            // declared name.
             const string portName = AstNode::nameNoArray(
                 (dotPos == string::npos) ? dotted : dotted.substr(0, dotPos));
             if (portName.empty()) {
@@ -954,9 +953,7 @@ class ParamProcessor final {
                 return;
             }
 
-            // Get the interface module from the port's dtype.
-            // arraySubDTypeDeepp returns input unchanged if not an array, so this also
-            // reaches the element type of an interface array port.
+            // Get the interface module from the port's dtype
             AstIfaceRefDType* const irefp
                 = VN_CAST(arraySubDTypeDeepp(portVarp->subDTypep()), IfaceRefDType);
             if (!irefp) {
