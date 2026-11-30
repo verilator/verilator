@@ -115,17 +115,208 @@ class CastVisitor final : public VNVisitor {
         }
     }
 
+    // Cast the operands of 'nodep' whose C++ size affects its result
+    void ensureCastOperands(AstNodeUniop* nodep) {
+        using Subtype = AstNodeUniop::Subtype;
+        switch (nodep->subtype()) {
+        case Subtype::Negate:
+        case Subtype::Not:
+        case Subtype::Signed:
+        case Subtype::Unsigned:  //
+            ensureCast(nodep->lhsp());
+            break;
+        case Subtype::AcosD:
+        case Subtype::AcoshD:
+        case Subtype::AsinD:
+        case Subtype::AsinhD:
+        case Subtype::AtanD:
+        case Subtype::AtanhD:
+        case Subtype::AtoN:
+        case Subtype::BitsToRealD:
+        case Subtype::CCast:  // Handled by visit(AstCCast)
+        case Subtype::CLog2:
+        case Subtype::CastWrap:
+        case Subtype::CeilD:
+        case Subtype::CosD:
+        case Subtype::CoshD:
+        case Subtype::CountOnes:
+        case Subtype::CvtPackString:
+        case Subtype::ExpD:
+        case Subtype::Extend:  // Self-casting
+        case Subtype::ExtendS:  // Self-casting
+        case Subtype::FEof:
+        case Subtype::FGetC:
+        case Subtype::FloorD:
+        case Subtype::ISToRD:
+        case Subtype::IToRD:
+        case Subtype::IsUnbounded:
+        case Subtype::IsUnknown:
+        case Subtype::LenN:
+        case Subtype::Log10D:
+        case Subtype::LogD:
+        case Subtype::LogNot:
+        case Subtype::MostSetBitP1:
+        case Subtype::NToI:
+        case Subtype::NegateD:
+        case Subtype::NullCheck:
+        case Subtype::OneHot:
+        case Subtype::OneHot0:
+        case Subtype::RToIRoundS:
+        case Subtype::RToIS:
+        case Subtype::RealToBits:
+        case Subtype::RedAnd:
+        case Subtype::RedOr:
+        case Subtype::RedXor:
+        case Subtype::ResizeLValue:
+        case Subtype::SinD:
+        case Subtype::SinhD:
+        case Subtype::SqrtD:
+        case Subtype::TanD:
+        case Subtype::TanhD:
+        case Subtype::TimeImport:
+        case Subtype::ToLowerN:
+        case Subtype::ToStringN:
+        case Subtype::ToUpperN:  //
+            break;
+        case Subtype::PostDec:
+        case Subtype::PostInc:
+        case Subtype::PreDec:
+        case Subtype::PreInc:  //
+            nodep->v3fatalSrc("Unexpected node type");
+        }
+    }
+    void ensureCastOperands(AstNodeBiop* nodep) {
+        using Subtype = AstNodeBiop::Subtype;
+        switch (nodep->subtype()) {
+        case Subtype::Add:
+        case Subtype::Div:
+        case Subtype::DivS:
+        case Subtype::ModDiv:
+        case Subtype::ModDivS:
+        case Subtype::Mul:
+        case Subtype::MulD:
+        case Subtype::MulS:
+        case Subtype::Sub:
+            ensureCast(nodep->lhsp());
+            ensureCast(nodep->rhsp());
+            break;
+        case Subtype::Pow:
+        case Subtype::PowSS:
+        case Subtype::PowSU:
+        case Subtype::PowUS:
+        case Subtype::ShiftL:
+        case Subtype::ShiftLOvr:  //
+            ensureCast(nodep->lhsp());
+            break;
+        case Subtype::AddD:
+        case Subtype::And:
+        case Subtype::ArraySel:
+        case Subtype::AssocSel:
+        case Subtype::Atan2D:
+        case Subtype::BufIf1:
+        case Subtype::CastDynamic:
+        case Subtype::CompareNN:
+        case Subtype::Concat:
+        case Subtype::ConcatN:
+        case Subtype::DistChiSquare:
+        case Subtype::DistExponential:
+        case Subtype::DistPoisson:
+        case Subtype::DistT:
+        case Subtype::DivD:
+        case Subtype::DynArraySel:
+        case Subtype::Eq:
+        case Subtype::EqCase:
+        case Subtype::EqD:
+        case Subtype::EqN:
+        case Subtype::EqT:
+        case Subtype::EqWild:
+        case Subtype::FGetS:
+        case Subtype::FUngetC:
+        case Subtype::GetcN:
+        case Subtype::GetcRefN:
+        case Subtype::Gt:
+        case Subtype::GtD:
+        case Subtype::GtN:
+        case Subtype::GtS:
+        case Subtype::Gte:
+        case Subtype::GteD:
+        case Subtype::GteN:
+        case Subtype::GteS:
+        case Subtype::HypotD:
+        case Subtype::LogAnd:
+        case Subtype::LogEq:
+        case Subtype::LogIf:
+        case Subtype::LogOr:
+        case Subtype::Lt:
+        case Subtype::LtD:
+        case Subtype::LtN:
+        case Subtype::LtS:
+        case Subtype::Lte:
+        case Subtype::LteD:
+        case Subtype::LteN:
+        case Subtype::LteS:
+        case Subtype::Neq:
+        case Subtype::NeqCase:
+        case Subtype::NeqD:
+        case Subtype::NeqN:
+        case Subtype::NeqT:
+        case Subtype::NeqWild:
+        case Subtype::Or:
+        case Subtype::PowD:
+        case Subtype::QueueSel:
+        case Subtype::Replicate:
+        case Subtype::ReplicateN:
+        case Subtype::SAnd:
+        case Subtype::SIntersect:
+        case Subtype::SOr:
+        case Subtype::SThroughout:
+        case Subtype::SWithin:
+        case Subtype::Sel:
+        case Subtype::ShiftR:  // LHS may be wider than the result
+        case Subtype::ShiftROvr:  // LHS may be wider than the result
+        case Subtype::ShiftRS:
+        case Subtype::ShiftRSOvr:
+        case Subtype::StreamL:
+        case Subtype::StreamR:
+        case Subtype::SubD:
+        case Subtype::URandomRange:
+        case Subtype::WildcardSel:
+        case Subtype::WordSel:
+        case Subtype::Xor:  //
+            break;
+        }
+    }
+    void ensureCastOperands(AstNodeTriop* nodep) {
+        using Subtype = AstNodeTriop::Subtype;
+        switch (nodep->subtype()) {
+        case Subtype::Cond:
+        case Subtype::DistErlang:
+        case Subtype::DistNormal:
+        case Subtype::DistUniform:
+        case Subtype::PutcN:
+        case Subtype::SliceSel:
+        case Subtype::SubstrN:  //
+            break;
+        }
+    }
+    void ensureCastOperands(AstNodeQuadop* nodep) {
+        using Subtype = AstNodeQuadop::Subtype;
+        switch (nodep->subtype()) {
+        case Subtype::CountBits:  //
+            break;
+        }
+    }
+
     // VISITORS
     void visit(AstNodeUniop* nodep) override {
         iterateChildren(nodep);
         nodep->user1(nodep->lhsp()->user1());
-        if (nodep->sizeMattersLhs()) ensureCast(nodep->lhsp());
+        ensureCastOperands(nodep);
     }
     void visit(AstNodeBiop* nodep) override {
         iterateChildren(nodep);
         nodep->user1(nodep->lhsp()->user1() | nodep->rhsp()->user1());
-        if (nodep->sizeMattersLhs()) ensureCast(nodep->lhsp());
-        if (nodep->sizeMattersRhs()) ensureCast(nodep->rhsp());
+        ensureCastOperands(nodep);
     }
     void visit(AstCond* nodep) override {
         // All class types are castable to each other. If they are of different types,
@@ -155,18 +346,13 @@ class CastVisitor final : public VNVisitor {
     void visit(AstNodeTriop* nodep) override {
         iterateChildren(nodep);
         nodep->user1(nodep->lhsp()->user1() | nodep->rhsp()->user1() | nodep->thsp()->user1());
-        if (nodep->sizeMattersLhs()) ensureCast(nodep->lhsp());
-        if (nodep->sizeMattersRhs()) ensureCast(nodep->rhsp());
-        if (nodep->sizeMattersThs()) ensureCast(nodep->thsp());
+        ensureCastOperands(nodep);
     }
     void visit(AstNodeQuadop* nodep) override {
         iterateChildren(nodep);
         nodep->user1(nodep->lhsp()->user1() | nodep->rhsp()->user1() | nodep->thsp()->user1()
                      | nodep->fhsp()->user1());
-        if (nodep->sizeMattersLhs()) ensureCast(nodep->lhsp());
-        if (nodep->sizeMattersRhs()) ensureCast(nodep->rhsp());
-        if (nodep->sizeMattersThs()) ensureCast(nodep->thsp());
-        if (nodep->sizeMattersFhs()) ensureCast(nodep->fhsp());
+        ensureCastOperands(nodep);
     }
     void visit(AstCCast* nodep) override {
         iterateChildren(nodep);
@@ -231,7 +417,7 @@ class CastVisitor final : public VNVisitor {
             //    out = {32{a<b}}  =>   out = - (a<b)
             insertCast(nodep->lhsp(), castSize(nodep));
         } else {
-            if (nodep->sizeMattersLhs()) ensureCast(nodep->lhsp());
+            ensureCastOperands(nodep);
         }
     }
     void visit(AstVarRef* nodep) override {

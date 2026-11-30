@@ -1177,6 +1177,15 @@ def write_ast_macros(filename):
                 AstNode* clone() override {{ return new Ast{t}(*this); }}
                 ''',
                           t=node.name)
+            elif not node.isRoot:
+                # VNType restricted to the leaves of this class, for exhaustive switch statements
+                leaves = sorted(filter(lambda _: _.isLeaf, node.allSubClasses),
+                                key=lambda _: _.typeId)
+                emitBlock('''\
+                enum class Subtype : uint16_t {{ {e} }};
+                Subtype subtype() const {{ return static_cast<Subtype>(AstNode::type().m_e); }}
+                ''',
+                          e=", ".join("{t} = VNType::{t}".format(t=_.name) for _ in leaves))
 
             hiddenMethods = []
 
