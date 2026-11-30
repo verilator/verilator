@@ -111,6 +111,21 @@ module t (
   wire logic [9:0] SHIFTRS_4_B = signed'(SHIFTRS_4_A) >>> 2;
   assign SHIFTRS_4_A = {rand_a[3:0], SHIFTRS_4_B[7:2]};
 
+  `signal(SHIFTRS_5_A, 4);  // UNOPTFLAT
+  wire logic [3:0] SHIFTRS_5_B = signed'(SHIFTRS_5_A) >>> 2;
+  assign SHIFTRS_5_A = {rand_a[2:0], SHIFTRS_5_B[3]};
+
+  // verilator lint_off UNOPTFLAT
+  wire logic [7:0] shiftrs_6;  // UNOPTFLAT
+  assign shiftrs_6 = {
+    signed'(-{2'b0, shiftrs_6[1:0]}) >>> 2,  // 7:4
+    shiftrs_6[7:6],  // 3:2
+    rand_a[1:0]  // 1:0
+  };
+  `signal(SHIFTRS_6, 8);
+  assign SHIFTRS_6 = shiftrs_6;
+  // verilator lint_on
+
   `signal(SHIFTRS_VARIABLE, 2);  // UNOPTFLAT
   assign SHIFTRS_VARIABLE = signed'(rand_a[1:0] ^ ({1'b0, SHIFTRS_VARIABLE[1]}) >>> rand_b[0]);
 
