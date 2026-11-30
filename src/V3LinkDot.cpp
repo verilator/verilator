@@ -5203,10 +5203,6 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     || !VN_IS(VN_AS(m_ds.m_dotSymp->nodep(), Cell)->modp(), Iface)) {
                     nodep->v3error("Modport not referenced as <interface>."
                                    << modportp->prettyNameQ());
-                } else if (!VN_AS(m_ds.m_dotSymp->nodep(), Cell)->modp()
-                           || !VN_IS(VN_AS(m_ds.m_dotSymp->nodep(), Cell)->modp(), Iface)) {
-                    nodep->v3error("Modport not referenced from underneath an interface: "
-                                   << modportp->prettyNameQ());
                 } else {
                     AstCell* const cellp = VN_AS(m_ds.m_dotSymp->nodep(), Cell);
                     UASSERT_OBJ(cellp, nodep, "Modport not referenced from an instance");
