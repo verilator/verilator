@@ -327,14 +327,18 @@ class ParamProcessor final {
         explicit ModInfo(AstNodeModule* modp)
             : m_modp{modp} {}
     };
-    std::map<const std::string, ModInfo> m_modNameMap;  // Hash of created module flavors by name
+    // Created module flavors by name, and for classes also by source, as packages may share names
+    using ModKey = std::pair<const AstNodeModule*, std::string>;
+    std::map<ModKey, ModInfo> m_modNameMap;
+    static ModKey modKey(const AstNodeModule* srcModp, const string& newname) {
+        return {VN_IS(srcModp, Class) ? srcModp : nullptr, newname};
+    }
 
     std::map<const std::string, std::string>
         m_longMap;  // Hash of very long names to unique identity number
     std::set<std::string> m_longSuffixes;  // Digest suffixes used by m_longMap
 
-    // All module names that are loaded from source code
-    // Generated modules by this visitor is not included
+    // All module names that are loaded from source code or created by this visitor
     VStringSet m_allModuleNames;
 
     CloneMap m_originalParams;  // Map between parameters of copied parameteized classes and their
@@ -741,9 +745,7 @@ class ParamProcessor final {
         }
     }
     bool moduleExists(const string& modName) const {
-        if (m_allModuleNames.find(modName) != m_allModuleNames.end()) return true;
-        if (m_modNameMap.find(modName) != m_modNameMap.end()) return true;
-        return false;
+        return m_allModuleNames.find(modName) != m_allModuleNames.end();
     }
 
     string parameterizedHierBlockName(AstNodeModule* modp, AstPin* paramPinsp) {
@@ -1079,8 +1081,8 @@ class ParamProcessor final {
         }
         insertp->addNextHere(newModp);
 
-        m_modNameMap.emplace(newModp->name(), ModInfo{newModp});
-        const auto iter = m_modNameMap.find(newname);
+        m_allModuleNames.insert(newname);
+        const auto iter = m_modNameMap.emplace(modKey(srcModp, newname), ModInfo{newModp}).first;
         CloneMap* const clonemapp = &(iter->second.m_cloneMap);
         UINFO(4, "     De-parameterize to new: " << newModp);
 
@@ -1164,14 +1166,14 @@ class ParamProcessor final {
     const ModInfo* moduleFindOrClone(AstNodeModule* srcModp, AstNode* ifErrorp, AstPin* paramsp,
                                      const string& newname, const IfaceRefRefs& ifaceRefRefs) {
         // Already made this flavor?
-        auto it = m_modNameMap.find(newname);
+        auto it = m_modNameMap.find(modKey(srcModp, newname));
         if (it != m_modNameMap.end()) {
             UINFO(4, "     De-parameterize to prev: " << it->second.m_modp);
         } else {
             if (!deepCloneModule(srcModp, ifErrorp, paramsp, newname, ifaceRefRefs)) {
                 return nullptr;
             }
-            it = m_modNameMap.find(newname);
+            it = m_modNameMap.find(modKey(srcModp, newname));
             UASSERT(it != m_modNameMap.end(), "should find just-made module");
         }
         const ModInfo* const modInfop = &(it->second);
