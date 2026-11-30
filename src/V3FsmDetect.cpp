@@ -1672,8 +1672,7 @@ class FsmDetectVisitor final : public VNVisitorConst {
     static bool paramCoverageOn(AstNodeModule* modp, const string& name) {
         for (AstNode* itemp = modp->stmtsp(); itemp; itemp = itemp->nextp()) {
             AstVar* const varp = VN_CAST(itemp, Var);
-            if (varp && varp->isParam()
-                && (varp->prettyName() == name || varp->origName() == name)) {
+            if (varp && varp->isParam() && varp->prettyName() == name) {
                 return varp->fileline()->coverageOn();
             }
         }
@@ -2524,7 +2523,8 @@ class FsmCoverIncBuilder final {
     AstNodeStmt* buildExpandedTransitionHandler(const std::string& toStateLabel,
                                                 const bool considerUndefs,
                                                 const bool expandOnlyWithTerminalVerticies,
-                                                const FsmStateVertex* const toStatep = nullptr) {
+                                                const FsmStateVertex* const toStatep = nullptr,
+                                                const bool targetCovered = true) {
         AstCase* const arcCasep = new AstCase{
             m_flp, VCaseType::CT_CASE, new AstVarRef{m_flp, m_prevVscp, VAccess::READ}, nullptr};
         std::unordered_map<const FsmStateVertex*, bool> sourceCovered;
@@ -2547,7 +2547,7 @@ class FsmCoverIncBuilder final {
             } else {
                 arcCasep->addItemsp(new AstCaseItem{
                     m_flp, makeConst(fromp->value().num().toUQuad()),
-                    (fromp != toStatep && fromp->cover() && (!toStatep || toStatep->cover())
+                    (fromp != toStatep && fromp->cover() && targetCovered
                      && (!expandOnlyWithTerminalVerticies || fromp->outEdges().empty()))
                         ? buildCoverIncStmtp(fromp->label(), toStateLabel, "artificial")
                         : nullptr});
@@ -2666,7 +2666,7 @@ public:
             AstNodeStmt* const transitionp
                 = expandAllOrReset || defaultExpantion
                       ? buildExpandedTransitionHandler(statep->label(), isFullExpansion,
-                                                       defaultExpantion, statep)
+                                                       defaultExpantion, statep, statep->cover())
                       : buildUnxpandedTransitionHandler(statep);
             AstNodeStmt* const stmtp
                 = declp ? AstNode::addNext<AstNodeStmt>(new AstCoverInc{m_flp, declp}, transitionp)
