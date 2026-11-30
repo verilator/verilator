@@ -7836,13 +7836,22 @@ class WidthVisitor final : public VNVisitor {
             } else if (const AstAssocArrayDType* const adtypep
                        = VN_CAST(fromDtp, AssocArrayDType)) {
                 varp->dtypeFrom(adtypep->keyDTypep());
+            } else if (const AstStructDType* const sdtypep = VN_CAST(fromDtp, StructDType)) {
+                if (!sdtypep->packed()) {
+                    argsp->v3error("Illegal 'foreach' loop on " << fromDtp->prettyTypeNameQ()
+                                                                << " data type");
+                    VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
+                    return false;
+                }
+                // Iterates over the bits of the packed struct, as a packed vector
             } else {
                 argsp->v3error("Illegal 'foreach' loop on " << fromDtp->prettyTypeNameQ()
                                                             << " data type");
                 VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
                 return false;
             }
-            fromDtp = fromDtp->subDTypep();
+            // A packed struct is one dimension; don't let its bit vector count as another
+            fromDtp = VN_IS(fromDtp, StructDType) ? nullptr : fromDtp->subDTypep();
         }
         return true;
     }
