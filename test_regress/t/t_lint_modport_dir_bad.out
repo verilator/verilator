@@ -1,6 +1,10 @@
-%Error: t/t_lint_modport_dir_bad.v:26:19: Attempt to drive input-only modport: 'signal'
+%Error: t/t_lint_modport_dir_bad.v:27:19: Attempt to drive input-only modport: 'signal'
                                         : ... note: In instance 't.sub'
-   26 |   assign dummy_in.signal = signal_i;
+   27 |   assign dummy_in.signal = signal_i;
       |                   ^~~~~~
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_lint_modport_dir_bad.v:28:28: Attempt to drive input-only modport: 'signal'
+                                        : ... note: In instance 't.sub'
+   28 |   assign dummy_port.master.signal = signal_i;
+      |                            ^~~~~~
 %Error: Exiting due to
