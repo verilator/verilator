@@ -11,8 +11,6 @@ import vltest_bootstrap
 
 test.scenarios('linter')
 
-test.compile(verilator_flags2=['--assert --timing'],
-             fails=True,
-             expect_filename=test.golden_filename)
+test.compile(verilator_flags2=['--binary'], fails=True, expect_filename=test.golden_filename)
 
 test.passes()

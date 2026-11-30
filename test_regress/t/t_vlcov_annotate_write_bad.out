@@ -1,0 +1,14 @@
+Coverage Summary:
+  line      :   0.0% (0/0)
+  toggle    :   0.0% (0/0)
+  branch    :   0.0% (0/0)
+  expr      :   0.0% (0/0)
+  fsm_state :   0.0% (0/0)
+  fsm_arc   :   0.0% (0/0)
+  point     :   0.0% (0/1)
+Annotation Summary:
+  lines with all attached points covered : 0.0%  (0/1)
+See lines with '%00' in t/t_vlcov_annotate_write_bad.dat
+%Error: Can't write file: t/t_vlcov_annotate_write_bad.dat/t_vlcov_annotate_write_bad.dat
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

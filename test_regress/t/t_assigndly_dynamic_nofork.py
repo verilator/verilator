@@ -12,7 +12,7 @@ import vltest_bootstrap
 test.scenarios('simulator')
 test.top_filename = "t/t_assigndly_task.v"
 
-test.compile(verilator_flags2=["--timing"])
+test.compile(verilator_flags2=["--binary"])
 
 for filename in (test.glob_some(test.obj_dir + "/" + test.vm_prefix + "*.h") +
                  test.glob_some(test.obj_dir + "/" + test.vm_prefix + "*.cpp")):

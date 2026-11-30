@@ -20,104 +20,51 @@ for s in [
         # Cannot hit, and comment as to why
         # Instead of adding here, consider adding a LCOV_EXCL_LINE/START/STOP to the sources on the message
         '$VERILATOR_ROOT needs to be in environment',  # Would need special ./configure and build
+        '%s: Unsupported vltype (%d)',  # Earlier error or dead code
+        '--pipe-filter protocol error, unexpected:',  # Not tested, rarely used
+        '--pipe-filter returned bad status',  # Not tested, rarely used
+        '--pipe-filter: stdin/stdout closed before pipe opened',  # Not tested, rarely used
+        '--pipe-filter: write to closed file',  # Not tested, rarely used
         'Assigned pin is neither input nor output',  # Instead earlier error
+        'Assignment pattern with no members',  # Earlier error or dead code
+        'Can\'t find varpin scope of',  # Earlier error or dead code
+        'Circular logic when ordering code (non-cutable edge loop)',  # Earlier error or dead code
         'Define missing argument \'',  # Instead get Define passed too many arguments
         'Define or directive not defined: `',  # Instead V3ParseImp will warn
+        'Expected data type, not a',  # Earlier error or dead code
         'Expecting define formal arguments. Found:',  # Instead define syntax error
+        'File not found:',  # Earlier error or dead code
+        'Forward typedef used as class/package does not resolve to class/package:',  # Earlier error or dead code
+        'Invalid reference: Process might outlive variable',  # Earlier error or dead code
         'Need $SYSTEMC_INCLUDE in environment or when Verilator configured,',  # Would need ./configure
+        'Parameter type variable isn\'t a type: Param',  # Earlier error or dead code
         'Running subcommands is not supported on this platform:',  # Only hit on e.g. wasm
         'Slices of arrays in assignments have different unpacked dimensions,',  # Instead V3Width error
+        'Symbol matching',  # Earlier error or dead code
         'Syntax error: Range \':\', \'+:\' etc are not allowed in the instance',  # Instead get syntax error
+        'Thread scheduler is unable to provide requested',  # Earlier error or dead code
+        'Unsupported RHS tristate construct:',  # Earlier error or dead code
+        'Unsupported or syntax error: Unsized range in instance or other declaration',  # Earlier error or dead code
+        'Unsupported pullup/down (weak driver) construct.',  # Earlier error or dead code
+        'Unsupported tristate construct (not in propagation graph):',  # Earlier error or dead code
+        'Unsupported tristate port expression:',  # Earlier error or dead code
+        'Unsupported: $bits for queue',  # Earlier error or dead code
+        'Unsupported: 4-state numbers in this context',  # Earlier error or dead code
+        'Unsupported: Assignments with signal strength with LHS of type:',  # Earlier error or dead code
+        'Unsupported: Concatenation to form',  # Earlier error or dead code
+        'Unsupported: Creating tristate signal not underneath a module:',  # Earlier error or dead code
+        'Unsupported: Non-constant default value in missing argument',  # Earlier error or dead code
+        'Unsupported: Only one PSL clock allowed per assertion',  # Earlier error or dead code
+        'Unsupported: Slice of non-constant bounds',  # Earlier error or dead code
+        'Unsupported: [] dimensions',  # Earlier error or dead code
+        'Unsupported: don\'t know how to deal with',  # Earlier error or dead code
+        'Unsupported: extern constraint definition with class-in-class',  # Earlier error or dead code
         'dynamic new() not expected in this context (expected under an assign)',  # Instead get syntax error
         'exited with',  # Is hit; driver.py filters out
         'expected non-complex non-double',  # V3Width warns and repairs earlier
         'loading non-variable',  # Instead 'storing to parameter' or syntax error
-
-        # Not yet analyzed
-        '--pipe-filter protocol error, unexpected:',
-        '--pipe-filter returned bad status',
-        '--pipe-filter: stdin/stdout closed before pipe opened',
-        '--pipe-filter: write to closed file',
-        '%s: Unsupported callback type \'%s\'',
-        '%s: Unsupported type %s, ignoring',
-        '%s: Unsupported type %s, nothing will be returned',
-        '%s: Unsupported type (%d)',
-        '%s: Unsupported vltype (%d)',
-        '%s: Unsupported vpiHandle \'%p\' for type \'%s\', nothing will be returned',
-        '%s: VPI callback data pointer is null',
-        'Assigning >32 bit to unranged parameter (defaults to 32 bits)',
-        'Assignment pattern with no members',
-        'Ignoring vpi_get_time with nullptr value pointer',
-        'Ignoring vpi_put_value_array with null index pointer',
-        'Can\'t find varpin scope of',
-        'Can\'t read annotation file:',
-        'Can\'t resolve module reference: \'',
-        'Can\'t write file:',
-        'Circular logic when ordering code (non-cutable edge loop)',
-        'Expected data type, not a',
-        'Extern declaration\'s scope is not a defined class',
-        'File not found:',
-        'Format to $display-like function must have constant format string',
-        'Forward typedef used as class/package does not resolve to class/package:',
-        'Illegal +: or -: select; type already selected, or bad dimension:',
-        'Illegal bit or array select; type already selected, or bad dimension:',
-        'Illegal range select; type already selected, or bad dimension:',
-        'Instance pin connected by name with empty reference:',
-        'Interface port declaration',
-        'Invalid reference: Process might outlive variable',
-        'Modport item is not a function/task:',
-        'Modport item is not a variable:',
-        'Modport not referenced as <interface>.',
-        'Modport not referenced from underneath an interface:',
-        'Non-interface used as an interface:',
-        'Parameter type pin value isn\'t a type: Param',
-        'Parameter type variable isn\'t a type: Param',
-        'Pattern replication value of 0 is not legal.',
-        'Signals inside functions/tasks cannot be marked forceable',
-        'Symbol matching',
-        'Thread scheduler is unable to provide requested',
-        'Unsized numbers/parameters not allowed in streams.',
-        'Unsupported RHS tristate construct:',
-        'Unsupported or syntax error: Unsized range in instance or other declaration',
-        'Unsupported pullup/down (weak driver) construct.',
-        'Unsupported tristate construct (not in propagation graph):',
-        'Unsupported tristate port expression:',
-        'Unsupported/unknown built-in queue method',
-        'Unsupported: $bits for queue',
-        'Unsupported: 4-state numbers in this context',
-        'Unsupported: Assignments with signal strength with LHS of type:',
-        'Unsupported: Bind with instance list',
-        'Unsupported: Cast to',
-        'Unsupported: Concatenation to form',
-        'Unsupported: Creating tristate signal not underneath a module:',
-        'Unsupported: Default value on module inout/ref/constref:',
-        'Unsupported: Modport empty expression',
-        'Unsupported: Non-constant default value in missing argument',
-        'Unsupported: Only one PSL clock allowed per assertion',
-        'Unsupported: Public functions with >64 bit outputs;',
-        'Unsupported: Public functions with return > 64 bits wide.',
-        'Unsupported: Replication to form',
-        'Unsupported: Size-changing cast on non-basic data type',
-        'Unsupported: Slice of non-constant bounds',
-        'Unsupported: Using --protect-ids with public function',
-        'Unsupported: Verilog 1995 gate primitive:',
-        'Unsupported: [] dimensions',
-        'Unsupported: \'default :/\' constraint',
-        'Unsupported: assertion items in clocking blocks',
-        'Unsupported: don\'t know how to deal with',
-        'Unsupported: extern constraint definition with class-in-class',
-        'Unsupported: extern forkjoin',
-        'Unsupported: extern task',
-        'Unsupported: no_inline for tasks',
-        'Unsupported: property port \'local\'',
-        'Unsupported: randsequence production function variable',
-        'Unsupported: repeat event control',
-        'Unsupported: static cast to',
-        'Unsupported: super',
-        'Unsupported: with[] stream expression',
-        'loading other than unpacked-array variable',
-        'loading other than unpacked/dynamic/associative-array variable',
-        # These are safety limits requiring >1000 bins or >10000 members to trigger
+        'loading other than unpacked-array variable',  # Earlier error or dead code
+        'loading other than unpacked/dynamic/associative-array variable',  # Earlier error or dead code
 ]:
     Suppressed[s] = True
 

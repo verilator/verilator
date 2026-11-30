@@ -11,7 +11,7 @@ module t;
   reg a;
   reg b;
   reg c;
-
+  /* verilator lint_off ALWNOWAIT */
   always @* begin  // @(b or c)
     a = b;
     $display("[%0t] Triggered 1 @(b or c)", $time);
@@ -19,6 +19,7 @@ module t;
     @* a = c;  // @(c)
     $display("[%0t] Triggered 2 @(c)", $time);
   end
+  /* verilator lint_on ALWNOWAIT */
 
   initial begin
     #10;

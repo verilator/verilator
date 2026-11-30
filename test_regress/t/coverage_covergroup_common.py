@@ -52,7 +52,7 @@ def run(test, *, verilator_flags2=(), timing_loop=False, threads=None):
     test.compile(verilator_flags2=['--coverage', *verilator_flags2],
                  timing_loop=timing_loop,
                  **compile_args)
-    test.execute()
+    test.execute(all_run_flags=["+verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
     covergroup_coverage_report(test)
     test.files_identical(test.obj_dir + '/covergroup_report.txt', test.golden_filename)
     test.passes()

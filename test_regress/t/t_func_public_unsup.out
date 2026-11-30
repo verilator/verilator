@@ -1,0 +1,13 @@
+%Error-UNSUPPORTED: t/t_func_public_unsup.v:8:25: Unsupported: Using --protect-ids with public function
+                                                : ... note: In instance 't'
+    8 |   function logic [95:0] pf;
+      |                         ^~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_func_public_unsup.v:8:25: Unsupported: Public functions with return > 64 bits wide.
+                                                : ... Suggest make it an output argument instead?
+    8 |   function logic [95:0] pf;
+      |                         ^~
+%Error-UNSUPPORTED: t/t_func_public_unsup.v:8:25: Unsupported: Public functions with >64 bit outputs; make an output of a public task instead
+    8 |   function logic [95:0] pf;
+      |                         ^~
+%Error: Exiting due to

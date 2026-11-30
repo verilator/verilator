@@ -12,7 +12,7 @@ import vltest_bootstrap
 test.scenarios('simulator')
 test.top_filename = "t/t_fork.v"
 
-test.compile(verilator_flags2=["--timing", "--output-split-cfuncs 10"])
+test.compile(verilator_flags2=["--binary", "--output-split-cfuncs 10"])
 
 test.execute()
 

@@ -1718,14 +1718,15 @@ public:
 class AstFScanF final : public AstNodeExpr {
     // @astgen op1 := exprsp : List[AstNodeExpr] // VarRefs for results
     // @astgen op2 := filep : Optional[AstNodeExpr] // file (must be a VarRef)
+    // @astgen op3 := formatp : Optional[AstNodeExpr] // Runtime format, else text()
     string m_text;
 
 public:
-    AstFScanF(FileLine* fl, const string& text, AstNodeExpr* filep, AstNodeExpr* exprsp)
-        : ASTGEN_SUPER_FScanF(fl)
-        , m_text{text} {
+    AstFScanF(FileLine* fl, AstNodeExpr* formatp, AstNodeExpr* filep, AstNodeExpr* exprsp)
+        : ASTGEN_SUPER_FScanF(fl) {
         addExprsp(exprsp);
         this->filep(filep);
+        this->formatp(formatp);
         dtypeSetInteger2State();  // Spec says integer return
     }
     ASTGEN_MEMBERS_AstFScanF;
@@ -2629,15 +2630,16 @@ public:
 class AstSScanF final : public AstNodeExpr {
     // @astgen op1 := exprsp : List[AstNodeExpr] // VarRefs for results
     // @astgen op2 := fromp : AstNodeExpr
+    // @astgen op3 := formatp : Optional[AstNodeExpr] // Runtime format, else text()
     string m_text;
     VTimescale m_timeunit;  // Parent module time unit
 
 public:
-    AstSScanF(FileLine* fl, const string& text, AstNodeExpr* fromp, AstNodeExpr* exprsp)
-        : ASTGEN_SUPER_SScanF(fl)
-        , m_text{text} {
+    AstSScanF(FileLine* fl, AstNodeExpr* formatp, AstNodeExpr* fromp, AstNodeExpr* exprsp)
+        : ASTGEN_SUPER_SScanF(fl) {
         addExprsp(exprsp);
         this->fromp(fromp);
+        this->formatp(formatp);
         dtypeSetInteger2State();  // Spec says integer return
     }
     ASTGEN_MEMBERS_AstSScanF;
@@ -2655,6 +2657,7 @@ public:
         return text() == asamep->text() && timeunit() == asamep->timeunit();
     }
     string text() const { return m_text; }  // * = Text to display
+    void text(const string& text) { m_text = text; }
     VTimescale timeunit() const { return m_timeunit; }
     void timeunit(const VTimescale& flag) { m_timeunit = flag; }
     bool isSystemFunc() const override { return true; }
@@ -6721,6 +6724,7 @@ class AstVarXRef final : public AstNodeVarRef {
     string m_name;
     string m_dotted;  // Dotted part of scope the name()'ed reference is under or ""
     string m_inlinedDots;  // Dotted hierarchy flattened out
+    string m_resolvedDotted;  // Resolved scope path relative to the module, from V3LinkDot
     bool m_containsGenBlock = false;  // Contains gen block reference
     bool m_readOnlyModport = false;  // Linked via an input-only modport, until V3LinkLValue
 public:
@@ -6738,6 +6742,8 @@ public:
     void dotted(const string& dotted) { m_dotted = dotted; }
     string inlinedDots() const { return m_inlinedDots; }
     void inlinedDots(const string& flag) { m_inlinedDots = flag; }
+    const string& resolvedDotted() const { return m_resolvedDotted; }
+    void resolvedDotted(const string& path) { m_resolvedDotted = path; }
     bool containsGenBlock() const { return m_containsGenBlock; }
     void containsGenBlock(const bool flag) { m_containsGenBlock = flag; }
     bool readOnlyModport() const { return m_readOnlyModport; }
@@ -6749,7 +6755,8 @@ public:
     bool sameNode(const AstNode* samep) const override {
         const AstVarXRef* asamep = VN_DBG_AS(samep, VarXRef);
         return (selfPointer() == asamep->selfPointer() && varp() == asamep->varp()
-                && name() == asamep->name() && dotted() == asamep->dotted());
+                && name() == asamep->name() && dotted() == asamep->dotted()
+                && resolvedDotted() == asamep->resolvedDotted());
     }
 };
 

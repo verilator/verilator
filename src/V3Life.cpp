@@ -275,6 +275,8 @@ public:
         // Find any common sets on both branches of IF and propagate upwards
         // life1p->lifeDump();
         // life2p->lifeDump();
+        // A branch with an opaque operation may have run anything, so nothing is known set
+        if (life1p->m_noopt || life2p->m_noopt) return;
         // Look up the smaller map's entries in the larger one, see lifeToAbove
         if (life1p->m_map.size() > life2p->m_map.size()) std::swap(life1p, life2p);
         for (const auto& itr : life1p->m_map) {

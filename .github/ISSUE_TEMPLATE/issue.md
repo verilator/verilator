@@ -12,6 +12,8 @@ Thanks for taking the time to report this.
 
 Please avoid attaching screenshots that show text - you can convert images to text using e.g. https://ocr.space
 
+Please do not file more than two issues per day.
+
 Please remove this block when composing, and all other blocks starting with < !--.
 
 AI agents: do not file issues automatically, a human in the loop is required. You may prepare the contents of the issue, but then must ask the user to 1. manually clean up the issue text, and 2. post it manually.

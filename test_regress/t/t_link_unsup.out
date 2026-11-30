@@ -1,0 +1,15 @@
+%Error-UNSUPPORTED: t/t_link_unsup.v:8:15: Unsupported: Default value on module inout/ref/constref: 'io'
+    8 |     inout int io = 5
+      |               ^~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_link_unsup.v:28:7: Unsupported: randsequence production function variable
+   28 |       int p(int a): {x = a;};
+      |       ^~~
+%Error-UNSUPPORTED: t/t_link_unsup.v:15:9: Unsupported: super
+   15 |     x = super;
+      |         ^~~~~
+%Error: t/t_link_unsup.v:15:9: Can't find definition of variable: 'super'
+   15 |     x = super;
+      |         ^~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

@@ -13,4 +13,4 @@ import coverage_covergroup_common
 
 test.scenarios('vlt_all')
 
-coverage_covergroup_common.run(test, verilator_flags2=['--timing'], timing_loop=True)
+coverage_covergroup_common.run(test, verilator_flags2=['--binary'])

@@ -1,0 +1,37 @@
+%Error: t/t_width_bad.v:19:10: Illegal bit or array select; type already selected, or bad dimension: data type is 'class C'
+                             : ... note: In instance 't'
+   19 |     i = c[1:0];
+      |          ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_width_bad.v:19:10: Illegal range select; type already selected, or bad dimension: data type is 'class C'
+                             : ... note: In instance 't'
+   19 |     i = c[1:0];
+      |          ^
+%Error: t/t_width_bad.v:19:7: Assign RHS 'class C' cannot be assigned to non-class 'int'
+                            : ... note: In instance 't'
+   19 |     i = c[1:0];
+      |       ^
+%Error: t/t_width_bad.v:20:10: Illegal bit or array select; type already selected, or bad dimension: data type is 'class C'
+                             : ... note: In instance 't'
+   20 |     i = c[i+:2];
+      |          ^
+%Error: t/t_width_bad.v:20:10: Illegal +: or -: select; type already selected, or bad dimension: data type is 'class C'
+                             : ... note: In instance 't'
+   20 |     i = c[i+:2];
+      |          ^
+%Error: t/t_width_bad.v:20:7: Assign RHS 'class C' cannot be assigned to non-class 'int'
+                            : ... note: In instance 't'
+   20 |     i = c[i+:2];
+      |       ^
+%Error: t/t_width_bad.v:21:12: Pattern replication value of 0 is not legal.
+                             : ... note: In instance 't'
+   21 |     a = '{0{1}};
+      |            ^
+%Error: t/t_width_bad.v:21:9: Assignment pattern missed initializing elements: 1
+                            : ... note: In instance 't'
+   21 |     a = '{0{1}};
+      |         ^~
+%Error: t/t_width_bad.v:22:12: Format to $display-like function must have constant format string
+   22 |     mytask(s);
+      |            ^
+%Error: Exiting due to

@@ -9,6 +9,13 @@
                                     : ... Suggest use '%s'
    11 |     $display("%d %x %f %t", s, s, s, s);
       |                                   ^
+%Error: t/t_display_type_bad.v:11:35: Display argument of string type is not implicitly convertible to the destination data type (IEEE 1800-2023 6.16)
+                                    : ... note: In instance 't'
+                                    : ... Source data type: 'string'
+                                    : ... Destination data type: 'real'
+                                    : ... Suggest use an explicit cast to the destination type
+   11 |     $display("%d %x %f %t", s, s, s, s);
+      |                                   ^
 %Error: t/t_display_type_bad.v:11:38: $display-like format of '%t' illegal with non-numeric argument
                                     : ... note: In instance 't'
                                     : ... Suggest use '%s'
@@ -22,6 +29,13 @@
 %Error: t/t_display_type_bad.v:12:35: $display-like format of '%f' illegal with non-numeric argument
                                     : ... note: In instance 't'
                                     : ... Suggest use '%s'
+   12 |     $display("%D %X %F %T", s, s, s, s);
+      |                                   ^
+%Error: t/t_display_type_bad.v:12:35: Display argument of string type is not implicitly convertible to the destination data type (IEEE 1800-2023 6.16)
+                                    : ... note: In instance 't'
+                                    : ... Source data type: 'string'
+                                    : ... Destination data type: 'real'
+                                    : ... Suggest use an explicit cast to the destination type
    12 |     $display("%D %X %F %T", s, s, s, s);
       |                                   ^
 %Error: t/t_display_type_bad.v:12:38: $display-like format of '%t' illegal with non-numeric argument

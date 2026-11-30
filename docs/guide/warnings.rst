@@ -135,6 +135,29 @@ List Of Warnings
    simulate correctly.
 
 
+.. option:: ALWNOWAIT
+
+   Warning that an `always @*` statement contains a timing control (a
+   delay, event control, or wait, possibly inside a called task). Verilator
+   deliberately requires an explicit sensitivity list for such a process:
+   it never waits on its inputs between activations, so it may loop
+   without advancing time, hanging the simulation or exhausting memory.
+
+   Faulty example:
+
+   .. include:: ../../docs/gen/ex_ALWNOWAIT_faulty.rst
+
+   Results in:
+
+   .. include:: ../../docs/gen/ex_ALWNOWAIT_msg.rst
+
+   To repair, use an explicit sensitivity list, e.g. `always @(a or b)`,
+   so the process waits for its inputs between activations.
+
+   Ignoring this warning will only suppress the lint check; the process
+   still never waits on its inputs.
+
+
 .. option:: ASCRANGE
 
    .. TODO better example

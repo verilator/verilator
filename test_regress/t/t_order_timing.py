@@ -13,7 +13,7 @@ test.scenarios('simulator')
 test.top_filename = "t/t_order.v"
 test.main_time_multiplier = 1e-8 / 1e-9
 
-test.compile(timing_loop=True, verilator_flags2=["--timescale 10ns/1ns --timing"])
+test.compile(verilator_flags2=["--timescale 10ns/1ns --binary"])
 
 test.execute()
 

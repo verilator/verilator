@@ -13,6 +13,6 @@ test.scenarios('simulator')
 test.top_filename = "t_disable_fork2.v"
 
 # Validate if splitted functions get vlProcess handle
-test.compile(verilator_flags2=["--timing --output-split-cfuncs 1"])
+test.compile(verilator_flags2=["--binary --output-split-cfuncs 1"])
 
 test.passes()

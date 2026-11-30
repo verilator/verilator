@@ -15,7 +15,7 @@ test.top_filename = "t/t_process_rand_state.v"
 if not test.have_solver:
     test.skip("No constraint solver installed")
 
-test.compile(verilator_flags2=['--timing --public-flat-rw'])
+test.compile(verilator_flags2=['--binary --public-flat-rw'])
 
 test.execute()
 
