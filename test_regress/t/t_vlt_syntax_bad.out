@@ -23,4 +23,11 @@
 %Error: t/t_vlt_syntax_bad.vlt:20:1: missing -var
    20 | forceable -module "top" -var ""
       | ^~~~~~~~~
+%Error: t/t_vlt_syntax_bad.vlt:22:1: Signals inside functions/tasks cannot be marked forceable
+   22 | forceable -module "top" -task "foo" -var "x"
+      | ^~~~~~~~~
+%Error-UNSUPPORTED: t/t_vlt_syntax_bad.vlt:24:1: Unsupported: no_inline for tasks
+   24 | no_inline -module "top" -task "tk"
+      | ^~~~~~~~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
 %Error: Exiting due to

@@ -26,6 +26,11 @@ unsigned int callback_count = 0;
 
 //======================================================================
 
+static void vpi_chk_print() {
+    s_vpi_error_info info;
+    if (vpi_chk_error(&info)) printf("%%Info: vpi_chk_error: %s\n", info.message);
+}
+
 int _mon_check_unimpl(p_cb_data cb_data) {
     static TestVpiHandle cb, clk_h;
     vpiHandle handle;
@@ -39,7 +44,7 @@ int _mon_check_unimpl(p_cb_data cb_data) {
     } else {
         // setup and install
         static t_cb_data cb_data;
-        clk_h = vpi_handle_by_name((PLI_BYTE8*)"t.clk", NULL);
+        clk_h = vpi_handle_by_name((PLI_BYTE8*)"t.onebit", NULL);
 
         cb_data.reason = cbPLIError;
         cb_data.cb_rtn = _mon_check_unimpl;  // this function
@@ -58,6 +63,7 @@ int _mon_check_unimpl(p_cb_data cb_data) {
         vpi_get_delays(NULL, NULL);
         vpi_put_delays(NULL, NULL);
         vpi_get_time(NULL, NULL);
+        vpi_chk_print();
         vpi_mcd_name(0);
         vpi_compare_objects(NULL, NULL);
         vpi_get_data(0, NULL, 0);
@@ -66,27 +72,47 @@ int _mon_check_unimpl(p_cb_data cb_data) {
         vpi_put_userdata(NULL, NULL);
         vpi_handle_by_multi_index(NULL, 0, NULL);
         vpi_control(0);
+        vpi_chk_print();
 
         s_vpi_time time_s;
         time_s.type = 0;
         vpi_get_time(NULL, &time_s);
+        vpi_chk_print();
 
         handle = vpi_put_value(NULL, NULL, NULL, 0);
         CHECK_RESULT(handle, 0);
 
         handle = vpi_handle(0, NULL);
         CHECK_RESULT(handle, 0);
+        vpi_chk_print();
+
+        handle = vpi_handle(vpiLeftRange, cb);
+        CHECK_RESULT(handle, 0);
+        vpi_chk_print();
+        handle = vpi_handle(vpiRightRange, cb);
+        CHECK_RESULT(handle, 0);
+        vpi_chk_print();
+        handle = vpi_handle(vpiActual, cb);
+        CHECK_RESULT(handle, 0);
+        vpi_chk_print();
+        handle = vpi_handle(vpiInterface, cb);
+        CHECK_RESULT(handle, 0);
+        vpi_chk_print();
 
         vpi_iterate(0, NULL);
+        vpi_chk_print();
 
         handle = vpi_register_cb(NULL);
         CHECK_RESULT(handle, 0);
+        vpi_chk_print();
         s_cb_data cb_data_s{};
         cb_data_s.reason = 0;  // Bad
         handle = vpi_register_cb(&cb_data_s);
         CHECK_RESULT(handle, 0);
+        vpi_chk_print();
 
         (void)vpi_get_str(vpiRange, clk_h);  // Bad type
+        vpi_chk_print();
 
         // Supported but illegal tests:
         // Various checks that guarded passing NULL handles
