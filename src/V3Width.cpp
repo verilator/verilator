@@ -1906,6 +1906,18 @@ class WidthVisitor final : public VNVisitor {
         // to remain unsized, and numbers to remain unsized to avoid backp() warnings
     }
     void visit(AstEmptyQueue* nodep) override {
+        // {} in a non-default assignment pattern item is an empty unpacked array concatenation
+        // (IEEE 1800-2023 10.8, 10.10.3)
+        const AstPatternItem* const patp = VN_CAST(nodep->backp(), PatternItem);
+        if (patp && !patp->isDefault() && !patp->isConcat()) {
+            AstNodeDType* const vdtypep = m_vup->dtypeNullSkipRefp();
+            if (AstNodeExpr* const newp = newConsDynArrayOrQueue(nodep->fileline(), vdtypep)) {
+                newp->dtypeFrom(vdtypep);
+                nodep->replaceWith(newp);
+                VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                return;
+            }
+        }
         nodep->dtypeSetEmptyQueue();
         if (!VN_IS(nodep->backp(), Assign) && !VN_IS(nodep->backp(), Var)
             && !VN_IS(nodep->backp(), Arg)) {
@@ -7033,10 +7045,13 @@ class WidthVisitor final : public VNVisitor {
             const VCastable castable = AstNode::computeCastable(
                 arrayDtp->subDTypep()->skipRefp(), valuep->dtypep()->skipRefp(), valuep);
             if (!castable.isSameish() && !castable.isCompatible()) {
-                valuep->v3error("Unpacked array concatenation item is neither an element nor"
-                                " an array of elements of its target (IEEE 1800-2023 10.10)"
-                                << warnDTypes(valuep, arrayDtp->subDTypep(), valuep->dtypep(),
-                                              "Element", "Item"));
+                // An empty queue '{}' was reported by visit(AstEmptyQueue)
+                if (!VN_IS(valuep, EmptyQueue)) {
+                    valuep->v3error("Unpacked array concatenation item is neither an element nor"
+                                    " an array of elements of its target (IEEE 1800-2023 10.10)"
+                                    << warnDTypes(valuep, arrayDtp->subDTypep(), valuep->dtypep(),
+                                                  "Element", "Item"));
+                }
                 error = true;
             }
             newp->valuep(index, valuep);
