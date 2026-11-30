@@ -76,7 +76,7 @@ module t;
     `checkh(mem2d[0:1][0][0], 8'd1);
     `checkh(mem2d[0:1][1][3], 8'd14);
 
-    // Nested slice: indexing uses the slice's own addressing
+    // Nested slice: the inner slice and index using the source array's indices
     $display("%p", mem[0:3][2:3]);
     `checkh(mem[0:3][2:3][2], 8'd3);
     `checkh(mem[0:3][2:3][3], 8'd4);
@@ -89,6 +89,24 @@ module t;
     $display("%p", mem[7-:3]);
     `checkh(mem[7-:3][5], 8'd6);
     `checkh(mem[7-:3][7], 8'd8);
+
+    // +: and -: forms on a descending array
+    $display("%p", dmem[2+:3]);
+    `checkh(dmem[2+:3][2], 8'd60);
+    `checkh(dmem[2+:3][4], 8'd40);
+
+    $display("%p", dmem[7-:3]);
+    `checkh(dmem[7-:3][5], 8'd30);
+    `checkh(dmem[7-:3][7], 8'd10);
+
+    // +: and -: on a non-zero low bound: indexing is shifted by the low bound (5)
+    $display("%p", emem[6+:3]);
+    `checkh(emem[6+:3][1], 8'd202);
+    `checkh(emem[6+:3][3], 8'd204);
+
+    $display("%p", emem[11-:3]);
+    `checkh(emem[11-:3][4], 8'd205);
+    `checkh(emem[11-:3][6], 8'd207);
 
     $write("*-* All Finished *-*\n");
     $finish;
