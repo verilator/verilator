@@ -76,6 +76,20 @@ module t;
     `checkh(mem2d[0:1][0][0], 8'd1);
     `checkh(mem2d[0:1][1][3], 8'd14);
 
+    // Nested slice: indexing uses the slice's own addressing
+    $display("%p", mem[0:3][2:3]);
+    `checkh(mem[0:3][2:3][2], 8'd3);
+    `checkh(mem[0:3][2:3][3], 8'd4);
+
+    // +: and -: forms with a constant base and width
+    $display("%p", mem[2+:3]);
+    `checkh(mem[2+:3][2], 8'd3);
+    `checkh(mem[2+:3][4], 8'd5);
+
+    $display("%p", mem[7-:3]);
+    `checkh(mem[7-:3][5], 8'd6);
+    `checkh(mem[7-:3][7], 8'd8);
+
     $write("*-* All Finished *-*\n");
     $finish;
   end
