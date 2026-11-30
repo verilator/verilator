@@ -987,8 +987,9 @@ class SvaNfaBuilder final {
 
     // A property operator, e.g. 'not' of a sequence, that buildExpr left as a boolean leaf
     static bool isPropertyLeaf(const AstNodeExpr* condp) {
-        if (!condp) return false;
-        return !isPlainBoolean(condp) || condp->exists([](const AstEventually*) { return true; });
+        return condp && condp->exists([](const AstNodeExpr* np) {
+            return np->isMultiCycleSva() || VN_IS(np, Implication) || VN_IS(np, Eventually);
+        });
     }
 
     // Build merge vertex for SOr / LogOr: both branches feed into one vertex.
@@ -1049,7 +1050,8 @@ class SvaNfaBuilder final {
 
     // Build done-latch combiner for SAnd/SIntersect (IEEE 1800-2023 16.9.5).
     BuildResult buildAndCombiner(AstNodeExpr* lhsExprp, AstNodeExpr* rhsExprp,
-                                 SvaStateVertex* entryVtxp, FileLine* flp, bool propertyControl) {
+                                 SvaStateVertex* entryVtxp, FileLine* flp,
+                                 const bool propertyControl) {
         // Snapshot-restore scope so LHS liveness does not leak into RHS.
         const bool savedScope = m_inUnboundedScope;
         const BuildResult lhs = buildExpr(lhsExprp, entryVtxp);
