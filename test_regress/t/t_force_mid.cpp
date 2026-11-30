@@ -5,7 +5,6 @@
 // SPDX-License-Identifier: CC0-1.0
 
 // Test defines
-#define MAIN_TIME_MULTIPLIER 1
 #include <memory>
 // OS header
 #include "verilatedos.h"
@@ -27,16 +26,12 @@ int main(int argc, char** argv) {
     topp->eval();
     {
         topp->clk = false;
-        contextp->timeInc(10 * MAIN_TIME_MULTIPLIER);
+        contextp->timeInc(10);
     }
-    while ((contextp->time() < sim_time * MAIN_TIME_MULTIPLIER) && !contextp->gotFinish()) {
+    while ((contextp->time() < sim_time) && !contextp->gotFinish()) {
         topp->clk = !topp->clk;
         topp->eval();
-        contextp->timeInc(1 * MAIN_TIME_MULTIPLIER);
-        contextp->timeInc(1 * MAIN_TIME_MULTIPLIER);
-        contextp->timeInc(1 * MAIN_TIME_MULTIPLIER);
-        contextp->timeInc(1 * MAIN_TIME_MULTIPLIER);
-        contextp->timeInc(1 * MAIN_TIME_MULTIPLIER);
+        contextp->timeInc(5);
     }
     if (!contextp->gotFinish()) {
         vl_fatal(__FILE__, __LINE__, "main", "%Error: Timeout; never got a $finish");

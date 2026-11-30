@@ -18,3 +18,7 @@ lint_on --rule UNOPTFLAT -scope "top*" -levels 0
 forceable -module "" -var "net_*"
 // bad, --var missing
 forceable -module "top" -var ""
+// bad, forceable in task
+forceable -module "top" -task "foo" -var "x"
+// unsupported, no_inline for task
+no_inline -module "top" -task "tk"

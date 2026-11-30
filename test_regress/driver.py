@@ -920,6 +920,7 @@ class VlTest:
         # Verilator
         self.verilator_define = 'VERILATOR'
         self.verilator_flags = [  # See also override (search for -lint-only)
+            # Not --binary as the default, as would imply --timing, and that needs C++20
             "-cc",
             "-Mdir",
             self.obj_dir,

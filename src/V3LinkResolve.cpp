@@ -362,14 +362,18 @@ class LinkResolveVisitor final : public VNVisitor {
         iterateChildren(nodep);
         expectDescriptor(nodep, VN_CAST(nodep->filep(), NodeVarRef));
     }
-    void visit(AstFScanF* nodep) override {
+    template <class T>
+    void visitScanF(T* nodep) {
         iterateChildren(nodep);
+        // A non-literal format is checked at runtime
+        AstConst* const fmtp = VN_CAST(nodep->formatp(), Const);
+        if (!fmtp || !fmtp->num().isFromString()) return;
+        nodep->text(fmtp->num().toString());
+        VL_DO_DANGLING(pushDeletep(fmtp->unlinkFrBack()), fmtp);
         expectFormat(nodep, nodep->text(), nodep->exprsp(), true);
     }
-    void visit(AstSScanF* nodep) override {
-        iterateChildren(nodep);
-        expectFormat(nodep, nodep->text(), nodep->exprsp(), true);
-    }
+    void visit(AstFScanF* nodep) override { visitScanF(nodep); }
+    void visit(AstSScanF* nodep) override { visitScanF(nodep); }
     void visit(AstSFormatF* nodep) override {
         if (nodep->user2SetOnce()) return;
         iterateChildren(nodep);

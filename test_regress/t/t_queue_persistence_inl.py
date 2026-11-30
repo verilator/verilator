@@ -15,7 +15,7 @@ test.top_filename = "t/t_queue_persistence.v"
 if not test.have_coroutines:
     test.skip("No coroutine support")
 
-test.compile(timing_loop=True, verilator_flags2=["--timing"])
+test.compile(verilator_flags2=["--binary"])
 
 test.execute()
 

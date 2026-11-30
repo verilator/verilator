@@ -12,7 +12,7 @@ import vltest_bootstrap
 test.scenarios('simulator')
 test.top_filename = "t/t_struct_initial_assign.v"
 
-test.compile(verilator_flags2=["--timing", "--public-flat-rw"])
+test.compile(verilator_flags2=["--binary", "--public-flat-rw"])
 
 test.execute()
 

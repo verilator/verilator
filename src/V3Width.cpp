@@ -4527,6 +4527,12 @@ class WidthVisitor final : public VNVisitor {
         }
     }
     void visit(AstEnumItemRef* nodep) override {
+        if (!nodep->itemp() && m_paramsOnly) {  // Hierarchical, so relinked after V3Param
+            checkConstantOrReplace(nodep, false,
+                                   "Parameter-resolved constants must not use dotted references: "
+                                       + nodep->prettyNameQ());
+            return;
+        }
         UASSERT_OBJ(nodep->itemp(), nodep, "Unlinked");
         if (!nodep->itemp()->didWidth()) {
             // We need to do the whole enum en masse
@@ -8265,6 +8271,7 @@ class WidthVisitor final : public VNVisitor {
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
             iterateCheckFileDesc(nodep, nodep->filep(), BOTH);
+            if (nodep->formatp()) iterateCheckString(nodep, "format", nodep->formatp(), BOTH);
             userIterateAndNext(nodep->exprsp(), WidthVP{SELF, BOTH}.p());
         }
     }
@@ -8272,6 +8279,7 @@ class WidthVisitor final : public VNVisitor {
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
             userIterateAndNext(nodep->fromp(), WidthVP{SELF, BOTH}.p());
+            if (nodep->formatp()) iterateCheckString(nodep, "format", nodep->formatp(), BOTH);
             userIterateAndNext(nodep->exprsp(), WidthVP{SELF, BOTH}.p());
         }
     }
@@ -9308,20 +9316,23 @@ class WidthVisitor final : public VNVisitor {
     void visit(AstSenItem* nodep) override {
         if (nodep->isComboStar()) return;
         UASSERT_OBJ(nodep->isClocked(), nodep, "Invalid edge");
+        if (nodep->condp()) iterateCheckBool(nodep, "iff", nodep->condp(), BOTH);
         // Optimize concat/replicate senitems; this has to be done here at the latest, otherwise we
         // emit WIDTHCONCAT if there are unsized constants
         if (VN_IS(nodep->sensp(), Concat) || VN_IS(nodep->sensp(), Replicate)) {
             auto* const concatOrReplp = VN_CAST(nodep->sensp(), NodeBiop);
             auto* const rhsp = concatOrReplp->rhsp()->unlinkFrBack();
+            AstNodeExpr* const condp = nodep->condp() ? nodep->condp()->unlinkFrBack() : nullptr;
             if (nodep->edgeType() == VEdgeType::ET_CHANGED) {
                 // If it's ET_CHANGED, split concatenations into multiple senitems
                 auto* const lhsp = concatOrReplp->lhsp()->unlinkFrBack();
-                nodep->addNextHere(new AstSenItem{lhsp->fileline(), nodep->edgeType(), lhsp});
+                nodep->addNextHere(new AstSenItem{lhsp->fileline(), nodep->edgeType(), lhsp,
+                                                  condp ? condp->cloneTree(false) : nullptr});
             }  // Else only use the RHS
-            nodep->replaceWith(new AstSenItem{rhsp->fileline(), nodep->edgeType(), rhsp});
+            nodep->replaceWith(new AstSenItem{rhsp->fileline(), nodep->edgeType(), rhsp, condp});
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
         } else {
-            userIterateChildren(nodep, WidthVP{SELF, BOTH}.p());
+            userIterateAndNext(nodep->sensp(), WidthVP{SELF, BOTH}.p());
             if (nodep->edgeType().anEdge()) {
                 AstNodeDType* const sensDtp = nodep->sensp()->dtypep()->skipRefp();
                 if (sensDtp->isDouble()) {
@@ -11014,7 +11025,7 @@ class WidthVisitor final : public VNVisitor {
         } else if (expDTypep == underp->dtypep()) {  // Perfect
             underp = userIterateSubtreeReturnEdits(underp,
                                                    WidthVP{expDTypep, FINAL, childStreamUse}.p());
-        } else if (determ == ASSIGN && underp->isString()
+        } else if (underp->isString()
                    && (expDTypep->skipRefp()->isIntegralOrPacked() || expDTypep->isDouble())) {
             underp->v3error(ucfirst(side)
                             << " of string type is not implicitly convertible to the "

@@ -27,6 +27,7 @@
 
 #include "V3WidthCommit.h"
 
+#include "V3Const.h"
 #include "V3MemberMap.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -51,8 +52,11 @@ class WidthCommitVisitor final : public VNVisitor {
     //  AstNodeFTask::user2()    -> uint64_t. Non-zero if ever referenced (called)
     //  AstNew::user2()          -> uint64_t. Count of number of references, minus references in
     //  functions never called
+    //  AstNodeFTask::user3()    -> Suspend state: 0=unknown, 1=in progress, 2=does not suspend,
+    //  3=suspends (has a timing control, directly or in a callee)
     const VNUser1InUse m_inuser1;
     const VNUser2InUse m_inuser2;
+    const VNUser3InUse m_inuser3;
 
     // STATE
     AstNodeFTask* m_ftaskp = nullptr;  // Current function/task
@@ -67,6 +71,7 @@ class WidthCommitVisitor final : public VNVisitor {
     bool m_underAlwaysEdged = false;  // Under always with sequential SenTree
     std::vector<AstNew*> m_virtualNewsp;  // Instantiations of virtual classes
     std::vector<AstNodeFTask*> m_tasksp;  // All the tasks, we will check if they are ever called
+    std::vector<AstAlways*> m_starAlwaysps;  // 'always @*' to check for timing controls
 
 public:
     // METHODS
@@ -85,6 +90,128 @@ private:
                     << nodep->warnMore() << "... Suggest make caller 'function "
                     << m_ftaskp->prettyName() << "' a task\n"
                     << m_ftaskp->warnContextSecondary());
+    }
+    // Traverse the subtree in pre-order, skipping 'fork ... join_none' branches which run as
+    // separate processes and do not suspend the parent. Call 'visit' on each node; stop early
+    // if it returns true. Returns true if any visit returned true.
+    template <typename T_Callable>
+    static bool foreachSkippingJoinNone(AstNode* nodep, T_Callable&& visit) {
+        std::vector<AstNode*> worklist{nodep};
+        while (!worklist.empty()) {
+            AstNode* const np = worklist.back();
+            worklist.pop_back();
+            if (const AstFork* const forkp = VN_CAST(np, Fork)) {
+                if (forkp->joinType().joinNone()) continue;  // Skip spawned branches
+            }
+            if (visit(np)) return true;
+            for (AstNode* childp = np->op1p(); childp; childp = childp->nextp()) {
+                worklist.push_back(childp);
+            }
+            for (AstNode* childp = np->op2p(); childp; childp = childp->nextp()) {
+                worklist.push_back(childp);
+            }
+            for (AstNode* childp = np->op3p(); childp; childp = childp->nextp()) {
+                worklist.push_back(childp);
+            }
+            for (AstNode* childp = np->op4p(); childp; childp = childp->nextp()) {
+                worklist.push_back(childp);
+            }
+        }
+        return false;
+    }
+    // Return true if the node's subtree has a timing control that suspends the process.
+    // Constant 'wait' conditions are removed by V3Timing ('wait (1)' returns at once,
+    // 'wait (0)' parks only its own process), so they do not suspend.
+    static bool hasSuspendingControl(AstNode* nodep) {
+        return foreachSkippingJoinNone(nodep, [](AstNode* const np) {
+            if (!np->isTimingControl()) return false;
+            // 'fork ... join'/'join_any' suspends the parent; 'join_none' is skipped above.
+            if (AstWait* const waitp = VN_CAST(np, Wait)) {
+                // Fold as V3Timing will, so e.g. 'wait (1 == 1)' is recognized as constant
+                AstNodeExpr* const condp = V3Const::constifyEdit(waitp->condp());
+                return !condp->isZero() && !condp->isTrue();
+            }
+            return true;
+        });
+    }
+    // Return true if calling the task suspends, directly or through a callee. Memoized in
+    // user3. A cycle back to an in-progress task contributes nothing; the outer evaluation
+    // of that task keeps searching its other callees, so a suspending path is still found.
+    // Only cache a 'does not suspend' result when no cycle was cut, as a cycle participant
+    // may yet be found suspending by an outer evaluation.
+    bool taskSuspends(AstNodeFTask* taskp, bool& cycledr) {
+        if (taskp->user3() >= 2) return taskp->user3() == 3;
+        if (taskp->user3() == 1) {  // Cycle; contribute nothing, don't cache the caller
+            cycledr = true;
+            return false;
+        }
+        taskp->user3(1);  // In progress
+        bool cycled = false;
+        bool suspends = hasSuspendingControl(taskp);
+        if (!suspends) {
+            foreachSkippingJoinNone(taskp, [&](AstNode* const np) {
+                if (AstNodeFTaskRef* const refp = VN_CAST(np, NodeFTaskRef)) {
+                    AstNodeFTask* const calleep = refp->taskp();
+                    if (calleep && !calleep->dpiImport() && taskSuspends(calleep, cycled)) {
+                        suspends = true;
+                        return true;
+                    }
+                }
+                return false;
+            });
+        }
+        if (suspends) {
+            taskp->user3(3);
+        } else if (!cycled) {
+            taskp->user3(2);
+        } else {
+            taskp->user3(0);  // Uncertain due to cycle; recompute on next call
+            cycledr = true;
+        }
+        return suspends;
+    }
+    bool taskSuspends(AstNodeFTask* taskp) {
+        bool cycled = false;
+        return taskSuspends(taskp, cycled);
+    }
+    // Warn on 'always @*' containing a timing control. Verilator lowers it to a process that
+    // never waits on its inputs, so it spins instead of suspending (#9373).
+    void warnStarAlwaysTiming() {
+        for (AstAlways* const alwaysp : m_starAlwaysps) {
+            if (alwaysp->fileline()->warnIsOff(V3ErrorCode::ALWNOWAIT)) continue;
+            if (hasSuspendingControl(alwaysp)) {
+                alwaysp->v3warn(ALWNOWAIT,
+                                "'always @*' with a timing control never waits on its inputs, "
+                                "so it may loop without advancing time\n"
+                                    << alwaysp->warnMore()
+                                    << "... Suggest an explicit sensitivity list, "
+                                       "e.g. 'always @(a or b)'");
+                continue;
+            }
+            // The timing control may be in a called task; report the first suspending callee
+            const AstNodeFTask* foundp = nullptr;
+            foreachSkippingJoinNone(alwaysp, [&](AstNode* const np) {
+                if (AstNodeFTaskRef* const refp = VN_CAST(np, NodeFTaskRef)) {
+                    AstNodeFTask* const calleep = refp->taskp();
+                    if (calleep && !calleep->dpiImport() && taskSuspends(calleep)) {
+                        foundp = calleep;
+                        return true;
+                    }
+                }
+                return false;
+            });
+            if (foundp) {
+                alwaysp->v3warn(ALWNOWAIT,
+                                "'always @*' calling task "
+                                    << foundp->prettyNameQ()
+                                    << " with a timing control never waits on its inputs, "
+                                       "so it may loop without advancing time\n"
+                                    << alwaysp->warnMore()
+                                    << "... Suggest an explicit sensitivity list, "
+                                       "e.g. 'always @(a or b)'\n"
+                                    << foundp->warnContextSecondary());
+            }
+        }
     }
     AstNodeDType* editOneDType(AstNodeDType* nodep) {
         // See if the dtype/refDType can be converted to a standard one
@@ -272,6 +399,8 @@ private:
                 VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
                 return;
             }
+            // Defer the timing-control check until all task bodies have been visited
+            m_starAlwaysps.push_back(nodep);
         }
         VL_RESTORER(m_underAlwaysEdged);
         m_underAlwaysEdged
@@ -670,6 +799,7 @@ public:
         // Were changing widthMin's, so the table is now somewhat trashed
         nodep->typeTablep()->clearCache();
         iterate(nodep);
+        warnStarAlwaysTiming();
         deadCheckTasks();
         // Don't want to AstTypeTable::repairCache, as all needed nodes
         // have been added back in; a repair would prevent dead nodes from

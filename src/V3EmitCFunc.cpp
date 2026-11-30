@@ -241,9 +241,20 @@ bool EmitCFunc::displayEmitHeader(AstNode* nodep) {
 void EmitCFunc::displayNode(AstNode* nodep, AstSFormatF* fmtp,  // fmtp is nullptr for AstScan
                             const string& vformat, AstNode* exprsp, bool isScan) {
     // Check format, if it exists
-    const bool exprFormat = fmtp && fmtp->exprFormat();
-    bool needsScope = exprFormat;
-    bool needsTimescale = exprFormat;
+    AstNode* formatp = nullptr;  // Runtime format expression
+    if (fmtp && fmtp->exprFormat()) {
+        UASSERT_OBJ(exprsp, nodep, "Missing format expression");
+        formatp = exprsp;
+        exprsp = exprsp->nextp();
+    } else if (const AstFScanF* const scanp = VN_CAST(nodep, FScanF)) {
+        formatp = scanp->formatp();
+    } else if (const AstSScanF* const scanp = VN_CAST(nodep, SScanF)) {
+        formatp = scanp->formatp();
+    }
+    const bool exprFormat = formatp != nullptr;
+    // Scans have no %m, and only $sscanf knows its time unit
+    bool needsScope = fmtp && exprFormat;
+    bool needsTimescale = exprFormat && (!isScan || VN_IS(nodep, SScanF));
     int formatArgs = 0;
     if (!exprFormat) {
         // Check display and argument count to head-off later runtime issues
@@ -284,10 +295,8 @@ void EmitCFunc::displayNode(AstNode* nodep, AstSFormatF* fmtp,  // fmtp is nullp
     const bool isStmt = displayEmitHeader(nodep);
 
     if (exprFormat) {
-        UASSERT_OBJ(exprsp, nodep, "Missing format expression");
-        iterateConst(exprsp);
-        emitDatap(exprsp);
-        exprsp = exprsp->nextp();
+        iterateConst(formatp);
+        emitDatap(formatp);
     } else {
         ofp()->putsQuoted(vformat);
     }
@@ -668,8 +677,13 @@ string EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
 void EmitCFunc::emitVarResetScopeHash() {
     if (VL_LIKELY(m_createdScopeHash)) { return; }
     if (m_classOrPackagep) {
-        m_classOrPackageHash
-            = std::to_string(VString::hashMurmur(m_classOrPackagep->name())) + "ULL";
+        // Hashed by the package name even if the class has no package, so adding a static
+        // member does not change the reset value
+        const std::string classPackageName
+            = VN_IS(m_classOrPackagep, Class)
+                  ? AstClassPackage::nameFromClass(m_classOrPackagep->name())
+                  : m_classOrPackagep->name();
+        m_classOrPackageHash = std::to_string(VString::hashMurmur(classPackageName)) + "ULL";
     } else {
         puts(string("const uint64_t __VscopeHash = VL_MURMUR64_HASH(")
              + (m_useSelfForThis ? "vlSelf" : "this") + "->vlNamep);\n");

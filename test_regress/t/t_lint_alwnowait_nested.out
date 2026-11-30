@@ -1,0 +1,5 @@
+%Error-UNSUPPORTED: t/t_lint_alwnowait_nested.v:19:5: Unsupported: Event control with implicit sensitivity (@*) in this context; use an explicit sensitivity list instead
+   19 |     @* a = c;   
+      |     ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to

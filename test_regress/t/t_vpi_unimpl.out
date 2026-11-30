@@ -1,0 +1,15 @@
+%Info: got pli message Unsupported VPI function: .vpi_get_cb_info
+%Info: vpi_chk_error: Ignoring vpi_get_time with nullptr value pointer
+%Info: vpi_chk_error: vpi_control: Unsupported type *undefined or other*, ignoring
+%Info: vpi_chk_error: vpi_get_time: Unsupported type (0)
+%Info: vpi_chk_error: vpi_handle: Unsupported type *undefined*, nothing will be returned
+%Info: vpi_chk_error: vpi_handle: Unsupported vpiHandle '0x#' for type 'vpiLeftRange', nothing will be returned
+%Info: vpi_chk_error: vpi_handle: Unsupported vpiHandle '0x#' for type 'vpiRightRange', nothing will be returned
+%Info: vpi_chk_error: vpi_handle: Unsupported vpiHandle '0x#' for type 'vpiActual', nothing will be returned
+%Info: vpi_chk_error: vpi_handle: Unsupported vpiHandle '0x#' for type 'vpiInterface', nothing will be returned
+%Info: vpi_chk_error: vpi_iterate: Unsupported type *undefined*, nothing will be returned
+%Info: vpi_chk_error: vpi_register_cb: VPI callback data pointer is null
+%Info: vpi_chk_error: vpi_register_cb: Unsupported callback type '*undefined*'
+%Info: vpi_chk_error: vpi_get_str: Unsupported type *undefined or other*, nothing will be returned
+End of main test
+*-* All Finished *-*

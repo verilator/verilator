@@ -13,7 +13,7 @@ test.scenarios('vlt')
 test.top_filename = "t/t_gate_basic.v"
 
 test.compile(
-    verilator_flags2=["--timing", "-Wall", "-Wno-DECLFILENAME -Wno-SPECIFYIGN -Wno-UNUSED"],
+    verilator_flags2=["--binary", "-Wall", "-Wno-DECLFILENAME -Wno-SPECIFYIGN -Wno-UNUSED"],
     fails=True,
     expect_filename=test.golden_filename)
 

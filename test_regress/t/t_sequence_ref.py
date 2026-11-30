@@ -11,7 +11,7 @@ import vltest_bootstrap
 
 test.scenarios('vlt_all')
 
-test.compile(timing_loop=True, verilator_flags2=['--assert', '--timing', '--stats'])
+test.compile(verilator_flags2=['--binary', '--stats'])
 
 test.file_grep(test.stats, r'Assertions, inlined property instances\s+(\d+)', 4)
 test.file_grep(test.stats, r'Assertions, inlined sequence instances\s+(\d+)', 15)

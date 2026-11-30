@@ -77,6 +77,11 @@ module t;
     `checkd(scan, 2);
     `checkd(addr, 291);  // 11'h123
     `checkd(test2, 528);  // 8'h42 at bits [10:3]
+    // Format is a string expression, with a non-addressable destination
+    s = "%d";
+    scan = $fscanf(file_handle, s, test2[10:3]);
+    `checkd(scan, 1);
+    `checkd(test2[10:3], 77);
 
     $write("*-* All Finished *-*\n");
     $finish;

@@ -1,0 +1,36 @@
+%Warning-ALWNOWAIT: t/t_lint_alwnowait.v:12:3: 'always @*' with a timing control never waits on its inputs, so it may loop without advancing time
+                                             : ... note: In instance 't'
+                                             : ... Suggest an explicit sensitivity list, e.g. 'always @(a or b)'
+   12 |   always @* if (a) q <= #5 ~q;
+      |   ^~~~~~
+                    ... For warning description see https://verilator.org/warn/ALWNOWAIT?v=latest
+                    ... Use "/* verilator lint_off ALWNOWAIT */" and lint_on around source to disable this message.
+%Warning-ALWNOWAIT: t/t_lint_alwnowait.v:24:3: 'always @*' calling task 'wait5' with a timing control never waits on its inputs, so it may loop without advancing time
+                                             : ... note: In instance 't'
+                                             : ... Suggest an explicit sensitivity list, e.g. 'always @(a or b)'
+   16 |     task wait5();
+      |          ^~~~~
+   24 |   always @* if (a) w.wait5();
+      |   ^~~~~~
+%Warning-ALWNOWAIT: t/t_lint_alwnowait.v:26:3: 'always @*' calling task 'outer' with a timing control never waits on its inputs, so it may loop without advancing time
+                                             : ... note: In instance 't'
+                                             : ... Suggest an explicit sensitivity list, e.g. 'always @(a or b)'
+   19 |     task outer();
+      |          ^~~~~
+   26 |   always @* if (a) w.outer();
+      |   ^~~~~~
+%Warning-ALWNOWAIT: t/t_lint_alwnowait.v:39:3: 'always @*' calling task 'cyc_a' with a timing control never waits on its inputs, so it may loop without advancing time
+                                             : ... note: In instance 't'
+                                             : ... Suggest an explicit sensitivity list, e.g. 'always @(a or b)'
+   29 |   task cyc_a();
+      |        ^~~~~
+   39 |   always @* if (a) cyc_a();
+      |   ^~~~~~
+%Warning-ALWNOWAIT: t/t_lint_alwnowait.v:40:3: 'always @*' calling task 'cyc_b' with a timing control never waits on its inputs, so it may loop without advancing time
+                                             : ... note: In instance 't'
+                                             : ... Suggest an explicit sensitivity list, e.g. 'always @(a or b)'
+   33 |   task cyc_b();
+      |        ^~~~~
+   40 |   always @* if (a) cyc_b();
+      |   ^~~~~~
+%Error: Exiting due to

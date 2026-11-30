@@ -1,0 +1,62 @@
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:17:11: Unsupported: optional reserved word not implemented: '$countdrivers' (IEEE 1800-2023 Annex D)
+   17 |     val = $countdrivers(w);
+      |           ^~~~~~~~~~~~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:18:11: Unsupported: optional reserved word not implemented: '$getpattern' (IEEE 1800-2023 Annex D)
+   18 |     pat = $getpattern(in_mem[0]);
+      |           ^~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:19:5: Unsupported: optional reserved word not implemented: '$incsave' (IEEE 1800-2023 Annex D)
+   19 |     $incsave("inc.dat");
+      |     ^~~~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:20:5: Unsupported: optional reserved word not implemented: '$input' (IEEE 1800-2023 Annex D)
+   20 |     $input("cmds.txt");
+      |     ^~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:21:5: Unsupported: optional reserved word not implemented: '$key' (IEEE 1800-2023 Annex D)
+   21 |     $key("key.txt");
+      |     ^~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:22:5: Unsupported: optional reserved word not implemented: '$nokey' (IEEE 1800-2023 Annex D)
+   22 |     $nokey;
+      |     ^~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:23:5: Unsupported: optional reserved word not implemented: '$list' (IEEE 1800-2023 Annex D)
+   23 |     $list(t);
+      |     ^~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:24:5: Unsupported: optional reserved word not implemented: '$log' (IEEE 1800-2023 Annex D)
+   24 |     $log("log.txt");
+      |     ^~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:25:5: Unsupported: optional reserved word not implemented: '$nolog' (IEEE 1800-2023 Annex D)
+   25 |     $nolog;
+      |     ^~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:26:5: Unsupported: optional reserved word not implemented: '$reset' (IEEE 1800-2023 Annex D)
+   26 |     $reset(0, 1, 2);
+      |     ^~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:27:11: Unsupported: optional reserved word not implemented: '$reset_count' (IEEE 1800-2023 Annex D)
+   27 |     val = $reset_count;
+      |           ^~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:28:11: Unsupported: optional reserved word not implemented: '$reset_value' (IEEE 1800-2023 Annex D)
+   28 |     val = $reset_value;
+      |           ^~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:29:5: Unsupported: optional reserved word not implemented: '$save' (IEEE 1800-2023 Annex D)
+   29 |     $save("save.dat");
+      |     ^~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:30:5: Unsupported: optional reserved word not implemented: '$restart' (IEEE 1800-2023 Annex D)
+   30 |     $restart("save.dat");
+      |     ^~~~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:31:11: Unsupported: optional reserved word not implemented: '$scale' (IEEE 1800-2023 Annex D)
+   31 |     val = $scale(t);
+      |           ^~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:32:5: Unsupported: optional reserved word not implemented: '$scope' (IEEE 1800-2023 Annex D)
+   32 |     $scope(t);
+      |     ^~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:33:5: Unsupported: optional reserved word not implemented: '$showscopes' (IEEE 1800-2023 Annex D)
+   33 |     $showscopes(1);
+      |     ^~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:34:5: Unsupported: optional reserved word not implemented: '$showvars' (IEEE 1800-2023 Annex D)
+   34 |     $showvars(val);
+      |     ^~~~~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:35:5: Unsupported: optional reserved word not implemented: '$sreadmemb' (IEEE 1800-2023 Annex D)
+   35 |     $sreadmemb(mem, 0, 3, "00 01 10 11");
+      |     ^~~~~~~~~~
+%Error-UNSUPPORTED: t/t_sys_annexd_unsup.v:36:5: Unsupported: optional reserved word not implemented: '$sreadmemh' (IEEE 1800-2023 Annex D)
+   36 |     $sreadmemh(mem, 0, 3, "00 01 10 11");
+      |     ^~~~~~~~~~
+%Error: Exiting due to

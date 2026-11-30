@@ -561,6 +561,21 @@ int mon_check_props(void) {
     }
 
     {
+        // test null index
+        TestVpiHandle object = vpi_handle_by_name((PLI_BYTE8*)"test.write_words", NULL);
+        CHECK_RESULT_NZ(object);
+
+        int datap[4] = {0, 0, 0, 0};
+        s_vpi_arrayvalue arrayvalue;
+        arrayvalue.format = vpiIntVal;
+        arrayvalue.flags = 0;
+        arrayvalue.value.integers = datap;
+
+        vpi_put_value_array(object, &arrayvalue, 0, 4);
+        TEST_CHECK_ERROR(true);
+    }
+
+    {
         // test unsupported TestVpiHandle
         TestVpiHandle object = vpi_handle_by_name((PLI_BYTE8*)"test", NULL);
         CHECK_RESULT_NZ(object);

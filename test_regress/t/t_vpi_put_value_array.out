@@ -2,6 +2,7 @@ vpi_chk_error: vl_check_array_format: Unsupported format (vpiRealVal) as request
 vpi_chk_error: vl_check_array_format: Unsupported format (vpiShortRealVal) as requested for 'test.write_longs'
 vpi_chk_error: vl_check_array_format: Unsupported format (vpiTimeVal) as requested for 'test.write_longs'
 vpi_chk_error: Ignoring vpi_put_value_array with null value pointer
+vpi_chk_error: Ignoring vpi_put_value_array with null index pointer
 vpi_chk_error: vpi_put_value_array: Unsupported vpiHandle '0x#'
 vpi_chk_error: vpi_put_value_array: Unsupported vpiHandle type 'vpiReg' for 'write_scalar'
 vpi_chk_error: vpi_put_value_array: Index 4 for object 'test.write_bounds' is out of bounds [1,3]

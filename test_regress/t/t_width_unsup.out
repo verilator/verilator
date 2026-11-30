@@ -1,0 +1,33 @@
+%Error-UNSUPPORTED: t/t_width_unsup.v:15:12: Unsupported: Replication to form 'int$[string]' data type
+                                           : ... note: In instance 't'
+   15 |     ab = {2{ab}};
+      |            ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_width_unsup.v:16:7: Unsupported/unknown built-in queue method 'bogus'
+                                          : ... note: In instance 't'
+   16 |     q.bogus();
+      |       ^~~~~
+%Error: t/t_width_unsup.v:17:9: Expecting expression to be constant, but variable isn't const: 'w'
+                              : ... note: In instance 't'
+   17 |     r = w'(a);
+      |         ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error-UNSUPPORTED: t/t_width_unsup.v:17:10: Unsupported: Cast to VARREF 'w'
+                                           : ... note: In instance 't'
+   17 |     r = w'(a);
+      |          ^
+%Error-UNSUPPORTED: t/t_width_unsup.v:18:11: Unsupported: Size-changing cast on non-basic data type
+                                           : ... note: In instance 't'
+   18 |     u = 40'(u);
+      |           ^
+%Error: t/t_width_unsup.v:18:11: Operator CASTSIZE expects a numeric Cast expr operand, but it has data type 'struct t.u_t' (IEEE 1800-2023 11.3)
+                               : ... note: In instance 't'
+   18 |     u = 40'(u);
+      |           ^
+%Error: t/t_width_unsup.v:18:7: Illegal assignment: types are not assignment compatible (IEEE 1800-2023 7.6)
+                              : ... note: In instance 't'
+                              : ... Left-hand data type: 'struct t.u_t'
+                              : ... Right-hand data type: 'bit[39:0]'
+   18 |     u = 40'(u);
+      |       ^
+%Error: Exiting due to

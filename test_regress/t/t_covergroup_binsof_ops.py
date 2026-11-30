@@ -15,12 +15,13 @@ test.scenarios('vlt_all', 'ms')
 # The exclusion checks intentionally reference ignore/default bins.
 test.ms_run_flags += ['-suppress', '13196']
 test.compile(verilator_flags2=[
-    '--coverage', '--debug-self-test', '--dump-tree', '--dump-tree-json', '--timing'
+    '--coverage', '--debug-self-test', '--dump-tree', '--dump-tree-json', '--binary'
 ],
              ms_flags2=['-suppress', '13196'],
              timing_loop=True,
              threads=(2 if test.vltmt else 1))
-test.execute()
+
+test.execute(all_run_flags=["+verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
 
 if test.vlt_all:
     coverage_covergroup_common.covergroup_coverage_report(test)

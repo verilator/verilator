@@ -26,8 +26,7 @@ def check_splits():
         test.error("No Syms__*__1 split file found")
 
 
-test.compile(timing_loop=True,
-             verilator_flags2=["--timing --output-split-cfuncs 1 -CFLAGS -Werror"])
+test.compile(verilator_flags2=["--binary --output-split-cfuncs 1 -CFLAGS -Werror"])
 
 test.execute()
 

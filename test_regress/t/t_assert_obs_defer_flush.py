@@ -12,8 +12,7 @@ import vltest_bootstrap
 test.scenarios('simulator')
 
 # --dump-tree also covers dump() of the fork branches that 'disable' lowering adds
-test.compile(
-    verilator_flags2=['--binary', '--assert', '--timing', '--Wno-WAITCONST', '--dump-tree'])
+test.compile(verilator_flags2=['--binary', '--Wno-WAITCONST', '--dump-tree'])
 test.execute()
 
 test.passes()
