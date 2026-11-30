@@ -169,6 +169,22 @@ class ShapeOwner;
   rand Shape ss[4];
 endclass
 
+class Shared;
+  static rand bit [14:0] s;
+  rand bit [6:0] x;
+endclass
+
+class SharedOwner;
+  static rand bit [14:0] t;
+  rand bit [6:0] c;
+  rand Shared shared;
+  rand Shared shareds[2];
+  function new();
+    shared = new;
+    foreach (shareds[i]) shareds[i] = new;
+  endfunction
+endclass
+
 module t;
   initial begin
     // randomize(): the solver fails, so the member it does not own is not filled
@@ -421,6 +437,29 @@ module t;
       `checkd(cr.w, 66);
       `checkd(cr.h, 67);
       `checkd(cr.d, 68);
+    end
+
+    // Static rand members: of the class, of the class of a rand class member, and of the class
+    // of the objects in a rand array of class handles
+    begin
+      SharedOwner sw;
+      int randomize_result;
+      sw = new;
+      SharedOwner::t = 71;
+      Shared::s = 72;
+      sw.c = 73;
+      sw.shared.x = 74;
+      sw.shareds[1].x = 75;
+      randomize_result = sw.randomize() with {
+        c > 100;
+        c < 50;
+      };
+      `checkd(randomize_result, 0);
+      `checkd(SharedOwner::t, 71);
+      `checkd(Shared::s, 72);
+      `checkd(sw.c, 73);
+      `checkd(sw.shared.x, 74);
+      `checkd(sw.shareds[1].x, 75);
     end
 
     $write("*-* All Finished *-*\n");
