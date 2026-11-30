@@ -8,6 +8,8 @@
 // named block when it disables itself: execution resumes after the block, so
 // statements after the disable inside the block must not run. All activity
 // enabled within the block, including forked child processes, must terminate.
+// A conditional self-disable as the block's first statement leaves the
+// following statements to run when not taken.
 
 // verilog_format: off
 `define stop $stop
@@ -20,6 +22,8 @@ module t;
   bit after_disable_fork = 1'b0;
   bit disable_fork_survived = 1'b0;
   bit fork_survived = 1'b0;
+  bit skip_loop = 1'b0;
+  int loop_sum = 0;
 
   initial begin : blk
     fork
@@ -31,6 +35,11 @@ module t;
     #1;
     disable blk;
     after_disable = 1'b1;
+  end
+
+  initial begin : loop_blk
+    if (skip_loop) disable loop_blk;
+    for (int i = 0; i < 3; i++) loop_sum += i;
   end
 
   // A named fork disabled after join_none has no active enclosing fork branch.
@@ -52,6 +61,7 @@ module t;
     `checkd(after_disable_fork, 1'b1);
     `checkd(disable_fork_survived, 1'b0);
     `checkd(fork_survived, 1'b0);
+    `checkd(loop_sum, 3);
     $write("*-* All Finished *-*\n");
     $finish;
   end
