@@ -9,7 +9,7 @@
 // statements after the disable inside the block must not run. All activity
 // enabled within the block, including forked child processes, must terminate.
 // A conditional self-disable as the block's first statement leaves the
-// following statements to run when not taken.
+// following statements to run when not taken, and skips them when taken.
 
 // verilog_format: off
 `define stop $stop
@@ -22,8 +22,6 @@ module t;
   bit after_disable_fork = 1'b0;
   bit disable_fork_survived = 1'b0;
   bit fork_survived = 1'b0;
-  bit skip_loop = 1'b0;
-  int loop_sum = 0;
 
   initial begin : blk
     fork
@@ -37,9 +35,18 @@ module t;
     after_disable = 1'b1;
   end
 
+  bit skip_loop = 1'b0;
+  int loop_sum = 0;
   initial begin : loop_blk
     if (skip_loop) disable loop_blk;
     for (int i = 0; i < 3; i++) loop_sum += i;
+  end
+
+  bit skip_taken_loop = 1'b1;
+  int taken_loop_sum = 0;
+  initial begin : taken_loop_blk
+    if (skip_taken_loop) disable taken_loop_blk;
+    for (int i = 0; i < 3; i++) taken_loop_sum += i;
   end
 
   // A named fork disabled after join_none has no active enclosing fork branch.
@@ -62,6 +69,7 @@ module t;
     `checkd(disable_fork_survived, 1'b0);
     `checkd(fork_survived, 1'b0);
     `checkd(loop_sum, 3);
+    `checkd(taken_loop_sum, 0);
     $write("*-* All Finished *-*\n");
     $finish;
   end
