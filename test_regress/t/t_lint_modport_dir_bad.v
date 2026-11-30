@@ -20,10 +20,12 @@ module sub
   output wire signal_o,
 
   dummy_if.master dummy_in,
-  dummy_if.slave dummy_out
+  dummy_if.slave dummy_out,
+  dummy_if dummy_port
   );
 
   assign dummy_in.signal = signal_i;
+  assign dummy_port.master.signal = signal_i;
   assign signal_o = dummy_out.signal;
 endmodule
 
@@ -44,7 +46,8 @@ module t (/*AUTOARG*/
     .signal_i(signal_i),
     .signal_o(signal_o),
     .dummy_in(dummy_if),
-    .dummy_out(dummy_if)
+    .dummy_out(dummy_if),
+    .dummy_port(dummy_if)
     );
 
 endmodule
