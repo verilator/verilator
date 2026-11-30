@@ -985,10 +985,11 @@ class SvaNfaBuilder final {
             [](const AstNodeExpr* np) { return np->isMultiCycleSva() || VN_IS(np, Implication); });
     }
 
-    // A property operator, e.g. 'not' of a sequence, that buildExpr left as a boolean leaf
+    // A property operator, e.g. 'not' of a sequence, that buildExpr left as a boolean leaf.
+    // Unlike !isPlainBoolean, a single-cycle implication passes: 'a and not (b |-> c)' works.
     static bool isPropertyLeaf(const AstNodeExpr* condp) {
         return condp && condp->exists([](const AstNodeExpr* np) {
-            return np->isMultiCycleSva() || VN_IS(np, Implication) || VN_IS(np, Eventually);
+            return np->isMultiCycleSva() || VN_IS(np, Eventually);
         });
     }
 

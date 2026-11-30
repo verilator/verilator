@@ -64,6 +64,10 @@ module t (
   assert property (@(posedge clk) disable iff (cyc < 2)
       (a and 1'b1) |-> a);
 
+  // Single-cycle property operand of 'and'
+  assert property (@(posedge clk) disable iff (cyc < 2)
+      (a & b & !c) |-> (a and not (b |-> c)));
+
   // 'or' with constant false -- reduces to just 'a'
   assert property (@(posedge clk) disable iff (cyc < 2)
       (a or 1'b0) |-> a);

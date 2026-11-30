@@ -56,6 +56,7 @@ module t (
   // A property operand of 'and' reports itself, not an internal error
   assert property (@(posedge clk) a and (not (b ##1 c)));
   assert property (@(posedge clk) a and not (b ##1 c));
+  assert property (@(posedge clk) a and s_eventually b);
 
   // A boolean 'and' operand of a rejected cover-sequence 'or' is freed
   cover sequence (@(posedge clk) ((a and b) or(c ##1 d)));
