@@ -175,6 +175,51 @@ module UnpackedSamples(input clk, input [31:0] in);
     `checkh($past(build(arg)[2]), 8'h33)
     `checkh($past(build_packed(arg)[23:8]), {8'h11, previous_arg})
   end
+
+  // Arguments and members of any type have their type's default value before the first sample
+  typedef struct {
+    bit [6:0] x;
+    bit [2:0] init = 3'd5;
+    bit [6:0] q[$];
+  } item_t;
+  typedef item_t items_t[2];
+  typedef bit [6:0] dyn_t[];
+  typedef bit [6:0] assoc_t[int];
+  typedef bit [6:0] wild_t[*];
+  function automatic bit [27:0] summarize(item_t s, items_t sa, dyn_t d, assoc_t a, wild_t w,
+                                          string text, real level);
+    return {1'b1, s.x, sa[1].x, sa[0].init, 2'(s.q.size()), 2'(d.size()), 2'(a.num()),
+            2'(w.num()), text.len() > 0, level > 0.5};
+  endfunction
+  item_t item;
+  items_t items;
+  dyn_t dyn;
+  assoc_t assoc;
+  wild_t wild;
+  string text;
+  real level;
+  bit [26:0] previous_summary = {7'd0, 7'd0, 3'd5, 10'd0};
+  bit [2:0] previous_init = 3'd5;
+  always @(negedge clk) begin
+    item.x = in[6:0];
+    item.q.delete();
+    repeat (int'(in[8:7])) item.q.push_back(7'd0);
+    items[1].x = in[15:9];
+    items[0].init = in[18:16];
+    dyn = new[int'(in[20:19])];
+    assoc.delete();
+    if (in[21]) assoc[1] = 7'd0;
+    wild.delete();
+    if (in[22]) wild[2] = 7'd0;
+    text = in[23] ? "abc" : "";
+    level = in[24] ? 1.0 : 0.0;
+  end
+  always @(posedge clk) begin
+    previous_summary <= summarize(item, items, dyn, assoc, wild, text, level)[26:0];
+    previous_init <= items[0].init;
+    `checkh($past(summarize(item, items, dyn, assoc, wild, text, level)[26:0]), previous_summary)
+    `checkh($past(items[0].init), previous_init)
+  end
 endmodule
 
 module Test (  /*AUTOARG*/

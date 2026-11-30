@@ -290,13 +290,51 @@ class DefaultSampledValueVisitor final : public VNVisitor {
     bool m_defaulted = false;  // A reference below was replaced by its default
 
     // METHODS
-    static AstNodeExpr* newTypeDefault(FileLine* const flp, AstNodeDType* const dtypep) {
-        if (const AstUnpackArrayDType* const arrayp
-            = VN_CAST(dtypep->skipRefp(), UnpackArrayDType)) {
+    // The value of a variable of the type with no initializer, or of a scalar member with initp
+    static AstNodeExpr* newTypeDefault(FileLine* const flp, AstNodeDType* const dtypep,
+                                       AstNode* const initp = nullptr) {
+        AstNodeDType* const skipDTypep = dtypep->skipRefp();
+        if (const AstUnpackArrayDType* const arrayp = VN_CAST(skipDTypep, UnpackArrayDType)) {
             return new AstConsArray{flp, dtypep, newTypeDefault(flp, arrayp->subDTypep())};
         }
+        AstStructDType* const structp = VN_CAST(skipDTypep, StructDType);
+        if (structp && !structp->packed()) {
+            AstConsStruct* const consp = new AstConsStruct{flp, structp};
+            for (AstMemberDType* const memberp : structp->memberspList()) {
+                // A default member value replaces the type's default (IEEE 1800-2023 7.2.2)
+                consp->addItemsp(new AstConsStructItem{
+                    flp, memberp, newTypeDefault(flp, memberp->subDTypep(), memberp->valuep())});
+            }
+            return consp;
+        }
+        AstNodeExpr* emptyp = nullptr;
+        if (VN_IS(skipDTypep, AssocArrayDType)) {
+            emptyp = new AstConsAssoc{flp};
+        } else if (VN_IS(skipDTypep, DynArrayDType)) {
+            emptyp = new AstConsDynArray{flp};
+        } else if (VN_IS(skipDTypep, QueueDType)) {
+            emptyp = new AstConsQueue{flp};
+        } else if (VN_IS(skipDTypep, WildcardArrayDType)) {
+            emptyp = new AstConsWildcard{flp};
+        }
+        if (emptyp) {
+            emptyp->dtypep(dtypep);
+            return emptyp;
+        }
+        const AstUnionDType* const unionp = VN_CAST(skipDTypep, UnionDType);
+        if (unionp && !unionp->packed()) {
+            flp->v3warn(E_UNSUPPORTED, "Unsupported: Default sampled value of unpacked union: "
+                                           << unionp->prettyDTypeNameQ());
+        }
         AstConst* const constp = new AstConst{flp, AstConst::DTyped{}, dtypep};
-        if (dtypep->isFourstate()) constp->num().setAllBitsX();
+        if (initp) {
+            // Member values are not yet folded or sized, so fold a copy
+            AstNode* const foldedp = V3Const::constifyEdit(initp->cloneTree(false));
+            constp->num().opAssign(VN_AS(foldedp, Const)->num());
+            VL_DO_DANGLING(foldedp->deleteTree(), foldedp);
+        } else if (dtypep->isFourstate()) {
+            constp->num().setAllBitsX();
+        }
         constp->dtypep(dtypep);
         return constp;
     }
