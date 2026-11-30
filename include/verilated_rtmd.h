@@ -224,7 +224,7 @@ public:
             CHANDLE,
             EVENT,
             TIME,
-            STRING,  // Described, but never traced
+            STRING,
         };
 
         Kind m_kind;  // Base data type
