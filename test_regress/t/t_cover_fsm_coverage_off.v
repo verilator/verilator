@@ -263,7 +263,8 @@ module t (
     SS_ERR = 2'd3
   } state_off_t;
 
-  state_off_t state_off /*verilator fsm_state*/;
+  // Full expansion exercises the expanded handler for the off state.
+  state_off_t state_off /*verilator fsm_state_full*/;
 
   always_ff @(posedge clk) begin
     if (rst) state_off <= SS_IDLE;

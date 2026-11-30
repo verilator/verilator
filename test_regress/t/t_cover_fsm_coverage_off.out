@@ -307,7 +307,8 @@
             SS_ERR = 2'd3
           } state_off_t;
         
-          state_off_t state_off /*verilator fsm_state*/;
+          // Full expansion exercises the expanded handler for the off state.
+          state_off_t state_off /*verilator fsm_state_full*/;
         
           always_ff @(posedge clk) begin
             if (rst) state_off <= SS_IDLE;
@@ -315,7 +316,10 @@
 %000002       case (state_off)
         // [FSM coverage]
 %000001        // [fsm_arc t.state_off::SS_ERR->SS_IDLE]
+%000000        // [fsm_arc t.state_off::SS_ERR->SS_RUN]
+%000000        // [fsm_arc t.state_off::SS_IDLE->SS_ERR]
 %000002        // [fsm_arc t.state_off::SS_IDLE->SS_RUN]
+%000000        // [fsm_arc t.state_off::SS_RUN->SS_ERR]
 %000000        // [fsm_arc t.state_off::SS_RUN->SS_IDLE]
 %000002        // [fsm_state t.state_off::SS_ERR]
 %000002        // [fsm_state t.state_off::SS_IDLE]
