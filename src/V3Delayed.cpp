@@ -235,7 +235,8 @@ protected:
         // per the standard: IEEE 1800-2023 6.5, 9.2.2.2-9.2.2.4
         static bool isExclusive(const AstNodeProcedure* procp) {
             const AstAlways* const alwaysp = VN_CAST(procp, Always);
-            return alwaysp && alwaysp->keyword() != VAlwaysKwd::ALWAYS;
+            return alwaysp && alwaysp->keyword() != VAlwaysKwd::ALWAYS
+                   && alwaysp->keyword() != VAlwaysKwd::ALWAYS_STAR;
         }
 
     public:

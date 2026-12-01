@@ -2285,7 +2285,8 @@ class FsmDetectVisitor final : public VNVisitorConst {
         }
         if (nodep->keyword() == VAlwaysKwd::ALWAYS_COMB) {
             m_comboAlwayss.emplace_back(m_scopep, nodep);
-        } else if (nodep->keyword() == VAlwaysKwd::ALWAYS) {
+        } else if (nodep->keyword() == VAlwaysKwd::ALWAYS
+                   || nodep->keyword() == VAlwaysKwd::ALWAYS_STAR) {
             if (!nodep->sentreep() || isPlainComboSentree(nodep->sentreep())) {
                 m_comboAlwayss.emplace_back(m_scopep, nodep);
             } else {
