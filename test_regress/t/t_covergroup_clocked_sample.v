@@ -19,10 +19,23 @@ module t (
 
   cg cg_inst = new;
 
+  // Covergroup sampled when an event is triggered
+  event ev;
+  covergroup cg_ev @(ev);
+    cp_data: coverpoint data {
+      bins zero = {2'b00}; bins one = {2'b01}; bins two = {2'b10}; bins three = {2'b11};
+    }
+  endgroup
+
+  cg_ev cg_ev_inst = new;
+
   int cyc = 0;
 
   always @(posedge clk) begin
     cyc <= cyc + 1;
+
+    // cg_ev sees 'data' from the previous cycle, so samples 'one', then 'two'
+    if (cyc == 2 || cyc == 3) ->ev;
 
     case (cyc)
       0: data <= 2'b00;

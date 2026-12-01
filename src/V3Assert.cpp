@@ -1548,8 +1548,10 @@ class AssertVisitor final : public VNVisitor {
             AstSenItem* monSenItemsp = nullptr;
             if (AstNode* const monExprsp = nodep->fmtp()->exprsp()) {
                 monExprsp->foreachAndNext([&](AstVarRef* varrefp) {
+                    const VEdgeType edgeType
+                        = varrefp->isEvent() ? VEdgeType::ET_EVENT : VEdgeType::ET_CHANGED;
                     AstSenItem* const senItemp
-                        = new AstSenItem{fl, VEdgeType::ET_CHANGED,
+                        = new AstSenItem{fl, edgeType,
                                          // Clone so get VarRef or VarXRef as needed
                                          varrefp->cloneTree(false)};
                     monSenItemsp = AstNode::addNextNull(monSenItemsp, senItemp);

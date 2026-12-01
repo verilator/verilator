@@ -520,23 +520,6 @@ class ActiveVisitor final : public VNVisitor {
         }
     }
 
-    void visitSenItems(AstNode* nodep) {
-        if (v3Global.opt.timing().isSetTrue()) {
-            nodep->foreach([this](AstSenItem* senItemp) { visit(senItemp); });
-        }
-    }
-
-    static void markEventEdges(AstSenTree* sentreep) {
-        for (AstSenItem* const senip : sentreep->sensespList()) {
-            if (!senip->sensp()) continue;
-            if (const AstNodeDType* const dtypep = senip->sensp()->dtypep()) {
-                if (const AstBasicDType* const basicp = dtypep->basicp()) {
-                    if (basicp->isEvent()) senip->edgeType(VEdgeType::ET_EVENT);
-                }
-            }
-        }
-    }
-
     // VISITORS
     void visit(AstScope* nodep) override {
         m_namer.main(nodep);  // Clear last scope's names, and collect this scope's existing names
@@ -547,10 +530,7 @@ class ActiveVisitor final : public VNVisitor {
     }
 
     void visit(AstInitialStatic* nodep) override { moveUnderSpecial<AstSenItem::Static>(nodep); }
-    void visit(AstInitial* nodep) override {
-        visitSenItems(nodep);
-        moveUnderSpecial<AstSenItem::Initial>(nodep);
-    }
+    void visit(AstInitial* nodep) override { moveUnderSpecial<AstSenItem::Initial>(nodep); }
     void visit(AstFinal* nodep) override {
         const ActiveDlyVisitor dlyvisitor{nodep, ActiveDlyVisitor::CT_FINAL};
         moveUnderSpecial<AstSenItem::Final>(nodep);
@@ -565,7 +545,6 @@ class ActiveVisitor final : public VNVisitor {
             moveUnderSpecial<AstSenItem::Combo>(nodep);
             return;
         }
-        visitSenItems(nodep);
         visitAlways(nodep, nodep->sentreep(), nodep->keyword());
     }
     void visit(AstAlwaysPostponed* nodep) override {
@@ -578,7 +557,6 @@ class ActiveVisitor final : public VNVisitor {
     }
     void visit(AstAlwaysObserved* nodep) override {
         UASSERT_OBJ(nodep->sentreep(), nodep, "Should have a sentree");
-        markEventEdges(nodep->sentreep());
         AstSenTree* const sentreep = nodep->sentreep();
         sentreep->unlinkFrBack();
         // Make a new active for it, needs to be the only item under the active for V3Sched
@@ -587,27 +565,18 @@ class ActiveVisitor final : public VNVisitor {
     }
     void visit(AstAlwaysReactive* nodep) override {
         UASSERT_OBJ(nodep->sentreep(), nodep, "Should have a sentree");
-        markEventEdges(nodep->sentreep());
         AstSenTree* const sentreep = nodep->sentreep();
         sentreep->unlinkFrBack();
         // Make a new active for it, needs to be the only item under the active for V3Sched
         AstActive* const activep = m_namer.makeActive(nodep->fileline(), sentreep);
         activep->addProcsp(nodep->unlinkFrBack());
     }
-    void visit(AstCFunc* nodep) override { visitSenItems(nodep); }
     void visit(AstSenItem* nodep) override {
-        UASSERT_OBJ(!m_walkingBody, nodep,
-                    "Should not reach here when walking body without --timing");
+        UASSERT_OBJ(!m_walkingBody, nodep, "Should not reach here when walking body");
         if (!nodep->sensp()) return;  // Ignore sequential items (e.g.: initial, comb, etc.)
 
         m_clockedProcess = true;
         if (nodep->edgeType() != VEdgeType::ET_CHANGED) m_allChanged = false;
-
-        if (const AstNodeDType* const dtypep = nodep->sensp()->dtypep()) {
-            if (const AstBasicDType* const basicp = dtypep->basicp()) {
-                if (basicp->isEvent()) nodep->edgeType(VEdgeType::ET_EVENT);
-            }
-        }
 
         nodep->sensp()->foreach([](const AstVarRef* refp) { refp->varScopep()->user1(true); });
     }
@@ -661,6 +630,7 @@ class ActiveVisitor final : public VNVisitor {
     }
 
     //--------------------
+    void visit(AstCFunc*) override {}  // Accelerate
     void visit(AstVar*) override {}  // Accelerate
     void visit(AstVarScope*) override {}  // Accelerate
     void visit(AstNode* nodep) override {

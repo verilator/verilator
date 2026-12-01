@@ -1884,7 +1884,7 @@ module seq_event;
         begin
 
             ???? // EVENTCONTROL
-            @( __VseqEvent_h9d9f741d__0)end
+            @([event] __VseqEvent_h9d9f741d__0)end
     end
     event __VseqEvent_h9d9f741d__0;
     cover property (@() @(posedge clk) a##1 b##1 c

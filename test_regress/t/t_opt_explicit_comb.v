@@ -115,6 +115,17 @@ module t;
     `checkh(o_inc_func, 1'b1);
   end
 
+  // Waits for an event to be triggered, which is not a value change
+  event ev;
+  time t_ev;
+  always @(ev) t_ev = $time;  // Not converted
+  initial begin
+    #1 ->ev;
+    #1 `checkh(t_ev, 1);
+    #1 ->ev;
+    #1 `checkh(t_ev, 3);
+  end
+
   // Changes every 8 cycles, as one of the blocks below prints on each change
   wire i = cyc[3];
 

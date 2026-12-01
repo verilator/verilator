@@ -2377,6 +2377,7 @@ class WidthVisitor final : public VNVisitor {
                  senp = VN_CAST(senp->nextp(), SenItem)) {
                 userIterateAndNext(senp->sensp(), WidthVP{SELF, BOTH}.p());
                 userIterateAndNext(senp->condp(), WidthVP{SELF, BOTH}.p());
+                if (senp->sensp()->isEvent()) senp->edgeType(VEdgeType::ET_EVENT);
             }
             iterateCheckBool(nodep, "exprp", nodep->exprp(), BOTH);
             nodep->dtypeSetBit();
@@ -9376,6 +9377,8 @@ class WidthVisitor final : public VNVisitor {
                                             "(IEEE 1800-2023 9.4.2)");
                 }
             }
+            // An event control on an event waits for it to be triggered, not for a value change
+            if (nodep->sensp()->isEvent()) nodep->edgeType(VEdgeType::ET_EVENT);
         }
     }
     void visit(AstClockingItem* nodep) override {

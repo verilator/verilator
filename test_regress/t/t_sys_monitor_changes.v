@@ -8,6 +8,7 @@ module t;
 
   bit clk;
   int a, b;
+  event e;
 
   always #10 clk = ~clk;
 
@@ -44,6 +45,12 @@ module t;
     $monitoron;
     #100;
     #10;
+    // Displays when an event argument is triggered
+    $monitor("[%0t] e.triggered=%0d", $time, e.triggered);
+    #10;
+    ->e;
+    #1;
+    // Off by the end of the time step in which e.triggered falls back to 0
     $monitoroff;
     $write("*-* All Finished *-*\n");
     $finish;
