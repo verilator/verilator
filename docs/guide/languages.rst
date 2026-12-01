@@ -503,9 +503,12 @@ $dump/$dumpports and related
    Verilated designs under the same C model, this will dump signals only
    from the design containing the $dumpvars.
 
-   $dumpvars and $dumpports module identifier is ignored; the traced
-   instances will always start at the top of the design. The levels
-   argument is also ignored; use tracing_on/tracing_off pragmas instead.
+   $dumpvars calls after the time step when dumping starts are ignored; in
+   SystemC, all calls after the first. Naming part of a packed value dumps
+   the whole value. $dumpvars arguments in classes, or naming anything in
+   another hierarchical block, are not supported.
+
+   The $dumpports module identifier is ignored.
 
    $dumpportson/$dumpportsoff/$dumpportsall/$dumpportslimit filename
    argument is ignored; only a single trace file may be active at once.

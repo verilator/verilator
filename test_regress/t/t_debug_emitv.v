@@ -206,6 +206,7 @@ module t (/*AUTOARG*/
   end
 
   initial begin
+    $dumpvars(1, t, $root.t.array[i1]);
     if ($test$plusargs("HELLO")) $display("Hello argument found.");
     if (Pkg::FOO == 0) $write("");
     if (ZERO == 0) $write("");

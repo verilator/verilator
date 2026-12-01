@@ -1022,6 +1022,7 @@ void EmitCSyms::emitSymHdr() {
     puts("#include \"verilated.h\"\n");
 
     if (v3Global.needTraceDumper()) {
+        puts("#include <initializer_list>\n#include <vector>\n");
         // $dump* writes the trace format the model is built with
         for (const std::string& format : v3Global.opt.traceFormatsU()) {
             puts("#if VM_TRACE_" + VString::upcase(format) + "\n");
@@ -1077,6 +1078,7 @@ void EmitCSyms::emitSymHdr() {
         // __Vm_dumper*p is local, otherwise we wouldn't know what design's eval()
         // should call a global dumpperp
         puts("bool __Vm_dumping = false;  // Dumping is active\n");
+        puts("std::string __Vm_dumpfile;  // $dumpfile when dumping started\n");
         puts("VerilatedMutex __Vm_dumperMutex;  // Protect __Vm_dumper*p\n");
         for (const std::string& format : v3Global.opt.traceFormatsU()) {
             puts(traceClass(format) + "* __Vm_dumper" + format
@@ -1181,7 +1183,8 @@ void EmitCSyms::emitSymHdr() {
 
     if (v3Global.needTraceDumper()) {
         if (!optSystemC()) puts("void _traceDump();\n");
-        puts("void _traceDumpOpen();\n");
+        puts("void _traceDumpVars(int levels, "
+             "std::initializer_list<std::vector<uint32_t>> args);\n");
         puts("void _traceDumpClose();\n");
     }
 
@@ -1774,23 +1777,34 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
             puts("\nvoid " + symClassName() + "::_traceDump() {\n");
             puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
             // Caller checked for dumperVar (__Vm_dumper*p) being non-nullptr
+            // Open at the end of the time step, so all its $dumpvars apply
             for (const std::string& format : v3Global.opt.traceFormatsU()) {
+                puts("if (VL_UNLIKELY(!" + dumperVar(format) + "->isOpen())) " + dumperVar(format)
+                     + "->open(__Vm_dumpfile.c_str());\n");
                 puts(dumperVar(format) + "->dump(VL_TIME_Q());\n");
             }
             puts("}\n");
         }
 
-        puts("\nvoid " + symClassName() + "::_traceDumpOpen() {\n");
+        puts("\nvoid " + symClassName()
+             + "::_traceDumpVars(int levels, "
+               "std::initializer_list<std::vector<uint32_t>> args) {\n");
         puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
         for (const std::string& format : v3Global.opt.traceFormatsU()) {
             puts("if (VL_UNLIKELY(!" + dumperVar(format) + ")) {\n");
-            puts("const std::string dumpfile = _vm_contextp__->dumpfileCheck();\n");
             puts(dumperVar(format) + " = new " + traceClass(format) + "();\n");
             puts("__Vm_modelp->trace(" + dumperVar(format) + ", 0, 0);\n");
-            puts(dumperVar(format) + "->open(dumpfile.c_str());\n");
+            puts("__Vm_dumpfile = _vm_contextp__->dumpfileCheck();\n");
+            puts("__Vm_dumping = true;\n");
+            puts("}\n");
+            puts("if (!" + dumperVar(format) + "->isOpen()) {\n");
+            puts(dumperVar(format) + "->spTrace()->dumpvarsRows(*__Vm_modelp, levels, args);\n");
+            if (optSystemC()) {
+                // Dumped by SystemC, so open now
+                puts(dumperVar(format) + "->open(__Vm_dumpfile.c_str());\n");
+            }
             puts("}\n");
         }
-        puts("__Vm_dumping = true;\n");
         puts("}\n");
 
         puts("\nvoid " + symClassName() + "::_traceDumpClose() {\n");

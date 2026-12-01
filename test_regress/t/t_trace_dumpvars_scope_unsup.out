@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: t/t_trace_dumpvars_scope_unsup.v:9:18: Unsupported: $dumpvars arguments in a class
+                                                         : ... note: In instance '$unit::Cls'
+    9 |     $dumpvars(1, t);   
+      |                  ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to

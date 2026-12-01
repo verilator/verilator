@@ -132,8 +132,7 @@ See also the next question for tracing in SystemC mode.
 
 A. Pass the :vlopt:`--trace-vcd` option to Verilator. Then you may use
    ``$dumpfile`` and ``$dumpvars`` to enable traces, the same as with any
-   Verilog simulator, although Verilator ignores the arguments to
-   ``$dumpvars``. See ``examples/make_tracing_c`` in the distribution.
+   Verilog simulator. See ``examples/make_tracing_c`` in the distribution.
 
    If writing the top-level C code, call ``Verilated::traceEverOn(true)``;
    this is done for you if using :vlopt:`--binary`.

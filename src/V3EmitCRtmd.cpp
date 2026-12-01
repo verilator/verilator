@@ -52,7 +52,6 @@ class EmitCRtmdState final {
     // AstNodeRtmdDataType::user2()   // uint32_t; Index of its row in the data type table
     // AstRtmdVarType::user2()        // uint32_t; Index of its row in the var type table
     // AstVar::user2()                // uint32_t; Index of its row in the global table, 0 if none
-    // AstRtmdHier::user2()           // uint32_t; Index of its Push row in the hierarchy table
     const VNUser2InUse m_user2InUse;
 };
 
@@ -487,14 +486,15 @@ class EmitCRtmdHier final : public EmitCRtmdTableBase {
         return flags;
     }
 
-    // Number the Push row of each level, from 'row', returns the row after the level
+    // Number the rows of the items of each level, its Push first, from 'row', returns the row
+    // after the level
     static uint32_t numberRows(AstRtmdHier* levelp, uint32_t row) {
-        levelp->user2(row++);  // Push
+        levelp->hierRow(row++);  // Push
         for (AstNodeRtmdItem* const itemp : levelp->itemspList()) {
             if (AstRtmdHier* const subp = VN_CAST(itemp, RtmdHier)) {
                 row = numberRows(subp, row);
             } else {
-                ++row;
+                itemp->hierRow(row++);
             }
         }
         return ++row;  // Pop
@@ -516,7 +516,7 @@ class EmitCRtmdHier final : public EmitCRtmdTableBase {
     void visit(AstRtmdHier* nodep) override {
         // The rows of a hierarchy level, bracketed by a Push and a Pop
         const uint32_t pushRow = nRows();
-        UASSERT_OBJ(nodep->user2() == pushRow, nodep, "Push row numbered wrong");
+        UASSERT_OBJ(nodep->hierRow() == pushRow, nodep, "Push row numbered wrong");
         beginRow("Push");
         putArg(nameLiteral(nodep));
         putArg("VlRtmdHierRow::Push::Kind::"s + nodep->kind().ascii());
@@ -533,7 +533,7 @@ class EmitCRtmdHier final : public EmitCRtmdTableBase {
     void visit(AstRtmdIfaceRef* nodep) override {
         beginRow("IfaceRef");
         putArg(nameLiteral(nodep));
-        putArg(std::to_string(nodep->ifaceRtmdp()->user2()));
+        putArg(std::to_string(nodep->ifaceRtmdp()->hierRow()));
         endRow();
     }
 

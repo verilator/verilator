@@ -8253,7 +8253,23 @@ class WidthVisitor final : public VNVisitor {
     }
     void visit(AstDumpCtl* nodep) override {
         assertAtStatement(nodep);
-        if (nodep->exprp()) iterateCheckString(nodep, "LHS", nodep->exprp(), BOTH);
+        if (!nodep->exprp()) return;
+        if (nodep->ctlType() == VDumpCtlType::VARS) {
+            iterateCheckSigned32(nodep, "levels", nodep->exprp(), BOTH);
+        } else {
+            iterateCheckString(nodep, "LHS", nodep->exprp(), BOTH);
+        }
+        userIterateAndNext(nodep->scopesp(), nullptr);
+    }
+    void visit(AstRtmdRefName* nodep) override {
+        for (AstNodeExpr* const indexp : VNList<AstNodeExpr>{nodep->indicesp()}) {
+            // Coerce to signed 32 bits without warning, as any width is fine for an index
+            AstNode* underp = userIterateSubtreeReturnEdits(indexp, WidthVP{SELF, PRELIM}.p());
+            underp = iterateCheck(nodep, "index", underp, SELF, FINAL, nodep->findIntDType(),
+                                  EXTEND_EXP, false);
+            // Indices of instances and generate blocks are constant
+            V3Const::constifyParamsNoWarnEdit(underp);
+        }
     }
     void visit(AstFOpen* nodep) override {
         // Although a system function in IEEE, here a statement which sets the file pointer (MCD)

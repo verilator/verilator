@@ -2002,7 +2002,7 @@ class AstScope final : public AstNode {
     // @astgen ptr := m_aboveScopep : Optional[AstScope]  // Scope above this one in the hierarchy
     // @astgen ptr := m_aboveCellp : Optional[AstCell]  // Cell above this in the hierarchy
     // @astgen ptr := m_modp : AstNodeModule  // Module scope corresponds to
-    // @astgen ptr := m_rtmdp : Optional[AstRtmdHier] // Its RTMD, from V3Scope to linkDotScope
+    // @astgen ptr := m_rtmdp : Optional[AstRtmdHier] // Its RTMD, from V3Scope to scopedAll
 
     // An AstScope->name() is special: . indicates an uninlined scope, __DOT__ an inlined scope
     string m_name;  // Name

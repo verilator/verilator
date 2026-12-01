@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: t/t_trace_dumpvars_hier_unsup.v:9:24: Unsupported: $dumpvars argument in hierarchical block 'h'
+                                                        : ... note: In instance 't'
+    9 |   initial $dumpvars(1, h.x);   
+      |                        ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to

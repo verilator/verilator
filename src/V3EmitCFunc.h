@@ -1135,9 +1135,27 @@ public:
             puts(");\n");
             break;
         case VDumpCtlType::VARS:
-            // We ignore number of levels to dump in exprp()
             if (v3Global.opt.trace()) {
-                putns(nodep, "vlSymsp->_traceDumpOpen();\n");
+                // The levels and variables to dump, by their rows in the hierarchy table, each
+                // followed by the element of the variable. All if there are none.
+                putns(nodep, "vlSymsp->_traceDumpVars(");
+                iterateConst(nodep->exprp());
+                puts(", {");
+                for (const AstRtmdRef* refp = nodep->scopesp(); refp;
+                     refp = VN_AS(refp->nextp(), RtmdRef)) {
+                    const uint32_t row = refp->itemp()->hierRow();
+                    UASSERT_OBJ(row != ~0U || v3Global.opt.lintOnly(), refp,
+                                "Hierarchy table row not numbered");
+                    if (refp != nodep->scopesp()) puts(", ");
+                    puts("{" + cvtToStr(row) + "U");
+                    for (AstNodeExpr* const selp : VNList<AstNodeExpr>{refp->selsp()}) {
+                        puts(", static_cast<IData>(");
+                        iterateConst(selp);
+                        puts(")");
+                    }
+                    puts("}");
+                }
+                puts("});\n");
             } else {
                 putns(nodep, "VL_PRINTF_MT(\"-Info: ");
                 puts(V3OutFormatter::quoteNameControls(protect(nodep->fileline()->filename())));

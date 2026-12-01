@@ -2882,7 +2882,6 @@ class LinkDotScopeVisitor final : public VNVisitor {
     // Deferred AliasScope processing - must be done outer-to-inner for correct alias resolution
     std::vector<std::pair<AstAliasScope*, VSymEnt*>> m_deferredAliasScopes;
     std::vector<AstRtmdIfaceRef*> m_rtmdIfaceRefs;  // RtmdIfaceRefs to resolve at the end
-    std::vector<AstScope*> m_scopesWithRtmdp;  // Scopes with a rtmdp() set
 
     // METHODS
 public:
@@ -2974,7 +2973,6 @@ private:
             m_statep->insertIfaceModSym(ifacep, m_modSymp);
         }
         m_scopep = nodep;
-        if (nodep->rtmdp()) m_scopesWithRtmdp.push_back(nodep);
         iterateChildren(nodep);
     }
     void visit(AstVarScope* nodep) override {  // ScopeVisitor::
@@ -3144,9 +3142,6 @@ private:
             pushDeletep(nodep->refp()->unlinkFrBack());
         }
         m_rtmdIfaceRefs.clear();
-        // Scope to descriptor links are not needed any more
-        for (AstScope* const scopep : m_scopesWithRtmdp) scopep->rtmdp(nullptr);
-        m_scopesWithRtmdp.clear();
     }
     void processDeferredAliasScopes() {
         // Sort by hierarchy depth (shallower first) so outer aliases are resolved before inner
