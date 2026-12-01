@@ -11,32 +11,19 @@
 
 #include <svdpi.h>
 
-extern "C" char cb_latebind(int insID, svBit trigger, const svLogicVecVal* value) {
-    (void)insID;
-    (void)trigger;
-    (void)value;
-    return static_cast<char>(0xee);
+// The binding comes too late, so no target is hooked and the callback is never called
+extern "C" char cb_late(int, svBit, const svLogicVecVal*) {
+    vl_fatal(__FILE__, __LINE__, "cb_late", "Callback of a target bound too late was called");
+    return 0;
 }
 
 int main(int argc, char** argv) {
     const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};
-    contextp->debug(0);
     contextp->commandArgs(argc, argv);
+    const std::unique_ptr<VM_PREFIX> topp{new VM_PREFIX{contextp.get()}};
 
-    const std::unique_ptr<VM_PREFIX> topp{new VM_PREFIX{contextp.get(), "top_module"}};
-
-    // Deliberately leave every slot unbound across the first eval()
-
-    int evals = 0;
-    while (!contextp->gotFinish() && evals < 20) {
-        topp->eval();
-        if (!topp->eventsPending()) break;
-        contextp->time(topp->nextTimeSlot());
-        ++evals;
-    }
-
-    // The hook sampled __Vdpihook_path at time zero, so the binding is too late and binds nothing.
-    // The model has no way to act on it, but final() reports the mistake.
+    // Leave every slot unbound across the first eval()
+    topp->eval();
     topp->__Vdpihook_id[0] = 0;
     topp->__Vdpihook_path[0][0] = "a";
     topp->__Vdpihook_path[0][1] = "u";

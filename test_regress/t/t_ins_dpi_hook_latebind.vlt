@@ -6,6 +6,5 @@
 
 `verilator_config
 
-insert_dpihook -callback "cb_latebind" -var "top_module.a.u.sig"
-
-insert_dpihook -callback "cb_latebind" -var "top_module.b.u.sig"
+insert_dpihook -callback "cb_late" -var "t.a.u.sig"
+insert_dpihook -callback "cb_late" -var "t.b.u.sig"

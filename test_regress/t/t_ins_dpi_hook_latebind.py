@@ -10,13 +10,9 @@
 import vltest_bootstrap
 
 test.scenarios('vlt')
-test.top_filename = "t/t_ins_dpi_hook_latebind.v"
 
-vlt_filename = "t/" + test.name + ".vlt"
-
-test.compile(
-    make_main=False,
-    v_flags2=["--timing --exe -Wno-MULTIDRIVEN -Wno-UNOPTFLAT", vlt_filename, test.pli_filename])
+test.compile(make_main=False,
+             v_flags2=["--timing --exe", "t/" + test.name + ".vlt", test.pli_filename])
 
 test.execute(expect_filename=test.golden_filename)
 
