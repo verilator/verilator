@@ -17,7 +17,11 @@ module t (
 
   int cyc = 0;
 
-  initial $assertpasson;
+  // PassOff (7) for concurrent (1) assumes (4) only
+  initial begin
+    $assertpasson;
+    $assertcontrol(7, 1, 4);
+  end
 
   // Overlapping attempts maturing in the same time slot
   bit imp_a = 1, imp_b = 0;
@@ -209,6 +213,12 @@ module t (
   else same_range_fail++;
   int same_pass_only = 0;
   assert property (@(posedge clk) same_a ##1 same_b) same_pass_only++;
+  bit same_c0 = 0;
+  int same_thr_pass_only = 0;
+  assert property (@(posedge clk) 1 ##1 (same_c0 throughout 1'b1)) same_thr_pass_only++;
+  wire same_passoff_a = cyc % 2 == 0;
+  int same_passoff = 0;
+  assume property (@(posedge clk) same_passoff_a ##1 1'b1) same_passoff++;
 
   always @(negedge clk) begin
     if (cyc == 12) begin
@@ -241,6 +251,8 @@ module t (
       `checkd(same_thr_fail, 10);
       `checkd(same_range_fail, 11);
       `checkd(same_pass_only, 2);
+      `checkd(same_thr_pass_only, 0);
+      `checkd(same_passoff, 0);
       $write("*-* All Finished *-*\n");
       $finish;
     end
