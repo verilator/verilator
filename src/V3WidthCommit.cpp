@@ -52,8 +52,7 @@ class WidthCommitVisitor final : public VNVisitor {
     //  AstNodeFTask::user2()    -> uint64_t. Non-zero if ever referenced (called)
     //  AstNew::user2()          -> uint64_t. Count of number of references, minus references in
     //  functions never called
-    //  AstNodeFTask::user3()    -> Suspend state: 0=unknown, 1=in progress, 2=does not suspend,
-    //  3=suspends (has a timing control, directly or in a callee)
+    //  AstAlways::user3()       -> bool. 'always @*' has a suspending timing control
     const VNUser1InUse m_inuser1;
     const VNUser2InUse m_inuser2;
     const VNUser3InUse m_inuser3;
@@ -72,8 +71,16 @@ class WidthCommitVisitor final : public VNVisitor {
     std::vector<AstNew*> m_virtualNewsp;  // Instantiations of virtual classes
     std::vector<AstNodeFTask*> m_tasksp;  // All the tasks, we will check if they are ever called
     std::vector<AstAlways*> m_starAlwaysps;  // 'always @*' to check for timing controls
-    // Base class -> classes extending/implementing it, for virtual override lookup
-    std::unordered_map<AstClass*, std::vector<AstClass*>> m_derivedClasses;
+    // ALWNOWAIT analysis, gathered during the visit then propagated to a fixed point:
+    AstAlways* m_starAlwaysp = nullptr;  // Current 'always @*', if any
+    bool m_inJoinNone = false;  // Under 'fork ... join_none', which does not suspend the parent
+    std::unordered_set<AstNodeFTask*> m_suspends;  // Tasks that suspend
+    // Task -> tasks it calls outside 'fork ... join_none'
+    std::unordered_map<AstNodeFTask*, std::vector<AstNodeFTask*>> m_taskCalls;
+    // 'always @*' -> tasks it calls outside 'fork ... join_none'
+    std::unordered_map<AstAlways*, std::vector<AstNodeFTask*>> m_starCalls;
+    // Virtual base method -> overrides in derived classes, for suspend propagation
+    std::unordered_map<AstNodeFTask*, std::vector<AstNodeFTask*>> m_overrides;
 
 public:
     // METHODS
@@ -93,131 +100,65 @@ private:
                     << m_ftaskp->prettyName() << "' a task\n"
                     << m_ftaskp->warnContextSecondary());
     }
-    // Traverse the subtree in pre-order, skipping 'fork ... join_none' branches which run as
-    // separate processes and do not suspend the parent. Call 'visit' on each node; stop early
-    // if it returns true. Returns true if any visit returned true.
-    template <typename T_Callable>
-    static bool foreachSkippingJoinNone(AstNode* nodep, T_Callable&& visit) {
-        std::vector<AstNode*> worklist{nodep};
-        while (!worklist.empty()) {
-            AstNode* const np = worklist.back();
-            worklist.pop_back();
-            if (const AstFork* const forkp = VN_CAST(np, Fork)) {
-                if (forkp->joinType().joinNone()) continue;  // Skip spawned branches
-            }
-            if (visit(np)) return true;
-            for (AstNode* childp = np->op1p(); childp; childp = childp->nextp()) {
-                worklist.push_back(childp);
-            }
-            for (AstNode* childp = np->op2p(); childp; childp = childp->nextp()) {
-                worklist.push_back(childp);
-            }
-            for (AstNode* childp = np->op3p(); childp; childp = childp->nextp()) {
-                worklist.push_back(childp);
-            }
-            for (AstNode* childp = np->op4p(); childp; childp = childp->nextp()) {
-                worklist.push_back(childp);
-            }
+    // Note a timing control that suspends the current task or 'always @*'.
+    // 'fork ... join_none' branches are excluded via m_inJoinNone. Constant 'wait'
+    // conditions are removed by V3Timing ('wait (1)' returns at once, 'wait (0)' parks
+    // only its own process), so they do not suspend.
+    void noteTimingControl(AstNode* nodep) {
+        if (m_inJoinNone || !nodep->isTimingControl()) return;
+        if (AstWait* const waitp = VN_CAST(nodep, Wait)) {
+            // Fold as V3Timing will, so e.g. 'wait (1 == 1)' is recognized as constant
+            AstNodeExpr* const condp = V3Const::constifyEdit(waitp->condp());
+            if (condp->isZero() || condp->isTrue()) return;
         }
-        return false;
+        if (m_ftaskp) m_suspends.insert(m_ftaskp);
+        if (m_starAlwaysp) m_starAlwaysp->user3(1);
     }
-    // Return true if the node's subtree has a timing control that suspends the process.
-    // Constant 'wait' conditions are removed by V3Timing ('wait (1)' returns at once,
-    // 'wait (0)' parks only its own process), so they do not suspend.
-    static bool hasSuspendingControl(AstNode* nodep) {
-        return foreachSkippingJoinNone(nodep, [](AstNode* const np) {
-            if (!np->isTimingControl()) return false;
-            // 'fork ... join'/'join_any' suspends the parent; 'join_none' is skipped above.
-            if (AstWait* const waitp = VN_CAST(np, Wait)) {
-                // Fold as V3Timing will, so e.g. 'wait (1 == 1)' is recognized as constant
-                AstNodeExpr* const condp = V3Const::constifyEdit(waitp->condp());
-                return !condp->isZero() && !condp->isTrue();
-            }
-            return true;
-        });
+    // Note a call from the current task or 'always @*' to the callee
+    void noteCall(AstNodeFTaskRef* refp) {
+        if (m_inJoinNone) return;
+        AstNodeFTask* const calleep = refp->taskp();
+        if (!calleep || calleep->dpiImport()) return;
+        if (m_ftaskp) m_taskCalls[m_ftaskp].push_back(calleep);
+        if (m_starAlwaysp) m_starCalls[m_starAlwaysp].push_back(calleep);
     }
-    // Return true if calling the task suspends, directly or through a callee. Memoized in
-    // user3. A cycle back to an in-progress task contributes nothing; the outer evaluation
-    // of that task keeps searching its other callees, so a suspending path is still found.
-    // Only cache a 'does not suspend' result when no cycle was cut, as a cycle participant
-    // may yet be found suspending by an outer evaluation.
-    bool taskSuspends(AstNodeFTask* taskp, bool& cycledr) {
-        if (taskp->user3() >= 2) return taskp->user3() == 3;
-        if (taskp->user3() == 1) {  // Cycle; contribute nothing, don't cache the caller
-            cycledr = true;
-            return false;
-        }
-        taskp->user3(1);  // In progress
-        bool cycled = false;
-        bool suspends = hasSuspendingControl(taskp);
-        if (!suspends) {
-            foreachSkippingJoinNone(taskp, [&](AstNode* const np) {
-                if (AstNodeFTaskRef* const refp = VN_CAST(np, NodeFTaskRef)) {
-                    if (callSuspends(refp, cycled)) {
-                        suspends = true;
-                        return true;
+    // Propagate 'suspends' from callees to callers and from virtual overrides to the
+    // base methods they may be dispatched for, until nothing changes. Cycles terminate
+    // as the flag only ever turns on.
+    void propagateSuspends() {
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (const auto& pair : m_taskCalls) {
+                if (m_suspends.count(pair.first)) continue;
+                for (AstNodeFTask* const calleep : pair.second) {
+                    if (m_suspends.count(calleep)) {
+                        m_suspends.emplace(pair.first);
+                        changed = true;
+                        break;
                     }
                 }
-                return false;
-            });
-        }
-        if (!suspends && taskp->isVirtual()) {
-            // A virtual call may dispatch to an override in a derived class
-            suspends = overrideSuspends(taskp, cycled);
-        }
-        if (suspends) {
-            taskp->user3(3);
-        } else if (!cycled) {
-            taskp->user3(2);
-        } else {
-            taskp->user3(0);  // Uncertain due to cycle; recompute on next call
-            cycledr = true;
-        }
-        return suspends;
-    }
-    bool taskSuspends(AstNodeFTask* taskp) {
-        bool cycled = false;
-        return taskSuspends(taskp, cycled);
-    }
-    // Return true if the call suspends; taskSuspends includes virtual overrides
-    bool callSuspends(AstNodeFTaskRef* refp, bool& cycledr) {
-        AstNodeFTask* const calleep = refp->taskp();
-        if (!calleep || calleep->dpiImport()) return false;
-        return taskSuspends(calleep, cycledr);
-    }
-    // Return true if any override of the virtual method in a derived class suspends.
-    // Walks the whole inheritance subtree: an override may sit below a class that
-    // does not itself override the method.
-    bool overrideSuspends(AstNodeFTask* taskp, bool& cycledr) {
-        const AstClass* const classp = VN_CAST(taskp->firstAbovep(), Class);
-        if (!classp) return false;
-        std::vector<AstClass*> worklist;
-        std::unordered_set<const AstClass*> seen;
-        worklist.push_back(const_cast<AstClass*>(classp));
-        while (!worklist.empty()) {
-            AstClass* const curp = worklist.back();
-            worklist.pop_back();
-            const auto it = m_derivedClasses.find(curp);
-            if (it == m_derivedClasses.end()) continue;
-            for (AstClass* const derivedp : it->second) {
-                if (!seen.emplace(derivedp).second) continue;
-                worklist.push_back(derivedp);
-                AstNodeFTask* const overp
-                    = VN_CAST(m_memberMap.findMember(derivedp, taskp->name()), NodeFTask);
-                if (overp && overp != taskp && !overp->dpiImport()
-                    && taskSuspends(overp, cycledr)) {
-                    return true;
+            }
+            // A virtual base method suspends if any override in a derived class does
+            for (const auto& pair : m_overrides) {
+                if (!pair.first->isVirtual() || m_suspends.count(pair.first)) continue;
+                for (AstNodeFTask* const overp : pair.second) {
+                    if (m_suspends.count(overp)) {
+                        m_suspends.emplace(pair.first);
+                        changed = true;
+                        break;
+                    }
                 }
             }
         }
-        return false;
     }
     // Warn on 'always @*' containing a timing control. Verilator lowers it to a process that
     // never waits on its inputs, so it spins instead of suspending (#9373).
     void warnStarAlwaysTiming() {
+        propagateSuspends();
         for (AstAlways* const alwaysp : m_starAlwaysps) {
             if (alwaysp->fileline()->warnIsOff(V3ErrorCode::ALWNOWAIT)) continue;
-            if (hasSuspendingControl(alwaysp)) {
+            if (alwaysp->user3()) {
                 alwaysp->v3warn(ALWNOWAIT,
                                 "'always @*' with a timing control never waits on its inputs, "
                                 "so it may loop without advancing time\n"
@@ -227,27 +168,20 @@ private:
                 continue;
             }
             // The timing control may be in a called task; report the first suspending callee
-            const AstNodeFTask* foundp = nullptr;
-            foreachSkippingJoinNone(alwaysp, [&](AstNode* const np) {
-                if (AstNodeFTaskRef* const refp = VN_CAST(np, NodeFTaskRef)) {
-                    bool cycled = false;
-                    if (callSuspends(refp, cycled)) {
-                        foundp = refp->taskp();
-                        return true;
-                    }
-                }
-                return false;
-            });
-            if (foundp) {
+            const auto it = m_starCalls.find(alwaysp);
+            if (it == m_starCalls.end()) continue;
+            for (AstNodeFTask* const calleep : it->second) {
+                if (!m_suspends.count(calleep)) continue;
                 alwaysp->v3warn(ALWNOWAIT,
                                 "'always @*' calling task "
-                                    << foundp->prettyNameQ()
+                                    << calleep->prettyNameQ()
                                     << " with a timing control never waits on its inputs, "
                                        "so it may loop without advancing time\n"
                                     << alwaysp->warnMore()
                                     << "... Suggest an explicit sensitivity list, "
                                        "e.g. 'always @(a or b)'\n"
-                                    << foundp->warnContextSecondary());
+                                    << calleep->warnContextSecondary());
+                break;
             }
         }
     }
@@ -443,6 +377,11 @@ private:
         VL_RESTORER(m_underAlwaysEdged);
         m_underAlwaysEdged
             = nodep->sentreep() && nodep->sentreep()->sensesp() && nodep->sentreep()->hasEdge();
+        VL_RESTORER(m_starAlwaysp);
+        if (nodep->sentreep() && nodep->sentreep()->sensesp()
+            && nodep->sentreep()->sensesp()->isComboStar()) {
+            m_starAlwaysp = nodep;
+        }
         // Iterate will delete ComboStar sentrees, so after above
         iterateChildren(nodep);
         editDType(nodep);
@@ -451,6 +390,9 @@ private:
         VL_RESTORER(m_taskRefWarn);
         // fork..join_any is allowed to call tasks, and UVM does this
         if (!nodep->isTimingControl()) m_taskRefWarn = false;
+        noteTimingControl(nodep);
+        VL_RESTORER(m_inJoinNone);
+        if (nodep->joinType().joinNone()) m_inJoinNone = true;
         iterateChildren(nodep);
         editDType(nodep);
     }
@@ -558,6 +500,27 @@ private:
         if (const AstClass* const classp = VN_CAST(m_modp, Class)) {
             bool isVirtual = false;
             virtualRecurse(nodep, classp, isVirtual /*ref*/);
+        }
+        // Record this method as an override of every virtual base declaration of the
+        // same name up the inheritance chain
+        if (const AstClass* const classp = VN_CAST(m_modp, Class)) {
+            std::vector<AstClass*> worklist;
+            for (AstClassExtends* const extendsp : classp->extendspList()) {
+                if (AstClass* const basep = extendsp->classOrNullp()) worklist.push_back(basep);
+            }
+            while (!worklist.empty()) {
+                AstClass* const basep = worklist.back();
+                worklist.pop_back();
+                AstNodeFTask* const baseTaskp
+                    = VN_CAST(m_memberMap.findMember(basep, nodep->name()), NodeFTask);
+                if (baseTaskp && baseTaskp != nodep) {
+                    // isVirtual may still be propagated by virtualRecurse; check at use
+                    m_overrides[baseTaskp].push_back(nodep);
+                }
+                for (AstClassExtends* const bep : basep->extendspList()) {
+                    if (AstClass* const uppp = bep->classOrNullp()) worklist.push_back(uppp);
+                }
+            }
         }
         if (nodep->isStatic() && nodep->isVirtual())  // After propagated isVirtual
             nodep->v3error("Static methods cannot be virtual");
@@ -701,6 +664,7 @@ private:
     }
     void visit(AstNodeFTaskRef* nodep) override {
         iterateChildren(nodep);
+        noteCall(nodep);
         editDType(nodep);
         classEncapCheck(nodep, nodep->taskp(), VN_CAST(nodep->classOrPackagep(), Class));
         if (nodep->taskp() && nodep->taskp()->verilogTask() && m_ftaskp
@@ -814,6 +778,7 @@ private:
         VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
     }
     void visit(AstNode* nodep) override {
+        noteTimingControl(nodep);
         iterateChildren(nodep);
         editDType(nodep);
     }
@@ -837,14 +802,7 @@ public:
         // Were changing widthMin's, so the table is now somewhat trashed
         nodep->typeTablep()->clearCache();
         iterate(nodep);
-        // Index class inheritance for virtual override lookup in the ALWNOWAIT check
-        nodep->foreach([this](AstClass* classp) {
-            for (AstClassExtends* const extendsp : classp->extendspList()) {
-                if (AstClass* const basep = extendsp->classOrNullp()) {
-                    m_derivedClasses[basep].push_back(classp);
-                }
-            }
-        });
+        // Propagate the suspend flags gathered during the visit, then warn
         warnStarAlwaysTiming();
         deadCheckTasks();
         // Don't want to AstTypeTable::repairCache, as all needed nodes
