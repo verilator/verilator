@@ -199,6 +199,74 @@ module t;
     else imm_fails++;
     `checkd(imm_fails, 3);
 
+    // Shorthand tasks without arguments, with levels, and with levels and a scope
+    $assertpassoff;
+    assert (1) imm_passes++;
+    else `stop;
+    `checkd(imm_passes, 5);
+    $assertpasson;
+    assert (1) imm_passes++;
+    else `stop;
+    `checkd(imm_passes, 6);
+    $assertpassoff(0);
+    assert (1) imm_passes++;
+    else `stop;
+    `checkd(imm_passes, 6);
+    $assertpasson(0);
+    assert (1) imm_passes++;
+    else `stop;
+    `checkd(imm_passes, 7);
+    $assertpassoff(0, t);
+    assert (1) imm_passes++;
+    else `stop;
+    `checkd(imm_passes, 7);
+    $assertpasson(0, t);
+    assert (1) imm_passes++;
+    else `stop;
+    `checkd(imm_passes, 8);
+
+    $assertpassoff;
+    $assertnonvacuouson;
+    assert (1) imm_passes++;
+    else `stop;
+    `checkd(imm_passes, 9);
+    $assertpassoff;
+    $assertnonvacuouson(0);
+    assert (1) imm_passes++;
+    else `stop;
+    `checkd(imm_passes, 10);
+    $assertpassoff;
+    $assertnonvacuouson(0, t);
+    assert (1) imm_passes++;
+    else `stop;
+    `checkd(imm_passes, 11);
+    $assertpasson;
+
+    $assertfailoff;
+    assert (0) `stop;
+    else imm_fails++;
+    `checkd(imm_fails, 3);
+    $assertfailon;
+    assert (0) `stop;
+    else imm_fails++;
+    `checkd(imm_fails, 4);
+    $assertfailoff(0);
+    assert (0) `stop;
+    else imm_fails++;
+    `checkd(imm_fails, 4);
+    $assertfailon(0);
+    assert (0) `stop;
+    else imm_fails++;
+    `checkd(imm_fails, 5);
+    $assertfailoff(0, t);
+    assert (0) `stop;
+    else imm_fails++;
+    `checkd(imm_fails, 5);
+    $assertfailon(0, t);
+    assert (0) `stop;
+    else imm_fails++;
+    `checkd(imm_fails, 6);
+
     assert_ctl_class.assert_off();
     assert_ctl_class.fail_check();
     `checkd(class_fails, 0);
@@ -238,6 +306,19 @@ module t;
 
     $assertcontrol(8, 1, 1);
     tick_and_check(4, 5, 1);
+
+    $assertvacuousoff;
+    tick_and_check(4, 6, 2);
+    $assertpasson;
+    tick_and_check(5, 7, 3);
+    $assertvacuousoff(0);
+    tick_and_check(5, 8, 4);
+    $assertpasson(0);
+    tick_and_check(6, 9, 5);
+    $assertvacuousoff(0, t);
+    tick_and_check(6, 10, 6);
+    $assertpasson(0, t);
+    tick_and_check(7, 11, 7);
 
     // Exercise all 127 states of the maximal-length LFSR, and wrap around
     repeat (2 * 127) begin
