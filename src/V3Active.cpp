@@ -32,6 +32,7 @@
 
 #include "V3Const.h"
 #include "V3Graph.h"
+#include "V3Stats.h"
 
 #include <unordered_map>
 #include <unordered_set>
@@ -456,6 +457,7 @@ class ActiveVisitor final : public VNVisitor {
     bool m_allChanged = false;  // Whether all SenItem in the SenTree are ET_CHANGED
     bool m_walkingBody = false;  // Walking body of a process
     bool m_canBeComb = false;  // Whether current clocked process can be turned into a comb process
+    VDouble0 m_statComb;  // Number of always procedures made combinational
 
     // METHODS
     template <typename T>
@@ -486,7 +488,10 @@ class ActiveVisitor final : public VNVisitor {
                 m_canBeComb = true;
                 iterateChildrenConst(nodep);
                 m_walkingBody = false;
-                if (m_canBeComb) m_clockedProcess = false;
+                if (m_canBeComb) {
+                    m_clockedProcess = false;
+                    ++m_statComb;
+                }
             }
         }
 
@@ -639,6 +644,14 @@ class ActiveVisitor final : public VNVisitor {
         m_canBeComb = false;
         iterateChildrenConst(nodep);
     }
+    void visit(AstAssignCont* nodep) override {
+        m_canBeComb = false;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstDeassign* nodep) override {
+        m_canBeComb = false;
+        iterateChildrenConst(nodep);
+    }
     void visit(AstFork* nodep) override {
         // Combinational logic would also be sensitive to what the forked processes read
         // (IEEE 1800-2023 9.4.2.2), but the sensitivity list might not include it
@@ -666,7 +679,9 @@ class ActiveVisitor final : public VNVisitor {
 public:
     // CONSTRUCTORS
     explicit ActiveVisitor(AstNetlist* nodep) { iterate(nodep); }
-    ~ActiveVisitor() override = default;
+    ~ActiveVisitor() override {
+        V3Stats::addStat("Optimizations, Active, always made combinational", m_statComb);
+    }
 };
 
 //######################################################################
