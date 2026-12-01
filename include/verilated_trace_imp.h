@@ -115,7 +115,19 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::addSignal(const char* namep, const VlRt
 
 template <>
 bool VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpvarsSelected(const char* namep) const {
-    if (m_dumpvars.empty()) return true;  // Everything is selected
+    if (m_dumpAll) return true;
+    if (m_dumpvars.empty() && m_resolvedDumpvars.empty()) return true;  // Everything is selected
+    if (!m_resolvedDumpvars.empty()) {
+        const std::string path = pathName(' ');
+        std::string name = path.empty() ? namep : path + ' ' + namep;
+        for (int depth = 0;; ++depth) {
+            const auto it = m_resolvedDumpvars.find(name);
+            if (it != m_resolvedDumpvars.end() && depth <= it->second) return true;
+            const size_t split = name.rfind(' ');
+            if (split == std::string::npos) break;
+            name.resize(split);
+        }
+    }
     const std::string path = pathName();
     const std::string name = path.empty() ? namep : path + '.' + namep;
     // To keep it simple, this is O(dumpvars * signals), but we expect few dumpvars
@@ -131,6 +143,52 @@ bool VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpvarsSelected(const char* namep) con
         return true;
     }
     return false;
+}
+
+template <>
+void VerilatedTrace<VL_SUB_T, VL_BUF_T>::resolveDumpvars() {
+    m_resolvedDumpvars.clear();
+    if (m_dumpRequests.empty() || m_dumpAll) return;
+
+    std::unordered_map<std::string, bool> candidates;
+    std::vector<std::vector<std::string>> searches;
+    searches.reserve(m_dumpRequests.size());
+    for (const DumpRequest& request : m_dumpRequests) {
+        searches.emplace_back();
+        auto& search = searches.back();
+        const bool absolute = request.m_name.compare(0, 6, "$root ") == 0;
+        const std::string name = absolute ? request.m_name.substr(6) : request.m_name;
+        std::string caller = absolute ? "" : request.m_caller;
+        const std::string root = request.m_root.empty() ? "" : request.m_root + ' ';
+        for (;;) {
+            const std::string relative = caller.empty() ? name : caller + ' ' + name;
+            search.push_back(root + relative);
+            candidates.emplace(search.back(), false);
+            if (caller.empty()) break;
+            const size_t split = caller.rfind(' ');
+            caller.resize(split == std::string::npos ? 0 : split);
+        }
+        // An unresolved relative name can refer to an absolute trace path.
+        if (!absolute && !root.empty()) {
+            search.push_back(name);
+            candidates.emplace(name, false);
+        }
+    }
+
+    // Search in the same hierarchy and with the same trace options as declaration.
+    m_dumpCandidatesp = &candidates;
+    walkContext(*m_contextp);
+    m_dumpCandidatesp = nullptr;
+
+    for (size_t i = 0; i < searches.size(); ++i) {
+        const auto& search = searches[i];
+        const auto found
+            = std::find_if(search.begin(), search.end(),
+                           [&](const std::string& name) { return candidates.at(name); });
+        const std::string& resolved = found != search.end() ? *found : search.back();
+        int& depth = m_resolvedDumpvars[resolved];
+        depth = std::max(depth, m_dumpRequests[i].m_level);
+    }
 }
 
 template <>
@@ -179,8 +237,12 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
                     "Verilated with a '--trace-*' option");
     }
 
-    // Declare the hierarchy of all models, see the VlRtmdHierListener methods in verilated_trace.h
-    walkContext(*m_contextp);
+    {
+        const VerilatedLockGuard selectionLock{m_dumpvarsMutex};
+        resolveDumpvars();
+        // Declare all models through the VlRtmdHierListener callbacks.
+        walkContext(*m_contextp);
+    }
     m_codes.clear();
 
     // If reopen, check that the number of codes is the same as the previous dump
