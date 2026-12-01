@@ -39,6 +39,30 @@ module t;
   always @* if (a) cyc_a();
   always @* if (a) cyc_b();
 
+  // A virtual method whose override suspends
+  class base_c;
+    virtual task work();
+    endtask
+  endclass
+  class derived_c extends base_c;
+    virtual task work();
+      #5;
+    endtask
+  endclass
+  base_c bc = derived_c::new();
+  always @* if (a) bc.work();
+
+  // Override below a class that does not itself override the method
+  class mid_c extends base_c;
+  endclass
+  class leaf_c extends mid_c;
+    virtual task work();
+      #2;
+    endtask
+  endclass
+  base_c mc = leaf_c::new();
+  always @* if (a) mc.work();
+
   // Forms that do not suspend the process must not warn:
 
   // Explicit sensitivity list with a delay is fine
@@ -87,4 +111,18 @@ module t;
     return rec_a(x);
   endfunction
   always @* g = rec_a(a);
+
+  // A virtual method with no suspending override is fine
+  class plain_c;
+    virtual task noop();
+    endtask
+  endclass
+  class plain_derived_c extends plain_c;
+    virtual task noop();
+    endtask
+  endclass
+  logic h;
+  plain_c pc = plain_derived_c::new();
+  always @* h = a;
+  always @* if (a) pc.noop();
 endmodule

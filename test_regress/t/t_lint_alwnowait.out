@@ -33,4 +33,18 @@
       |        ^~~~~
    40 |   always @* if (a) cyc_b();
       |   ^~~~~~
+%Warning-ALWNOWAIT: t/t_lint_alwnowait.v:53:3: 'always @*' calling task 'work' with a timing control never waits on its inputs, so it may loop without advancing time
+                                             : ... note: In instance 't'
+                                             : ... Suggest an explicit sensitivity list, e.g. 'always @(a or b)'
+   44 |     virtual task work();
+      |                  ^~~~
+   53 |   always @* if (a) bc.work();
+      |   ^~~~~~
+%Warning-ALWNOWAIT: t/t_lint_alwnowait.v:64:3: 'always @*' calling task 'work' with a timing control never waits on its inputs, so it may loop without advancing time
+                                             : ... note: In instance 't'
+                                             : ... Suggest an explicit sensitivity list, e.g. 'always @(a or b)'
+   44 |     virtual task work();
+      |                  ^~~~
+   64 |   always @* if (a) mc.work();
+      |   ^~~~~~
 %Error: Exiting due to

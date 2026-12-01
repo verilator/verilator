@@ -138,7 +138,8 @@ List Of Warnings
 .. option:: ALWNOWAIT
 
    Warning that an `always @*` statement contains a timing control (a
-   delay, event control, or wait, possibly inside a called task). Verilator
+   delay, event control, or wait, possibly inside a called task, including
+   a virtual method whose override in a derived class suspends). Verilator
    deliberately requires an explicit sensitivity list for such a process:
    it never waits on its inputs between activations, so it may loop
    without advancing time, hanging the simulation or exhausting memory.

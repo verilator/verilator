@@ -72,6 +72,8 @@ class WidthCommitVisitor final : public VNVisitor {
     std::vector<AstNew*> m_virtualNewsp;  // Instantiations of virtual classes
     std::vector<AstNodeFTask*> m_tasksp;  // All the tasks, we will check if they are ever called
     std::vector<AstAlways*> m_starAlwaysps;  // 'always @*' to check for timing controls
+    // Base class -> classes extending/implementing it, for virtual override lookup
+    std::unordered_map<AstClass*, std::vector<AstClass*>> m_derivedClasses;
 
 public:
     // METHODS
@@ -151,14 +153,17 @@ private:
         if (!suspends) {
             foreachSkippingJoinNone(taskp, [&](AstNode* const np) {
                 if (AstNodeFTaskRef* const refp = VN_CAST(np, NodeFTaskRef)) {
-                    AstNodeFTask* const calleep = refp->taskp();
-                    if (calleep && !calleep->dpiImport() && taskSuspends(calleep, cycled)) {
+                    if (callSuspends(refp, cycled)) {
                         suspends = true;
                         return true;
                     }
                 }
                 return false;
             });
+        }
+        if (!suspends && taskp->isVirtual()) {
+            // A virtual call may dispatch to an override in a derived class
+            suspends = overrideSuspends(taskp, cycled);
         }
         if (suspends) {
             taskp->user3(3);
@@ -173,6 +178,39 @@ private:
     bool taskSuspends(AstNodeFTask* taskp) {
         bool cycled = false;
         return taskSuspends(taskp, cycled);
+    }
+    // Return true if the call suspends; taskSuspends includes virtual overrides
+    bool callSuspends(AstNodeFTaskRef* refp, bool& cycledr) {
+        AstNodeFTask* const calleep = refp->taskp();
+        if (!calleep || calleep->dpiImport()) return false;
+        return taskSuspends(calleep, cycledr);
+    }
+    // Return true if any override of the virtual method in a derived class suspends.
+    // Walks the whole inheritance subtree: an override may sit below a class that
+    // does not itself override the method.
+    bool overrideSuspends(AstNodeFTask* taskp, bool& cycledr) {
+        const AstClass* const classp = VN_CAST(taskp->firstAbovep(), Class);
+        if (!classp) return false;
+        std::vector<AstClass*> worklist;
+        std::unordered_set<const AstClass*> seen;
+        worklist.push_back(const_cast<AstClass*>(classp));
+        while (!worklist.empty()) {
+            AstClass* const curp = worklist.back();
+            worklist.pop_back();
+            const auto it = m_derivedClasses.find(curp);
+            if (it == m_derivedClasses.end()) continue;
+            for (AstClass* const derivedp : it->second) {
+                if (!seen.emplace(derivedp).second) continue;
+                worklist.push_back(derivedp);
+                AstNodeFTask* const overp
+                    = VN_CAST(m_memberMap.findMember(derivedp, taskp->name()), NodeFTask);
+                if (overp && overp != taskp && !overp->dpiImport()
+                    && taskSuspends(overp, cycledr)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
     // Warn on 'always @*' containing a timing control. Verilator lowers it to a process that
     // never waits on its inputs, so it spins instead of suspending (#9373).
@@ -192,9 +230,9 @@ private:
             const AstNodeFTask* foundp = nullptr;
             foreachSkippingJoinNone(alwaysp, [&](AstNode* const np) {
                 if (AstNodeFTaskRef* const refp = VN_CAST(np, NodeFTaskRef)) {
-                    AstNodeFTask* const calleep = refp->taskp();
-                    if (calleep && !calleep->dpiImport() && taskSuspends(calleep)) {
-                        foundp = calleep;
+                    bool cycled = false;
+                    if (callSuspends(refp, cycled)) {
+                        foundp = refp->taskp();
                         return true;
                     }
                 }
@@ -799,6 +837,14 @@ public:
         // Were changing widthMin's, so the table is now somewhat trashed
         nodep->typeTablep()->clearCache();
         iterate(nodep);
+        // Index class inheritance for virtual override lookup in the ALWNOWAIT check
+        nodep->foreach([this](AstClass* classp) {
+            for (AstClassExtends* const extendsp : classp->extendspList()) {
+                if (AstClass* const basep = extendsp->classOrNullp()) {
+                    m_derivedClasses[basep].push_back(classp);
+                }
+            }
+        });
         warnStarAlwaysTiming();
         deadCheckTasks();
         // Don't want to AstTypeTable::repairCache, as all needed nodes
