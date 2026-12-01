@@ -1,0 +1,14 @@
+%Error: t/t_trace_dumpvars_scope_bad2.v:13:20: $dumpvars argument is not the name of a scope or variable (IEEE 1800-2023 21.7.1.2)
+   13 |     $dumpvars(1, i + 1);   
+      |                    ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_trace_dumpvars_scope_bad2.v:14:23: $dumpvars argument is not the name of a scope or variable (IEEE 1800-2023 21.7.1.2)
+   14 |     $dumpvars(1, t.f().x);   
+      |                       ^
+%Error: t/t_trace_dumpvars_scope_bad2.v:15:19: $dumpvars argument is not the name of a scope or variable (IEEE 1800-2023 21.7.1.2)
+   15 |     $dumpvars(1, t.f());   
+      |                   ^
+%Error: t/t_trace_dumpvars_scope_bad2.v:16:23: $dumpvars argument is not the name of a scope or variable (IEEE 1800-2023 21.7.1.2)
+   16 |     $dumpvars(1, t.f()[0]);   
+      |                       ^
+%Error: Exiting due to

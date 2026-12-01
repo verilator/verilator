@@ -1135,6 +1135,40 @@ class LinkParseVisitor final : public VNVisitor {
             }
         }
     }
+    // Add the components of the hierarchical name 'nodep' to 'refp', returning the last one, or
+    // nullptr if it is not a hierarchical name
+    static AstRtmdRefName* addRtmdRefNames(AstRtmdRef* refp, AstNode* nodep) {
+        if (const AstDot* const dotp = VN_CAST(nodep, Dot)) {
+            if (!addRtmdRefNames(refp, dotp->lhsp())) return nullptr;
+            return addRtmdRefNames(refp, dotp->rhsp());
+        }
+        if (const AstSelBit* const selp = VN_CAST(nodep, SelBit)) {
+            AstRtmdRefName* const namep = addRtmdRefNames(refp, selp->fromp());
+            if (namep) namep->addIndicesp(selp->bitp()->unlinkFrBack());
+            return namep;
+        }
+        if (!VN_IS(nodep, ParseRef)) return nullptr;
+        AstRtmdRefName* const namep = new AstRtmdRefName{nodep->fileline(), nodep->name()};
+        refp->addNamesp(namep);
+        return namep;
+    }
+    void visit(AstDumpCtl* nodep) override {
+        cleanFileline(nodep);
+        for (AstNodeExpr* const argp : VNList<AstNodeExpr>{nodep->argsp()}) {
+            AstRtmdRef* const refp = new AstRtmdRef{argp->fileline()};
+            if (!addRtmdRefNames(refp, argp)) {
+                argp->v3error("$dumpvars argument is not the name of a scope or variable"
+                              " (IEEE 1800-2023 21.7.1.2)");
+            }
+            if (v3Global.opt.rtmd()) {
+                nodep->addScopesp(refp);
+            } else {
+                VL_DO_DANGLING(refp->deleteTree(), refp);
+            }
+            VL_DO_DANGLING(pushDeletep(argp->unlinkFrBack()), argp);
+        }
+        iterateChildren(nodep);
+    }
     void visit(AstIf* nodep) override {
         cleanFileline(nodep);
         checkIndent(nodep, nodep->elsesp() ? nodep->elsesp() : nodep->thensp());

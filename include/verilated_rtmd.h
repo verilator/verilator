@@ -891,6 +891,8 @@ class VlRtmdHierListener VL_NOT_FINAL {
     std::map<std::string, VerilatedModel*> m_models;
     std::set<const VerilatedModel*> m_walked;  // The models walked so far
     Path m_path;  // The path to the current entry
+    const VerilatedModel* m_rowModelp = nullptr;  // The model of the row being reported
+    const VlRtmdHierRow* m_rowp = nullptr;  // The row being reported
     // The path depth of the level the listener declined to enter, whose contents are skipped,
     // or 0 if not skipping. Kept across walking partitions within it, as they are part of that
     // level, and the path continues into them.
@@ -927,6 +929,10 @@ protected:
     // METHODS
     // The hierarchical name of the current hierarchy level, as %m would give it
     std::string pathName() const { return m_path.name(); }
+    // The model, and its hierarchy table row, being reported: the Push of the level in the
+    // 'enter' methods, the IfaceRef row in 'enterIfaceRef', the Var row in 'onVar'
+    const VerilatedModel* rowModelp() const { return m_rowModelp; }
+    const VlRtmdHierRow* rowp() const { return m_rowp; }
 
     // LISTENERS
     // The 'enter' methods return whether to walk into the level. If false, nothing within it

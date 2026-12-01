@@ -321,6 +321,23 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpvars(int level, const std::string& 
         m_dumpvars.emplace_back(level, hier);
     }
 }
+template <>
+void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpvarsRows(
+    const VerilatedModel& model, int levels,
+    std::initializer_list<std::vector<uint32_t>> args) VL_MT_UNSAFE {
+    if (args.size() == 0) m_dumpvarsAllRows = true;
+    if (levels <= 0) levels = std::numeric_limits<int>::max();
+    const VlRtmd& rtmd = *model.rtmd();
+    for (const std::vector<uint32_t>& arg : args) {
+        const VlRtmdHierRow& row = rtmd.hierRow(arg[0]);
+        DumpvarsRow& selection = m_dumpvarsRows[{&model, &row}];
+        if (arg.size() == 1) {
+            selection.m_levels = std::max(selection.m_levels, levels);
+        } else {
+            selection.addElement(rtmd.varType(row.varp()->m_typeIdx).dataType(), arg);
+        }
+    }
+}
 
 //=========================================================================
 // Primitives converting binary values to strings...

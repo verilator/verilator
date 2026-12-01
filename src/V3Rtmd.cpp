@@ -311,6 +311,8 @@ class RtmdBuilder final : public VNVisitor {
     RtmdTypeBuilder m_typeBuilder;  // Builds the data type and var type descriptors
     AstRtmdHier* m_levelp = nullptr;  // Hierarchy level being built
     AstRtmdHier* m_rootIop = nullptr;  // The ROOTIO level of the root module being built
+    uint32_t m_levelIdx = 0;  // Preorder index of m_levelp within its module's descriptor
+    uint32_t m_nLevels = 0;  // Levels in the descriptor of the module being built so far
     std::string m_classPrefix;  // Prefix of the names of classes declared here, e.g. '$unit'
 
     // METHODS
@@ -331,8 +333,12 @@ class RtmdBuilder final : public VNVisitor {
             = new AstRtmdHier{flp, AstNode::prettyName(nodep->origName()), kind};
         VL_RESTORER(m_levelp);
         VL_RESTORER_COPY(m_classPrefix);
+        VL_RESTORER(m_levelIdx);
+        VL_RESTORER(m_nLevels);
         m_levelp = levelp;
         m_classPrefix = rtmdName(nodep);
+        m_levelIdx = 0;
+        m_nLevels = 1;
         iterateChildren(nodep);
         nodep->rtmdp(levelp);
     }
@@ -350,7 +356,9 @@ class RtmdBuilder final : public VNVisitor {
         AstRtmdHier* const levelp = new AstRtmdHier{flp, rtmdName(nodep), kind};
         addItem(levelp);
         VL_RESTORER(m_levelp);
+        VL_RESTORER(m_levelIdx);
         m_levelp = levelp;
+        m_levelIdx = m_nLevels++;
         iterateChildren(nodep);
     }
 
@@ -366,6 +374,8 @@ class RtmdBuilder final : public VNVisitor {
         VL_RESTORER(m_levelp);
         VL_RESTORER(m_rootIop);
         VL_RESTORER_COPY(m_classPrefix);
+        VL_RESTORER(m_levelIdx);
+        VL_RESTORER(m_nLevels);  // Not part of the module's descriptor, see V3Scope
         m_classPrefix += "::" + rtmdName(nodep);
         m_levelp = new AstRtmdHier{nodep->fileline(), m_classPrefix, VRtmdHierKind::CLASS};
         m_rootIop = nullptr;
@@ -491,6 +501,13 @@ class RtmdBuilder final : public VNVisitor {
         AstRtmdVar* const sigp = new AstRtmdVar{flp, rtmdName(nodep), varTypep, refp};
         sigp->traced(traced);
         addItem(sigp, m_rootIop);
+    }
+
+    // $dumpvars arguments are resolved from the level of the call
+    void visit(AstDumpCtl* nodep) override {
+        for (AstRtmdRef* refp = nodep->scopesp(); refp; refp = VN_AS(refp->nextp(), RtmdRef)) {
+            refp->callerLevel(m_levelIdx);
+        }
     }
 
     // Skipped

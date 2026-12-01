@@ -30,8 +30,12 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <initializer_list>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -176,6 +180,51 @@ private:
     uint32_t m_maxBits = 0;  // Number of bits in the widest signal
     // TODO: Should keep this as a Trie, that is how it's accessed all the time.
     std::vector<std::pair<int, std::string>> m_dumpvars;  // dumpvar() entries
+    // What $dumpvars selects from a hierarchy table row
+    struct DumpvarsRow final {
+        int m_levels = 0;  // The levels to dump, 0 if only some elements of a variable
+        // The arrays and structs holding the elements, by byte offset in the variable
+        std::set<std::pair<size_t, VlRtmdDataType>> m_holders;
+        // The elements, from the first up to the second byte offset in the variable, disjoint
+        std::map<size_t, size_t> m_elements;
+
+        // Select the element 'arg' of a variable of type 'dtype', see 'dumpvarsRows'
+        void addElement(VlRtmdDataType dtype, const std::vector<uint32_t>& arg) {
+            size_t begin = 0;
+            size_t end = std::numeric_limits<size_t>::max();  // The end of the variable
+            for (size_t i = 1; i < arg.size(); ++i) {
+                m_holders.emplace(begin, dtype);
+                if (dtype.isUnpackedArray()) {
+                    const int32_t lo = std::min(dtype.left(), dtype.right());
+                    // Out of range wraps to a large position
+                    const uint32_t position = arg[i] - static_cast<uint32_t>(lo);
+                    if (position >= dtype.elements()) return;  // Names nothing
+                    begin += static_cast<size_t>(position) * dtype.elemBytes();
+                    end = begin + dtype.elemBytes();
+                    dtype = dtype.elemType();
+                } else {
+                    if (arg[i] + 1 < dtype.memberCount()) {
+                        end = begin + dtype.member(arg[i] + 1).m_offset;
+                    }
+                    begin += dtype.member(arg[i]).m_offset;
+                    dtype = dtype.memberType(arg[i]);
+                }
+            }
+            // Elements are nested or disjoint, keep the outermost
+            const auto it = m_elements.upper_bound(begin);
+            if (it != m_elements.begin() && std::prev(it)->second >= end) return;
+            m_elements.erase(m_elements.lower_bound(begin), m_elements.lower_bound(end));
+            m_elements.emplace(begin, end);
+        }
+        // Whether the value at 'offset' is a selected element, or part of one
+        bool inElement(size_t offset) const {
+            const auto it = m_elements.upper_bound(offset);
+            return it != m_elements.begin() && offset < std::prev(it)->second;
+        }
+    };
+    // $dumpvars selection, by model and hierarchy table row
+    std::map<std::pair<const VerilatedModel*, const VlRtmdHierRow*>, DumpvarsRow> m_dumpvarsRows;
+    bool m_dumpvarsAllRows = false;  // A $dumpvars without arguments selects everything
     double m_timeRes = 1e-9;  // Time resolution (ns/ms etc)
     uint64_t m_timeLastDump = 0;  // Last time we did a dump
     bool m_didSomeDump = false;  // Did at least one dump (i.e.: m_timeLastDump is valid)
@@ -196,6 +245,11 @@ private:
     // and bit offset, e.g. a vector member and the lowest member of a struct member.
     std::map<std::tuple<const void*, uint32_t, uint32_t>, uint32_t> m_codes;
     bool m_namedRoot = false;  // The root model being declared has a name
+    // The levels selected by $dumpvars at each hierarchy level entered, including it
+    std::vector<int> m_dumpvarsLevels;
+    // The selection within the variable being declared, if only some elements of it
+    const DumpvarsRow* m_dumpvarsElementsp = nullptr;
+    const uint8_t* m_dumpvarsVarp = nullptr;  // The variable 'm_dumpvarsElementsp' is for
     uint32_t m_packedBits = 0;  // Width of the outermost packed value being split
     // The trace options the root model being declared was built with, see VlRtmd
     bool m_traceStructs = false;
@@ -255,6 +309,12 @@ private:
         }
         return elements > m_traceMaxArray;
     }
+    // Whether a value is not traced, as it is wider than --trace-max-width, or has more elements
+    // than --trace-max-array allows
+    bool tooBig(const VlRtmdDataType& dtype) const {
+        if (m_traceMaxWidth && vlTraceTotalWidth(dtype) > m_traceMaxWidth) return true;
+        return tooManyElements(dtype);
+    }
     // Whether to trace a value by its components. Unpacked arrays and structs always are. Packed
     // values only with --trace-structs, except vectors of bits, which are traced whole.
     bool splitSignal(const VlRtmdDataType& dtype) const {
@@ -266,6 +326,32 @@ private:
 
     // Whether the signal 'namep' in the current hierarchy level is selected by 'dumpvars'
     bool dumpvarsSelected(const char* namep) const;
+    // Enter a hierarchy level, tracking the levels selected by $dumpvars within it. The ROOTIO
+    // level is part of the root level.
+    void dumpvarsEnter(bool rootIo = false) {
+        int levels = 0;
+        if (!m_dumpvarsLevels.empty()) {
+            const int above = m_dumpvarsLevels.back();
+            levels = rootIo ? above : std::max(above - 1, 0);
+        }
+        const auto it = m_dumpvarsRows.find({rowModelp(), rowp()});
+        if (it != m_dumpvarsRows.end()) levels = std::max(levels, it->second.m_levels);
+        m_dumpvarsLevels.push_back(levels);
+    }
+    void dumpvarsExit() {
+        assert(!m_dumpvarsLevels.empty());
+        m_dumpvarsLevels.pop_back();
+    }
+    // Whether the variable being reported, or some elements of it, is selected by $dumpvars
+    bool dumpvarsRowSelected() {
+        m_dumpvarsElementsp = nullptr;
+        if (m_dumpvarsRows.empty() || m_dumpvarsAllRows) return true;
+        if (m_dumpvarsLevels.back() > 0) return true;
+        const auto it = m_dumpvarsRows.find({rowModelp(), rowp()});
+        if (it == m_dumpvarsRows.end()) return false;
+        if (!it->second.m_levels) m_dumpvarsElementsp = &it->second;
+        return true;
+    }
     // Declare a value reported by 'onVar' or 'onComponent', which is not split further
     void addSignal(const char* namep, const VlRtmdVarType& varType, const VlRtmdDataType& dtype,
                    const VlRtmdActSet& actSet, const void* datap, uint32_t lsb) VL_MT_UNSAFE;
@@ -309,9 +395,12 @@ private:
         m_traceMaxArray = rtmdp->m_opt.m_traceMaxArray;
         m_traceMaxWidth = rtmdp->m_opt.m_traceMaxWidth;
         if (m_namedRoot) rootOpen(model.hierName());
+        dumpvarsEnter();
         return true;
     }
     void exitRoot(const VerilatedModel&) override final {
+        dumpvarsExit();
+        assert(m_dumpvarsLevels.empty());  // Every enter must have an exit
         if (m_namedRoot) rootClose();
     }
     bool enterInstance(InstanceKind kind, const char* namep, const char* modNamep,
@@ -319,29 +408,35 @@ private:
         if (!flags.hasTracedVars()) return false;  // Nothing to trace in it
         if (hidden(namep)) return false;
         instanceOpen(kind, namep, modNamep);
+        dumpvarsEnter();
         return true;
     }
     void exitInstance(InstanceKind, const char*, const char*, HierFlags) override final {
+        dumpvarsExit();
         instanceClose();
     }
     bool enterIfaceRef(const char* namep, const char* modNamep, HierFlags flags) override final {
         if (!flags.hasTracedVars()) return false;  // Nothing to trace in it
         if (hidden(namep)) return false;
         ifaceRefOpen(namep, modNamep);
+        dumpvarsEnter();
         return true;
     }
     void exitIfaceRef(const char*, const char*, HierFlags) override final {  //
+        dumpvarsExit();
         ifaceRefClose();
     }
     bool enterScope(ScopeKind kind, const char* namep, HierFlags flags) override final {
         if (!flags.hasTracedVars()) return false;  // Nothing to trace in it
         if (hidden(namep)) return false;
+        dumpvarsEnter(kind == ScopeKind::ROOTIO);
         // The root IO of a named model is in the root scope, otherwise in a scope of its own
         if (kind == ScopeKind::ROOTIO && m_namedRoot) return true;
         scopeOpen(kind, namep);
         return true;
     }
     void exitScope(ScopeKind kind, const char*, HierFlags) override final {
+        dumpvarsExit();
         if (kind == ScopeKind::ROOTIO && m_namedRoot) return;
         scopeClose();
     }
@@ -350,9 +445,12 @@ private:
                const VlRtmdActSet& actSet, const void* datap, VarFlags flags) override final {
         if (!flags.isTraced()) return false;
         if (hidden(namep)) return false;
-        if (m_traceMaxWidth && vlTraceTotalWidth(dtype) > m_traceMaxWidth) return false;
-        if (tooManyElements(dtype)) return false;
-        if (!dumpvarsSelected(namep)) return false;
+        if (!dumpvarsSelected(namep) || !dumpvarsRowSelected()) return false;
+        if (m_dumpvarsElementsp) {
+            m_dumpvarsVarp = static_cast<const uint8_t*>(datap);
+            return true;
+        }
+        if (tooBig(dtype)) return false;
         if (splitSignal(dtype)) {
             // The components of a packed value are slices of it
             if (!dtype.isUnpackedArray() && !dtype.isUnpackedStruct()) {
@@ -397,7 +495,12 @@ private:
 
     bool onComponent(const char* namep, const VlRtmdVarType& varType, const VlRtmdDataType& dtype,
                      const VlRtmdActSet& actSet, const void* datap, uint32_t lsb) override final {
-        if (tooManyElements(dtype)) return false;
+        if (m_dumpvarsElementsp) {
+            const size_t offset = static_cast<const uint8_t*>(datap) - m_dumpvarsVarp;
+            if (m_dumpvarsElementsp->m_holders.count({offset, dtype})) return true;
+            if (!m_dumpvarsElementsp->inElement(offset)) return false;
+        }
+        if (tooBig(dtype)) return false;
         if (splitSignal(dtype)) {
             // The components of the outermost packed value are slices of it
             if (lsb == NOLSB && !dtype.isUnpackedArray() && !dtype.isUnpackedStruct()) {
@@ -498,6 +601,11 @@ public:
     // Set variables to dump, using $dumpvars format
     // If level = 0, dump everything and hier is then ignored
     void dumpvars(int level, const std::string& hier) VL_MT_SAFE;
+    // Internal: $dumpvars of 'levels' from each of the 'args' in 'model', all if none. An argument
+    // is a hierarchy table row, then for an element of a variable, the index in each array, and
+    // the number of each member.
+    void dumpvarsRows(const VerilatedModel& model, int levels,
+                      std::initializer_list<std::vector<uint32_t>> args) VL_MT_UNSAFE;
 
     // Call
     void dump(uint64_t timeui) VL_MT_SAFE_EXCLUDES(m_mutex);
