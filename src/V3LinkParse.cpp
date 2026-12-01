@@ -964,6 +964,11 @@ class LinkParseVisitor final : public VNVisitor {
         VL_RESTORER(m_procedurep);
         m_procedurep = nodep;
         visitIterateNoValueMod(nodep);
+        // An event control leading the body was moved to the sensitivity list above
+        AstAlways* const alwaysp = VN_CAST(nodep, Always);
+        if (alwaysp && alwaysp->keyword() == VAlwaysKwd::ALWAYS_FF && !alwaysp->sentreep()) {
+            alwaysp->v3error("always_ff without a leading event control (IEEE 1800-2023 9.2.2.4)");
+        }
     }
     void visit(AstCover* nodep) override { visitIterateNoValueMod(nodep); }
     void visit(AstRestrict* nodep) override { visitIterateNoValueMod(nodep); }

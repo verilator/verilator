@@ -1,0 +1,8 @@
+%Error: t/t_lint_always_ff_evctl_bad.v:15:3: always_ff without a leading event control (IEEE 1800-2023 9.2.2.4)
+   15 |   always_ff q1 <= d;
+      |   ^~~~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_lint_always_ff_evctl_bad.v:18:3: always_ff without a leading event control (IEEE 1800-2023 9.2.2.4)
+   18 |   always_ff begin
+      |   ^~~~~~~~~
+%Error: Exiting due to
