@@ -2402,11 +2402,11 @@ class SvaNfaLowering final {
         // Graph order, not map order, keeps the emitted sum stable
         for (const V3GraphVertex& vtxr : c.graph.m_graph.vertices()) {
             const SvaStateVertex* const vtxp = static_cast<const SvaStateVertex*>(&vtxr);
-            const auto it = failConds.find(vtxp);
-            if (it == failConds.end()) continue;
+            if (!failConds.count(vtxp)) continue;
             AstNodeExpr* const countp = new AstExtend{
                 c.flp,
-                new AstLogAnd{c.flp, vtxp->datap()->stateSigp->cloneTreePure(false), it->second},
+                new AstLogAnd{c.flp, vtxp->datap()->stateSigp->cloneTreePure(false),
+                              failConds.at(vtxp)},
                 m_u32DTypep->width()};
             sigs.threadFailCountp
                 = addCountp(c.flp, sigs.threadFailCountp, newStepFailCountp(c, vtxp, countp));
