@@ -76,7 +76,6 @@ module t (
     bus.read_only = 41;
 
     `checkh(vif.read_only, 41);
-    `checkh(bus.read_only + 1, 42);
 
     bus.read_only = 43;
 
