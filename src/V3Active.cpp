@@ -640,10 +640,10 @@ class ActiveVisitor final : public VNVisitor {
         iterateChildrenConst(nodep);
     }
     void visit(AstFork* nodep) override {
-        if (nodep->isTimingControl()) {
-            m_canBeComb = false;
-            m_clockedProcess = true;
-        }
+        // Combinational logic would also be sensitive to what the forked processes read
+        // (IEEE 1800-2023 9.4.2.2), but the sensitivity list might not include it
+        m_canBeComb = false;
+        if (nodep->isTimingControl()) m_clockedProcess = true;
         // Do not iterate children, technically not part of this process
     }
 
