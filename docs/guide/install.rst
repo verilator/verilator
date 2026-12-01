@@ -160,7 +160,7 @@ need to be present to run Verilator:
    sudo apt-get install git autoconf flex bison
 
 .. note::
-   
+
    Flex releases have been flakey historically and can cause build
    failures. If the build fails in the code that flex generates, try a
    different flex version.
