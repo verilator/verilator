@@ -80,8 +80,8 @@ if [ "$OPT_LIGHT_DEBUG" = 1 ]; then
   CONFIGURE_ARGS="$CONFIGURE_ARGS --enable-light-debug"
 fi
 if [ "$(uname -s)" = Darwin ]; then
-  # Force the use of the Homebrew flex over the one included as part of the
-  # Apple SDK that's preinstalled on the MacOS Github Action runners.
+  # Use the Homebrew flex pinned by the install-deps action, not the flex in
+  # the Apple SDK that is preinstalled on the macOS GitHub Actions runners.
   FLEX_PREFIX=$(brew --prefix flex)
   export LEX="$FLEX_PREFIX/bin/flex"
   export CPPFLAGS="${CPPFLAGS:+$CPPFLAGS }-I$FLEX_PREFIX/include"
