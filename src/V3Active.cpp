@@ -32,6 +32,7 @@
 
 #include "V3Const.h"
 #include "V3Graph.h"
+#include "V3Stats.h"
 
 #include <unordered_map>
 #include <unordered_set>
@@ -456,6 +457,7 @@ class ActiveVisitor final : public VNVisitor {
     bool m_allChanged = false;  // Whether all SenItem in the SenTree are ET_CHANGED
     bool m_walkingBody = false;  // Walking body of a process
     bool m_canBeComb = false;  // Whether current clocked process can be turned into a comb process
+    VDouble0 m_statComb;  // Number of always procedures made combinational
 
     // METHODS
     template <typename T>
@@ -486,7 +488,10 @@ class ActiveVisitor final : public VNVisitor {
                 m_canBeComb = true;
                 iterateChildrenConst(nodep);
                 m_walkingBody = false;
-                if (m_canBeComb) m_clockedProcess = false;
+                if (m_canBeComb) {
+                    m_clockedProcess = false;
+                    ++m_statComb;
+                }
             }
         }
 
@@ -515,23 +520,6 @@ class ActiveVisitor final : public VNVisitor {
         }
     }
 
-    void visitSenItems(AstNode* nodep) {
-        if (v3Global.opt.timing().isSetTrue()) {
-            nodep->foreach([this](AstSenItem* senItemp) { visit(senItemp); });
-        }
-    }
-
-    static void markEventEdges(AstSenTree* sentreep) {
-        for (AstSenItem* const senip : sentreep->sensespList()) {
-            if (!senip->sensp()) continue;
-            if (const AstNodeDType* const dtypep = senip->sensp()->dtypep()) {
-                if (const AstBasicDType* const basicp = dtypep->basicp()) {
-                    if (basicp->isEvent()) senip->edgeType(VEdgeType::ET_EVENT);
-                }
-            }
-        }
-    }
-
     // VISITORS
     void visit(AstScope* nodep) override {
         m_namer.main(nodep);  // Clear last scope's names, and collect this scope's existing names
@@ -542,10 +530,7 @@ class ActiveVisitor final : public VNVisitor {
     }
 
     void visit(AstInitialStatic* nodep) override { moveUnderSpecial<AstSenItem::Static>(nodep); }
-    void visit(AstInitial* nodep) override {
-        visitSenItems(nodep);
-        moveUnderSpecial<AstSenItem::Initial>(nodep);
-    }
+    void visit(AstInitial* nodep) override { moveUnderSpecial<AstSenItem::Initial>(nodep); }
     void visit(AstFinal* nodep) override {
         const ActiveDlyVisitor dlyvisitor{nodep, ActiveDlyVisitor::CT_FINAL};
         moveUnderSpecial<AstSenItem::Final>(nodep);
@@ -560,7 +545,6 @@ class ActiveVisitor final : public VNVisitor {
             moveUnderSpecial<AstSenItem::Combo>(nodep);
             return;
         }
-        visitSenItems(nodep);
         visitAlways(nodep, nodep->sentreep(), nodep->keyword());
     }
     void visit(AstAlwaysPostponed* nodep) override {
@@ -573,7 +557,6 @@ class ActiveVisitor final : public VNVisitor {
     }
     void visit(AstAlwaysObserved* nodep) override {
         UASSERT_OBJ(nodep->sentreep(), nodep, "Should have a sentree");
-        markEventEdges(nodep->sentreep());
         AstSenTree* const sentreep = nodep->sentreep();
         sentreep->unlinkFrBack();
         // Make a new active for it, needs to be the only item under the active for V3Sched
@@ -582,27 +565,18 @@ class ActiveVisitor final : public VNVisitor {
     }
     void visit(AstAlwaysReactive* nodep) override {
         UASSERT_OBJ(nodep->sentreep(), nodep, "Should have a sentree");
-        markEventEdges(nodep->sentreep());
         AstSenTree* const sentreep = nodep->sentreep();
         sentreep->unlinkFrBack();
         // Make a new active for it, needs to be the only item under the active for V3Sched
         AstActive* const activep = m_namer.makeActive(nodep->fileline(), sentreep);
         activep->addProcsp(nodep->unlinkFrBack());
     }
-    void visit(AstCFunc* nodep) override { visitSenItems(nodep); }
     void visit(AstSenItem* nodep) override {
-        UASSERT_OBJ(!m_walkingBody, nodep,
-                    "Should not reach here when walking body without --timing");
+        UASSERT_OBJ(!m_walkingBody, nodep, "Should not reach here when walking body");
         if (!nodep->sensp()) return;  // Ignore sequential items (e.g.: initial, comb, etc.)
 
         m_clockedProcess = true;
         if (nodep->edgeType() != VEdgeType::ET_CHANGED) m_allChanged = false;
-
-        if (const AstNodeDType* const dtypep = nodep->sensp()->dtypep()) {
-            if (const AstBasicDType* const basicp = dtypep->basicp()) {
-                if (basicp->isEvent()) nodep->edgeType(VEdgeType::ET_EVENT);
-            }
-        }
 
         nodep->sensp()->foreach([](const AstVarRef* refp) { refp->varScopep()->user1(true); });
     }
@@ -639,15 +613,24 @@ class ActiveVisitor final : public VNVisitor {
         m_canBeComb = false;
         iterateChildrenConst(nodep);
     }
+    void visit(AstAssignCont* nodep) override {
+        m_canBeComb = false;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstDeassign* nodep) override {
+        m_canBeComb = false;
+        iterateChildrenConst(nodep);
+    }
     void visit(AstFork* nodep) override {
-        if (nodep->isTimingControl()) {
-            m_canBeComb = false;
-            m_clockedProcess = true;
-        }
+        // Combinational logic would also be sensitive to what the forked processes read
+        // (IEEE 1800-2023 9.4.2.2), but the sensitivity list might not include it
+        m_canBeComb = false;
+        if (nodep->isTimingControl()) m_clockedProcess = true;
         // Do not iterate children, technically not part of this process
     }
 
     //--------------------
+    void visit(AstCFunc*) override {}  // Accelerate
     void visit(AstVar*) override {}  // Accelerate
     void visit(AstVarScope*) override {}  // Accelerate
     void visit(AstNode* nodep) override {
@@ -666,7 +649,9 @@ class ActiveVisitor final : public VNVisitor {
 public:
     // CONSTRUCTORS
     explicit ActiveVisitor(AstNetlist* nodep) { iterate(nodep); }
-    ~ActiveVisitor() override = default;
+    ~ActiveVisitor() override {
+        V3Stats::addStat("Optimizations, Active, always made combinational", m_statComb);
+    }
 };
 
 //######################################################################

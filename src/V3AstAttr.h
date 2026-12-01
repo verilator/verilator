@@ -114,6 +114,7 @@ public:
         ALWAYS_FF,
         ALWAYS_LATCH,
         ALWAYS_COMB,
+        ALWAYS_STAR,
         ASSERT_COVER,
         CONT_ASSIGN,
         COVER_TOGGLE
@@ -129,8 +130,8 @@ public:
     constexpr operator en() const { return m_e; }
     const char* ascii() const {
         static constexpr const char* const names[]
-            = {"always",       "always_ff",   "always_latch", "always_comb",
-               "assert_cover", "cont_assign", "cover_toggle"};
+            = {"always",      "always_ff",    "always_latch", "always_comb",
+               "always_star", "assert_cover", "cont_assign",  "cover_toggle"};
         return names[m_e];
     }
 };

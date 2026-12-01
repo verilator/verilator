@@ -401,6 +401,7 @@ private:
             }
             // Defer the timing-control check until all task bodies have been visited
             m_starAlwaysps.push_back(nodep);
+            if (nodep->keyword() == VAlwaysKwd::ALWAYS) nodep->keyword(VAlwaysKwd::ALWAYS_STAR);
         }
         VL_RESTORER(m_underAlwaysEdged);
         m_underAlwaysEdged

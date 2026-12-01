@@ -4215,6 +4215,13 @@ void AstSelBit::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "access", access().ascii());
     dumpJsonGen(str);
 }
+const char* AstSenItem::broken() const {
+    // V3Width makes items on events ET_EVENT
+    if (v3Global.assertDTypesResolved() && sensp()) {
+        BROKEN_RTN(sensp()->isEvent() != (edgeType() == VEdgeType::ET_EVENT));
+    }
+    return nullptr;
+}
 void AstSenItem::dump(std::ostream& str) const {
     Super::dump(str);
     str << " [" << edgeType().ascii() << "]";
