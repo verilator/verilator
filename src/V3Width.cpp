@@ -1306,6 +1306,15 @@ class WidthVisitor final : public VNVisitor {
         if (m_vup->prelim()) {
             m_streamConcat = true;
             iterateCheckSelf(nodep, "LHS", nodep->lhsp(), SELF, BOTH);
+            if (VN_IS(nodep->lhsp(), NodeStream) && VN_IS(nodep->lhsp()->dtypep(), StreamDType)) {
+                // A stream of unknown width is a queue of its bits (IEEE 1800-2023 11.4.14)
+                AstNodeExpr* const streamp = nodep->lhsp()->unlinkFrBack();
+                AstNodeDType* const queueDtp = queueDTypeIndexedBy(nodep->findBitDType());
+                AstCast* const castp = new AstCast{streamp->fileline(), streamp, queueDtp};
+                castp->dtypep(queueDtp);
+                nodep->lhsp(castp);
+                userIterateAndNext(castp, WidthVP{SELF, BOTH}.p());
+            }
             m_streamConcat = false;
             iterateCheckSelf(nodep, "RHS", nodep->rhsp(), SELF, BOTH);
             V3Const::constifyParamsEdit(nodep->rhsp());  // rhsp may change
