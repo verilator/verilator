@@ -209,6 +209,25 @@ public:
         }
         return result;
     }
+    // A fork, or a ranged delay ring feeding later steps, lets one attempt hold several live
+    // threads. A ranged ring feeding the match continues the entering thread.
+    bool oneThreadPerAttempt() const {
+        const auto isRangedRing = [](const SvaStateVertex& vtx) {
+            return vtx.m_delayRingSize && !vtx.m_isFixedDelayRing;
+        };
+        for (const V3GraphVertex& vtxr : m_graph.vertices()) {
+            const SvaStateVertex& vtx = static_cast<const SvaStateVertex&>(vtxr);
+            size_t successors = 0;
+            for (const V3GraphEdge& edger : vtxr.outEdges()) {
+                const SvaStateVertex& top = static_cast<const SvaStateVertex&>(*edger.top());
+                if (top.m_isRejectSink) continue;
+                if (isRangedRing(vtx) && &top != m_matchVertexp) return false;
+                if (!isRangedRing(top)) ++successors;
+            }
+            if (successors > 1) return false;
+        }
+        return true;
+    }
 };
 
 //######################################################################
@@ -2225,7 +2244,8 @@ class SvaNfaLowering final {
     void computeTerminalMatchAndReject(LowerCtx& c, SignalSet& sigs, ThreadFailConds& failConds,
                                        const bool needMatchCount, const bool needThreadFailCount) {
         // Without a final condition a terminal thread never fails
-        const bool countFails = needThreadFailCount && c.matchCondp;
+        const bool countFails
+            = needThreadFailCount && c.matchCondp && c.graph.oneThreadPerAttempt();
         for (const SvaTransEdge* const tedgep : c.graph.allEdges()) {
             if (tedgep->toVtxp() != c.graph.m_matchVertexp) continue;
             SvaStateVertex* const fromVtxp = tedgep->fromVtxp();
@@ -3447,7 +3467,8 @@ class AssertNfaVisitor final : public VNVisitor {
 
         const bool needsThreadFailReplay
             = assertAssertp && !parts.hasImplication
-              && (negated ? assertAssertp->passsp() : assertAssertp->failsp());
+              && (negated ? assertAssertp->passsp() && graph.oneThreadPerAttempt()
+                          : assertAssertp->failsp() != nullptr);
         const auto signals = m_loweringp->lower(assertp, graph, senTreep, result.finalCondp,
                                                 disableExprp, needsThreadFailReplay);
         AstNodeExpr* matchExprp = nullptr;

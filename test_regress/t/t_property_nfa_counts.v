@@ -219,6 +219,15 @@ module t (
   wire same_passoff_a = cyc % 2 == 0;
   int same_passoff = 0;
   assume property (@(posedge clk) same_passoff_a ##1 1'b1) same_passoff++;
+  // Several threads of one attempt dying on the same tick
+  bit same_one = 1, same_zero = 0;
+  wire same_rep_a = cyc % 6 >= 3;
+  wire same_rep_b = cyc % 6 == 1 || cyc % 6 == 2;
+  int same_neg_and_pass = 0, same_rep_range_fail = 0;
+  assert property (@(posedge clk) not ((same_one ##1 same_zero) and (same_one ##2 same_zero)))
+    same_neg_and_pass++;
+  assert property (@(posedge clk) same_rep_a [*2:3] ##[1:2] same_rep_b)
+  else same_rep_range_fail++;
 
   always @(negedge clk) begin
     if (cyc == 12) begin
@@ -253,6 +262,8 @@ module t (
       `checkd(same_pass_only, 2);
       `checkd(same_thr_pass_only, 0);
       `checkd(same_passoff, 0);
+      `checkd(same_neg_and_pass, 11);
+      `checkd(same_rep_range_fail, 7);
       $write("*-* All Finished *-*\n");
       $finish;
     end
