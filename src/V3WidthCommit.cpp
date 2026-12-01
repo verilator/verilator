@@ -174,11 +174,10 @@ private:
         bool cycled = false;
         return taskSuspends(taskp, cycled);
     }
-    // Warn on 'always @*' containing a timing control. Verilator lowers it to a process that
-    // never waits on its inputs, so it spins instead of suspending (#9373).
-    void warnStarAlwaysTiming() {
+    // Mark 'always @*' as ALWAYS_STAR, unless it contains a timing control. That one stays a
+    // plain 'always', which never waits on its inputs, so spins instead of suspending (#9373).
+    void markStarAlways() {
         for (AstAlways* const alwaysp : m_starAlwaysps) {
-            if (alwaysp->fileline()->warnIsOff(V3ErrorCode::ALWNOWAIT)) continue;
             if (hasSuspendingControl(alwaysp)) {
                 alwaysp->v3warn(ALWNOWAIT,
                                 "'always @*' with a timing control never waits on its inputs, "
@@ -210,6 +209,10 @@ private:
                                     << "... Suggest an explicit sensitivity list, "
                                        "e.g. 'always @(a or b)'\n"
                                     << foundp->warnContextSecondary());
+                continue;
+            }
+            if (alwaysp->keyword() == VAlwaysKwd::ALWAYS) {
+                alwaysp->keyword(VAlwaysKwd::ALWAYS_STAR);
             }
         }
     }
@@ -401,7 +404,6 @@ private:
             }
             // Defer the timing-control check until all task bodies have been visited
             m_starAlwaysps.push_back(nodep);
-            if (nodep->keyword() == VAlwaysKwd::ALWAYS) nodep->keyword(VAlwaysKwd::ALWAYS_STAR);
         }
         VL_RESTORER(m_underAlwaysEdged);
         m_underAlwaysEdged
@@ -800,7 +802,7 @@ public:
         // Were changing widthMin's, so the table is now somewhat trashed
         nodep->typeTablep()->clearCache();
         iterate(nodep);
-        warnStarAlwaysTiming();
+        markStarAlways();
         deadCheckTasks();
         // Don't want to AstTypeTable::repairCache, as all needed nodes
         // have been added back in; a repair would prevent dead nodes from

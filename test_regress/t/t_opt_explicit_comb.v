@@ -89,6 +89,11 @@ module t;
   always @(a) o_rotl = rotl(a);  // Converted
   always @(posedge clk) if (cyc != 0) `checkh(o_rotl, {crc[2:0], crc[3]});
 
+  // Combinational already, so not counted as made combinational
+  logic [3:0] o_comb;
+  always_comb o_comb = 4'h5;
+  always @(posedge clk) `checkh(o_comb, 4'h5);
+
   // Read variables not in their sensitivity list, directly or through a function. Only
   // changes of the list run them, so changes of 'inc_b' alone leave their outputs unchanged.
   bit inc_a;

@@ -24,6 +24,19 @@ initial q = 1'b1;
   endtable
 endprimitive
 
+// A latch, which has only level-sensitive lines
+primitive latch(q, en, data);
+  output q;
+  reg q;
+  input en, data;
+  table
+    // en data q q+
+    1 0 : ? : 0;
+    1 1 : ? : 1;
+    0 ? : ? : -;
+  endtable
+endprimitive
+
 module t (
     input clk
 );
@@ -72,6 +85,34 @@ module t (
       `checkd(q, 0);
       $write("*-* All Finished *-*\n");
       $finish;
+    end
+  end
+
+  // The latch follows its data while enabled, and holds it otherwise
+  reg len = 0, ld = 0, lq;
+  latch l (
+      lq,
+      len,
+      ld
+  );
+  int lcycle = 0;
+  always @(posedge clk) begin
+    lcycle <= lcycle + 1;
+    if (lcycle == 0) begin
+      len <= 1;
+      ld <= 1;
+    end
+    else if (lcycle == 1) begin
+      `checkd(lq, 1);
+      ld <= 0;
+    end
+    else if (lcycle == 2) begin
+      `checkd(lq, 0);
+      len <= 0;
+      ld <= 1;
+    end
+    else if (lcycle == 3) begin
+      `checkd(lq, 0);
     end
   end
 endmodule

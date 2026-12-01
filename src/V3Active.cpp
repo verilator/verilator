@@ -442,146 +442,21 @@ public:
 };
 
 //######################################################################
-// Active class functions
+// Whether an always procedure can be turned into a combinational process
 
-class ActiveVisitor final : public VNVisitor {
+class ActiveCanBeCombVisitor final : public VNVisitorConst {
     // NODE STATE
-    //  Each call to V3Const::constify
-    //   AstVarScope::user1()           bool: This VarScope is referenced in the sensitivity list
-    //   AstVarScope::user2()           bool: This VarScope is written in the current process
-    //   AstNode::user4()               Used by V3Const::constify, called below
+    //  AstVarScope::user1()      bool: This VarScope is referenced in the sensitivity list
+    //  AstVarScope::user2()      bool: This VarScope is written in the process
+    const VNUser1InUse m_user1InUse;
+    const VNUser2InUse m_user2InUse;
 
     // STATE
-    ActiveNamer m_namer;  // Tracking of active names
-    bool m_clockedProcess = false;  // Whether current process is a clocked process
-    bool m_allChanged = false;  // Whether all SenItem in the SenTree are ET_CHANGED
-    bool m_walkingBody = false;  // Walking body of a process
-    bool m_canBeComb = false;  // Whether current clocked process can be turned into a comb process
-    VDouble0 m_statComb;  // Number of always procedures made combinational
-
-    // METHODS
-    template <typename T>
-    void moveUnderSpecial(AstNodeProcedure* nodep) {
-        AstActive* const wantactivep = m_namer.getSpecialActive<T>(nodep->fileline());
-        nodep->unlinkFrBack();
-        wantactivep->addProcsp(nodep);
-    }
-
-    void visitAlways(AstNodeProcedure* nodep, AstSenTree* oldsentreep, VAlwaysKwd kwd) {
-        // Move always to appropriate ACTIVE based on its sense list
-        {
-            const VNUser1InUse user1InUse;
-
-            // Walk sensitivity list
-            m_clockedProcess = false;
-            m_allChanged = true;
-            if (oldsentreep) {
-                oldsentreep->unlinkFrBack();
-                iterateChildrenConst(oldsentreep);
-            }
-
-            // If all SenItems are ET_CHANGE, then walk the body to determine if this process
-            // could be turned into a combinational process instead.
-            if (m_allChanged) {
-                const VNUser2InUse user2InUse;
-                m_walkingBody = true;
-                m_canBeComb = true;
-                iterateChildrenConst(nodep);
-                m_walkingBody = false;
-                if (m_canBeComb) {
-                    m_clockedProcess = false;
-                    ++m_statComb;
-                }
-            }
-        }
-
-        AstActive* const wantactivep
-            = !m_clockedProcess ? m_namer.getSpecialActive<AstSenItem::Combo>(nodep->fileline())
-              : oldsentreep     ? m_namer.getActive(nodep->fileline(), oldsentreep)
-                            // Clocked, no sensitivity lists, it's a suspendable, put it in initial
-                            : m_namer.getSpecialActive<AstSenItem::Initial>(nodep->fileline());
-
-        // Move node to new active
-        nodep->unlinkFrBack();
-        wantactivep->addProcsp(nodep);
-
-        // Warn and convert any delayed assignments
-        if (!m_clockedProcess) {
-            ActiveDlyVisitor{nodep, kwd == VAlwaysKwd::ALWAYS_LATCH ? ActiveDlyVisitor::CT_LATCH
-                                                                    : ActiveDlyVisitor::CT_COMB};
-        }
-
-        // Delete sensitivity list
-        if (oldsentreep) VL_DO_DANGLING(oldsentreep->deleteTree(), oldsentreep);
-
-        // check combinational processes for latches
-        if (!m_clockedProcess || kwd == VAlwaysKwd::ALWAYS_LATCH) {
-            const ActiveLatchCheckVisitor latchvisitor{nodep, kwd == VAlwaysKwd::ALWAYS_LATCH};
-        }
-    }
+    bool m_canBeComb = true;  // Whether the process can be turned into a combinational process
 
     // VISITORS
-    void visit(AstScope* nodep) override {
-        m_namer.main(nodep);  // Clear last scope's names, and collect this scope's existing names
-        iterateChildren(nodep);
-    }
-    void visit(AstActive* nodep) override {
-        // Actives are being formed, so we can ignore any already made
-    }
-
-    void visit(AstInitialStatic* nodep) override { moveUnderSpecial<AstSenItem::Static>(nodep); }
-    void visit(AstInitial* nodep) override { moveUnderSpecial<AstSenItem::Initial>(nodep); }
-    void visit(AstFinal* nodep) override {
-        const ActiveDlyVisitor dlyvisitor{nodep, ActiveDlyVisitor::CT_FINAL};
-        moveUnderSpecial<AstSenItem::Final>(nodep);
-    }
-    void visit(AstAlways* nodep) override {
-        if (!nodep->stmtsp()) {  // Empty always. Remove it now.
-            VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
-            return;
-        }
-        if (nodep->keyword() == VAlwaysKwd::CONT_ASSIGN
-            || nodep->keyword() == VAlwaysKwd::COVER_TOGGLE) {
-            moveUnderSpecial<AstSenItem::Combo>(nodep);
-            return;
-        }
-        visitAlways(nodep, nodep->sentreep(), nodep->keyword());
-    }
-    void visit(AstAlwaysPostponed* nodep) override {
-        // Might be empty with later optimizations, so this assertion can be removed,
-        // but for now it is guaranteed to be not empty.
-        UASSERT_OBJ(nodep->stmtsp(), nodep, "Should not be empty");
-        // Make a new active for it, needs to be the only item under the active for V3Sched
-        AstActive* const activep = m_namer.makeSpecialActive<AstSenItem::Combo>(nodep->fileline());
-        activep->addProcsp(nodep->unlinkFrBack());
-    }
-    void visit(AstAlwaysObserved* nodep) override {
-        UASSERT_OBJ(nodep->sentreep(), nodep, "Should have a sentree");
-        AstSenTree* const sentreep = nodep->sentreep();
-        sentreep->unlinkFrBack();
-        // Make a new active for it, needs to be the only item under the active for V3Sched
-        AstActive* const activep = m_namer.makeActive(nodep->fileline(), sentreep);
-        activep->addProcsp(nodep->unlinkFrBack());
-    }
-    void visit(AstAlwaysReactive* nodep) override {
-        UASSERT_OBJ(nodep->sentreep(), nodep, "Should have a sentree");
-        AstSenTree* const sentreep = nodep->sentreep();
-        sentreep->unlinkFrBack();
-        // Make a new active for it, needs to be the only item under the active for V3Sched
-        AstActive* const activep = m_namer.makeActive(nodep->fileline(), sentreep);
-        activep->addProcsp(nodep->unlinkFrBack());
-    }
-    void visit(AstSenItem* nodep) override {
-        UASSERT_OBJ(!m_walkingBody, nodep, "Should not reach here when walking body");
-        if (!nodep->sensp()) return;  // Ignore sequential items (e.g.: initial, comb, etc.)
-
-        m_clockedProcess = true;
-        if (nodep->edgeType() != VEdgeType::ET_CHANGED) m_allChanged = false;
-
-        nodep->sensp()->foreach([](const AstVarRef* refp) { refp->varScopep()->user1(true); });
-    }
-
     void visit(AstVarRef* nodep) override {
+        if (!m_canBeComb) return;
         AstVarScope* const vscp = nodep->varScopep();
         if (nodep->access().isWriteOnly()) {
             vscp->user2(true);
@@ -596,55 +471,169 @@ class ActiveVisitor final : public VNVisitor {
             }
         }
     }
-    void visit(AstAssignDly* nodep) override {
-        m_canBeComb = false;
-        if (nodep->isTimingControl()) m_clockedProcess = true;
+    void visit(AstAssignDly*) override { m_canBeComb = false; }
+    void visit(AstFireEvent*) override { m_canBeComb = false; }
+    void visit(AstAssignForce*) override { m_canBeComb = false; }
+    void visit(AstRelease*) override { m_canBeComb = false; }
+    void visit(AstAssignCont*) override { m_canBeComb = false; }
+    void visit(AstDeassign*) override { m_canBeComb = false; }
+    void visit(AstFork*) override { m_canBeComb = false; }
+
+    //--------------------
+    void visit(AstVar*) override {}  // Accelerate
+    void visit(AstNode* nodep) override {
+        if (!m_canBeComb) return;  // Accelerate, nothing left to find
+        if (!nodep->isPure() || nodep->isTimingControl()) {
+            m_canBeComb = false;
+            return;
+        }
         iterateChildrenConst(nodep);
     }
-    void visit(AstFireEvent* nodep) override {
-        m_canBeComb = false;
-        iterateChildrenConst(nodep);
+
+    // CONSTRUCTORS
+    ActiveCanBeCombVisitor(AstAlways* nodep, AstSenTree* sentreep) {
+        for (const AstSenItem* const senItemp : sentreep->sensespList()) {
+            UASSERT_OBJ(senItemp->sensp(), senItemp, "Sensitivity without an expression");
+            // Only a process sensitive to value changes alone can be combinational
+            if (senItemp->edgeType() != VEdgeType::ET_CHANGED) {
+                m_canBeComb = false;
+                return;
+            }
+            senItemp->sensp()->foreach(
+                [](const AstVarRef* refp) { refp->varScopep()->user1(true); });
+        }
+        iterateAndNextConstNull(nodep->stmtsp());
     }
-    void visit(AstAssignForce* nodep) override {
-        m_canBeComb = false;
-        iterateChildrenConst(nodep);
+    ~ActiveCanBeCombVisitor() override = default;
+
+public:
+    static bool apply(AstAlways* nodep, AstSenTree* sentreep) {
+        return ActiveCanBeCombVisitor{nodep, sentreep}.m_canBeComb;
     }
-    void visit(AstRelease* nodep) override {
-        m_canBeComb = false;
-        iterateChildrenConst(nodep);
+};
+
+//######################################################################
+// Active class functions
+
+class ActiveVisitor final : public VNVisitor {
+    // NODE STATE
+    //  Each call to V3Const::constify
+    //   AstNode::user4()               Used by V3Const::constify, called by ActiveNamer
+
+    // STATE
+    ActiveNamer m_namer;  // Tracking of active names
+    VDouble0 m_statComb;  // Number of always procedures made combinational
+
+    // METHODS
+    template <typename T>
+    void moveUnderSpecial(AstNodeProcedure* nodep) {
+        AstActive* const wantactivep = m_namer.getSpecialActive<T>(nodep->fileline());
+        nodep->unlinkFrBack();
+        wantactivep->addProcsp(nodep);
     }
-    void visit(AstAssignCont* nodep) override {
-        m_canBeComb = false;
-        iterateChildrenConst(nodep);
+
+    // VISITORS
+    void visit(AstScope* nodep) override {
+        m_namer.main(nodep);  // Clear last scope's names, and collect this scope's existing names
+        iterateChildren(nodep);
     }
-    void visit(AstDeassign* nodep) override {
-        m_canBeComb = false;
-        iterateChildrenConst(nodep);
+    void visit(AstActive* nodep) override {
+        // Actives are being formed, so we can ignore any already made
     }
-    void visit(AstFork* nodep) override {
-        // Combinational logic would also be sensitive to what the forked processes read
-        // (IEEE 1800-2023 9.4.2.2), but the sensitivity list might not include it
-        m_canBeComb = false;
-        if (nodep->isTimingControl()) m_clockedProcess = true;
-        // Do not iterate children, technically not part of this process
+
+    void visit(AstInitialStatic* nodep) override {  //
+        moveUnderSpecial<AstSenItem::Static>(nodep);
+    }
+    void visit(AstInitial* nodep) override {  //
+        moveUnderSpecial<AstSenItem::Initial>(nodep);
+    }
+    void visit(AstFinal* nodep) override {
+        const ActiveDlyVisitor dlyvisitor{nodep, ActiveDlyVisitor::CT_FINAL};
+        moveUnderSpecial<AstSenItem::Final>(nodep);
+    }
+    void visit(AstAlways* nodep) override {
+        if (!nodep->stmtsp()) {  // Empty always. Remove it now.
+            VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
+            return;
+        }
+
+        switch (nodep->keyword()) {
+        case VAlwaysKwd::CONT_ASSIGN:
+        case VAlwaysKwd::COVER_TOGGLE:  //
+            moveUnderSpecial<AstSenItem::Combo>(nodep);
+            return;
+        case VAlwaysKwd::ALWAYS_COMB:
+            moveUnderSpecial<AstSenItem::Combo>(nodep);
+            ActiveDlyVisitor{nodep, ActiveDlyVisitor::CT_COMB};
+            ActiveLatchCheckVisitor{nodep, false};
+            return;
+        case VAlwaysKwd::ALWAYS_LATCH:
+            moveUnderSpecial<AstSenItem::Combo>(nodep);
+            ActiveDlyVisitor{nodep, ActiveDlyVisitor::CT_LATCH};
+            ActiveLatchCheckVisitor{nodep, true};
+            return;
+        case VAlwaysKwd::ALWAYS_STAR:
+            moveUnderSpecial<AstSenItem::Combo>(nodep);
+            ActiveDlyVisitor{nodep, ActiveDlyVisitor::CT_COMB};
+            return;
+        case VAlwaysKwd::ALWAYS_FF: {
+            AstSenTree* const sentreep = nodep->sentreep();
+            if (!sentreep) {
+                moveUnderSpecial<AstSenItem::Initial>(nodep);
+                break;
+            }
+            pushDeletep(sentreep->unlinkFrBack());
+            m_namer.getActive(nodep->fileline(), sentreep)->addProcsp(nodep->unlinkFrBack());
+            break;
+        }
+        case VAlwaysKwd::ALWAYS: {
+            // 'always' without a sensitivity list loops (IEEE 1800-2023 9.2.2.1)
+            AstSenTree* const sentreep = nodep->sentreep();
+            if (!sentreep) {
+                moveUnderSpecial<AstSenItem::Initial>(nodep);
+                break;
+            }
+            // Turn the process into a comb process if equivalent, e.g.: 'always @(a) b = a;'
+            pushDeletep(sentreep->unlinkFrBack());
+            if (ActiveCanBeCombVisitor::apply(nodep, sentreep)) {
+                ++m_statComb;
+                moveUnderSpecial<AstSenItem::Combo>(nodep);
+            } else {
+                m_namer.getActive(nodep->fileline(), sentreep)->addProcsp(nodep->unlinkFrBack());
+            }
+            break;
+        }
+        case VAlwaysKwd::ASSERT_COVER:  // LCOV_EXCL_START
+            nodep->v3fatalSrc("Assertion process should have been lowered by V3Assert");
+            break;  // LCOV_EXCL_STOP
+        }
+    }
+    void visit(AstAlwaysPostponed* nodep) override {
+        // Might be empty with later optimizations, so this assertion can be removed,
+        // but for now it is guaranteed to be not empty.
+        UASSERT_OBJ(nodep->stmtsp(), nodep, "Should not be empty");
+        // Make a new active for it, needs to be the only item under the active for V3Sched
+        AstActive* const activep = m_namer.makeSpecialActive<AstSenItem::Combo>(nodep->fileline());
+        activep->addProcsp(nodep->unlinkFrBack());
+    }
+    void visit(AstAlwaysObserved* nodep) override {
+        UASSERT_OBJ(nodep->sentreep(), nodep, "Should have a sentree");
+        // Make a new active for it, needs to be the only item under the active for V3Sched
+        AstSenTree* const sentreep = nodep->sentreep()->unlinkFrBack();
+        m_namer.makeActive(nodep->fileline(), sentreep)->addProcsp(nodep->unlinkFrBack());
+    }
+    void visit(AstAlwaysReactive* nodep) override {
+        UASSERT_OBJ(nodep->sentreep(), nodep, "Should have a sentree");
+        // Make a new active for it, needs to be the only item under the active for V3Sched
+        AstSenTree* const sentreep = nodep->sentreep()->unlinkFrBack();
+        m_namer.makeActive(nodep->fileline(), sentreep)->addProcsp(nodep->unlinkFrBack());
     }
 
     //--------------------
     void visit(AstCFunc*) override {}  // Accelerate
     void visit(AstVar*) override {}  // Accelerate
     void visit(AstVarScope*) override {}  // Accelerate
-    void visit(AstNode* nodep) override {
-        if (!v3Global.opt.timing().isSetTrue() && m_walkingBody && !m_canBeComb) {
-            return;  // Accelerate
-        }
-        if (!nodep->isPure()) m_canBeComb = false;
-        if (nodep->isTimingControl()) {
-            m_canBeComb = false;
-            m_clockedProcess = true;
-            return;
-        }
-        iterateChildren(nodep);
-    }
+    void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
 public:
     // CONSTRUCTORS

@@ -349,7 +349,7 @@ module cond(input logic clk, input int cyc);
     assign g = clk ? 1 : 0;
   end
 
-  always begin
+  always_comb begin
     if (cyc == 5) h = cyc > 5 ? 1 : 0;
     else h = 1;
 
