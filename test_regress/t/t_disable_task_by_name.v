@@ -63,6 +63,14 @@ task self_stop;
   self_after_disable = 1;
 endtask
 
+int self_state = 0;
+int self_seen = 0;
+
+task self_skip(input bit skip);
+  if (skip) disable self_skip;
+  self_state = 2;
+endtask
+
 task worker;
   par_started++;
   #20;
@@ -312,6 +320,37 @@ module t;
     self_stop();
     if (self_entry != 1) $stop;
     if (self_after_disable != 0) $stop;
+
+    // Task with a self-disable that is not taken does not block its caller,
+    // so a join_none child only runs once the caller later blocks
+    self_state = 1;
+    fork
+      self_seen = self_state;
+    join_none
+    self_skip(1'b0);
+    if (self_state != 2) $stop;
+    #1;
+    if (self_seen != 2) $stop;
+
+    // Named block with a disable that is not taken does not block its parent
+    self_state = 1;
+    fork
+      self_seen = self_state;
+    join_none
+    begin : self_blk
+      fork
+        if (self_state == 0) disable self_blk;
+      join_none
+      self_state = 2;
+    end
+    if (self_state != 2) $stop;
+    #1;
+    if (self_seen != 2) $stop;
+
+    // Self-disable taken in a task leaves the following statements unexecuted
+    self_state = 1;
+    self_skip(1'b1);
+    if (self_state != 1) $stop;
 
     // Same task launched in parallel, disabled from parent task context
     parent_disables_worker();

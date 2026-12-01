@@ -39,6 +39,7 @@ class AstNodeDType VL_NOT_FINAL : public AstNode {
     // (also in AstTypeTable::Key) If unsized, bitwidth of minimum implementation
     // dist-ast-dump-suppress  // Part of dumpSmall
     int m_widthMin = 0;
+    mutable uint64_t m_grains = 0;  // Cached 'grains()'
     // dist-ast-dump-suppress  // Part of dumpSmall
     VSigning m_numeric;  // (also in AstTypeTable::Key) Node is signed
     // dist-ast-dump-suppress  // Part of dumpSmall
@@ -76,7 +77,7 @@ public:
     /// are compound when methods calls operate on object, or when
     /// under another compound-requiring object e.g. class
     virtual bool isCompound() const = 0;
-    // Integral or packed, allowed inside an unpacked union/struct
+    // Integral or packed, allowed inside a packed union/struct
     virtual bool isIntegralOrPacked() const { return !isCompound(); }
     // (Slow) recurse down to find basic data type
     virtual AstBasicDType* basicp() const VL_MT_STABLE = 0;
@@ -206,6 +207,13 @@ public:
     void generic(bool flag) { m_generic = flag; }
     std::pair<uint32_t, uint32_t> dimensions(bool includeBasic) const;
     uint32_t arrayUnpackedElements() const;  // 1, or total multiplication of all dimensions
+    // Size in 'grains'. Grains are a flattened index space over a type, defined recursively:
+    //   - A packed type has one grain per bit.
+    //   - An unpacked array has the grains of its elements, in order.
+    //   - An unpacked struct has the grains of its members, in order.
+    //   - Any other type (unpacked union, string, dynamically sized type, etc.) is one grain.
+    // This allows tracking statically sized variables at a finer 'granularity'.
+    uint64_t grains() const;
     // Fixed aggregate streaming properties
     bool isStreamableFixedAggregate() const;
     // Whether is a string, or an unpacked array or structure containing one
@@ -1179,11 +1187,13 @@ class AstMemberDType final : public AstNodeDType {
     // @astgen ptr := m_refDTypep : Optional[AstNodeDType]  // Elements of this type (post-width)
     // @astgen ptr := m_parentp : AstNodeUOrStructDType  // The struct/union this is a member of
     string m_name;  // Name of variable
-    const int m_index;  // Ordinal of this member in its struct/union
     string m_tag;  // Holds the string of the verilator tag -- used in JSON output.
+    const int m_index;  // Ordinal of this member in its struct/union
     int m_lsb = -1;  // Within this level's packed struct, the LSB of the first bit of the member
+    mutable uint64_t m_firstGrain = std::numeric_limits<uint64_t>::max();  // Cached 'firstGrain()'
     bool m_constrainedRand = false;  // Member has a constraint expression
     VRandAttr m_rand;  // Randomizability of this member (rand, randc, etc)
+
 public:
     AstMemberDType(FileLine* fl, AstNodeUOrStructDType* parentp, int index, const string& name,
                    VFlagChildDType, AstNodeDType* dtp, AstNode* valuep)
@@ -1218,6 +1228,7 @@ public:
     AstNodeUOrStructDType* getChildStructp();
     AstNodeUOrStructDType* parentp() const { return m_parentp; }
     int index() const { return m_index; }
+    uint64_t firstGrain() const;
     AstNodeDType* subDTypep() const override VL_MT_STABLE {
         return m_refDTypep ? m_refDTypep : childDTypep();
     }

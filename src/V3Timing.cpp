@@ -549,6 +549,7 @@ class TimingControlVisitor final : public VNVisitor {
 
     // Unique names
     V3UniqueNames m_dlyforkNames{"__Vdlyfork"};  // Names for temp AssignW vars
+    V3UniqueNames m_intraHandleNames{"__Vintrahnd"};  // Intra assign delay handle var names
     V3UniqueNames m_intraValueNames{"__Vintraval"};  // Intra assign delay value var names
     V3UniqueNames m_intraIndexNames{"__Vintraidx"};  // Intra assign delay index var names
     V3UniqueNames m_intraLsbNames{"__Vintralsb"};  // Intra assign delay LSB var names
@@ -1324,6 +1325,7 @@ class TimingControlVisitor final : public VNVisitor {
         // in order, each as a whole, also the selects and function calls in it. So follow the
         // selects of the target up from the variable, not into their indices. As an example, this
         // transforms 'x[a[i]][f(j)] <= #1 y' into 't0 = a[i]; t1 = f(j); x[t0][t1] <= #1 y'.
+        // The class or virtual interface handles the target is a member of are evaluated now too.
         // V3Const has split NBAs to concatenations, also streamed, into NBAs to each part.
         if (inAssignDly) {
             for (AstNode* exprp = nodep->lhsp()->baseFromp(true); exprp != nodep;
@@ -1336,6 +1338,12 @@ class TimingControlVisitor final : public VNVisitor {
                 } else if (AstNodeSel* const selp = VN_CAST(exprp, NodeSel)) {
                     if (!VN_IS(selp->bitp(), Const)) {
                         replaceWithIntermediate(selp->bitp(), m_intraIndexNames.get(nodep));
+                    }
+                } else if (const AstMemberRef* const memberp = VN_CAST(exprp, MemberRef)) {
+                    AstNodeExpr* const handlep = memberp->fromp();
+                    const AstNodeDType* const dtypep = handlep->dtypep()->skipRefp();
+                    if (VN_IS(dtypep, ClassRefDType) || VN_IS(dtypep, IfaceRefDType)) {
+                        replaceWithIntermediate(handlep, m_intraHandleNames.get(nodep));
                     }
                 }
             }

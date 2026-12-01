@@ -224,6 +224,7 @@ public:
             CHANDLE,
             EVENT,
             TIME,
+            STRING,
         };
 
         Kind m_kind;  // Base data type
