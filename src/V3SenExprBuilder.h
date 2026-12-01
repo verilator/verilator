@@ -48,6 +48,8 @@ private:
 
     std::unordered_map<VNRef<AstNode>, AstVarScope*> m_prev;  // The 'previous value' signals
     std::unordered_map<VNRef<AstNode>, AstVarScope*> m_curr;  // The 'current value' signals
+    std::unordered_map<VNRef<AstNode>, AstVarScope*>
+        m_currValid;  // Validity flag for guarded ExprStmts
     std::unordered_set<VNRef<AstNode>> m_hasPreUpdate;  // Whether the given sen expression already
                                                         // has an update statement in m_preUpdates
     std::unordered_set<VNRef<AstNode>> m_hasPostUpdate;  // Likewise for m_postUpdates
@@ -81,33 +83,121 @@ private:
         return VN_IS(dtypep, ClassRefDType) || (ifaceDtypep && ifaceDtypep->isVirtual());
     }
 
-    // Bases of member accesses and method calls through nullable references, in traversal
-    // order. makeNullGuard walks this backwards so an outer base is checked before a nested one.
-    static std::vector<const AstNodeExpr*> nullableBases(const AstNodeExpr* exprp) {
-        std::vector<const AstNodeExpr*> bases;
-        exprp->foreach([&](const AstNode* nodep) {
-            const AstNodeExpr* fromp = nullptr;
-            if (const AstMemberRef* const memberRefp = VN_CAST(nodep, MemberRef)) {
-                fromp = memberRefp->fromp();
-            } else if (const AstCMethodCall* const cMethodCallp = VN_CAST(nodep, CMethodCall)) {
-                fromp = cMethodCallp->fromp();
-            }
-            if (fromp && isNullableRef(fromp)) bases.push_back(fromp);
-        });
-        return bases;
+    static AstNodeExpr* combineNullGuards(FileLine* flp, AstNodeExpr* lhsp, AstNodeExpr* rhsp) {
+        if (!lhsp) return rhsp;
+        if (!rhsp) return lhsp;
+        AstNodeExpr* const andp = new AstLogAnd{flp, lhsp, rhsp};
+        andp->dtypeSetBit();
+        return andp;
     }
 
-    static AstNodeExpr* makeNullGuard(FileLine* flp,
-                                      const std::vector<const AstNodeExpr*>& bases) {
+    // True if nodep references a lambda argument (AstWith 'item') not bound inside nodep itself.
+    static bool usesFreeLambdaArg(const AstNode* nodep,
+                                  const std::unordered_set<std::string>& bound = {}) {
+        if (!nodep) return false;
+        if (const AstWith* const withp = VN_CAST(nodep, With)) {
+            std::unordered_set<std::string> innerBound = bound;
+            if (withp->indexArgRefp()) innerBound.insert(withp->indexArgRefp()->name());
+            if (withp->valueArgRefp()) innerBound.insert(withp->valueArgRefp()->name());
+            for (const AstNode* childp = withp->exprp(); childp; childp = childp->nextp()) {
+                if (usesFreeLambdaArg(childp, innerBound)) return true;
+            }
+            return false;
+        }
+        if (const AstLambdaArgRef* const refp = VN_CAST(nodep, LambdaArgRef)) {
+            return bound.find(refp->name()) == bound.end();
+        }
+        for (const AstNode* const childListp :
+             {nodep->op1p(), nodep->op2p(), nodep->op3p(), nodep->op4p()}) {
+            for (const AstNode* childp = childListp; childp; childp = childp->nextp()) {
+                if (usesFreeLambdaArg(childp, bound)) return true;
+            }
+        }
+        return false;
+    }
+
+    static const AstNodeExpr* nullableDerefBase(const AstNode* nodep) {
+        const AstNodeExpr* fromp = nullptr;
+        if (const AstMemberRef* const memberRefp = VN_CAST(nodep, MemberRef)) {
+            fromp = memberRefp->fromp();
+        } else if (const AstCMethodCall* const cMethodCallp = VN_CAST(nodep, CMethodCall)) {
+            fromp = cMethodCallp->fromp();
+        } else if (const AstCMethodHard* const cMethodHardp = VN_CAST(nodep, CMethodHard)) {
+            fromp = cMethodHardp->fromp();
+        }
+        return fromp;
+    }
+
+    // Build a short-circuit-aware guard expression that is true iff evaluating nodep will not
+    // dereference a null class or virtual-interface reference. Returns nullptr if no nullable
+    // dereference exists in nodep.
+    static AstNodeExpr* makeNullGuard(FileLine* flp, const AstNode* nodep) {
+        if (!nodep || VN_IS(nodep, ExprStmt)) return nullptr;
+        if (const AstLogOr* const orp = VN_CAST(nodep, LogOr)) {
+            AstNodeExpr* const lGuardp = makeNullGuard(flp, orp->lhsp());
+            AstNodeExpr* const rGuardp = makeNullGuard(flp, orp->rhsp());
+            if (!rGuardp) return lGuardp;
+            if (!orp->lhsp()->isPure() || usesFreeLambdaArg(orp->lhsp())) {
+                return combineNullGuards(flp, lGuardp, rGuardp);
+            }
+            AstNodeExpr* const rhsSafeOrSkip
+                = new AstLogOr{flp, orp->lhsp()->cloneTree(false), rGuardp};
+            rhsSafeOrSkip->dtypeSetBit();
+            return combineNullGuards(flp, lGuardp, rhsSafeOrSkip);
+        }
+        if (VN_IS(nodep, LogAnd) || VN_IS(nodep, LogIf)) {
+            const AstNodeBiop* const biopp = VN_AS(nodep, NodeBiop);
+            AstNodeExpr* const lGuardp = makeNullGuard(flp, biopp->lhsp());
+            AstNodeExpr* const rGuardp = makeNullGuard(flp, biopp->rhsp());
+            if (!rGuardp) return lGuardp;
+            if (!biopp->lhsp()->isPure() || usesFreeLambdaArg(biopp->lhsp())) {
+                return combineNullGuards(flp, lGuardp, rGuardp);
+            }
+            AstNodeExpr* const notLhsp = new AstLogNot{flp, biopp->lhsp()->cloneTree(false)};
+            notLhsp->dtypeSetBit();
+            AstNodeExpr* const rhsSafeOrSkip = new AstLogOr{flp, notLhsp, rGuardp};
+            rhsSafeOrSkip->dtypeSetBit();
+            return combineNullGuards(flp, lGuardp, rhsSafeOrSkip);
+        }
+        if (const AstCond* const condp = VN_CAST(nodep, Cond)) {
+            AstNodeExpr* const cGuardp = makeNullGuard(flp, condp->condp());
+            AstNodeExpr* const tGuardp = makeNullGuard(flp, condp->thenp());
+            AstNodeExpr* const eGuardp = makeNullGuard(flp, condp->elsep());
+            if (!tGuardp && !eGuardp) return cGuardp;
+            if (!condp->condp()->isPure() || usesFreeLambdaArg(condp->condp())) {
+                return combineNullGuards(flp, cGuardp, combineNullGuards(flp, tGuardp, eGuardp));
+            }
+            AstNodeExpr* const thenSafep
+                = tGuardp ? tGuardp : new AstConst{flp, AstConst::BitTrue{}};
+            AstNodeExpr* const elseSafep
+                = eGuardp ? eGuardp : new AstConst{flp, AstConst::BitTrue{}};
+            AstNodeExpr* const armGuardp
+                = new AstCond{flp, condp->condp()->cloneTree(false), thenSafep, elseSafep};
+            armGuardp->dtypeSetBit();
+            return combineNullGuards(flp, cGuardp, armGuardp);
+        }
         AstNodeExpr* guardp = nullptr;
-        // Walk backwards so an outer base is checked before the nested base that
-        // dereferences it.
-        for (auto it = bases.rbegin(); it != bases.rend(); ++it) {
-            AstNodeExpr* const nullp = new AstConst{flp, AstConst::Null{}};
-            // const_cast safe: cloneTree doesn't modify the source
-            AstNodeExpr* const checkp
-                = new AstNeq{flp, const_cast<AstNodeExpr*>(*it)->cloneTree(false), nullp};
-            guardp = guardp ? new AstLogAnd{flp, guardp, checkp} : checkp;
+        const AstNodeExpr* const fromp = nullableDerefBase(nodep);
+        // Check an outer receiver (and its nested nullable bases) before dereferencing it or
+        // evaluating remaining child expressions. Skip bases that reference a lambda argument
+        // (AstWith 'item') so lambda-local variables are never hoisted out of scope.
+        if (fromp) {
+            guardp = combineNullGuards(flp, guardp, makeNullGuard(flp, fromp));
+            if (isNullableRef(fromp) && !usesFreeLambdaArg(fromp)) {
+                AstNodeExpr* const nullp = new AstConst{flp, AstConst::Null{}};
+                // const_cast safe: cloneTree doesn't modify the source
+                AstNodeExpr* const checkp
+                    = new AstNeq{flp, const_cast<AstNodeExpr*>(fromp)->cloneTree(false), nullp};
+                checkp->dtypeSetBit();
+                guardp = combineNullGuards(flp, guardp, checkp);
+            }
+        }
+        for (const AstNode* const childListp :
+             {nodep->op1p(), nodep->op2p(), nodep->op3p(), nodep->op4p()}) {
+            for (const AstNode* childp = childListp; childp; childp = childp->nextp()) {
+                if (childp == fromp) continue;
+                guardp = combineNullGuards(flp, guardp, makeNullGuard(flp, childp));
+            }
         }
         return guardp;
     }
@@ -134,19 +224,231 @@ private:
         return vscp;
     }
 
+    AstVarScope* createBitTemp(FileLine* flp) {
+        AstConst dummy{flp, AstConst::BitFalse{}};
+        return crateTemp(&dummy);
+    }
+
+    static bool hasExprStmt(const AstNode* nodep) {
+        return nodep && nodep->exists([](const AstExprStmt*) { return true; });
+    }
+
+    static bool hasNullableDeref(const AstNode* nodep) {
+        if (!nodep) return false;
+        bool found = false;
+        nodep->foreach([&](const AstNode* subp) {
+            if (found) return;
+            const AstNodeExpr* const fromp = nullableDerefBase(subp);
+            if (fromp && isNullableRef(fromp) && !usesFreeLambdaArg(fromp)) found = true;
+        });
+        return found;
+    }
+
+    static bool needsExprStmtGuard(const AstNode* nodep) {
+        return hasExprStmt(nodep) && hasNullableDeref(nodep);
+    }
+
+    // Wrap a non-ExprStmt expression that contains nullable dereferences in a guarded ExprStmt
+    // sharing validp so side-effecting sibling ExprStmts are never cloned or re-evaluated.
+    AstNodeExpr* wrapSubExprWithValid(FileLine* flp, AstNodeExpr* exprp, AstVarScope* validp) {
+        AstNodeExpr* const guardp = makeNullGuard(flp, exprp);
+        if (!guardp) return exprp;
+        AstVarScope* const tmpp = crateTemp(exprp);
+        AstNodeExpr* const condp
+            = combineNullGuards(flp, new AstVarRef{flp, validp, VAccess::READ}, guardp);
+        AstNodeStmt* const ifp = new AstIf{
+            flp, condp, new AstAssign{flp, new AstVarRef{flp, tmpp, VAccess::WRITE}, exprp},
+            new AstAssign{flp, new AstVarRef{flp, validp, VAccess::WRITE},
+                          new AstConst{flp, AstConst::BitFalse{}}}};
+        return new AstExprStmt{flp, ifp, new AstVarRef{flp, tmpp, VAccess::READ}};
+    }
+
+    // Guard statements inside an AstExprStmt against null dereferences, clearing validp on null.
+    void guardStmtsInPlace(FileLine* flp, AstNode* stmtsp, AstVarScope* validp) {
+        for (AstNode* stmtp = stmtsp; stmtp;) {
+            AstNode* const nextp = stmtp->nextp();
+            if (AstBegin* const beginp = VN_CAST(stmtp, Begin)) {
+                guardStmtsInPlace(flp, beginp->stmtsp(), validp);
+            } else if (AstIf* const ifp = VN_CAST(stmtp, If)) {
+                guardSubExprWithValid(flp, ifp->condp(), validp);
+                guardStmtsInPlace(flp, ifp->thensp(), validp);
+                guardStmtsInPlace(flp, ifp->elsesp(), validp);
+                AstIf* const guardIfp
+                    = new AstIf{flp, new AstVarRef{flp, validp, VAccess::READ}, nullptr};
+                ifp->replaceWith(guardIfp);
+                guardIfp->addThensp(ifp);
+            } else if (AstNodeStmt* const nodeStmtp = VN_CAST(stmtp, NodeStmt)) {
+                AstNodeExpr* const stmtGuardp = makeNullGuard(flp, nodeStmtp);
+                if (hasExprStmt(nodeStmtp)) {
+                    for (AstNode* const childListp : {nodeStmtp->op1p(), nodeStmtp->op2p(),
+                                                      nodeStmtp->op3p(), nodeStmtp->op4p()}) {
+                        for (AstNode* childp = childListp; childp;) {
+                            AstNode* const nextChildp = childp->nextp();
+                            guardSubExprWithValid(flp, childp, validp);
+                            childp = nextChildp;
+                        }
+                    }
+                }
+                AstNodeExpr* const condp = combineNullGuards(
+                    flp, new AstVarRef{flp, validp, VAccess::READ}, stmtGuardp);
+                AstNodeStmt* const elsep
+                    = stmtGuardp ? new AstAssign{flp, new AstVarRef{flp, validp, VAccess::WRITE},
+                                                 new AstConst{flp, AstConst::BitFalse{}}}
+                                 : nullptr;
+                AstIf* const guardIfp = new AstIf{flp, condp, nullptr, elsep};
+                nodeStmtp->replaceWith(guardIfp);
+                guardIfp->addThensp(nodeStmtp);
+            }
+            stmtp = nextp;
+        }
+    }
+
+    void guardCCallArgsWithValid(FileLine* flp, AstNodeCCall* callp, AstVarScope* validp) {
+        AstNode* paramNodep = callp->funcp() ? callp->funcp()->argsp() : nullptr;
+        for (AstNode* argp = callp->argsp(); argp;) {
+            AstNode* const nextArgp = argp->nextp();
+            const AstVar* const paramVarp = VN_CAST(paramNodep, Var);
+            const bool preserveStorage
+                = paramVarp
+                  && (paramVarp->isWritable() || paramVarp->isRef() || paramVarp->isConstRef());
+            if (!preserveStorage || hasExprStmt(argp)) {
+                guardSubExprWithValid(flp, argp, validp);
+            }
+            argp = nextArgp;
+            if (paramNodep) paramNodep = paramNodep->nextp();
+        }
+    }
+
+    // Guard an expression subtree in place using validp without cloning any AstExprStmt.
+    // Returns the resulting node (which may replace nodep when nodep is an unlinked root).
+    AstNode* guardSubExprWithValid(FileLine* flp, AstNode* nodep, AstVarScope* validp) {
+        if (!nodep) return nullptr;
+        if (AstExprStmt* const exprStmtp = VN_CAST(nodep, ExprStmt)) {
+            guardStmtsInPlace(flp, exprStmtp->stmtsp(), validp);
+            guardSubExprWithValid(flp, exprStmtp->resultp(), validp);
+            return exprStmtp;
+        }
+        if (AstNodeExpr* const exprp = VN_CAST(nodep, NodeExpr)) {
+            if (!hasExprStmt(exprp)) {
+                if (!hasNullableDeref(exprp)) return exprp;
+                if (exprp->backp()) {
+                    VNRelinker handle;
+                    exprp->unlinkFrBack(&handle);
+                    AstNodeExpr* const wrappedp = wrapSubExprWithValid(flp, exprp, validp);
+                    handle.relink(wrappedp);
+                    return wrappedp;
+                }
+                return wrapSubExprWithValid(flp, exprp, validp);
+            }
+            // Non-void dereference whose receiver or argument contains an AstExprStmt:
+            // guard children, bind an ExprStmt receiver once, and guard the dereference itself.
+            const AstNodeExpr* const fromp = nullableDerefBase(exprp);
+            if (fromp && isNullableRef(fromp) && !usesFreeLambdaArg(fromp)
+                && !VN_IS(exprp->dtypep()->skipRefp(), VoidDType)) {
+                AstNodeExpr* basep = const_cast<AstNodeExpr*>(fromp);
+                const bool baseHasExprStmt = hasExprStmt(basep);
+                guardSubExprWithValid(flp, basep, validp);
+                // Re-read receiver because guarding may have wrapped it in place.
+                basep = const_cast<AstNodeExpr*>(nullableDerefBase(exprp));
+                AstNodeStmt* preBasep = nullptr;
+                if (baseHasExprStmt || hasExprStmt(basep)) {
+                    AstVarScope* const baseTmpp = crateTemp(basep);
+                    VNRelinker baseHandle;
+                    basep->unlinkFrBack(&baseHandle);
+                    baseHandle.relink(new AstVarRef{flp, baseTmpp, VAccess::READ});
+                    preBasep
+                        = new AstAssign{flp, new AstVarRef{flp, baseTmpp, VAccess::WRITE}, basep};
+                    basep = new AstVarRef{flp, baseTmpp, VAccess::READ};
+                } else {
+                    basep = basep->cloneTree(false);
+                }
+                if (AstNodeCCall* const callp = VN_CAST(exprp, NodeCCall)) {
+                    guardCCallArgsWithValid(flp, callp, validp);
+                } else {
+                    for (AstNode* const childListp :
+                         {exprp->op1p(), exprp->op2p(), exprp->op3p(), exprp->op4p()}) {
+                        for (AstNode* childp = childListp; childp;) {
+                            AstNode* const nextChildp = childp->nextp();
+                            if (childp != nullableDerefBase(exprp)) {
+                                guardSubExprWithValid(flp, childp, validp);
+                            }
+                            childp = nextChildp;
+                        }
+                    }
+                }
+                AstVarScope* const tmpp = crateTemp(exprp);
+                AstNodeExpr* const notNullp
+                    = new AstNeq{flp, basep, new AstConst{flp, AstConst::Null{}}};
+                notNullp->dtypeSetBit();
+                AstNodeExpr* const condp
+                    = combineNullGuards(flp, new AstVarRef{flp, validp, VAccess::READ}, notNullp);
+                VNRelinker handle;
+                const bool linked = exprp->backp() != nullptr;
+                if (linked) exprp->unlinkFrBack(&handle);
+                AstNodeStmt* const ifp = new AstIf{
+                    flp, condp,
+                    new AstAssign{flp, new AstVarRef{flp, tmpp, VAccess::WRITE}, exprp},
+                    new AstAssign{flp, new AstVarRef{flp, validp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::BitFalse{}}}};
+                AstNodeStmt* const stmts = preBasep ? AstNode::addNext(preBasep, ifp) : ifp;
+                AstNodeExpr* const wrappedp
+                    = new AstExprStmt{flp, stmts, new AstVarRef{flp, tmpp, VAccess::READ}};
+                if (linked) handle.relink(wrappedp);
+                return wrappedp;
+            }
+        }
+        if (AstNodeCCall* const callp = VN_CAST(nodep, NodeCCall)) {
+            guardCCallArgsWithValid(flp, callp, validp);
+            for (AstNode* const childListp :
+                 {nodep->op1p(), nodep->op2p(), nodep->op3p(), nodep->op4p()}) {
+                if (childListp == callp->argsp()) continue;
+                for (AstNode* childp = childListp; childp;) {
+                    AstNode* const nextChildp = childp->nextp();
+                    guardSubExprWithValid(flp, childp, validp);
+                    childp = nextChildp;
+                }
+            }
+            return nodep;
+        }
+        const AstNode* const skipLhsp
+            = VN_IS(nodep, NodeAssign) ? VN_AS(nodep, NodeAssign)->lhsp() : nullptr;
+        for (AstNode* const childListp :
+             {nodep->op1p(), nodep->op2p(), nodep->op3p(), nodep->op4p()}) {
+            for (AstNode* childp = childListp; childp;) {
+                AstNode* const nextChildp = childp->nextp();
+                if (childp != skipLhsp || hasExprStmt(childp)) {
+                    guardSubExprWithValid(flp, childp, validp);
+                }
+                childp = nextChildp;
+            }
+        }
+        return nodep;
+    }
+
+    // Guard rootp (an unlinked expression) using validp and return the guarded expression.
+    AstNodeExpr* guardRootExprWithValid(FileLine* flp, AstNodeExpr* rootp, AstVarScope* validp) {
+        return VN_AS(guardSubExprWithValid(flp, rootp, validp), NodeExpr);
+    }
+
+    AstNodeExpr* makeGuardForSen(FileLine* flp, const AstNodeExpr* guardSrcp) const {
+        const auto it = m_currValid.find(*const_cast<AstNodeExpr*>(guardSrcp));
+        if (it != m_currValid.end()) return new AstVarRef{flp, it->second, VAccess::READ};
+        return makeNullGuard(flp, guardSrcp);
+    }
+
     // Helper to wrap a statement with null checks:
-    // if (base1 != null && base2 != null) stmt
+    // if (guard) stmt
     AstNodeStmt* wrapStmtWithNullChecks(FileLine* flp, AstNodeStmt* stmtp,
-                                        const std::vector<const AstNodeExpr*>& bases) {
-        AstNodeExpr* const guardp = makeNullGuard(flp, bases);
+                                        const AstNodeExpr* guardSrcp) const {
+        AstNodeExpr* const guardp = makeGuardForSen(flp, guardSrcp);
         return guardp ? new AstIf{flp, guardp, stmtp} : stmtp;
     }
 
     // Helper to wrap a trigger expression with null checks:
-    // (base1 != null && base2 != null) ? expr : 0
+    // guard ? expr : 0
     AstNodeExpr* wrapExprWithNullChecks(FileLine* flp, AstNodeExpr* exprp,
-                                        const std::vector<const AstNodeExpr*>& bases) {
-        AstNodeExpr* const guardp = makeNullGuard(flp, bases);
+                                        const AstNodeExpr* guardSrcp) const {
+        AstNodeExpr* const guardp = makeGuardForSen(flp, guardSrcp);
         if (!guardp) return exprp;
         AstNodeExpr* const falsep = new AstConst{flp, AstConst::BitFalse{}};
         // Don't use AstNullCheck here: it reports a null pointer error, while a
@@ -166,16 +468,27 @@ private:
         if (result.second) result.first->second = crateTemp(exprp);
         AstVarScope* const currp = result.first->second;
 
-        // Collect null guards for member accesses through nullable references
-        const std::vector<const AstNodeExpr*> bases = nullableBases(exprp);
-
         // Add pre update if it does not exist yet in this round
         if (m_hasPreUpdate.emplace(*currp).second) {
-            m_results.m_preUpdates.push_back(wrapStmtWithNullChecks(
-                flp,
-                new AstAssign{flp, new AstVarRef{flp, currp, VAccess::WRITE},
-                              exprp->cloneTree(false)},
-                bases));
+            AstNodeExpr* clonedp = exprp->cloneTree(false);
+            if (needsExprStmtGuard(clonedp)) {
+                auto vres = m_currValid.emplace(*exprp, nullptr);
+                if (vres.second) vres.first->second = createBitTemp(flp);
+                AstVarScope* const validp = vres.first->second;
+                clonedp = guardRootExprWithValid(flp, clonedp, validp);
+                m_results.m_preUpdates.push_back(
+                    new AstAssign{flp, new AstVarRef{flp, validp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::BitTrue{}}});
+                m_results.m_preUpdates.push_back(
+                    new AstAssign{flp, new AstVarRef{flp, currp, VAccess::WRITE}, clonedp});
+            } else {
+                AstNodeStmt* assignp
+                    = new AstAssign{flp, new AstVarRef{flp, currp, VAccess::WRITE}, clonedp};
+                if (AstNodeExpr* const guardp = makeNullGuard(flp, exprp)) {
+                    assignp = new AstIf{flp, guardp, assignp};
+                }
+                m_results.m_preUpdates.push_back(assignp);
+            }
         }
         return new AstVarRef{flp, currp, VAccess::READ};
     }
@@ -183,9 +496,6 @@ private:
     AstVarScope* getPrev(AstNodeExpr* exprp) {
         FileLine* const flp = exprp->fileline();
         const auto rdCurr = [this, exprp]() { return getCurr(exprp); };
-
-        // Collect null guards for member accesses through nullable references
-        const std::vector<const AstNodeExpr*> bases = nullableBases(exprp);
 
         AstNode* scopeExprp = exprp;
         if (AstVarRef* const refp = VN_CAST(exprp, VarRef)) scopeExprp = refp->varScopep();
@@ -195,9 +505,28 @@ private:
             AstVarScope* const prevp = crateTemp(exprp);
             pair.first->second = prevp;
             // Add the initializer init (guarded if through a nullable reference)
-            AstAssign* const initp = new AstAssign{flp, new AstVarRef{flp, prevp, VAccess::WRITE},
-                                                   exprp->cloneTree(false)};
-            m_results.m_inits.push_back(wrapStmtWithNullChecks(flp, initp, bases));
+            AstNodeExpr* clonedp = exprp->cloneTree(false);
+            if (needsExprStmtGuard(clonedp)) {
+                AstVarScope* const initValidp = createBitTemp(flp);
+                AstVarScope* const initTmpp = crateTemp(exprp);
+                clonedp = guardRootExprWithValid(flp, clonedp, initValidp);
+                m_results.m_inits.push_back(
+                    new AstAssign{flp, new AstVarRef{flp, initValidp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::BitTrue{}}});
+                m_results.m_inits.push_back(
+                    new AstAssign{flp, new AstVarRef{flp, initTmpp, VAccess::WRITE}, clonedp});
+                m_results.m_inits.push_back(
+                    new AstIf{flp, new AstVarRef{flp, initValidp, VAccess::READ},
+                              new AstAssign{flp, new AstVarRef{flp, prevp, VAccess::WRITE},
+                                            new AstVarRef{flp, initTmpp, VAccess::READ}}});
+            } else {
+                AstNodeStmt* initp
+                    = new AstAssign{flp, new AstVarRef{flp, prevp, VAccess::WRITE}, clonedp};
+                if (AstNodeExpr* const guardp = makeNullGuard(flp, exprp)) {
+                    initp = new AstIf{flp, guardp, initp};
+                }
+                m_results.m_inits.push_back(initp);
+            }
         }
 
         AstVarScope* const prevp = pair.first->second;
@@ -221,10 +550,10 @@ private:
                     = new AstCMethodHard{flp, wrPrev(), VCMethod::UNPACKED_ASSIGN, rdCurr()};
                 cmhp->dtypeSetVoid();
                 m_results.m_postUpdates.push_back(
-                    wrapStmtWithNullChecks(flp, cmhp->makeStmt(), bases));
+                    wrapStmtWithNullChecks(flp, cmhp->makeStmt(), exprp));
             } else {
                 m_results.m_postUpdates.push_back(
-                    wrapStmtWithNullChecks(flp, new AstAssign{flp, wrPrev(), rdCurr()}, bases));
+                    wrapStmtWithNullChecks(flp, new AstAssign{flp, wrPrev(), rdCurr()}, exprp));
             }
         }
 
@@ -234,10 +563,6 @@ private:
     std::pair<AstNodeExpr*, bool> createTerm(const AstSenItem* senItemp) {
         FileLine* const flp = senItemp->fileline();
         AstNodeExpr* const senp = senItemp->sensp();
-
-        // Collect null guards for member accesses through class or dynamic-scope handles
-        // that may be null (for example, before the creating process has started).
-        const std::vector<const AstNodeExpr*> bases = nullableBases(senp);
 
         const auto currp = [this, senp]() { return getCurr(senp); };
         const auto prevp
@@ -258,21 +583,21 @@ private:
                 AstCMethodHard* const resultp
                     = new AstCMethodHard{flp, prevp(), VCMethod::UNPACKED_NEQ, currp()};
                 resultp->dtypeSetBit();
-                return {wrapExprWithNullChecks(flp, resultp, bases), fireAtInit};
+                return {wrapExprWithNullChecks(flp, resultp, senp), fireAtInit};
             }
-            return {wrapExprWithNullChecks(flp, new AstNeq{flp, currp(), prevp()}, bases),
+            return {wrapExprWithNullChecks(flp, new AstNeq{flp, currp(), prevp()}, senp),
                     fireAtInit};
         }
         case VEdgeType::ET_BOTHEDGE:  //
-            return {wrapExprWithNullChecks(flp, lsb(new AstXor{flp, currp(), prevp()}), bases),
+            return {wrapExprWithNullChecks(flp, lsb(new AstXor{flp, currp(), prevp()}), senp),
                     false};
         case VEdgeType::ET_POSEDGE:  //
             return {wrapExprWithNullChecks(
-                        flp, lsb(new AstAnd{flp, currp(), new AstNot{flp, prevp()}}), bases),
+                        flp, lsb(new AstAnd{flp, currp(), new AstNot{flp, prevp()}}), senp),
                     false};
         case VEdgeType::ET_NEGEDGE:  //
             return {wrapExprWithNullChecks(
-                        flp, lsb(new AstAnd{flp, new AstNot{flp, currp()}, prevp()}), bases),
+                        flp, lsb(new AstAnd{flp, new AstNot{flp, currp()}, prevp()}), senp),
                     false};
         case VEdgeType::ET_EVENT: {
             UASSERT_OBJ(v3Global.hasEvents(), senItemp, "Inconsistent");
@@ -290,7 +615,7 @@ private:
             AstCMethodHard* const clearp
                 = new AstCMethodHard{flp, clearFromp, VCMethod::EVENT_CLEAR_FIRED};
             clearp->dtypeSetVoid();
-            AstNodeStmt* const clearStmtp = wrapStmtWithNullChecks(flp, clearp->makeStmt(), bases);
+            AstNodeStmt* const clearStmtp = wrapStmtWithNullChecks(flp, clearp->makeStmt(), senp);
             m_results.m_postUpdates.push_back(clearStmtp);
             m_results.m_destructivePostUpdates.push_back(clearStmtp);
 
@@ -298,7 +623,7 @@ private:
             AstCMethodHard* const callp
                 = new AstCMethodHard{flp, currp(), VCMethod::EVENT_IS_FIRED};
             callp->dtypeSetBit();
-            AstNodeExpr* const firedp = wrapExprWithNullChecks(flp, callp, bases);
+            AstNodeExpr* const firedp = wrapExprWithNullChecks(flp, callp, senp);
             // Do not trigger user named-event processes after $finish.
             AstNodeExpr* const notFinishp
                 = new AstCExpr{flp,
@@ -308,7 +633,7 @@ private:
             return {new AstLogAnd{flp, notFinishp, firedp}, false};
         }
         case VEdgeType::ET_TRUE:  //
-            return {currp(), false};
+            return {wrapExprWithNullChecks(flp, currp(), senp), false};
         default:  // LCOV_EXCL_START
             senItemp->v3fatalSrc("Unknown edge type");
             return {nullptr, false};
@@ -344,7 +669,17 @@ public:
     // Guard an expression against nullable bases, for consumers that evaluate it
     // outside the trigger update statements.
     AstNodeExpr* guardExpr(AstNodeExpr* exprp) {
-        return wrapExprWithNullChecks(exprp->fileline(), exprp, nullableBases(exprp));
+        FileLine* const flp = exprp->fileline();
+        if (!needsExprStmtGuard(exprp)) return wrapExprWithNullChecks(flp, exprp, exprp);
+        AstVarScope* const validp = createBitTemp(flp);
+        exprp = guardRootExprWithValid(flp, exprp, validp);
+        AstNodeExpr* const resExprp
+            = new AstLogAnd{flp, exprp, new AstVarRef{flp, validp, VAccess::READ}};
+        resExprp->dtypeSetBit();
+        return new AstExprStmt{flp,
+                               new AstAssign{flp, new AstVarRef{flp, validp, VAccess::WRITE},
+                                             new AstConst{flp, AstConst::BitTrue{}}},
+                               resExprp};
     }
 
     Results getResultsAndClearUpdates() {
@@ -357,6 +692,7 @@ public:
 
     Results getAndClearResults() {
         m_curr.clear();
+        m_currValid.clear();
         m_prev.clear();
         m_hasPreUpdate.clear();
         m_hasPostUpdate.clear();
