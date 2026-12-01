@@ -11,4 +11,20 @@
                                       : ... note: In instance 't'
    21 |   assert property (@(posedge clk) ##2 !val throughout val);
       |                                   ^~
+%Error: t/t_property_sexpr_bad.v:22:38: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   22 |   assert property (@(posedge clk) val[*2] throughout val);
+      |                                      ^~
+%Error: t/t_property_sexpr_bad.v:23:38: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   23 |   assert property (@(posedge clk) val[->2] throughout val);
+      |                                      ^~~
+%Error: t/t_property_sexpr_bad.v:24:38: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   24 |   assert property (@(posedge clk) val[=2] throughout val);
+      |                                      ^~
+%Error: t/t_property_sexpr_bad.v:25:40: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   25 |   assert property (@(posedge clk) (val and val) throughout val);
+      |                                        ^~~
 %Error: Exiting due to
