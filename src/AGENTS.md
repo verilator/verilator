@@ -120,14 +120,17 @@ ______________________________________________________________________
 
 - Never allocate AstNode objects on the stack or by value -- always pointers.
 
-- Prefer a new `visit()` in an existing visitor over `nodep->foreach(...)` --
-  better for runtime, and handles diverse node types better. Prefer named
-  accessors over `op1p()`..`op4p()`, and verify traversal order is preserved
-  when converting manual iteration.
-
 - Be cautious of code that matches on specific AST shapes -- it may break
   as nodes change. Modify existing or add a new Visitor class that tracks
   context on descent.
+
+- Prefer a new `visit()` in an existing visitor over `nodep->foreach(...)` --
+  better for runtime, and handles diverse node types better. Any `foreach`
+  (`foreachAndNext`, `exists`, `existsAndNext`, `forall`, `forallAndNext`) is
+  suspect and likely wrong.
+
+- Prefer named accessors over `op1p()`..`op4p()`, and verify traversal order is
+  preserved when converting manual iteration.
 
 - Prefer `AstForeach` over generating unrolled loop bodies -- constant-size code
   instead of O(N); wrap the body in `AstBegin` for scope isolation.
