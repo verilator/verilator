@@ -12,6 +12,7 @@
 
 interface tgt_if;
   int x, y, z, w;
+  int hd, he;
 endinterface
 
 module t;
@@ -170,6 +171,28 @@ module t;
     tgt_i = 0;
   end
 
+  // The handle selecting the target is evaluated as the NBA executes, not when the timing control
+  // completes, for virtual interfaces and class handles
+  class HndCls;
+    int d, e, f;
+    HndCls nxt;
+  endclass
+  virtual tgt_if hnd_vif;
+  HndCls hnd_ca = new, hnd_cb = new, hnd_c, hnd_n0 = new, hnd_n1 = new;
+  initial begin
+    hnd_vif = tgt_ifs[0];
+    hnd_c = hnd_ca;
+    hnd_vif.hd <= #5 1;
+    hnd_vif.he <= @(cev) 2;
+    hnd_c.d <= #5 3;
+    hnd_c.e <= @(cev) 4;
+    hnd_ca.nxt = hnd_n0;
+    hnd_c.nxt.f <= #5 5;
+    hnd_ca.nxt = hnd_n1;
+    hnd_vif = tgt_ifs[1];
+    hnd_c = hnd_cb;
+  end
+
   initial begin
     #20;
     `checks(cat_log, "11@3 11@5 11@7 ")
@@ -192,6 +215,16 @@ module t;
     `checks(tgt_str, "0 0 0 0")
     tgt_str = $sformatf("%0d %0d %0d %0d", tgt_ifs[1].x, tgt_ifs[1].y, tgt_ifs[1].z, tgt_ifs[1].w);
     `checks(tgt_str, "99 10 20 30")
+    `checkd(tgt_ifs[0].hd, 1);
+    `checkd(tgt_ifs[0].he, 2);
+    `checkd(tgt_ifs[1].hd, 0);
+    `checkd(tgt_ifs[1].he, 0);
+    `checkd(hnd_ca.d, 3);
+    `checkd(hnd_ca.e, 4);
+    `checkd(hnd_cb.d, 0);
+    `checkd(hnd_cb.e, 0);
+    `checkd(hnd_n0.f, 5);
+    `checkd(hnd_n1.f, 0);
     // Last, as VCS evaluates the delay of an NBA to a concatenation for each part
     `checkd(dly_calls, 3)
   end
