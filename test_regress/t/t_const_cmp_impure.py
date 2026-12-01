@@ -11,7 +11,7 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.compile(verilator_flags2=['-Wno-fatal'], expect_filename=test.golden_filename)
+test.compile(verilator_flags2=['-Wno-fatal', '--x-assign 0'], expect_filename=test.golden_filename)
 
 test.execute()
 
