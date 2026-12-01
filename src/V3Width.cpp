@@ -382,7 +382,7 @@ class WidthVisitor final : public VNVisitor {
     bool m_underMemberRef = false;  // Viting under a MemberRef
     AstNodeExpr* m_fromParentp = nullptr;  // Method call or member select iterating its fromp()
     AstNode* m_seqUnsupp = nullptr;  // Property has unsupported node
-    bool m_hasSExpr = false;  // Property has a sequence expression
+    bool m_hasSExpr = false;  // Visited a sequence or property operator
     const AstCell* m_cellp = nullptr;  // Current cell, whose port connections are visited
     std::vector<AstVar*> m_splitIfaceArrayVarps;  // Interface arrays split by V3Param
     const AstEnumItem* m_enumItemp = nullptr;  // Current enum item
@@ -482,9 +482,18 @@ class WidthVisitor final : public VNVisitor {
         m_hasSExpr = true;
         visit_log_and_or(nodep);
     }
-    void visit(AstSIntersect* nodep) override { visit_log_and_or(nodep); }
-    void visit(AstSOr* nodep) override { visit_log_and_or(nodep); }
-    void visit(AstSWithin* nodep) override { visit_log_and_or(nodep); }
+    void visit(AstSIntersect* nodep) override {
+        m_hasSExpr = true;
+        visit_log_and_or(nodep);
+    }
+    void visit(AstSOr* nodep) override {
+        m_hasSExpr = true;
+        visit_log_and_or(nodep);
+    }
+    void visit(AstSWithin* nodep) override {
+        m_hasSExpr = true;
+        visit_log_and_or(nodep);
+    }
     void visit(AstLogEq* nodep) override {
         // Conversion from real not in IEEE, but a fallout
         visit_log_and_or(nodep);
@@ -2082,6 +2091,7 @@ class WidthVisitor final : public VNVisitor {
     }
     void visit(AstEventually* nodep) override {
         // IEEE 1800-2023 16.12.13
+        m_hasSExpr = true;
         assertAtExpr(nodep);
         if (!m_vup->prelim()) return;
 
@@ -2218,6 +2228,7 @@ class WidthVisitor final : public VNVisitor {
     }
 
     void visit(AstUntil* nodep) override {
+        m_hasSExpr = true;
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
             iterateCheckBool(nodep, "LHS", nodep->lhsp(), BOTH);
@@ -2231,7 +2242,10 @@ class WidthVisitor final : public VNVisitor {
             nodep->dtypeSetBit();
         }
     }
-    void visit(AstAbortOn* nodep) override { visitAbortProp(nodep); }
+    void visit(AstAbortOn* nodep) override {
+        m_hasSExpr = true;
+        visitAbortProp(nodep);
+    }
 
     void visit(AstRand* nodep) override {
         assertAtExpr(nodep);

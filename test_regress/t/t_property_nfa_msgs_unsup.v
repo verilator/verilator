@@ -53,7 +53,7 @@ module t (
   assert property (@(posedge clk) c and (1'b1 ##[1:2] b));
   assert property (@(posedge clk) (1'b1 ##[1:300] b) and c);
 
-  // A property operand of 'and' reports itself, not an internal error
+  // A property operator as an operand of 'and' is unsupported
   assert property (@(posedge clk) a and (not (b ##1 c)));
   assert property (@(posedge clk) a and not (b ##1 c));
   assert property (@(posedge clk) a and s_eventually b);

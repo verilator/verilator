@@ -27,4 +27,28 @@
                                       : ... note: In instance 't'
    25 |   assert property (@(posedge clk) (val and val) throughout val);
       |                                        ^~~
+%Error: t/t_property_sexpr_bad.v:26:40: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   26 |   assert property (@(posedge clk) (val or val) throughout val);
+      |                                        ^~
+%Error: t/t_property_sexpr_bad.v:27:40: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   27 |   assert property (@(posedge clk) (val intersect val) throughout val);
+      |                                        ^~~~~~~~~
+%Error: t/t_property_sexpr_bad.v:28:40: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   28 |   assert property (@(posedge clk) (val within val) throughout val);
+      |                                        ^~~~~~
+%Error: t/t_property_sexpr_bad.v:29:36: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   29 |   assert property (@(posedge clk) (s_eventually val) throughout val);
+      |                                    ^~~~~~~~~~~~
+%Error: t/t_property_sexpr_bad.v:30:40: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   30 |   assert property (@(posedge clk) (val until val) throughout val);
+      |                                        ^~~~~
+%Error: t/t_property_sexpr_bad.v:31:36: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   31 |   assert property (@(posedge clk) (accept_on (val) val) throughout val);
+      |                                    ^~~~~~~~~
 %Error: Exiting due to

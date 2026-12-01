@@ -23,4 +23,10 @@ module t (
   assert property (@(posedge clk) val[->2] throughout val);
   assert property (@(posedge clk) val[=2] throughout val);
   assert property (@(posedge clk) (val and val) throughout val);
+  assert property (@(posedge clk) (val or val) throughout val);
+  assert property (@(posedge clk) (val intersect val) throughout val);
+  assert property (@(posedge clk) (val within val) throughout val);
+  assert property (@(posedge clk) (s_eventually val) throughout val);
+  assert property (@(posedge clk) (val until val) throughout val);
+  assert property (@(posedge clk) (accept_on (val) val) throughout val);
 endmodule
