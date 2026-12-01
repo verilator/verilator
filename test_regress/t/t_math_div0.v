@@ -3,6 +3,11 @@
 // SPDX-FileCopyrightText: 2020 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0)
+// verilog_format: on
+
 module t (  /*AUTOARG*/
     // Inputs
     clk,
@@ -35,8 +40,10 @@ module t (  /*AUTOARG*/
     b <= b - 1;
     b3 <= b3 - 1;
     if (b == '1) begin
-      if (d2 !== 32'h80000000 || m2 !== 0) $fatal(1, "32-bit division: q=%h r=%h", d2, m2);
-      if (d3 !== 64'h80000000_00000000 || m3 !== 0) $fatal(1, "64-bit division: q=%h r=%h", d3, m3);
+      `checkh(d2, 32'h80000000);
+      `checkh(m2, 32'h0);
+      `checkh(d3, 64'h80000000_00000000);
+      `checkh(m3, 64'h0);
       $write("*-* All Finished *-*\n");
       $finish;
     end
