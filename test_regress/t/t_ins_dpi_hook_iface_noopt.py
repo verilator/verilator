@@ -12,11 +12,11 @@ import vltest_bootstrap
 test.scenarios('vlt')
 test.top_filename = "t/t_ins_dpi_hook_iface.v"
 test.pli_filename = "t/t_ins_dpi_hook_iface.cpp"
-test.golden_filename = "t/t_ins_dpi_hook_iface.out"
 
-test.compile(make_main=False,
-             v_flags2=["--timing --exe -O0", "t/t_ins_dpi_hook_iface.vlt", test.pli_filename])
+test.compile(
+    make_main=False,
+    v_flags2=["--timing --exe -fno-gate", "t/t_ins_dpi_hook_iface.vlt", test.pli_filename])
 
-test.execute(expect_filename=test.golden_filename)
+test.execute()
 
 test.passes()

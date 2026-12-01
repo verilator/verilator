@@ -13,7 +13,8 @@ test.scenarios('vlt')
 
 vlt_filename = "t/" + test.name + ".vlt"
 
-test.compile(make_main=False, v_flags2=["--no-timing --exe -O0", vlt_filename, test.pli_filename])
+test.compile(make_main=False,
+             v_flags2=["--no-timing --exe -fno-gate", vlt_filename, test.pli_filename])
 
 test.execute(expect_filename=test.golden_filename)
 
