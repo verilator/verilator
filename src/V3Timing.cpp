@@ -69,6 +69,7 @@
 #include "V3File.h"
 #include "V3Global.h"
 #include "V3Graph.h"
+#include "V3LinkLValue.h"
 #include "V3MemberMap.h"
 #include "V3SenExprBuilder.h"
 #include "V3SenTree.h"
@@ -1343,6 +1344,7 @@ class TimingControlVisitor final : public VNVisitor {
                     AstNodeExpr* const handlep = memberp->fromp();
                     const AstNodeDType* const dtypep = handlep->dtypep()->skipRefp();
                     if (VN_IS(dtypep, ClassRefDType) || VN_IS(dtypep, IfaceRefDType)) {
+                        V3LinkLValue::linkLValueSet(handlep, VAccess::READ);
                         replaceWithIntermediate(handlep, m_intraHandleNames.get(nodep));
                     }
                 }
