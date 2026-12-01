@@ -1549,7 +1549,11 @@ class LinkDotFindVisitor final : public VNVisitor {
     void visit(AstCell* nodep) override {  // FindVisitor::
         UINFO(5, "   CELL under " << m_scope << " is " << nodep);
         // Process XREFs/etc inside pins
-        if (nodep->recursive() && m_inRecursion) return;
+        if (nodep->recursive() && m_inRecursion) {
+            // Do not expand again, resolve the name to the existing expansion of the clone
+            m_curSymp->reinsert(nodep->origName(), m_statep->getNodeSym(nodep->modp()));
+            return;
+        }
         iterateChildren(nodep);
         // Recurse in, preserving state
         VL_RESTORER_COPY(m_scope);
