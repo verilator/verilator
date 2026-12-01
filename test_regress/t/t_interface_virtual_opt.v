@@ -4,6 +4,12 @@
 // SPDX-FileCopyrightText: 2023 Antmicro Ltd
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0)
+`define checks(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0)
+// verilog_format: on
+
 class callback;
   virtual function void apply();
   endfunction
@@ -30,7 +36,7 @@ class Cls;
   virtual Bus vbus;
 
   function void check(logic [7:0] data);
-    if (vbus.data != data) $stop;
+    `checkh(vbus.data, data);
   endfunction
 endclass
 
@@ -57,33 +63,35 @@ module t (
     writer cb;
     virtual Bus vif;
     bus.nested_value = 6;
-    if (bus.nested_value !== 6) $stop;
+    `checkh(bus.nested_value, 6);
     bus.value = 1;
-    if (bus.value !== 1) $stop;
+    `checkh(bus.value, 1);
     bus.read_only = 1;
     vif = bus;
     vif.value = 2;
-    // The alias write invalidates the earlier constant 1 for bus.value.
-    if (bus.value !== 2) $stop;
 
-    // Direct reads of read_only may be folded, but vif reads must still see each bus write.
-    if (bus.read_only !== 1) $stop;
+    `checkh(bus.value, 2);
+    `checkh(bus.read_only, 1);
+
     bus.read_only = 41;
-    if (vif.read_only !== 41) $stop;
-    if (bus.read_only + 1 !== 42) $stop;
+
+    `checkh(vif.read_only, 41);
+    `checkh(bus.read_only + 1, 42);
+
     bus.read_only = 43;
-    if (vif.read_only !== 43) $stop;
+
+    `checkh(vif.read_only, 43);
 
     bus.method_value = 4;
-    if (vif.value == 2) vif.set_value(5);
-    // The method can write method_value, so this read cannot be folded to 4.
-    if (bus.method_value !== 5) $stop;
+    vif.set_value(5);
+
+    `checkh(bus.method_value, 5);
 
     cb = new;
     vif.invoke(cb);
-    // The callback writes both members; these reads cannot use their pre-call values.
-    if (bus.nested_value !== 7) $stop;
-    if (bus.message != "updated") $stop;
+
+    `checkh(bus.nested_value, 7);
+    `checks(bus.message, "updated");
   end
 
   always @(posedge clk) begin
