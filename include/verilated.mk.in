@@ -16,6 +16,7 @@ AR = @AR@
 CXX = @CXX@
 LINK = @CXX@
 OBJCACHE ?= @OBJCACHE@
+NVCC ?= $(if $(CUDA_HOME),$(CUDA_HOME)/bin/nvcc,nvcc)
 PERL = @PERL@
 PYTHON3 = @PYTHON3@
 
@@ -211,6 +212,55 @@ ifneq ($(VM_TIMING),0)
 endif
 
 #######################################################################
+##### CUDA builds
+
+VK_CUDA_DLINK =
+ifeq ($(VM_CUDA),1)
+  ifneq ($(CUDA_HOME),)
+    CPPFLAGS += -I$(CUDA_HOME)/include
+    LDFLAGS += -L$(CUDA_HOME)/lib64 -Wl,-rpath,$(CUDA_HOME)/lib64
+  endif
+  NVCC_ARCH ?= -arch=native
+  NVCCFLAGS += $(NVCC_ARCH) -rdc=true
+  ifneq ($(NVCC_HOST),)
+    NVCCFLAGS += -ccbin $(NVCC_HOST)
+  endif
+  LDLIBS += -lcudadevrt -lcudart
+  VK_CUDA_OBJS += $(addsuffix .o, $(VM_CUDA_USER_CLASSES))
+  VK_CUDA_DLINK = $(VM_PREFIX)__cuda_dlink.o
+  ifeq ($(filter clean,$(MAKECMDGOALS)),)
+    VK_CUDA_HEADERS := $(shell printf '\043include <cuda_runtime_api.h>\n' \
+      | $(CXX) $(filter -I% -D%,$(CPPFLAGS)) -x c++ -fsyntax-only - >/dev/null 2>&1 && echo ok)
+    ifneq ($(VK_CUDA_HEADERS),ok)
+      $(error $(CXX) cannot find cuda_runtime_api.h. Use a C++ compiler that sees the CUDA \
+        headers, or set CUDA_HOME)
+    endif
+  endif
+endif
+
+#######################################################################
+##### CUDA batch builds
+
+VK_CUDA_BATCH_OBJS =
+ifeq ($(VM_CUDA_BATCH),1)
+  OPT_CUDA_BATCH ?= -O3 -maxrregcount=64 -Xptxas --disable-optimizer-constants
+  NVCCFLAGS += $(OPT_CUDA_BATCH) -diag-suppress 68
+  ifneq ($(VM_CUDA_BATCH_DEFER_BYTES),)
+    CPPFLAGS += -DVL_CUDA_BATCH_DEFER_BYTES=$(VM_CUDA_BATCH_DEFER_BYTES)
+  endif
+  ifeq ($(VM_CUDA_BATCH_LAYOUT),aos)
+    CPPFLAGS += -DVL_CUDA_BATCH_LAYOUT_AOS
+  endif
+  ifeq ($(VM_CUDA_BATCH_LAYOUT),aosoa)
+    CPPFLAGS += -DVL_CUDA_BATCH_LAYOUT_AOSOA \
+      -DVL_CUDA_BATCH_LAYOUT_GROUP=$(VM_CUDA_BATCH_LAYOUT_GROUP)
+  endif
+  VK_CUDA_BATCH_OBJS = $(addsuffix .o, $(VM_CUDA_BATCH_CLASSES) $(VM_CUDA_BATCH_GLOBAL))
+  VK_CUDA_OBJS += $(VK_CUDA_BATCH_OBJS)
+  $(VK_CUDA_BATCH_OBJS): $(VM_PREFIX).mk
+endif
+
+#######################################################################
 ### Aggregates
 
 VM_FAST += $(VM_CLASSES_FAST) $(VM_SUPPORT_FAST)
@@ -334,6 +384,16 @@ ifneq ($(VM_DEFAULT_RULES),0)
 
   $(VK_GLOBAL_OBJS): %.o: %.cpp
 	$(OBJCACHE) $(CXX) $(OPT_GLOBAL) $(VK_MODEL_CPPFLAGS) $(VK_MODEL_CXXFLAGS) -c -o $@ $<
+
+ifeq ($(VM_CUDA_BATCH),1)
+  $(VK_CUDA_BATCH_OBJS): %.o: %.cu
+	$(OBJCACHE) $(NVCC) $(filter -I% -D% -U%,$(CXXFLAGS) $(CPPFLAGS)) $(NVCCFLAGS) -MMD -MP -c -o $@ $<
+endif
+
+ifeq ($(VM_CUDA),1)
+  $(VK_CUDA_DLINK): $(VK_CUDA_OBJS)
+	$(NVCC) $(NVCC_ARCH) -dlink -o $@ $^
+endif
 
 # Precompile a header file
 # PCH's compiler flags must match exactly the rules' above FAST/SLOW

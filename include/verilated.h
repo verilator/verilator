@@ -521,6 +521,7 @@ public:
 
 class VerilatedContext VL_NOT_FINAL {
     friend class VerilatedContextImp;
+    friend class VerilatedCudaBatch;
 
 private:
     // MEMBERS
@@ -646,6 +647,9 @@ protected:
     std::unique_ptr<VerilatedVirtualBase> m_threadPool;
     // The execution profiler shared by all models added to this context
     std::unique_ptr<VerilatedVirtualBase> m_executionProfiler;
+    // Told about each plusarg the design reads; set by the GPU runtime
+    using PlusargReadCb = void (*)(const char* prefixp);
+    PlusargReadCb m_plusargReadCb VL_MT_SAFE = nullptr;
     // Coverage access
     std::unique_ptr<VerilatedVirtualBase> m_coveragep;  // Pointer for coveragep()
     // Covergroup type/instance nodes. Covergroup data is always collected,

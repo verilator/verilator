@@ -25,7 +25,7 @@ Summary:
    rule that uses these files when linking the module's executable. This
    generally is only useful when used with the :vlopt:`--exe` option.
 
-.. option:: <file.c/.cc/.cpp/.cppm/.ixx/.cxx>
+.. option:: <file.c/.cc/.cpp/.cppm/.cu/.ixx/.cxx>
 
    Used with :vlopt:`--exe` to specify optional C++ files to be linked in
    with the Verilog code. The file path should either be absolute, or
@@ -35,6 +35,17 @@ Summary:
    ``.cppm`` and ``.ixx`` files are C++20 module interface units.  Pass
    :vlopt:`--cxx-modules`; listing a ``.cppm``/``.ixx`` file on the command
    line enables the module build by itself.
+
+   ``.cu`` files are CUDA sources, compiled with ``$(NVCC)`` (default
+   ``nvcc``) using the include and define flags of the C++ files, plus
+   ``$(NVCCFLAGS)``. The runtime functions marked ``VL_HD`` in the
+   Verilator include files may be called from CUDA device code. With
+   ``.cu`` files, the makefile compiles them for relocatable device code,
+   adds a device link step, and links the CUDA runtime. Make variables
+   control this: ``CUDA_HOME`` (the CUDA installation, when ``nvcc`` and
+   its headers are not on the default paths), ``NVCC_ARCH`` (default
+   ``-arch=native``), and ``NVCC_HOST`` (passed as ``-ccbin``, default
+   nvcc's own host compiler).
 
    See also :vlopt:`-CFLAGS` and :vlopt:`-LDFLAGS` options, which are
    useful when the C++ files need special compiler flags. The compiler
@@ -278,6 +289,11 @@ Summary:
      into sub-expressions to avoid error C1009, and breaking deep blocks
      into functions to avoid error C1061.
 
+   nvcc
+     Tune for NVIDIA CUDA nvcc, for when the generated C++ is compiled as
+     CUDA. Host code is compiled by nvcc's host compiler, so this is
+     currently the same as gcc.
+
 .. option:: --compiler-include <header-path>
 
    Specifies additional headers to be included in the final PCH header.
@@ -467,6 +483,66 @@ Summary:
 
    Enables adding user-inserted functional covergroup coverage. See
    :ref:`Covergroup Coverage`.
+
+.. option:: --cuda-batch
+
+   Build a model that runs on an NVIDIA GPU with CUDA, in addition to the
+   normal C++ model. Many copies of the same design run in parallel on the
+   GPU, one copy per test, all sharing one compiled model. Requires
+   :command:`nvcc` from the CUDA toolkit, and in the default resident mode
+   :vlopt:`--timing` with a testbench that makes its own clocks. With
+   :vlopt:`--threads`, the GPU also runs the task graph of each copy in
+   parallel, which makes a single copy much faster. The GPU architecture is
+   the make variable ``NVCC_ARCH`` (see the ``.cu`` files above). See
+   :ref:`cuda batch simulation`.
+
+.. option:: --cuda-batch-dpi <name>[,<name>...]
+
+   Names of DPI import functions that have a GPU implementation. The user
+   provides each one as a :code:`__device__` function of the same name whose
+   first argument is a :code:`VlCudaBatchDpiCtx`, followed by the DPI
+   arguments.
+   Without this option a DPI import is host-only, and a design that calls it
+   from code that runs every cycle cannot run resident on the GPU. See
+   :ref:`cuda batch dpi`.
+
+.. option:: --cuda-batch-fork-slots <n>
+
+   Number of concurrent instances reserved for each process that can fork
+   in resident mode (for example :code:`assign #d` continuous delays).
+   Defaults to 4. A copy that needs more fails with a message asking for a
+   larger value.
+
+.. option:: --cuda-batch-hybrid
+
+   Use the hybrid GPU mode, in which the host CPU runs the scheduler and
+   launches GPU kernels for each region. The default resident mode instead
+   runs the whole scheduler on the GPU, with no host round trips while
+   simulating. Hybrid mode supports more timing constructs but is much
+   slower.
+
+.. option:: --cuda-batch-layout <layout>
+
+   How the state of the copies is arranged in GPU memory: :code:`soa`
+   (each signal contiguous across all copies), :code:`aos` (each copy
+   contiguous) or :code:`aosoa` (groups of copies, each group stored as
+   :code:`soa`). The default is :code:`aosoa` in resident mode and
+   :code:`soa` in hybrid mode; :code:`aos` and :code:`aosoa` need resident
+   mode. :code:`aos` is fastest for one or a few copies and slowest for
+   large batches.
+
+.. option:: --cuda-batch-layout-group <n>
+
+   Number of copies per group with :vlopt:`--cuda-batch-layout aosoa`. Must
+   be a power of two of at least 32. Defaults to 128.
+
+.. option:: --cuda-batch-output-bytes <n>
+
+   Size in bytes of the per-copy buffer that holds :code:`$display` and
+   similar output on the GPU until the host prints it. Defaults to 65536.
+   Resident mode empties the buffers every time slice, so only a copy that
+   prints more than this in one slice overflows; such a copy is reported
+   as failed.
 
 .. option:: --cxx-modules
 
