@@ -642,7 +642,11 @@ class ForkVisitor final : public VNVisitor {
     }
     static bool forkIsDisableable(AstFork* const nodep) {
         for (AstForkItem* const itemp : nodep->forkspList()) {
-            if (isDisableQueuePushSelfPrefix(itemp->stmtsp())) return true;
+            // A disable wrapper is its fork's only branch, so no sibling needs deferring, and
+            // deferring it would suspend the caller of a task that is never disabled
+            if (!itemp->disableWrapper() && isDisableQueuePushSelfPrefix(itemp->stmtsp())) {
+                return true;
+            }
         }
         return false;
     }
