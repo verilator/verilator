@@ -14,7 +14,7 @@ test.scenarios('dist')
 # .v files with no driver that are known to be unreferenced, and why:
 #   t_assert_ctl_unsup.v - orphaned test with no driver; drop this entry
 #   once the file is removed from the tree.
-TEST_DRIVERS_EXEMPT = r't_assert_ctl_unsup\\.v$'
+TEST_DRIVERS_EXEMPT = r't_assert_ctl_unsup\.v$'
 
 
 def get_source_files():
@@ -41,7 +41,7 @@ files = get_source_files()
 # t_hier_block_import/t_hier_block_import_subA.v), not standalone tests.
 verilog_files = sorted(
     filename for filename in files
-    if re.search(r'test_regress/t/[^/]+\\.v$', filename)
+    if re.search(r'test_regress/t/[^/]+\.v$', filename)
 )
 
 # A .v file has a driver when a same-named test driver exists, or when
@@ -78,7 +78,7 @@ for filename in sorted(files):
     for stem in list(need):
         if need[stem] == filename:
             continue
-        if re.search(r'\\b' + re.escape(stem) + r'\\b', contents):
+        if re.search(r'\b' + re.escape(stem) + r'\b', contents):
             del need[stem]
 
 for stem in sorted(need):
