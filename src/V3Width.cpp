@@ -2326,10 +2326,13 @@ class WidthVisitor final : public VNVisitor {
         }
     }
     void visit(AstSThroughout* nodep) override {
+        m_hasSExpr = true;
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
-            // lhsp is a boolean expression, not a sequence -- clear m_underSExpr temporarily
+            // lhsp must be an expression, not a sequence: clear m_underSExpr, and detect a
+            // sequence via m_hasSExpr
             VL_RESTORER(m_underSExpr);
+            VL_RESTORER(m_hasSExpr);
             m_underSExpr = false;
             m_hasSExpr = false;
             iterateCheckBool(nodep, "lhsp", nodep->lhsp(), BOTH);
@@ -2340,7 +2343,6 @@ class WidthVisitor final : public VNVisitor {
                 lhsp->replaceWith(new AstConst{lhsp->fileline(), AstConst::BitTrue{}});
                 VL_DO_DANGLING(pushDeletep(lhsp), lhsp);
             }
-            m_hasSExpr = true;
             m_underSExpr = true;
             iterate(nodep->rhsp());
             nodep->dtypeSetBit();
