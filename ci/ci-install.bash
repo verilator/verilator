@@ -118,7 +118,6 @@ if [ "$STAGE" = "build" ]; then
       autoconf
       bison
       ccache
-      flex
       gperftools
       help2man
       perl

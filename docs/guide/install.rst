@@ -159,6 +159,11 @@ need to be present to run Verilator:
 
    sudo apt-get install git autoconf flex bison
 
+Flex releases, including patch releases, can make changes that break the
+Verilator build. If the build fails in the code that flex generates, try a
+different flex version. The flex version used to test macOS builds is in
+:file:`ci/flex.conf`.
+
 Those developing Verilator itself also need the following additional
 packages (see internals.rst), and a Python virtual environment:
 

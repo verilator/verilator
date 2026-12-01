@@ -7,7 +7,9 @@ description: >-
   Install the dependencies of a CI stage with 'ci/ci-install.bash', caching the
   '.deb' files apt downloads for that stage, so a package is fetched from the
   network at most once per runner image. On hosts that do not use apt this is
-  just the install, there is nothing to cache.
+  just the install, there is nothing to cache. The macOS build stage also
+  installs the flex version pinned in 'ci/flex.conf', building it from source
+  once per macOS version and architecture, and caching the result.
 
 inputs:
   repo:
@@ -79,6 +81,79 @@ runs:
       run: |
         sleep $((60 + RANDOM % 61))  # Random, so parallel jobs do not retry together
         ./ci/ci-install.bash "$STAGE"
+
+    # Flex output changes even between patch releases, so macOS builds use a
+    # pinned flex. Homebrew only provides the newest flex, so extract the pinned
+    # formula from homebrew/core's history into a local tap.
+    - name: Prepare pinned flex
+      id: flex
+      if: ${{ runner.os == 'macOS' && inputs.stage == 'build' }}
+      shell: bash
+      working-directory: ${{ inputs.repo }}
+      run: |
+        source ci/flex.conf
+        formula="flex@$FLEX_VERSION"
+        brew tap-new --no-git verilator/local
+        {
+          echo "formula=$formula"
+          echo "key=flex-macos$(sw_vers -productVersion | cut -d. -f1)-${RUNNER_ARCH}-$FLEX_VERSION"
+          echo "paths<<EOF"
+          echo "$(brew --repository verilator/local)/Formula/$formula.rb"
+          echo "$(brew --cellar)/$formula"
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Restore pinned flex
+      id: flex-cache
+      if: ${{ steps.flex.outputs.formula }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v5
+      with:
+        path: ${{ steps.flex.outputs.paths }}
+        key: ${{ steps.flex.outputs.key }}
+
+    # 'brew extract' needs homebrew/core's git history, which the API-based
+    # default install does not clone. It copies only the formula, so also copy
+    # the homebrew/core 'Patches/' files it references, from the same revision.
+    - name: Build pinned flex
+      if: ${{ steps.flex.outputs.formula && steps.flex-cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      env:
+        FORMULA: ${{ steps.flex.outputs.formula }}
+      run: |
+        brew tap --force homebrew/core
+        core=$(brew --repository homebrew/core)
+        tap=$(brew --repository verilator/local)
+        output=$(brew extract --version="${FORMULA#*@}" flex verilator/local)
+        echo "$output"
+        revision=$(sed -n 's/.* from revision \([0-9a-f]*\) to:.*/\1/p' <<< "$output")
+        if [ -z "$revision" ]; then
+          echo "::error::Cannot find the homebrew/core revision 'brew extract' used for $FORMULA"
+          exit 1
+        fi
+        for patch in $(grep -oE "Patches/[^\"' )]+" "$tap/Formula/$FORMULA.rb" | sort -u); do
+          mkdir -p "$tap/$(dirname "$patch")"
+          git -C "$core" show "$revision:$patch" > "$tap/$patch"
+        done
+        brew install --build-from-source "verilator/local/$FORMULA"
+
+    # Save now, so that a later build failure does not discard it
+    - name: Save pinned flex
+      if: ${{ steps.flex.outputs.formula && steps.flex-cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v5
+      with:
+        path: ${{ steps.flex.outputs.paths }}
+        key: ${{ steps.flex.outputs.key }}
+
+    # A restored keg lacks its runtime dependencies, and the 'opt' link that
+    # 'brew --prefix' resolves to
+    - name: Link restored pinned flex
+      if: ${{ steps.flex-cache.outputs.cache-hit == 'true' }}
+      shell: bash
+      env:
+        FORMULA: ${{ steps.flex.outputs.formula }}
+      run: |
+        brew install --only-dependencies "verilator/local/$FORMULA"
+        ln -sfn "$(brew --cellar)/$FORMULA/"* "$(brew --prefix)/opt/$FORMULA"
 
     - name: Collect apt downloads
       id: collect
