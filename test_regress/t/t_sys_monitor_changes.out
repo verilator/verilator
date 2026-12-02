@@ -8,6 +8,12 @@
 [171] second b=22
 [181] no args
 [201] no args
-[311] e.triggered=0
-[321] e.triggered=1
+[311] u_sub.val=20 b=22
+[321] u_sub.val=99 b=22
+[341] u_sub.val=99 b=23
+[351] u_sub.val=3 b=23
+[361] u_sub.ev.triggered=0
+[371] u_sub.ev.triggered=1
+[381] e.triggered=0
+[391] e.triggered=1
 *-* All Finished *-*

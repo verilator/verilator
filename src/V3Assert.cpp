@@ -1547,7 +1547,7 @@ class AssertVisitor final : public VNVisitor {
             // Add "always @(args) if (__VmonitorNum == N) __VmonitorPending = '1;"
             AstSenItem* monSenItemsp = nullptr;
             if (AstNode* const monExprsp = nodep->fmtp()->exprsp()) {
-                monExprsp->foreachAndNext([&](AstVarRef* varrefp) {
+                monExprsp->foreachAndNext([&](AstNodeVarRef* varrefp) {
                     const VEdgeType edgeType
                         = varrefp->isEvent() ? VEdgeType::ET_EVENT : VEdgeType::ET_CHANGED;
                     AstSenItem* const senItemp
