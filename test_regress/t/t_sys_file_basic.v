@@ -125,6 +125,18 @@ module t;
       if ($ungetc("x", file) != 0) $stop;
       if ($fgetc(file) != "x") $stop;
 
+      // $ungetc character is only read, so it may be a cast or a variable
+      begin
+        logic [7:0] ungetc_c;
+        int ungetc_i;
+        ungetc_c = "y";
+        ungetc_i = 32'(ungetc_c);
+        if ($ungetc(32'(ungetc_c), file) != 0) $stop;
+        if ($fgetc(file) != "y") $stop;
+        if ($ungetc(ungetc_i, file) != 0) $stop;
+        if ($fgetc(file) != "y") $stop;
+      end
+
       // $fgets
       chars = $fgets(letterl, file);
       if (`verbose) $write("c=%0d l=%s\n", chars, letterl);
