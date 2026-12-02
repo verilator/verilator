@@ -110,18 +110,18 @@ class LocalizeVisitor final : public VNVisitor {
             // cannot cope with. This should be rare (introduced by V3Depth).
             if (funcps.size() > 1 && existsNonLeaf(funcps)) continue;
 
-            // Do not localize strings non-member. They result in unnecessary initialization
-            // and bloated code size due to destructor calls when unused.
-            // But member strings in e.g. UVM are often slow-path errors, so allow those.
+            // Do not localize strings in non-class function/tasks. They result in unnecessary
+            // initialization and bloated code size due to destructor calls when unused.  But
+            // member strings in e.g. UVM are often slow-path errors, so allow those.
             if (nodep->varp()->dtypep()->skipRefp()->isString()) {
-                bool nonMethodFuncs = false;
+                bool nonClassFuncs = false;
                 for (AstCFunc* const funcp : funcps) {
-                    if (!funcp->isMethod()) {
-                        nonMethodFuncs = true;
+                    if (!VN_IS(funcp->scopep()->modp(), Class)) {
+                        nonClassFuncs = true;
                         break;
                     }
                 }
-                if (nonMethodFuncs) continue;
+                if (nonClassFuncs) continue;
             }
 
             UINFO(4, "Localizing " << nodep);
