@@ -1659,8 +1659,8 @@ class LinkDotFindVisitor final : public VNVisitor {
                     iterateAndNextNull(forp->condp());
                     iterateAndNextNull(forp->incsp());
                     VL_RESTORER(m_genForVarSymp);
-                    m_genForVarSymp = m_curSymp->findIdFallback(
-                        VN_AS(forp->initsp(), Assign)->lhsp()->name());
+                    m_genForVarSymp
+                        = m_curSymp->findIdFallback(VN_AS(forp->initsp(), Assign)->lhsp()->name());
                     m_curSymp = blockSymp;
                     iterateAndNextNull(forp->itemsp());
                 } else {
