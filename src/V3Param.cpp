@@ -327,7 +327,9 @@ class ParamProcessor final {
         explicit ModInfo(AstNodeModule* modp)
             : m_modp{modp} {}
     };
-    std::map<const std::string, ModInfo> m_modNameMap;  // Hash of created module flavors by name
+    // Hash of created module flavors by source class (nullptr for a module) and name. Only looked
+    // up by key, never iterated, so the pointer does not affect output order.
+    std::map<std::pair<const AstNodeModule*, std::string>, ModInfo> m_modNameMap;
 
     std::map<const std::string, std::string>
         m_longMap;  // Hash of very long names to unique identity number
@@ -525,13 +527,11 @@ class ParamProcessor final {
                     // consumed) before cellPinCleanup calls paramValueString.
                     classRefp->v3fatalSrc(  // LCOV_EXCL_LINE
                         "ClassRefDType still has paramsp in paramValueString");
-                } else if (isSpecialized) {
-                    // Already specialized class (e.g., c1__Tz1_TBz1) - use full name
-                    // This ensures different specializations are distinguished
-                    key = className;
                 } else {
-                    // Unspecialized class with no params - use origName
-                    key = origName;
+                    // A specialized class is named in full, to distinguish specializations,
+                    // else by origName. Scope distinguishes same-named different classes.
+                    key = VString::dot(classRefp->classp()->dtypeNameScope(),
+                                       "::", isSpecialized ? className : origName);
                 }
             } else {
                 // classp() should always be set; unresolved class refs
@@ -740,9 +740,16 @@ class ParamProcessor final {
                                             << AstNode::prettyNameQ(modp->origName()));
         }
     }
-    bool moduleExists(const string& modName) const {
+    // Key in m_modNameMap of flavor 'name' of 'srcModp'. Same-named classes of different packages
+    // have different flavors, while the clones of a recursive module share the flavors of a
+    // module.
+    static std::pair<const AstNodeModule*, string> modFlavorKey(const AstNodeModule* srcModp,
+                                                                const string& name) {
+        return {VN_IS(srcModp, Class) ? srcModp : nullptr, name};
+    }
+    bool moduleExists(const AstNodeModule* srcModp, const string& modName) const {
         if (m_allModuleNames.find(modName) != m_allModuleNames.end()) return true;
-        if (m_modNameMap.find(modName) != m_modNameMap.end()) return true;
+        if (m_modNameMap.find(modFlavorKey(srcModp, modName)) != m_modNameMap.end()) return true;
         return false;
     }
 
@@ -832,7 +839,7 @@ class ParamProcessor final {
                 // Don't use '__' not to be encoded when this module is loaded later by Verilator
                 if (newName.at(newName.size() - 1) != '_') newName += '_';
                 newName += hashStr.substr(0, i);
-                if (!moduleExists(newName)) {
+                if (!moduleExists(modp, newName)) {
                     m_longMap.emplace(longname, newName);
                     return newName;
                 }
@@ -1079,8 +1086,8 @@ class ParamProcessor final {
         }
         insertp->addNextHere(newModp);
 
-        m_modNameMap.emplace(newModp->name(), ModInfo{newModp});
-        const auto iter = m_modNameMap.find(newname);
+        m_modNameMap.emplace(modFlavorKey(srcModp, newModp->name()), ModInfo{newModp});
+        const auto iter = m_modNameMap.find(modFlavorKey(srcModp, newname));
         CloneMap* const clonemapp = &(iter->second.m_cloneMap);
         UINFO(4, "     De-parameterize to new: " << newModp);
 
@@ -1164,14 +1171,14 @@ class ParamProcessor final {
     const ModInfo* moduleFindOrClone(AstNodeModule* srcModp, AstNode* ifErrorp, AstPin* paramsp,
                                      const string& newname, const IfaceRefRefs& ifaceRefRefs) {
         // Already made this flavor?
-        auto it = m_modNameMap.find(newname);
+        auto it = m_modNameMap.find(modFlavorKey(srcModp, newname));
         if (it != m_modNameMap.end()) {
             UINFO(4, "     De-parameterize to prev: " << it->second.m_modp);
         } else {
             if (!deepCloneModule(srcModp, ifErrorp, paramsp, newname, ifaceRefRefs)) {
                 return nullptr;
             }
-            it = m_modNameMap.find(newname);
+            it = m_modNameMap.find(modFlavorKey(srcModp, newname));
             UASSERT(it != m_modNameMap.end(), "should find just-made module");
         }
         const ModInfo* const modInfop = &(it->second);
@@ -2758,6 +2765,12 @@ class ParamClassRefDTypeRelinkVisitor final : public VNVisitor {
     std::unordered_map<std::string, AstClass*> m_origNameToClone;
     std::unordered_set<std::string> m_ambiguous;  // Original names that map to more than one clone
 
+    // Key of a class's template, as a specialization shares the origName and scope of the
+    // template, while same-named classes of different packages differ in scope
+    static string classKey(const AstClass* classp) {
+        return classp->dtypeNameScope() + classOrigName(classp);
+    }
+
     void ensureOwnerMap() {
         if (m_ownerMapForp == m_ownerModp) return;
         m_ownerMapForp = m_ownerModp;
@@ -2781,8 +2794,7 @@ class ParamClassRefDTypeRelinkVisitor final : public VNVisitor {
             // A typedef pointing at a still-generic template is a forward
             // declaration / unresolved reference, not ground truth.
             if (targetp->hasGParam()) continue;
-            const std::string origName
-                = targetp->origName().empty() ? targetp->name() : targetp->origName();
+            const std::string origName = classKey(targetp);
             const auto pair = m_origNameToClone.emplace(origName, targetp);
             // Two locally-resolved typedefs pointing at different
             // specializations of the same template -> ambiguous; we cannot
@@ -2855,8 +2867,7 @@ class ParamClassRefDTypeRelinkVisitor final : public VNVisitor {
 
         ensureOwnerMap();
         if (m_origNameToClone.empty()) return;
-        const std::string origName
-            = oldOwnerp->origName().empty() ? oldOwnerp->name() : oldOwnerp->origName();
+        const std::string origName = classKey(oldOwnerp);
         if (m_ambiguous.count(origName)) {
             // The owner has two locally-resolved typedefs pointing at
             // different specializations of the same template, e.g.:
