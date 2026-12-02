@@ -4,8 +4,14 @@
 // SPDX-FileCopyrightText: 2024 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+package coverage_pkg;
+  localparam int LIMIT = 3;
+endpackage
+
 // verilog_format: off
 `define stop $stop
+`define COVER_PAIR(a, b) ((a) && \
+                         (b))
 // verilog_format: on
 
 class cls;
@@ -182,6 +188,44 @@ module t (
       .q(t4)
   );
 
+  typedef struct packed {
+    logic flag;
+    logic [2:0] value;
+  } payload_t;
+  typedef struct packed {
+    logic [2:0] padding;
+    payload_t payload;
+  } record_t;
+  typedef union packed {
+    payload_t primary;
+    payload_t alternate;
+    logic [3:0] raw;
+  } overlay_t;
+
+  record_t record;
+  record_t records[2];
+  overlay_t overlay;
+  always_comb begin
+    record = record_t'(cyc);
+    records[0] = record_t'(cyc);
+    records[1] = record_t'(~cyc);
+    overlay = overlay_t'(cyc);
+  end
+  always @(posedge clk) begin
+    if (record.payload.flag && record.payload.value == 3'b001) $write("");
+    if (records[t1].payload.flag || records[t2].payload.value[1]) $write("");
+    if (overlay.primary.flag && t1) $write("");
+    if (overlay.alternate.flag && t1) $write("");
+    if (overlay.primary.flag && !overlay.alternate.flag) $write("");
+    if (overlay.raw[3] && !overlay.primary.flag) $write("");
+    if (records[cyc % 2].payload.flag && 32'(cyc[2:0]) <= coverage_pkg::LIMIT) $write("");
+    if ((record.payload.flag && t1) || (record.payload.flag && t2)) $write("");
+    if (`COVER_PAIR(record.payload.flag, record.payload.value == 3'b001)) $write("");
+  end
+
+  expr_params #(.LIMIT(3)) params_3 (clk, cyc);
+  expr_params #(.LIMIT(5)) params_5 (clk, cyc);
+
   // TODO
   // pragma for expr coverage off / on
   // investigate cover point sorting in annotated source
@@ -210,3 +254,26 @@ endmodule
 interface intf ();
   logic t;
 endinterface
+
+module expr_params #(
+    parameter int LIMIT = 2
+) (
+    input clk,
+    input int value
+);
+  localparam int ALIAS = LIMIT;
+  localparam string LABEL = "active";
+  localparam real SCALE = 0.5;
+  for (genvar lane = 0; lane < 2; lane++) begin : g_lane
+    always @(posedge clk) begin
+      if (lane == 0 && value < LIMIT) $write("");
+      if (value == lane && value == ALIAS) $write("");
+      if (value == lane && value == 0) $write("");
+    end
+  end
+  always @(posedge clk) begin
+    if (value < LIMIT && value < ALIAS) $write("");
+    if (LABEL == "active" && value < LIMIT) $write("");
+    if (SCALE < real'(value) && value < LIMIT) $write("");
+  end
+endmodule
