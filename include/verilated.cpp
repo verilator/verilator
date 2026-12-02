@@ -1422,7 +1422,7 @@ void _vl_vsformat(std::string& output, const std::string& format, int argc,
                     const int chars = static_cast<int>(strp->size());
                     int truncFront = widthSet ? (chars - (static_cast<int>(width) / 2)) : 0;
                     if (truncFront < 0) truncFront = 0;
-                    lbits = chars * 8;
+                    lbits = std::max(chars, 1) * 8;  // An empty string formats as zero
                     strwide.resize(VL_WORDS_I(lbits));
                     WDataOutP strwidep = WDataOutP::external(strwide.data());
                     lwp = strwidep;
