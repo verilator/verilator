@@ -114,7 +114,6 @@ class LocalizeVisitor final : public VNVisitor {
             // and bloated code size due to destructor calls when unused.
             // But member strings in e.g. UVM are often slow-path errors, so allow those.
             if (nodep->varp()->dtypep()->skipRefp()->isString()) {
-                UINFO(1, "FIXME check str " << nodep);
                 bool nonMethodFuncs = false;
                 for (AstCFunc* const funcp : funcps) {
                     if (!funcp->isMethod()) {
