@@ -31,11 +31,14 @@ endclass
 
 module t;
   Cls cls;
+  int a, b;
+  bit c;
   initial begin
     cls = new;
     cls.bump(cls.get_aa()[1]);
     cls.bump(cls.get_wc()[1]);
     cls.bump(cls.get_q()[0]);
     cls.bump(cls.get_v());
+    cls.bump(c ? a : b);
   end
 endmodule

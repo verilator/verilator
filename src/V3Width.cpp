@@ -9177,7 +9177,10 @@ class WidthVisitor final : public VNVisitor {
                     }
                 } else if (portp->isRef() && !pinp->getVAccessTargetRecurse()) {
                     // Not variable storage, e.g. a function's returned value, so writes are lost
-                    pinp->v3error("Function/task ref argument is not of allowed type");
+                    pinp->v3error("Ref argument " << portp->prettyNameQ()
+                                                  << " requires a variable, or an element or "
+                                                     "member of one, but connection is an "
+                                                     "expression.");
                 } else if (portIfacep && portIfacep->isVirtual() && portp->isInput() && !pinIsNull
                            && !ifaceCastable.isAssignable()) {
                     pinp->v3error("Virtual interface argument "
