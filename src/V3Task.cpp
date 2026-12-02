@@ -355,16 +355,16 @@ private:
         }
         m_initialps.clear();
         // IEEE 1800-2023 8.7: initialize properties after super.new
-        AstNodeStmt* initp = nullptr;
+        if (m_superNewp) {
+            if (insertp) m_superNewp->addNextHere(insertp);
+        } else {
+            m_ctorp->prependStmtsp(insertp);
+        }
+        // Reset before super.new, keeping writes by virtual methods the base constructor calls
         if (!nodep->isInterfaceClass() && !m_ctorp->taskPublic()) {
             const string stmt = VIdProtect::protect("_ctor_var_reset") + "(vlSymsp);";
-            initp = new AstCStmt{m_ctorp->fileline(), stmt, VCStmtType::CTOR_VAR_RESET_CALL};
-        }
-        initp = AstNode::addNextNull(initp, insertp);
-        if (m_superNewp) {
-            if (initp) m_superNewp->addNextHere(initp);
-        } else {
-            m_ctorp->prependStmtsp(initp);
+            m_ctorp->prependStmtsp(
+                new AstCStmt{m_ctorp->fileline(), stmt, VCStmtType::CTOR_VAR_RESET_CALL});
         }
     }
     void visit(AstStmtExpr* nodep) override {
