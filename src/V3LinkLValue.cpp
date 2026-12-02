@@ -311,6 +311,16 @@ class LinkLValueVisitor final : public VNVisitor {
         m_setRefLvalue = VAccess::NOCHANGE;
         iterateAndNextNull(nodep->bitp());
     }
+    void visit(AstCond* nodep) override {
+        {
+            VL_RESTORER(m_setRefLvalue);
+            // The condition is only read, never a destination
+            m_setRefLvalue = VAccess::NOCHANGE;
+            iterateAndNextNull(nodep->condp());
+        }
+        iterateAndNextNull(nodep->thenp());
+        iterateAndNextNull(nodep->elsep());
+    }
     void visit(AstNodeStream* nodep) override {
         VL_RESTORER(m_setRefLvalue);
         // Only set lvalues on the streamed value, not on the slice size

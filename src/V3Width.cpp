@@ -337,6 +337,10 @@ class PortLValueVisitor final : public VNVisitor {
                              " (IEEE 1800-2023 23.3.3, 6.21).");
         }
     }
+    void visit(AstCond* nodep) override {
+        portError(nodep, "cannot be a conditional expression, it must be a variable or net"
+                         " (IEEE 1800-2023 23.3.3.2, 23.3.3.3).");
+    }
     // Function/method arguments compute values, not destinations.
     void visit(AstCMethodHard*) override {}
     void visit(AstNodeFTaskRef*) override {}
