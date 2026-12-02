@@ -1861,8 +1861,6 @@ class SvaNfaLowering final {
     V3UniqueNames m_names{"__Vnfa"};  // Unique names for generated variables
     size_t m_statDelayRingEdgeVisits = 0;  // Delay-ring incoming edges visited
     size_t m_statLinkEdgeVisits = 0;  // Incoming edges visited while resolving Links
-    // Live-repetition count registers belonging to the assertion being lowered.
-    std::vector<AstVar*> m_liveRepCountVars;
 
     // Per-lowering shared context (passed to phase sub-functions)
     // Per-vertex lowering state is stored in SvaVertexData and accessed via
@@ -2111,14 +2109,16 @@ class SvaNfaLowering final {
                     new AstAssignDly{
                         c.flp, new AstVarRef{c.flp, vtxp->datap()->stateVarp, VAccess::WRITE},
                         new AstConst{c.flp, AstConst::BitFalse{}}});
-            }
-        }
-        if (asyncDisable) {
-            for (AstVar* const countVarp : m_liveRepCountVars) {
-                clearp = AstNode::addNextNull(
-                    clearp,
-                    new AstAssignDly{c.flp, new AstVarRef{c.flp, countVarp, VAccess::WRITE},
-                                     newTypedConstp(c.flp, m_u32DTypep, 0)});
+                if (vtxp->datap()->liveRepCountVarp) {
+                    clearp = AstNode::addNextNull(
+                        clearp,
+                        new AstAssignDly{
+                            c.flp,
+                            new AstVarRef{c.flp, vtxp->datap()->liveRepCountVarp,
+                                          VAccess::WRITE},
+                            newTypedConstp(c.flp,
+                                           vtxp->datap()->liveRepCountVarp->dtypep(), 0)});
+                }
             }
         }
         if (bodyp) addStateAlways(c, bodyp, clearp);
@@ -2460,14 +2460,15 @@ class SvaNfaLowering final {
             // A live-repetition check vertex's state is gated by the current repetition
             // condition.  On the tick where that condition becomes false, use the retained
             // thread count as the source so all already-active attempts can be rejected.
-            AstNodeExpr* const srcSigp = fromVtxp->datap()->liveRepCountVarp
-                                              ? static_cast<AstNodeExpr*>(new AstGt{
-                                                    c.flp,
-                                                    new AstVarRef{c.flp,
-                                                                  fromVtxp->datap()->liveRepCountVarp,
-                                                                  VAccess::READ},
-                                                    newTypedConstp(c.flp, m_u32DTypep, 0)})
-                                              : fromVtxp->datap()->stateSigp->cloneTreePure(false);
+            AstVar* const liveRepCountVarp = fromVtxp->datap()->liveRepCountVarp;
+            AstNodeExpr* srcSigp;
+            if (liveRepCountVarp) {
+                srcSigp = new AstGt{c.flp,
+                                    new AstVarRef{c.flp, liveRepCountVarp, VAccess::READ},
+                                    newTypedConstp(c.flp, m_u32DTypep, 0)};
+            } else {
+                srcSigp = fromVtxp->datap()->stateSigp->cloneTreePure(false);
+            }
             AstNodeExpr* condp = nullptr;
             if (tedgep->m_condVtxp) {
                 UASSERT_OBJ(tedgep->m_condVtxp->datap()->stateSigp, tedgep->m_condVtxp,
@@ -2792,9 +2793,6 @@ public:
             = isSeqEvent ? VAssertDirectiveType{VAssertDirectiveType::INTERNAL}
                          : assertp->directive();
         const std::string baseName = m_names.get("");
-        // The lowering object is reused for assertions in this module. Keep asynchronous
-        // clears limited to count registers belonging to this assertion.
-        m_liveRepCountVars.clear();
 
         // Number vertices with sequential colors for array indexing.
         int N = 0;
@@ -2938,7 +2936,6 @@ public:
                 countVarp->lifetime(VLifetime::STATIC_EXPLICIT);
                 m_modp->addStmtsp(countVarp);
                 vtx[i]->datap()->liveRepCountVarp = countVarp;
-                m_liveRepCountVars.push_back(countVarp);
             }
         }
 
@@ -3525,6 +3522,7 @@ class AssertNfaVisitor final : public VNVisitor {
         FileLine* const flp = assertp->fileline();
 
         SvaGraph graph;
+        // Sequence events are always covers, so !coverp also excludes them from reject sinks.
         const bool allowLiveRepReject = !isCoverSeq && !coverp
                                         && allowsLiveRepReject(parts, seqBodyp, negated);
         SvaNfaBuilder builder{graph, m_modp, m_propTempNames, isCoverSeq, isSeqEvent,
@@ -3563,9 +3561,11 @@ class AssertNfaVisitor final : public VNVisitor {
         const bool needMatch = assertAssertp && assertAssertp->passsp()
                                && (!parts.hasImplication || splitImplicationPasssp);
 
+        // Live-repetition reject edges retain the number of overlapping attempts. Implication
+        // properties use the general path, where the existing failure handling applies.
         const bool needsThreadFailReplay
             = assertAssertp && assertAssertp->failsp()
-              && (!parts.hasImplication || allowLiveRepReject);
+              && !parts.hasImplication;
         const auto signals
             = m_loweringp->lower(assertp, graph, senTreep, result.finalCondp, disableExprp,
                                  needsThreadFailReplay, needsThreadFailReplay && !negated);

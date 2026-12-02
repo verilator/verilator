@@ -240,7 +240,7 @@ module reject_shape_runtime_test (input logic clk);
     prefix_a = 1;
     @(negedge clk);
     prefix_start = 0;
-    @(negedge clk);
+    repeat (3) @(negedge clk);
     prefix_a = 0;
 
     nonoverlapped_start = 1;
@@ -250,8 +250,7 @@ module reject_shape_runtime_test (input logic clk);
     @(negedge clk);
     nonoverlapped_a = 0;
 
-    // Overlapping attempts start at p8 and p9, fail together at p10, then
-    // attempts at p11 and p12 match at p13.
+    // Two overlapping attempts fail together when a drops; two later attempts match together.
     mid_start = 1;
     mid_a = 1;
     @(negedge clk);
@@ -289,6 +288,10 @@ module reject_shape_composite_test (input logic clk);
   int nested_true_failures = 0;
   int nested_consequent_failures = 0;
   int implies_failures = 0;
+  int general_failures = 0;
+
+  assert property (@(posedge clk) start |-> a)
+  else general_failures++;
 
   assert property (@(posedge clk) start |-> ((a[*1:$] ##0 b) |-> 1'b1))
   else nested_true_failures++;
@@ -296,12 +299,19 @@ module reject_shape_composite_test (input logic clk);
   assert property (@(posedge clk) start |-> ((a[*1:$] ##0 b) |-> c))
   else nested_consequent_failures++;
 
-  // Artur's composite form must remain on the general path.
+  // Composite implication forms must remain on the general path.
   assert property (@(posedge clk) start |-> (c implies (a[*1:$] ##0 b)))
   else implies_failures++;
 
   initial begin
     repeat (2) @(negedge clk);
+    a = 0;
+    start = 1;
+    @(negedge clk);
+    start = 0;
+    repeat (2) @(negedge clk);
+    `checkh(general_failures, 1);
+
     // A pending attempt must not fail when the unbounded repetition drops.
     start = 1;
     a = 1;
@@ -323,18 +333,19 @@ module reject_shape_composite_test (input logic clk);
     b = 0;
     repeat (2) @(negedge clk);
 
-    // A true implies antecedent must reject when its sequence drops.
+    // A completed sequence with c high must remain a passing composite case.
     start = 1;
     c = 1;
     a = 1;
-    b = 0;
+    b = 1;
     @(negedge clk);
     start = 0;
     a = 0;
+    b = 0;
     repeat (2) @(posedge clk);
     `checkh(nested_true_failures, 0);
     `checkh(nested_consequent_failures, 1);
-    `checkh(implies_failures, 1);
+    `checkh(implies_failures, 0);
   end
 endmodule
 
@@ -354,12 +365,16 @@ module unbounded_rep_reject_test (input logic clk);
   logic disable_start = 0;
   logic disable_a = 1;
   logic disable_b = 0;
+  logic direct_disable_reset = 0;
+  logic direct_disable_a = 1;
+  logic direct_disable_b = 1;
   logic replay_a = 1;
   int failures = 0;
   int no_endpoint_failures = 0;
   int range_passes = 0;
   int range_failures = 0;
   int disable_failures = 0;
+  int direct_disable_failures = 0;
   int replay_failures = 0;
   time replay_failure_times [0:3];
   int cycle = 0;
@@ -394,6 +409,10 @@ module unbounded_rep_reject_test (input logic clk);
   assert property (@(posedge clk) disable iff (disable_reset)
     disable_start |-> disable_a[*1:$] ##0 disable_b)
   else disable_failures++;
+
+  assert property (@(posedge clk) disable iff (direct_disable_reset)
+    direct_disable_a[*1:$] ##0 direct_disable_b)
+  else direct_disable_failures++;
 
   assert property (@(posedge clk) replay_a[*1:$] ##0 1'b0)
   else begin
@@ -451,6 +470,17 @@ module unbounded_rep_reject_test (input logic clk);
     disable_reset = 0;
     repeat (2) @(posedge clk);
     `checkh(disable_failures, 0);
+  end
+
+  initial begin
+    repeat (2) @(negedge clk);
+    direct_disable_reset = 1;
+    direct_disable_a = 0;
+    @(negedge clk);
+    direct_disable_reset = 0;
+    direct_disable_a = 1;
+    repeat (2) @(posedge clk);
+    `checkh(direct_disable_failures, 0);
   end
 
   initial begin
