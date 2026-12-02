@@ -75,11 +75,6 @@ class LocalizeVisitor final : public VNVisitor {
         // Don't want to malloc/free the backing store all the time
         if (varp->basicp() && varp->basicp()->isNbaGenericQueue()) return false;
         if (VN_IS(varp->dtypep()->skipRefp(), ClosurePoolDType)) return false;
-        // Do not localize strings. They result in unnecessary initialization
-        // and bloated code size due to destructor calls when unused.
-        // TODO: Local variables should be pushed into the narrowest scope rather
-        // than emitted at the top of the function. See discussion in #6969.
-        if (varp->dtypep()->skipRefp()->isString()) return false;
         // and under size limit
         if (varp->dtypep()->widthTotalBytes() > v3Global.opt.localizeMaxSize()) return false;
         return true;
@@ -115,12 +110,29 @@ class LocalizeVisitor final : public VNVisitor {
             // cannot cope with. This should be rare (introduced by V3Depth).
             if (funcps.size() > 1 && existsNonLeaf(funcps)) continue;
 
+            // Do not localize strings in non-class function/tasks. They result in unnecessary
+            // initialization and bloated code size due to destructor calls when unused.  But
+            // member strings in e.g. UVM are often slow-path errors, so allow those.
+            if (nodep->varp()->dtypep()->skipRefp()->isString()) {
+                bool nonClassFuncs = false;
+                for (AstCFunc* const funcp : funcps) {
+                    if (!VN_IS(funcp->scopep()->modp(), Class)) {
+                        nonClassFuncs = true;
+                        break;
+                    }
+                }
+                if (nonClassFuncs) continue;
+            }
+
             UINFO(4, "Localizing " << nodep);
             ++m_statLocVars;
 
             // Yank the VarScope from it's parent and schedule them for deletion. Leave the Var
             // for now, as not all VarScopes referencing this Var might be localized.
             pushDeletep(nodep->unlinkFrBack());  // TODO nodep used past here
+
+            // TODO: Local variables should be pushed into the narrowest scope rather
+            // than emitted at the top of the function. See discussion in #6969.
 
             // In each referencing function, create a replacement local variable
             AstVar* const oldVarp = nodep->varp();
