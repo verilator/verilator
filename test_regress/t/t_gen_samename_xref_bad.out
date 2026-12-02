@@ -1,5 +1,5 @@
 %Error: t/t_gen_samename_xref_bad.v:64:21: Can't find definition of 'last_bus' in dotted signal: 'g.last_bus'
-                                         : ... note: In instance 't.u_r0'
+                                         : ... note: In instance 't.u_r1'
    64 |   sink u_sink (.b(g.last_bus));
       |                     ^~~~~~~~
         ... Known scopes under 'last_bus': u_sink

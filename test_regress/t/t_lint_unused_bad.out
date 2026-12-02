@@ -158,4 +158,8 @@
                                                    : ... note: In instance 't.sub'
   229 |   sequence s_unused_formal(x, y);
       |                               ^
+%Warning-UNUSEDSIGNAL: t/t_lint_unused_bad.v:247:14: Signal is not used: 'copy'
+                                                   : ... note: In instance 't.sub.ep'
+  247 |   wire [7:0] copy = d + 8'(P);
+      |              ^~~~
 %Error: Exiting due to

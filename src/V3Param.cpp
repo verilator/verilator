@@ -2660,6 +2660,7 @@ public:
         // so use cellName() which is the actual cell instance name.
         // If both are empty (interface port, not a cell), skip appending
         // to avoid double-dots in the path.
+        const string prevSrcInstanceName = srcModp->someInstanceName();
         srcModp->someInstanceName(instanceName);
         UINFO(9, "nodeDeparam SET-SRC-INST srcMod="
                      << srcModp->prettyNameQ() << " someInstanceName='"
@@ -2678,6 +2679,8 @@ public:
         } else {
             nodep->v3fatalSrc("Expected module parameterization");
         }
+        // A specialized cell does not instantiate srcModp, so srcModp keeps its prior name
+        if (newModp != srcModp) srcModp->someInstanceName(prevSrcInstanceName);
         // 'newModp' might be nullptr on error
         if (!newModp) return nullptr;
 
