@@ -3558,8 +3558,8 @@ class AssertNfaVisitor final : public VNVisitor {
         const bool needMatch = assertAssertp && assertAssertp->passsp()
                                && (!parts.hasImplication || splitImplicationPasssp);
 
-        // Live-repetition reject edges retain the number of overlapping attempts. Implication
-        // properties use the general path, where the existing failure handling applies.
+        // Implication failure handling is retained separately from live-repetition reject
+        // counting.
         const bool needsThreadFailReplay
             = assertAssertp && assertAssertp->failsp() && !parts.hasImplication;
         const auto signals
