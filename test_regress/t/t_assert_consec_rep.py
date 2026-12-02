@@ -11,6 +11,7 @@ import vltest_bootstrap
 
 test.scenarios('vlt')  # UNOPTTHREADS in vltmt due to many small assertion states
 
+# --assert is required to exercise concurrent-assertion lowering in this test.
 test.compile(verilator_flags2=['--assert', '--binary'])
 
 test.execute()

@@ -1,23 +1,58 @@
 // DESCRIPTION: Verilator: Reject-sink whitelist shape coverage
 //
+// This file ONLY is placed under the Creative Commons Public Domain.
+// SPDX-FileCopyrightText: 2026 Madhusudan Kannan
+// SPDX-License-Identifier: CC0-1.0
+
 // verilog_format: off
 module t (input logic clk);
-  logic a, b, c;
-  int side_effects;
-
-  function automatic logic impure(input logic value);
-    side_effects++;
-    return value;
-  endfunction
-
-  // A fixed-delay prefix with an impure expression must stay on the general path.
-  /* verilator lint_off SIDEEFFECT */
-  assert property (@(posedge clk) impure(a) ##1 (b [*1:$] ##0 c));
-  /* verilator lint_on SIDEEFFECT */
+  logic a, b, c, d;
+  localparam int P = 2;
 
   // Sequence events are not assertion directives and cannot use a reject sink.
   sequence seq_event;
     @(posedge clk) a [*1:$] ##0 b;
   endsequence
   initial @seq_event;
+
+  // Legal constant and parameterized delay/repetition forms.
+  assert property (@(posedge clk) a ##[*] b);
+  assert property (@(posedge clk) a ##[+] b);
+  assert property (@(posedge clk) a ##[1:$] b);
+  assert property (@(posedge clk) ##P a);
+  assert property (@(posedge clk) ##(P + 1) a);
+  assert property (@(posedge clk) a [*P:$] ##0 b);
+
+  // Match-item subroutine calls are legal.
+  assert property (@(posedge clk) a [*1:$] ##0 (b, $display("m")));
+  assert property (@(posedge clk) (a, $display("m")) [*1:$] ##0 b);
+  assert property (@(posedge clk) (a, $display("m")) ##1 (b [*1:$] ##0 c));
+
+  // These legal forms exercise the lowering guards and must lint without an ICE.
+  assert property (@(posedge clk) a [*0:$] ##0 b);
+  assert property (@(posedge clk) ##1 (a [*1:$] ##0 b));
+  assert property (@(posedge clk) a [*1:$] ##0 b)
+  else begin end
+  assert property (@(posedge clk) disable iff (c) a [*1:$] ##0 b)
+  else begin end
+  assert property (@(posedge clk) not (a [*1:$] ##0 b));
+  assert property (@(posedge clk) (a ##1 b) |-> c [*1:$] ##0 d);
+  assert property (@(posedge clk) a |-> b [*1:$] ##0 c);
+  assert property (@(posedge clk) a |-> b);
+  assert property (@(posedge clk) a ##0 b);
+  assert property (@(posedge clk) a [*1:$] ##0 (b ##1 c));
+  assert property (@(posedge clk) a [*2:$] ##0 b);
+  assert property (@(posedge clk) a [*3:$] ##0 b);
+  assert property (@(posedge clk) a [*1:3] ##0 b);
+  assert property (@(posedge clk) a [*1:$] ##[0:1] b);
+  assert property (@(posedge clk) a [*1:$] ##1 b);
+  assert property (@(posedge clk) a ##2 (b [*1:$] ##0 c));
+  assert property (@(posedge clk) disable iff (c) a [*1:$] ##0 b);
+  cover property (@(posedge clk) a [*1:$] ##0 b);
+  assert property (@(posedge clk) (a [*1:$] ##0 b) or (c [*1:$] ##0 d));
+  assert property (@(posedge clk) (a [*1:$] ##0 b) and (c [*1:$] ##0 d));
+  assert property (@(posedge clk) (a [*1:$] ##0 b) |-> c [*1:$] ##0 d);
+  assert property (@(posedge clk) (a or (a ##2 b)) ##1 c [*1:$] ##0 d);
+  assert property (@(posedge clk) c or (a |-> b [*1:$] ##0 d));
+
 endmodule

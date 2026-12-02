@@ -121,6 +121,7 @@ public:
         : V3GraphVertex{graphp} {}
     ~SvaStateVertex() override {
         for (AstNodeExpr* cp : m_throughoutConds) VL_DO_DANGLING(cp->deleteTree(), cp);
+        if (m_liveRepCondp) VL_DO_DANGLING(m_liveRepCondp->deleteTree(), m_liveRepCondp);
         if (m_liveRepClearCondp)
             VL_DO_DANGLING(m_liveRepClearCondp->deleteTree(), m_liveRepClearCondp);
         if (m_delayRingClearCondp)
@@ -793,7 +794,6 @@ class SvaNfaBuilder final {
                                new AstLogAnd{flp, liveRepCondp->cloneTreePure(false),
                                              exprp->cloneTreePure(false)},
                                std::move(rangeMidSources)};
-            VL_DO_DANGLING(currentp->m_liveRepCondp->deleteTree(), currentp->m_liveRepCondp);
             return result;
         }
         return {currentp, exprp, std::move(rangeMidSources)};
@@ -1861,6 +1861,7 @@ class SvaNfaLowering final {
     V3UniqueNames m_names{"__Vnfa"};  // Unique names for generated variables
     size_t m_statDelayRingEdgeVisits = 0;  // Delay-ring incoming edges visited
     size_t m_statLinkEdgeVisits = 0;  // Incoming edges visited while resolving Links
+    // Live-repetition count registers belonging to the assertion being lowered.
     std::vector<AstVar*> m_liveRepCountVars;
 
     // Per-lowering shared context (passed to phase sub-functions)
@@ -2456,7 +2457,17 @@ class SvaNfaLowering final {
             UASSERT_OBJ(fromVtxp->datap()->stateSigp && (tedgep->m_condp || tedgep->m_condVtxp),
                         fromVtxp,
                         "rejectOnFail Link must have condp/condVtxp and source stateSig");
-            AstNodeExpr* const srcSigp = fromVtxp->datap()->stateSigp->cloneTreePure(false);
+            // A live-repetition check vertex's state is gated by the current repetition
+            // condition.  On the tick where that condition becomes false, use the retained
+            // thread count as the source so all already-active attempts can be rejected.
+            AstNodeExpr* const srcSigp = fromVtxp->datap()->liveRepCountVarp
+                                              ? static_cast<AstNodeExpr*>(new AstGt{
+                                                    c.flp,
+                                                    new AstVarRef{c.flp,
+                                                                  fromVtxp->datap()->liveRepCountVarp,
+                                                                  VAccess::READ},
+                                                    newTypedConstp(c.flp, m_u32DTypep, 0)})
+                                              : fromVtxp->datap()->stateSigp->cloneTreePure(false);
             AstNodeExpr* condp = nullptr;
             if (tedgep->m_condVtxp) {
                 UASSERT_OBJ(tedgep->m_condVtxp->datap()->stateSigp, tedgep->m_condVtxp,
@@ -2781,6 +2792,9 @@ public:
             = isSeqEvent ? VAssertDirectiveType{VAssertDirectiveType::INTERNAL}
                          : assertp->directive();
         const std::string baseName = m_names.get("");
+        // The lowering object is reused for assertions in this module. Keep asynchronous
+        // clears limited to count registers belonging to this assertion.
+        m_liveRepCountVars.clear();
 
         // Number vertices with sequential colors for array indexing.
         int N = 0;
@@ -3101,16 +3115,21 @@ class AssertNfaVisitor final : public VNVisitor {
         AstSExpr* const sexprp = VN_CAST(nodep, SExpr);
         if (!sexprp) return false;
 
-        const AstDelay* const delayp = VN_AS(sexprp->delayp(), Delay);
-        UASSERT_OBJ(delayp->isCycleDelay() && VN_IS(delayp->lhsp(), Const), sexprp,
-                    "SVA cycle delay must have a constant lhsp");
+        const AstDelay* const delayp = VN_CAST(sexprp->delayp(), Delay);
+        UASSERT_OBJ(delayp, sexprp, "SVA sequence expression is missing its delay");
+        UASSERT_OBJ(delayp->isCycleDelay(), sexprp,
+                    "SVA sequence expression has a non-cycle delay");
         if (delayp->isRangeDelay()) return false;
-        const AstConst* const delayConstp = VN_AS(delayp->lhsp(), Const);
+        const AstConst* const delayConstp = VN_CAST(delayp->lhsp(), Const);
+        UASSERT_OBJ(delayConstp, sexprp, "SVA cycle delay is not constant");
 
         AstNodeExpr* const preExprp = sexprp->preExprp();
         const AstSConsRep* const repp = VN_CAST(preExprp, SConsRep);
         if (repp) {
-            return repp->unbounded() && delayConstp->toUInt() == 0
+            const AstConst* const countp = VN_CAST(repp->countp(), Const);
+            UASSERT_OBJ(countp, repp, "SVA repetition count is not constant");
+            return repp->unbounded() && countp->toUInt() != 0
+                   && delayConstp->toUInt() == 0
                    && repp->exprp()->isPure()
                    && sexprp->exprp()->isPure()
                    && !hasMultiCycleExpr(sexprp->exprp());
@@ -3545,7 +3564,8 @@ class AssertNfaVisitor final : public VNVisitor {
                                && (!parts.hasImplication || splitImplicationPasssp);
 
         const bool needsThreadFailReplay
-            = assertAssertp && assertAssertp->failsp() && !parts.hasImplication;
+            = assertAssertp && assertAssertp->failsp()
+              && (!parts.hasImplication || allowLiveRepReject);
         const auto signals
             = m_loweringp->lower(assertp, graph, senTreep, result.finalCondp, disableExprp,
                                  needsThreadFailReplay, needsThreadFailReplay && !negated);

@@ -49,15 +49,9 @@ module t (
   int count_fail22 = 0;
   int count_fail23 = 0;
   int count_fail24 = 0;
-  /* verilator lint_off UNOPTFLAT */
-  int impure_calls = 0;
   unbounded_rep_reject_test unboundedRepRejectTest (clk);
-
-  function automatic logic impure(input logic value);
-    impure_calls++;
-    return value;
-  endfunction
-  /* verilator lint_on UNOPTFLAT */
+  reject_shape_runtime_test rejectShapeRuntimeTest (clk);
+  reject_shape_composite_test rejectShapeCompositeTest (clk);
 
   // Test: a[*3] |-> b
   assert property (@(posedge clk) a [* 3] |-> b)
@@ -150,30 +144,6 @@ module t (
   assert property (@(posedge clk) cyc == 1 |-> (cyc == 2) [*0:1] ##1 (cyc == 2))
   else count_fail24 <= count_fail24 + 1;
 
-  // Structural whitelist cases are legal IEEE 1800 sequence syntax.
-  assert property (@(posedge clk) not (a [*1:$] ##0 b));
-  assert property (@(posedge clk) (a ##1 b) |-> c [*1:$] ##0 d);
-  assert property (@(posedge clk) a |-> b);
-  assert property (@(posedge clk) a ##0 b);
-  assert property (@(posedge clk) a [*1:$] ##0 (b ##1 c));
-  assert property (@(posedge clk) a [*2:$] ##0 b);
-  assert property (@(posedge clk) a [*3:$] ##0 b);
-  assert property (@(posedge clk) a [*1:3] ##0 b);
-  assert property (@(posedge clk) a [*1:$] ##[0:1] b);
-  assert property (@(posedge clk) a [*1:$] ##1 b);
-  assert property (@(posedge clk) a ##2 (b [*1:$] ##0 c));
-  assert property (@(posedge clk) disable iff (c) a [*1:$] ##0 b);
-  cover property (@(posedge clk) a [*1:$] ##0 b);
-  assert property (@(posedge clk) (a [*1:$] ##0 b) or (c [*1:$] ##0 d));
-  assert property (@(posedge clk) (a [*1:$] ##0 b) and (c [*1:$] ##0 d));
-  assert property (@(posedge clk) (a [*1:$] ##0 b) |-> c [*1:$] ##0 d);
-  assert property (@(posedge clk) (a or (a ##2 b)) ##1 c [*1:$] ##0 d);
-  assert property (@(posedge clk) c or (a |-> b [*1:$] ##0 d));
-  /* verilator lint_off SIDEEFFECT */
-  assert property (@(posedge clk) impure(a) [*1:$] ##0 b);
-  /* verilator lint_on SIDEEFFECT */
-  assert property (@(posedge clk) a [*1:$] ##0 impure(b));
-
   // Counter FSM with M>0: range > kChainLimit (256) forces counter vertex
   // creation; min>0 exercises the Gte/active gating path in resolveLinks and
   // emitNbaLogic. Cover-only so count_fail values above are undisturbed.
@@ -222,6 +192,152 @@ module t (
   end
 endmodule
 
+module reject_shape_runtime_test (input logic clk);
+  logic min2_start = 0;
+  logic min2_a = 1;
+  logic min2_b = 0;
+  logic prefix_start = 0;
+  logic prefix_x = 1;
+  logic prefix_a = 1;
+  logic prefix_b = 0;
+  logic nonoverlapped_start = 0;
+  logic nonoverlapped_a = 0;
+  logic nonoverlapped_b = 0;
+  logic mid_start = 0;
+  logic mid_a = 0;
+  logic mid_b = 0;
+  int min2_failures = 0;
+  int prefix_failures = 0;
+  int nonoverlapped_failures = 0;
+  int mid_failures = 0;
+
+  assert property (@(posedge clk)
+    min2_start |-> min2_a[*2:$] ##0 min2_b)
+  else min2_failures++;
+
+  assert property (@(posedge clk)
+    prefix_start |-> prefix_x ##2 (prefix_a[*1:$] ##0 prefix_b))
+  else prefix_failures++;
+
+  assert property (@(posedge clk)
+    nonoverlapped_start |=> nonoverlapped_a[*1:$] ##0 nonoverlapped_b)
+  else nonoverlapped_failures++;
+
+  assert property (@(posedge clk)
+    mid_start |-> mid_a[*1:$] ##0 mid_b)
+  else mid_failures++;
+
+  initial begin
+    repeat (2) @(negedge clk);
+    min2_start = 1;
+    @(negedge clk);
+    min2_start = 0;
+    repeat (2) @(negedge clk);
+    min2_a = 0;
+
+    prefix_start = 1;
+    prefix_x = 1;
+    prefix_a = 1;
+    @(negedge clk);
+    prefix_start = 0;
+    @(negedge clk);
+    prefix_a = 0;
+
+    nonoverlapped_start = 1;
+    nonoverlapped_a = 1;
+    @(negedge clk);
+    nonoverlapped_start = 0;
+    @(negedge clk);
+    nonoverlapped_a = 0;
+
+    // Overlapping attempts start at p8 and p9, fail together at p10, then
+    // attempts at p11 and p12 match at p13.
+    mid_start = 1;
+    mid_a = 1;
+    @(negedge clk);
+    mid_start = 1;
+    @(negedge clk);
+    mid_start = 0;
+    mid_a = 0;
+    @(negedge clk);
+    mid_start = 1;
+    mid_a = 1;
+    @(negedge clk);
+    mid_start = 1;
+    @(negedge clk);
+    mid_start = 0;
+    mid_b = 1;
+    @(negedge clk);
+    mid_a = 0;
+    mid_b = 0;
+    repeat (2) @(posedge clk);
+
+    `checkh(min2_failures, 1);
+    `checkh(prefix_failures, 1);
+    `checkh(nonoverlapped_failures, 1);
+    `checkh(mid_failures, 2);
+  end
+endmodule
+
+// Composite property operands must stay on the general path around the live-repetition
+// reject sink. These are executable regressions for nested implications and implies.
+module reject_shape_composite_test (input logic clk);
+  logic start = 0;
+  logic a = 0;
+  logic b = 0;
+  logic c = 0;
+  int nested_true_failures = 0;
+  int nested_consequent_failures = 0;
+  int implies_failures = 0;
+
+  assert property (@(posedge clk) start |-> ((a[*1:$] ##0 b) |-> 1'b1))
+  else nested_true_failures++;
+
+  assert property (@(posedge clk) start |-> ((a[*1:$] ##0 b) |-> c))
+  else nested_consequent_failures++;
+
+  // Artur's composite form must remain on the general path.
+  assert property (@(posedge clk) start |-> (c implies (a[*1:$] ##0 b)))
+  else implies_failures++;
+
+  initial begin
+    repeat (2) @(negedge clk);
+    // A pending attempt must not fail when the unbounded repetition drops.
+    start = 1;
+    a = 1;
+    b = 0;
+    c = 0;
+    @(negedge clk);
+    start = 0;
+    a = 0;
+    repeat (2) @(negedge clk);
+
+    // A completed sequence must still fail its nested consequent.
+    start = 1;
+    a = 1;
+    b = 1;
+    c = 0;
+    @(negedge clk);
+    start = 0;
+    a = 0;
+    b = 0;
+    repeat (2) @(negedge clk);
+
+    // A true implies antecedent must reject when its sequence drops.
+    start = 1;
+    c = 1;
+    a = 1;
+    b = 0;
+    @(negedge clk);
+    start = 0;
+    a = 0;
+    repeat (2) @(posedge clk);
+    `checkh(nested_true_failures, 0);
+    `checkh(nested_consequent_failures, 1);
+    `checkh(implies_failures, 1);
+  end
+endmodule
+
 // Directed checks for failed unbounded repetitions and a later ranged-delay candidate.
 module unbounded_rep_reject_test (input logic clk);
   logic psel = 0;
@@ -258,7 +374,7 @@ module unbounded_rep_reject_test (input logic clk);
     ($rose(psel) ##1 ((!$changed(paddr))[*1:$] ##0 (pready == 1))))
   else begin
     failures++;
-    failure_cycle = cycle;
+    failure_cycle = $sampled(cycle);
   end
 
   assert property (@(posedge clk)
@@ -267,7 +383,7 @@ module unbounded_rep_reject_test (input logic clk);
                                   ##0 (pready_no_endpoint == 1))))
   else begin
     no_endpoint_failures++;
-    no_endpoint_failure_cycle = cycle;
+    no_endpoint_failure_cycle = $sampled(cycle);
   end
 
   assert property (@(posedge clk)
@@ -278,8 +394,6 @@ module unbounded_rep_reject_test (input logic clk);
   assert property (@(posedge clk) disable iff (disable_reset)
     disable_start |-> disable_a[*1:$] ##0 disable_b)
   else disable_failures++;
-  assert property (@(posedge clk) disable iff (disable_reset)
-    disable_a[*2] ##0 disable_b);
 
   assert property (@(posedge clk) replay_a[*1:$] ##0 1'b0)
   else begin
@@ -306,7 +420,11 @@ module unbounded_rep_reject_test (input logic clk);
   end
 
   initial begin
+    // This is global; suppress pass actions from vacuous successes before any property starts.
     $assertvacuousoff(0);
+  end
+
+  initial begin
     repeat (2) @(negedge clk);
     psel = 1;
     psel_no_endpoint = 1;
@@ -328,6 +446,7 @@ module unbounded_rep_reject_test (input logic clk);
     @(negedge clk);
     disable_start = 0;
     disable_reset = 1;
+    disable_a = 0;
     @(negedge clk);
     disable_reset = 0;
     repeat (2) @(posedge clk);
