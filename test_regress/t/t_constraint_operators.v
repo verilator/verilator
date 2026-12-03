@@ -4,6 +4,12 @@
 // SPDX-FileCopyrightText: 2023 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
 class Packet;
   rand int x;
   rand int y;
@@ -92,11 +98,57 @@ class Packet;
 
 endclass
 
+// The result of % takes the sign of the first operand (IEEE 1800-2023 11.4.2).
+class SignedMod;
+  rand bit signed [6:0] a7;
+  rand bit signed [6:0] b7;
+  rand bit signed [6:0] r7;
+  rand bit signed [32:0] a33;
+  rand bit signed [32:0] b33;
+  rand bit signed [32:0] r33;
+  rand bit signed [64:0] a65;
+  rand bit signed [64:0] b65;
+  rand bit signed [64:0] r65;
+  constraint c { r7 == a7 % b7; r33 == a33 % b33; r65 == a65 % b65; }
+endclass
+
+// Only -7 and -3 in range leave a remainder of -3 by 4.
+class SignedModOperand;
+  rand bit signed [32:0] a;
+  constraint c { a inside {[-10:10]}; a % 4 == -3; }
+endclass
+
 module t;
 
   Packet p;
 
   int v;
+
+  initial begin
+    automatic SignedMod m = new;
+    automatic int ok;
+    for (int k = 0; k < 4; k++) begin
+      automatic int a = (k % 2 == 0) ? -7 : 7;
+      automatic int b = (k < 2) ? 4 : -4;
+      ok = m.randomize() with {
+        a7 == 7'(a); b7 == 7'(b); a33 == 33'(a); b33 == 33'(b); a65 == 65'(a); b65 == 65'(b);
+      };
+      `checkd(ok, 1);
+      `checkd(m.r7, m.a7 % m.b7);
+      `checkd(m.r33, m.a33 % m.b33);
+      `checkd(m.r65, m.a65 % m.b65);
+    end
+  end
+
+  initial begin
+    automatic SignedModOperand m = new;
+    automatic int ok;
+    repeat (8) begin
+      ok = m.randomize();
+      `checkd(ok, 1);
+      `checkd(m.a % 4, -3);
+    end
+  end
 
   initial begin
     p = new;
