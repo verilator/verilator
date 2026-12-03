@@ -3327,6 +3327,11 @@ if __name__ == '__main__':
 
     if len(Arg_Tests) >= 2 and Args.jobs >= 2:
         Args.driver_build_jobs_n = 2
+        # Many models link at once, so mold's threads would only compete for CPU
+        if '-fuse-ld=mold' in VtOs.run_capture(os.environ['MAKE'] + " --silent -C " +
+                                               os.environ['TEST_REGRESS'] +
+                                               " -f Makefile print-ldflags-verilated"):
+            os.environ['USER_LDFLAGS'] = VtOs.getenv_def('USER_LDFLAGS', '') + " -Wl,--threads=1"
         # Read supported into master process, so don't call every subprocess
         Capabilities.warmup_cache()
         # Without this tests such as t_debug_sigsegv_bt_bad.py will occasionally

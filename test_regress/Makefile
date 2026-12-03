@@ -82,6 +82,9 @@ random_forever:
 print-cxx-version:
 	$(CXX) --version
 
+print-ldflags-verilated:
+	echo $(CFG_LDFLAGS_VERILATED)
+
 ######################################################################
 maintainer-copy::
 clean mostlyclean distclean maintainer-clean::
