@@ -10,11 +10,26 @@ module t (
 
   int cyc = 0;
 
+  function automatic int monitor_func2(input int di);
+    $monitor("[%0t] func2 di=%0d", $time, di);
+    return di;
+  endfunction
+  function automatic int monitor_func(input int di);
+    $monitor("[%0t] func di=%0d", $time, di);
+    return di;
+  endfunction
+
   // Test loop
   always @(posedge clk) begin
     cyc <= cyc + 1;
     if (cyc == 10) begin
       $monitor("[%0t] cyc=%0d", $time, cyc);
+    end
+    else if (cyc == 14) begin
+      if (monitor_func(cyc) != 14) $stop;
+    end
+    else if (cyc == 15) begin
+      if (monitor_func2(cyc) != 15) $stop;
     end
     else if (cyc == 17) begin
       $monitorb(cyc, "b");

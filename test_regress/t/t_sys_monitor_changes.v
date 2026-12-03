@@ -4,10 +4,17 @@
 // SPDX-FileCopyrightText: 2020 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+module sub;
+  logic [6:0] val = 7'd20;
+  event ev;
+endmodule
+
 module t;
 
   bit clk;
   int a, b;
+  event e;
+  sub u_sub ();
 
   always #10 clk = ~clk;
 
@@ -44,6 +51,28 @@ module t;
     $monitoron;
     #100;
     #10;
+    // Displays when a hierarchical reference changes
+    $monitor("[%0t] u_sub.val=%0d b=%0d", $time, u_sub.val, b);
+    #10;
+    u_sub.val = 7'd99;
+    #10;
+    u_sub.val = 7'd99;
+    #10;
+    b = 23;
+    #10;
+    u_sub.val = 7'd3;
+    #10;
+    // Displays when a hierarchical event argument is triggered
+    $monitor("[%0t] u_sub.ev.triggered=%0d", $time, u_sub.ev.triggered);
+    #10;
+    ->u_sub.ev;
+    #10;
+    // Displays when an event argument is triggered
+    $monitor("[%0t] e.triggered=%0d", $time, e.triggered);
+    #10;
+    ->e;
+    #1;
+    // Off by the end of the time step in which e.triggered falls back to 0
     $monitoroff;
     $write("*-* All Finished *-*\n");
     $finish;

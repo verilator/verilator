@@ -61,23 +61,33 @@ class LocalizeVisitor final : public VNVisitor {
     uint32_t m_nodeDepth = 0;  // Node depth under m_cfuncp
 
     // METHODS
-    bool isOptimizable(AstVarScope* nodep) {
+    bool isVarOptimizable(AstVar* varp) {
+        if (varp->isPrimaryIO()  // Not an IO the user wants to interact with
+            || varp->isSigPublic()  // Not something the user wants to interact with
+            || varp->isFuncLocal()  // Not already a function local (e.g.: argument)
+            || varp->isClassMember()  // Statically exists in design hierarchy
+            || varp->sensIfacep()  // Not sensitive to an interface
+            || varp->isVirtIface()  // Not interface pointer
+            || varp->constPoolEntry()  // Not a const pool entry
+            || varp == v3Global.rootp()->activityp()  // Not read by the runtime
+            || varp->valuep())  // Does not have an initializer
+            return false;
         // Don't want to malloc/free the backing store all the time
-        if (nodep->varp()->basicp() && nodep->varp()->basicp()->isNbaGenericQueue()) return false;
-        if (VN_IS(nodep->dtypep()->skipRefp(), ClosurePoolDType)) return false;
-        // Do not localize strings. They result in unnecessary initialization
-        // and bloated code size due to destructor calls when unused.
-        // TODO: Local variables should be pushed into the narrowest scope rather
-        // than emitted at the top of the function. See discussion in #6969.
-        if (nodep->dtypep()->skipRefp()->isString()) return false;
+        if (varp->basicp() && varp->basicp()->isNbaGenericQueue()) return false;
+        if (VN_IS(varp->dtypep()->skipRefp(), ClosurePoolDType)) return false;
+        // and under size limit
+        if (varp->dtypep()->widthTotalBytes() > v3Global.opt.localizeMaxSize()) return false;
+        return true;
+    }
+    bool isMoveOptimizable(AstVarScope* nodep) {
+        // Check things computed after visited all variable references.
+        // Any Var-only checks belong in isVarOptimizable()
+        const AstVar* const varp = nodep->varp();
         // Variables used in super constructor call can't be localized, because
         // in C++ there is no way to declare them before base class constructor call
         return ((!nodep->user1()  // Not marked as not optimizable, or ...
                                   // .. a block temp used in a single CFunc
-                 || (nodep->varp()->varType() == VVarType::BLOCKTEMP
-                     && m_accessors(nodep).size() == 1))
-                // and under size limit
-                && nodep->varp()->dtypep()->widthTotalBytes() <= v3Global.opt.localizeMaxSize());
+                 || (varp->varType() == VVarType::BLOCKTEMP && m_accessors(nodep).size() == 1)));
     }
 
     static bool existsNonLeaf(const std::unordered_set<AstCFunc*>& funcps) {
@@ -89,7 +99,7 @@ class LocalizeVisitor final : public VNVisitor {
 
     void moveVarScopes() {
         for (AstVarScope* const nodep : m_varScopeps) {
-            if (!isOptimizable(nodep)) continue;  // Not optimizable
+            if (!isMoveOptimizable(nodep)) continue;  // Not optimizable
 
             const std::unordered_set<AstCFunc*>& funcps = m_accessors(nodep);
             if (funcps.empty()) continue;  // No referencing functions at all
@@ -100,12 +110,29 @@ class LocalizeVisitor final : public VNVisitor {
             // cannot cope with. This should be rare (introduced by V3Depth).
             if (funcps.size() > 1 && existsNonLeaf(funcps)) continue;
 
+            // Do not localize strings in non-class function/tasks. They result in unnecessary
+            // initialization and bloated code size due to destructor calls when unused.  But
+            // member strings in e.g. UVM are often slow-path errors, so allow those.
+            if (nodep->varp()->dtypep()->skipRefp()->isString()) {
+                bool nonClassFuncs = false;
+                for (AstCFunc* const funcp : funcps) {
+                    if (!VN_IS(funcp->scopep()->modp(), Class)) {
+                        nonClassFuncs = true;
+                        break;
+                    }
+                }
+                if (nonClassFuncs) continue;
+            }
+
             UINFO(4, "Localizing " << nodep);
             ++m_statLocVars;
 
             // Yank the VarScope from it's parent and schedule them for deletion. Leave the Var
             // for now, as not all VarScopes referencing this Var might be localized.
             pushDeletep(nodep->unlinkFrBack());  // TODO nodep used past here
+
+            // TODO: Local variables should be pushed into the narrowest scope rather
+            // than emitted at the top of the function. See discussion in #6969.
 
             // In each referencing function, create a replacement local variable
             AstVar* const oldVarp = nodep->varp();
@@ -184,16 +211,7 @@ class LocalizeVisitor final : public VNVisitor {
     }
 
     void visit(AstVarScope* nodep) override {
-        if (!nodep->varp()->isPrimaryIO()  // Not an IO the user wants to interact with
-            && !nodep->varp()->isSigPublic()  // Not something the user wants to interact with
-            && !nodep->varp()->isFuncLocal()  // Not already a function local (e.g.: argument)
-            && !nodep->varp()->isClassMember()  // Statically exists in design hierarchy
-            && !nodep->varp()->sensIfacep()  // Not sensitive to an interface
-            && !nodep->varp()->isVirtIface()  // Not interface pointer
-            && !nodep->varp()->constPoolEntry()  // Not a const pool entry
-            && nodep->varp() != v3Global.rootp()->activityp()  // Not read by the runtime
-            && !nodep->varp()->valuep()  // Does not have an initializer
-        ) {
+        if (isVarOptimizable(nodep->varp())) {
             UINFO(4, "Consider for localization: " << nodep);
             m_varScopeps.push_back(nodep);
         }

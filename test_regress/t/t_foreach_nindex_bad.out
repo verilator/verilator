@@ -1,6 +1,14 @@
-%Error: t/t_foreach_nindex_bad.v:12:32: foreach loop variables exceed number of indices of array
+%Error: t/t_foreach_nindex_bad.v:13:32: foreach loop variables exceed number of indices of array
                                       : ... note: In instance 't'
-   12 |     foreach (array[i, j, badk, badl]);   
+   13 |     foreach (array[i, j, badk, badl]);   
       |                                ^~~~
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_foreach_nindex_bad.v:24:24: foreach loop variables exceed number of indices of array
+                                      : ... note: In instance 't'
+   24 |     foreach (record[i, extra]);
+      |                        ^~~~~
+%Error: t/t_foreach_nindex_bad.v:25:22: Illegal 'foreach' loop on UNIONDTYPE 't.un_t' data type
+                                      : ... note: In instance 't'
+   25 |     foreach (overlay[i]);
+      |                      ^
 %Error: Exiting due to

@@ -543,19 +543,23 @@ class LinkCellsVisitor final : public VNVisitor {
         UINFO(4, "Link IfaceRef: " << nodep);
         // Use findIdUpward instead of findIdFlat; it doesn't matter for now
         // but we might support modules-under-modules someday.
-        AstNodeModule* const modp = resolveModule(nodep, nodep->ifaceName(), m_modp->libname());
-        if (modp) {
-            if (VN_IS(modp, Iface)) {
-                // Track module depths, so can sort list from parent down to children
-                if (!nodep->isVirtual()) newEdge(vertex(m_modp), vertex(modp), 1, false);
-                if (!nodep->cellp()) nodep->ifacep(VN_AS(modp, Iface));
-            } else if (VN_IS(modp, NotFoundModule)) {  // Will error out later
-            } else {
-                nodep->v3error("Non-interface used as an interface: "
-                               << nodep->ifaceNameQ() << "\n"
-                               << nodep->warnMore()
-                                      + "... Perhaps intended an instantiation but "
-                                        "are missing parenthesis (IEEE 1800-2023 23.3.2)?");
+        // A reference made for a cell already has the cell's module, and by name may be a
+        // recursive clone not yet in the symbol table
+        if (!nodep->cellp()) {
+            if (AstNodeModule* const modp
+                = resolveModule(nodep, nodep->ifaceName(), m_modp->libname())) {
+                if (VN_IS(modp, Iface)) {
+                    // Track module depths, so can sort list from parent down to children
+                    if (!nodep->isVirtual()) newEdge(vertex(m_modp), vertex(modp), 1, false);
+                    nodep->ifacep(VN_AS(modp, Iface));
+                } else if (VN_IS(modp, NotFoundModule)) {  // Will error out later
+                } else {
+                    nodep->v3error("Non-interface used as an interface: "
+                                   << nodep->ifaceNameQ() << "\n"
+                                   << nodep->warnMore()
+                                          + "... Perhaps intended an instantiation but "
+                                            "are missing parenthesis (IEEE 1800-2023 23.3.2)?");
+                }
             }
         }
         iterateChildren(nodep);

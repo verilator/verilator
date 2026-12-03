@@ -313,6 +313,9 @@ void VerilatedFst::declareSignal(uint32_t code, const char* namep, const VlRtmdV
         case AtomKind::TIME: fstVarType = fst::Hierarchy::VarType::VCD_TIME; break;
         case AtomKind::DOUBLE:
         case AtomKind::LOGIC: break;
+        case AtomKind::STRING:  // LCOV_EXCL_START
+            VL_FATAL_MT(__FILE__, __LINE__, "", "VerilatedFst::declareSignal of a string");
+            break;  // LCOV_EXCL_STOP
         }
         break;
     }

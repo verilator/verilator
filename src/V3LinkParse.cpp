@@ -1186,9 +1186,13 @@ class LinkParseVisitor final : public VNVisitor {
         cleanFileline(nodep);
         iterateChildren(nodep);
         AstAlways* const alwaysp = VN_CAST(nodep->backp(), Always);
-        if (alwaysp && alwaysp->keyword() == VAlwaysKwd::ALWAYS_COMB) {
-            alwaysp->v3error("Event control statements not legal under always_comb "
-                             "(IEEE 1800-2023 9.2.2.2.2)\n"
+        if (alwaysp
+            && (alwaysp->keyword() == VAlwaysKwd::ALWAYS_COMB
+                || alwaysp->keyword() == VAlwaysKwd::ALWAYS_LATCH)) {
+            const bool isLatch = alwaysp->keyword() == VAlwaysKwd::ALWAYS_LATCH;
+            alwaysp->v3error("Event control statements not legal under "
+                             << alwaysp->keyword().ascii() << " (IEEE 1800-2023 "
+                             << (isLatch ? "9.2.2.3" : "9.2.2.2.2") << ")\n"
                              << alwaysp->warnMore() << "... Suggest use a normal 'always'");
             VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
         } else if (alwaysp && !alwaysp->sentreep()) {

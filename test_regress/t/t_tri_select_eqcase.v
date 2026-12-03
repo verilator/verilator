@@ -11,7 +11,7 @@ module t;
   logic d = 2'bzz === 2'(a[1]);
   logic e = 2'b0z === 2'(a[1]);
 
-  always begin
+  always_comb begin
     if (b && !c && !d && e) begin
       $write("*-* All Finished *-*\n");
       $finish;

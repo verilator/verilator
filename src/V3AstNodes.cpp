@@ -2266,6 +2266,19 @@ void AstMemberDType::dumpSmall(std::ostream& str) const {
     Super::dumpSmall(str);
     str << "member";
 }
+uint64_t AstMemberDType::firstGrain() const {
+    if (m_firstGrain == std::numeric_limits<uint64_t>::max()) {
+        UASSERT_OBJ(VN_IS(parentp(), StructDType), this, "Member of union has no first grain");
+        UASSERT_OBJ(!parentp()->packed(), this, "Member of packed struct has no first grain");
+        // Compute for all members at once
+        uint64_t grain = 0;
+        for (const AstMemberDType* const memberp : parentp()->memberspList()) {
+            memberp->m_firstGrain = grain;
+            grain += memberp->grains();
+        }
+    }
+    return m_firstGrain;
+}
 AstNodeUOrStructDType* AstMemberDType::getChildStructp() {
     AstNodeDType* subdtp = skipRefp();
     while (AstNodeArrayDType* const asubdtp = VN_CAST(subdtp, NodeArrayDType)) {
@@ -2911,6 +2924,25 @@ const AstNodeDType* AstNodeDType::elemDTypep(bool skipRef) const {
         }
     }
     return dtypep;
+}
+uint64_t AstNodeDType::grains() const {
+    if (!m_grains) {
+        const AstNodeDType* const dtypep = skipRefp();
+        if (dtypep != this) {
+            m_grains = dtypep->grains();
+        } else if (isIntegralOrPacked()) {
+            m_grains = std::max<uint64_t>(width(), 1);
+        } else if (const AstUnpackArrayDType* const adtypep = VN_CAST(this, UnpackArrayDType)) {
+            m_grains = adtypep->elementsConst() * adtypep->subDTypep()->grains();
+        } else if (const AstStructDType* const sdtypep = VN_CAST(this, StructDType)) {
+            for (const AstMemberDType* const memberp : sdtypep->memberspList()) {
+                m_grains += memberp->grains();
+            }
+        } else {
+            m_grains = 1;
+        }
+    }
+    return m_grains;
 }
 bool AstNodeDType::isDpiBitVec() const {
     const AstNodeDType* const dtypep = elemDTypep();
@@ -4182,6 +4214,13 @@ void AstSelBit::dump(std::ostream& str) const {
 void AstSelBit::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "access", access().ascii());
     dumpJsonGen(str);
+}
+const char* AstSenItem::broken() const {
+    // V3Width makes items on events ET_EVENT
+    if (v3Global.assertDTypesResolved() && sensp()) {
+        BROKEN_RTN(sensp()->isEvent() != (edgeType() == VEdgeType::ET_EVENT));
+    }
+    return nullptr;
 }
 void AstSenItem::dump(std::ostream& str) const {
     Super::dump(str);

@@ -114,6 +114,11 @@ class CastVisitor final : public VNVisitor {
             relinkHandle.relink(new AstNullCheck{nodep->fileline(), nodep});
         }
     }
+    void markCallArgs(AstNode* argsp) {
+        // A variable may bind to a reference parameter, so it must not be cast
+        for (AstNode* argp = argsp; argp; argp = argp->nextp())
+            if (VN_IS(argp, VarRef)) argp->user1(true);
+    }
 
     // VISITORS
     void visit(AstNodeUniop* nodep) override {
@@ -235,10 +240,11 @@ class CastVisitor final : public VNVisitor {
         }
     }
     void visit(AstVarRef* nodep) override {
+        if (nodep->user1()) return;
         const AstNode* const backp = nodep->backp();
         if (nodep->access().isReadOnly() && VN_IS(backp, NodeExpr) && !VN_IS(backp, CCast)
-            && !VN_IS(backp, NodeCCall) && !VN_IS(backp, CMethodHard) && !VN_IS(backp, SFormatF)
-            && !VN_IS(backp, ArraySel) && !VN_IS(backp, StructSel) && !VN_IS(backp, RedXor)
+            && !VN_IS(backp, CMethodHard) && !VN_IS(backp, SFormatF) && !VN_IS(backp, ArraySel)
+            && !VN_IS(backp, StructSel) && !VN_IS(backp, RedXor)
             && (nodep->varp()->basicp() && !nodep->varp()->basicp()->isForkSync()
                 && !nodep->varp()->basicp()->isProcessRef() && !nodep->varp()->basicp()->isEvent())
             && backp->width() && castSize(nodep) != castSize(nodep->varp())) {
@@ -247,6 +253,10 @@ class CastVisitor final : public VNVisitor {
             insertCast(nodep, castSize(nodep));
         }
         nodep->user1(1);
+    }
+    void visit(AstNodeCCall* nodep) override {
+        markCallArgs(nodep->argsp());
+        iterateChildren(nodep);
     }
     void visit(AstConst* nodep) override {
         // Constants are of unknown size if smaller than 33 bits, because
@@ -261,6 +271,7 @@ class CastVisitor final : public VNVisitor {
         nodep->user1(nodep->lhsp()->user1());
     }
     void visit(AstCMethodCall* nodep) override {
+        markCallArgs(nodep->argsp());
         iterateChildren(nodep);
         ensureNullChecked(nodep->fromp());
         nodep->user1(true);

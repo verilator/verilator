@@ -232,6 +232,7 @@ class AstToDfgVisitor final : public VNVisitorConst {
         if (nodep->sentreep()) return false;
         if (kwd != VAlwaysKwd::ALWAYS  //
             && kwd != VAlwaysKwd::ALWAYS_COMB  //
+            && kwd != VAlwaysKwd::ALWAYS_STAR  //
             && kwd != VAlwaysKwd::CONT_ASSIGN) {
             return false;
         }

@@ -1539,6 +1539,33 @@ class AssertVisitor final : public VNVisitor {
         }
     }
 
+    // Give a $strobe/$monitor that is under a function/task its own module-level copies of the
+    // function's variables. The display is moved out of the function, and the variables of an
+    // inlined function do not exist there. Returns the statements that update the copies.
+    AstNodeStmt* shadowFuncLocals(AstDisplay* nodep, const string& prefix) {
+        AstNodeStmt* assignsp = nullptr;
+        AstNode* const exprsp = nodep->fmtp()->exprsp();
+        if (!exprsp) return nullptr;
+        FileLine* const fl = nodep->fileline();
+        std::unordered_map<AstVar*, AstVar*> shadowps;  // Function variable -> module copy
+        exprsp->foreachAndNext([&](AstVarRef* refp) {
+            AstVar* const varp = refp->varp();
+            if (!varp->isFuncLocal()) return;
+            AstVar*& shadowpr = shadowps[varp];
+            if (!shadowpr) {
+                shadowpr = new AstVar{fl, VVarType::MODULETEMP, prefix + "_" + varp->name(),
+                                      varp->dtypep()};
+                m_modp->addStmtsp(shadowpr);
+                AstAssign* const copyp
+                    = new AstAssign{fl, new AstVarRef{fl, shadowpr, VAccess::WRITE},
+                                    new AstVarRef{fl, varp, VAccess::READ}};
+                assignsp = AstNode::addNextNull(assignsp, copyp);
+            }
+            refp->varp(shadowpr);
+        });
+        return assignsp;
+    }
+
     //========== Statements
     void visit(AstDisplay* nodep) override {
         iterateChildren(nodep);
@@ -1556,18 +1583,21 @@ class AssertVisitor final : public VNVisitor {
             FileLine* const fl = nodep->fileline();
 
             const auto monNum = ++m_monitorNum;
+            AstNodeStmt* const copiesp = shadowFuncLocals(nodep, "__Vmonitor" + cvtToStr(monNum));
             // Where $monitor was we do "__VmonitorNum = N; __VmonitorPending = '1;", so it is
             // displayed when invoked
             AstAssign* const newsetp = new AstAssign{
                 fl, newMonitorNumVarRefp(nodep, VAccess::WRITE), new AstConst{fl, monNum}};
             newsetp->addNext(newMonitorPendingSetp(nodep));
-            nodep->replaceWith(newsetp);
+            nodep->replaceWith(AstNode::addNextNull(copiesp, newsetp));
             // Add "always @(args) if (__VmonitorNum == N) __VmonitorPending = '1;"
             AstSenItem* monSenItemsp = nullptr;
             if (AstNode* const monExprsp = nodep->fmtp()->exprsp()) {
-                monExprsp->foreachAndNext([&](AstVarRef* varrefp) {
+                monExprsp->foreachAndNext([&](AstNodeVarRef* varrefp) {
+                    const VEdgeType edgeType
+                        = varrefp->isEvent() ? VEdgeType::ET_EVENT : VEdgeType::ET_CHANGED;
                     AstSenItem* const senItemp
-                        = new AstSenItem{fl, VEdgeType::ET_CHANGED,
+                        = new AstSenItem{fl, edgeType,
                                          // Clone so get VarRef or VarXRef as needed
                                          varrefp->cloneTree(false)};
                     monSenItemsp = AstNode::addNextNull(monSenItemsp, senItemp);
@@ -1606,10 +1636,11 @@ class AssertVisitor final : public VNVisitor {
                 = new AstVar{fl, VVarType::MODULETEMP, "__Vstrobe" + cvtToStr(m_modStrobeNum++),
                              nodep->findBitDType()};
             m_modp->addStmtsp(varp);
+            AstNodeStmt* const copiesp = shadowFuncLocals(nodep, varp->name());
             // Where $strobe was we do "__Vstrobe = '1;"
             AstAssign* const newsetp = new AstAssign{fl, new AstVarRef{fl, varp, VAccess::WRITE},
                                                      new AstConst{fl, AstConst::BitTrue{}}};
-            nodep->replaceWith(newsetp);
+            nodep->replaceWith(AstNode::addNextNull(copiesp, newsetp));
             // Add "always_comb if (__Vstrobe) begin $display(...); __Vstrobe = '0; end"
             AstNodeStmt* const stmtsp = nodep;
             AstIf* const ifp = new AstIf{fl, new AstVarRef{fl, varp, VAccess::READ}, stmtsp};

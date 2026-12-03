@@ -2056,6 +2056,7 @@ public:
     ASTGEN_MEMBERS_AstSenItem;
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
+    const char* broken() const override;
     bool sameNode(const AstNode* samep) const override {
         return edgeType() == VN_DBG_AS(samep, SenItem)->edgeType();
     }
@@ -3405,7 +3406,6 @@ class AstClass final : public AstNodeModule {
     // dtypeName() as computed from the tree, with 'scope', the prefix for the scope declaring the
     // class
     string dtypeNameCalc(bool full, const string& scope) const;
-    string dtypeNameScope() const;  // Prefix of dtypeName(true) for the scope declaring the class
 
 public:
     AstClass(FileLine* fl, const string& name, const string& libname)
@@ -3445,6 +3445,7 @@ public:
     // With 'full', as for $typename (IEEE 1800-2023 20.6.1), prefixed with the scope declaring
     // the class, e.g. '$unit::Cls#(int,5)', and with the types of parameters in full.
     string dtypeName(bool full) const;
+    string dtypeNameScope() const;  // Prefix of dtypeName(true) for the scope declaring the class
     // dtypeName(true), given 'scope', the prefix for the scope declaring the class, see
     // AstNodeModule::dtypeNameInnerScope()
     string dtypeNameIn(const string& scope) const;
