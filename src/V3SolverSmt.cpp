@@ -3096,6 +3096,7 @@ public:
 class SolverSmtLowering final : public V3SolverLowering {
     // STATE
     int m_distNum = 0;  // Dist bucket variable counter within a class for var naming
+    bool m_distOperandSolved = false;  // Dist operand copies are taken as solver variables
     std::set<std::string> m_writtenVars;  // Track write_var calls per class to avoid duplicates
     std::map<AstClass*, VInsertionSet<AstVar*>> m_sizeConstrainedArrays;  // Per-class arrays
     uint32_t m_uniqueConstraintId = 0;  // current ID of unique call
@@ -3384,14 +3385,40 @@ class SolverSmtLowering final : public V3SolverLowering {
         });
     }
 
+    // A dist operand whose solver status the path decides: a variable, a member of a struct or
+    // of a rand handle, or an element at a variable or constant index of such an operand
+    static bool isPathOperand(const AstNodeExpr* nodep) {
+        if (VN_IS(nodep, NodeVarRef)) return true;
+        if (const AstMemberRef* const refp = VN_CAST(nodep, MemberRef)) {
+            return refp->fromp()->user1() && isPathOperand(refp->fromp());
+        }
+        if (const AstStructSel* const selp = VN_CAST(nodep, StructSel)) {
+            return isPathOperand(selp->fromp());
+        }
+        if (const AstNodeSel* const selp = VN_CAST(nodep, NodeSel)) {
+            return isPathIndex(selp->bitp()) && isPathOperand(selp->fromp());
+        }
+        return false;
+    }
+    // A variable or constant, possibly narrowed to an index width
+    static bool isPathIndex(const AstNodeExpr* nodep) {
+        if (const AstSel* const selp = VN_CAST(nodep, Sel)) {
+            return VN_IS(selp->lsbp(), Const) && isPathIndex(selp->fromp());
+        }
+        return VN_IS(nodep, NodeVarRef) || VN_IS(nodep, Const);
+    }
+    AstNodeExpr* newDistOperandp(const AstDist* distp) const {
+        AstNodeExpr* const exprp = distp->exprp()->cloneTreePure(false);
+        if (m_distOperandSolved) exprp->user1(true);
+        return exprp;
+    }
+
     // (distExpr >= lo) && (distExpr <= hi); signed comparisons for signed vars
-    static AstNodeExpr* newDistRangeMembership(AstDist* distp, const AstInsideRange* irp) {
+    AstNodeExpr* newDistRangeMembership(AstDist* distp, const AstInsideRange* irp) const {
         FileLine* const fl = distp->fileline();
         const bool isSigned = distp->exprp()->isSigned();
-        AstNodeExpr* const distExprGtep = distp->exprp()->cloneTreePure(false);
-        AstNodeExpr* const distExprLtep = distp->exprp()->cloneTreePure(false);
-        distExprGtep->user1(true);
-        distExprLtep->user1(true);
+        AstNodeExpr* const distExprGtep = newDistOperandp(distp);
+        AstNodeExpr* const distExprLtep = newDistOperandp(distp);
         AstNodeExpr* const gep
             = isSigned ? static_cast<AstNodeExpr*>(
                              new AstGteS{fl, distExprGtep, irp->lhsp()->cloneTreePure(false)})
@@ -3449,13 +3476,12 @@ class SolverSmtLowering final : public V3SolverLowering {
     }
 
     // Membership test for one bucket: a range comparison or an equality.
-    static AstNodeExpr* newDistMembershipTerm(AstDist* distp, AstNodeExpr* rangep) {
+    AstNodeExpr* newDistMembershipTerm(AstDist* distp, AstNodeExpr* rangep) const {
         if (const AstInsideRange* const irp = VN_CAST(rangep, InsideRange)) {
             return newDistRangeMembership(distp, irp);
         }
         FileLine* const fl = distp->fileline();
-        AstNodeExpr* const eqExprp = distp->exprp()->cloneTreePure(false);
-        eqExprp->user1(true);
+        AstNodeExpr* const eqExprp = newDistOperandp(distp);
         AstNodeExpr* const eqp = new AstEq{fl, eqExprp, rangep->cloneTreePure(false)};
         eqp->user1(true);
         return eqp;
@@ -3655,8 +3681,7 @@ class SolverSmtLowering final : public V3SolverLowering {
 
     AstNodeExpr* newUniformRangePick(AstDist* distp, const AstInsideRange* irp) {
         FileLine* const fl = distp->fileline();
-        AstNodeExpr* const distExprCopyp = distp->exprp()->cloneTreePure(false);
-        distExprCopyp->user1(true);
+        AstNodeExpr* const distExprCopyp = newDistOperandp(distp);
         const int distWidth = distp->exprp()->width();
         const AstConst* const lopCp = VN_CAST(irp->lhsp(), Const);
         const AstConst* const hipCp = VN_CAST(irp->rhsp(), Const);
@@ -3704,8 +3729,7 @@ class SolverSmtLowering final : public V3SolverLowering {
             } else if (irp) {
                 constraintExprp = newUniformRangePick(distp, irp);
             } else {
-                AstNodeExpr* const distExprCopyp = distp->exprp()->cloneTreePure(false);
-                distExprCopyp->user1(true);
+                AstNodeExpr* const distExprCopyp = newDistOperandp(distp);
                 constraintExprp
                     = new AstEq{fl, distExprCopyp, buckets[i].rangep->cloneTreePure(false)};
                 constraintExprp->user1(true);
@@ -3785,6 +3809,7 @@ class SolverSmtLowering final : public V3SolverLowering {
 
             AstDist* const distp = VN_CAST(constrExprp->exprp(), Dist);
             if (!distp) continue;
+            m_distOperandSolved = constrExprp->isSoft() || !isPathOperand(distp->exprp());
 
             FileLine* const fl = distp->fileline();
 

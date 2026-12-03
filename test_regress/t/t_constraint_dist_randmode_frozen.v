@@ -305,6 +305,38 @@ class NonRandMember;
   endfunction
 endclass
 
+class NonRandLocal;
+  rand uint d;
+  bit [6:0] lnf;
+  constraint c {
+    lnf dist {
+      [10 : 20] :/ 1,
+      33 := 2
+    };
+  }
+endclass
+
+class NonRandElems;
+  rand bit [3:0] r;
+  int fa[3];
+  int dq[$];
+  typedef struct packed {bit [2:0] k; byte v;} kv_t;
+  kv_t s;
+  constraint c {
+    foreach (fa[i]) fa[i] dist {[1 : 3] :/ 1, 9 := 1};
+    foreach (dq[i]) dq[i] dist {40 := 1, [50 : 60] :/ 3};
+    s.v dist {8'sd7 := 1, -8'sd17 := 1};
+  }
+endclass
+
+class RandFunc;
+  rand bit [7:0] x;
+  function bit [7:0] f();
+    return x;
+  endfunction
+  constraint c {f() dist {8'd5 := 1, 8'd10 := 1};}
+endclass
+
 class QSel;
   rand Sub q[$];
   int pick;
@@ -928,14 +960,84 @@ module t;
       end
     end
 
-    // Dist on a non-rand member of a rand object: in-set value succeeds.
+    // Dist on a non-rand member of a rand object: value kept, out-of-set fails.
     begin
       NonRandMember nr;
       nr = new;
       nr.m.nf = 5;
+      for (int i = 0; i < 20; ++i) begin
+        ok = nr.randomize();
+        `checkd(ok, 1);
+        `checkd(nr.m.nf, 5);
+      end
+      nr.m.nf = 6;
       ok = nr.randomize();
-      `checkd(ok, 1);
-      `checkd(nr.m.nf, 5);
+      `checkd(ok, 0);
+      `checkd(nr.m.nf, 6);
+    end
+
+    // Same, for a non-rand member of this object.
+    begin
+      NonRandLocal nl;
+      int seen_d[uint];
+      nl = new;
+      nl.lnf = 15;
+      for (int i = 0; i < 20; ++i) begin
+        ok = nl.randomize();
+        `checkd(ok, 1);
+        `checkd(nl.lnf, 15);
+        seen_d[nl.d] = 1;
+      end
+      `checkd(seen_d.size() > 1, 1'b1);
+      nl.lnf = 21;
+      ok = nl.randomize();
+      `checkd(ok, 0);
+      `checkd(nl.lnf, 21);
+    end
+
+    // Same, for elements of non-rand fixed arrays and queues and a packed struct member.
+    begin
+      NonRandElems ne;
+      ne = new;
+      ne.fa = '{2, 9, 1};
+      ne.dq = '{40, 55};
+      ne.s = '{k: 3'd5, v: -8'sd17};
+      for (int i = 0; i < 20; ++i) begin
+        ok = ne.randomize();
+        `checkd(ok, 1);
+        `checkd(ne.fa[1], 9);
+        `checkd(ne.dq[1], 55);
+        `checkd(ne.s.v, -17);
+        `checkd(ne.s.k, 5);
+      end
+      ne.fa[2] = 4;
+      ok = ne.randomize();
+      `checkd(ok, 0);
+      `checkd(ne.fa[2], 4);
+      ne.fa[2] = 3;
+      ne.dq.push_back(61);
+      ok = ne.randomize();
+      `checkd(ok, 0);
+      `checkd(ne.dq[2], 61);
+      void'(ne.dq.pop_back());
+      ne.s.v = 8'sd8;
+      ok = ne.randomize();
+      `checkd(ok, 0);
+      `checkd(ne.s.v, 8);
+    end
+
+    // A dist on a function call keeps its existing meaning.
+    begin
+      RandFunc rf;
+      int seen[int];
+      rf = new;
+      for (int i = 0; i < 20; ++i) begin
+        ok = rf.randomize();
+        `checkd(ok, 1);
+        `checkd(rf.x == 5 || rf.x == 10, 1'b1);
+        seen[int'(rf.x)] = 1;
+      end
+      `checkd(seen.size(), 2);
     end
 
     // Queue element member: draws both values, biased toward the heavy bucket.
