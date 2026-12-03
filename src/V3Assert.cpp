@@ -287,56 +287,33 @@ public:
 // Prepare one default sampled expression.
 class DefaultSampledValueVisitor final : public VNVisitor {
     // STATE
+    AstNodeModule* const m_modp;  // Module of the expression
+    // Variable holding the default value of each data type, in this module
+    std::unordered_map<const AstNodeDType*, AstVar*>& m_dtype2Defaultpr;
     bool m_defaulted = false;  // A reference below was replaced by its default
 
     // METHODS
-    // The value of a variable of the type with no initializer, or of a scalar member with initp
-    static AstNodeExpr* newTypeDefault(FileLine* const flp, AstNodeDType* const dtypep,
-                                       AstNode* const initp = nullptr) {
-        AstNodeDType* const skipDTypep = dtypep->skipRefp();
-        if (const AstUnpackArrayDType* const arrayp = VN_CAST(skipDTypep, UnpackArrayDType)) {
-            return new AstConsArray{flp, dtypep, newTypeDefault(flp, arrayp->subDTypep())};
+    AstNodeExpr* newTypeDefault(AstNodeExpr* nodep) {
+        m_defaulted = true;
+        FileLine* const flp = nodep->fileline();
+        AstNodeDType* const dtypep = nodep->dtypep();
+        if (dtypep->skipRefp()->isIntegralOrPacked()) {
+            // A constant keeps the X bits of a 4-state default
+            AstConst* const constp = new AstConst{flp, AstConst::DTyped{}, dtypep};
+            if (dtypep->isFourstate()) constp->num().setAllBitsX();
+            constp->dtypeFrom(nodep);
+            return constp;
         }
-        AstStructDType* const structp = VN_CAST(skipDTypep, StructDType);
-        if (structp && !structp->packed()) {
-            AstConsStruct* const consp = new AstConsStruct{flp, structp};
-            for (AstMemberDType* const memberp : structp->memberspList()) {
-                // A default member value replaces the type's default (IEEE 1800-2023 7.2.2)
-                consp->addItemsp(new AstConsStructItem{
-                    flp, memberp, newTypeDefault(flp, memberp->subDTypep(), memberp->valuep())});
-            }
-            return consp;
+        AstVar*& varpr = m_dtype2Defaultpr[dtypep];
+        if (!varpr) {
+            // Never written, so it keeps the value its constructor AstCReset gives, with X bits
+            // following --x-assign as an X constant would
+            varpr = new AstVar{flp, VVarType::XTEMP,
+                               "__VpastDefault" + cvtToStr(m_dtype2Defaultpr.size()), dtypep};
+            varpr->lifetime(VLifetime::STATIC_EXPLICIT);
+            m_modp->addStmtsp(varpr);
         }
-        AstNodeExpr* emptyp = nullptr;
-        if (VN_IS(skipDTypep, AssocArrayDType)) {
-            emptyp = new AstConsAssoc{flp};
-        } else if (VN_IS(skipDTypep, DynArrayDType)) {
-            emptyp = new AstConsDynArray{flp};
-        } else if (VN_IS(skipDTypep, QueueDType)) {
-            emptyp = new AstConsQueue{flp};
-        } else if (VN_IS(skipDTypep, WildcardArrayDType)) {
-            emptyp = new AstConsWildcard{flp};
-        }
-        if (emptyp) {
-            emptyp->dtypep(dtypep);
-            return emptyp;
-        }
-        const AstUnionDType* const unionp = VN_CAST(skipDTypep, UnionDType);
-        if (unionp && !unionp->packed()) {
-            flp->v3warn(E_UNSUPPORTED, "Unsupported: Default sampled value of unpacked union: "
-                                           << unionp->prettyDTypeNameQ());
-        }
-        AstConst* const constp = new AstConst{flp, AstConst::DTyped{}, dtypep};
-        if (initp) {
-            // Member values are not yet folded or sized, so fold a copy
-            AstNode* const foldedp = V3Const::constifyEdit(initp->cloneTree(false));
-            constp->num().opAssign(VN_AS(foldedp, Const)->num());
-            VL_DO_DANGLING(foldedp->deleteTree(), foldedp);
-        } else if (dtypep->isFourstate()) {
-            constp->num().setAllBitsX();
-        }
-        constp->dtypep(dtypep);
-        return constp;
+        return new AstVarRef{flp, varpr, VAccess::READ};
     }
 
     void visitSelect(AstNodeExpr* nodep) {
@@ -350,7 +327,7 @@ class DefaultSampledValueVisitor final : public VNVisitor {
         }
         if (setDefaulted) {
             m_defaulted = true;  // Propagate up that replacement was made
-            nodep->replaceWith(newTypeDefault(nodep->fileline(), nodep->dtypep()));
+            nodep->replaceWith(newTypeDefault(nodep));
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
             return;
         }
@@ -372,12 +349,13 @@ class DefaultSampledValueVisitor final : public VNVisitor {
     }
     void visit(AstNodeVarRef* nodep) override {
         AstVar* const varp = nodep->varp();
+        // Assigned within the expression, or already a default, so not a sampled variable
+        if (varp->isXTemp()) return;
         if (varp->isParam()
             || (!varp->isNet() && varp->lifetime().isStatic() && varp->hasUserInit())) {
             return;
         }
-        m_defaulted = true;
-        nodep->replaceWith(newTypeDefault(nodep->fileline(), nodep->dtypep()));
+        nodep->replaceWith(newTypeDefault(nodep));
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
     void visit(AstArraySel* nodep) override { visitSelect(nodep); }
@@ -386,7 +364,12 @@ class DefaultSampledValueVisitor final : public VNVisitor {
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
 public:
-    explicit DefaultSampledValueVisitor(AstNode* nodep) { iterate(nodep); }
+    DefaultSampledValueVisitor(AstNode* nodep, AstNodeModule* modp,
+                               std::unordered_map<const AstNodeDType*, AstVar*>& dtype2Defaultpr)
+        : m_modp{modp}
+        , m_dtype2Defaultpr{dtype2Defaultpr} {
+        iterate(nodep);
+    }
 };
 
 //######################################################################
@@ -467,6 +450,8 @@ class AssertVisitor final : public VNVisitor {
         m_modExpr2Sen2DefaultDelayedAlwaysp;
     // Map from delayed-value AstAlways to its last-sampling-tick time variable
     std::unordered_map<const AstAlways*, AstVar*> m_delayedAlways2TickTimep;
+    // Map from data type to the variable holding its default value
+    std::unordered_map<const AstNodeDType*, AstVar*> m_modDType2Defaultp;
 
     // METHODS
     static const char* assertPassOnQuery(bool vacuous) {
@@ -1449,7 +1434,7 @@ class AssertVisitor final : public VNVisitor {
     void visit(AstPast* nodep) override {
         if (!nodep->propertyTiming()) {
             nodep->initp(nodep->exprp()->cloneTreePure(false));
-            { DefaultSampledValueVisitor{nodep->initp()}; }
+            { DefaultSampledValueVisitor{nodep->initp(), m_modp, m_modDType2Defaultp}; }
         }
         AstNodeExpr* const initp = nodep->initp() ? nodep->initp()->unlinkFrBack() : nullptr;
         iterateChildren(nodep);
@@ -1791,6 +1776,7 @@ class AssertVisitor final : public VNVisitor {
         VL_RESTORER_CLEAR(m_modExpr2Sen2DelayedAlwaysp);
         VL_RESTORER_CLEAR(m_modExpr2Sen2DefaultDelayedAlwaysp);
         VL_RESTORER_CLEAR(m_delayedAlways2TickTimep);
+        VL_RESTORER_CLEAR(m_modDType2Defaultp);
         m_modp = nodep;
         m_modPastNum = 0;
         m_obsNames.reset();

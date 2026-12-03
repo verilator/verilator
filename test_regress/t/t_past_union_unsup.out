@@ -1,5 +1,0 @@
-%Error-UNSUPPORTED: t/t_past_union_unsup.v:21:37: Unsupported: Default sampled value of unpacked union: 'union t.u_t'
-   21 |   always @(posedge clk) if ($past(f(u)[0])) $stop;   
-      |                                     ^
-                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Error: Exiting due to
