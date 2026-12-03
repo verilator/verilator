@@ -956,6 +956,9 @@ public:
               const char* filename = "", uint32_t linenum = 0, const char* source = "");
     void soft(std::string constraint, const char* filename = "", uint32_t linenum = 0,
               const char* source = "");
+    // For a constant constraint, as hard(const char*, ...)
+    void soft(const char* constraint, const char* filename = "", uint32_t linenum = 0,
+              const char* source = "");
     // name is kept without copying until clearConstraints(), like hard()'s varNames, so it
     // must live that long (the generated code passes literals)
     void pin_var(const char* name, int width, uint64_t value) {

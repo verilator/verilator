@@ -981,7 +981,9 @@ public:
         for (AstNode* const subnodep : nodep->pinspList()) {
             if (comma) puts(", ");
             const AstConst* const constp = VN_CAST(subnodep, Const);
-            if (nodep->method() == VCMethod::RANDOMIZER_HARD && argNum == 0 && constp) {
+            if ((nodep->method() == VCMethod::RANDOMIZER_HARD
+                 || nodep->method() == VCMethod::RANDOMIZER_SOFT)
+                && argNum == 0 && constp) {
                 // A constant constraint is a C string: a std::string temporary in each of
                 // thousands of calls costs the C++ compiler several times more
                 putsQuoted(constp->num().toString());

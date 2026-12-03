@@ -1800,6 +1800,11 @@ void VlRandomizer::soft(std::string constraint, const char* /*filename*/, uint32
     m_softConstraints.emplace_back(std::move(constraint));
 }
 
+void VlRandomizer::soft(const char* constraint, const char* filename, uint32_t linenum,
+                        const char* source) {
+    soft(std::string{constraint}, filename, linenum, source);
+}
+
 void VlRandomizer::disable_soft(const std::string& varName) {
     // IEEE 1800-2023 18.5.13: Remove all soft constraints referencing the variable
     m_softConstraints.erase(
