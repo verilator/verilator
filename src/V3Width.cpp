@@ -7971,25 +7971,7 @@ class WidthVisitor final : public VNVisitor {
         }
         if (VN_IS(nodep, AssignForce)) checkForceReleaseLhs(nodep, nodep->lhsp());
         if (AstNode* const controlp = nodep->timingControlp()) {
-            if (!m_underFork && VN_IS(m_ftaskp, Func)) {
-                controlp->v3error("Timing controls are not legal in functions. Suggest use a task "
-                                  "(IEEE 1800-2023 13.4.4)");
-                VL_DO_DANGLING(controlp->unlinkFrBackWithNext()->deleteTree(), controlp);
-            } else if (nodep->fileline()->timingOn() && v3Global.opt.timing().isSetTrue()) {
-                iterateNull(controlp);
-            } else {
-                if (nodep->fileline()->timingOn()) {
-                    if (v3Global.opt.timing().isSetFalse()) {
-                        controlp->v3warn(ASSIGNDLY, "Ignoring timing control on this "
-                                                    "assignment/primitive due to --no-timing");
-                    } else {
-                        controlp->v3warn(E_NEEDTIMINGOPT,
-                                         "Use --timing or --no-timing to specify how "
-                                         "timing controls should be handled");
-                    }
-                }
-                VL_DO_DANGLING(controlp->unlinkFrBackWithNext()->deleteTree(), controlp);
-            }
+            iterateTimingControl(nodep, controlp, "assignment/primitive");
         }
         if (VN_IS(nodep->rhsp(), EmptyQueue)) {
             UINFO(9, "= {} -> .delete(): " << nodep);
@@ -12203,6 +12185,27 @@ class WidthVisitor final : public VNVisitor {
         if (VL_UNCOVERABLE(m_vup && !m_vup->selfDtm())) {
             UINFO(1, "-: " << m_vup);
             nodep->v3fatalSrc("No dtype expected at statement " << nodep->prettyTypeNameQ());
+        }
+    }
+    void iterateTimingControl(AstNode* nodep, AstNode* controlp, const char* what) {
+        // Timing control of statement nodep, which is described as 'what' in warnings
+        if (!m_underFork && VN_IS(m_ftaskp, Func)) {
+            controlp->v3error("Timing controls are not legal in functions. Suggest use a task "
+                              "(IEEE 1800-2023 13.4.4)");
+            VL_DO_DANGLING(pushDeletep(controlp->unlinkFrBackWithNext()), controlp);
+        } else if (nodep->fileline()->timingOn() && v3Global.opt.timing().isSetTrue()) {
+            iterateNull(controlp);
+        } else {
+            if (nodep->fileline()->timingOn()) {
+                if (v3Global.opt.timing().isSetFalse()) {
+                    controlp->v3warn(ASSIGNDLY, "Ignoring timing control on this "
+                                                    << what << " due to --no-timing");
+                } else {
+                    controlp->v3warn(E_NEEDTIMINGOPT, "Use --timing or --no-timing to specify how "
+                                                      "timing controls should be handled");
+                }
+            }
+            VL_DO_DANGLING(pushDeletep(controlp->unlinkFrBackWithNext()), controlp);
         }
     }
     void checkConstantOrReplace(AstNode* nodep, bool noFourState, const string& message) {

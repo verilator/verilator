@@ -366,6 +366,20 @@ private:
         }
     }
 
+    void iterateNbaTimingControl(AstNode* controlp) {
+        // The event control is evaluated by the update, so reads must obey the same rules
+        VL_RESTORER(m_contNbap);
+        VL_RESTORER(m_contReads);
+        VL_RESTORER(m_inNba);
+        // A #delay is not an event control, so reads there are not restricted
+        if (!VN_IS(controlp, Delay)) {
+            m_contNbap = "non-blocking timing control";
+            m_contReads = true;
+            m_inNba = true;
+        }
+        iterateAndNextNull(controlp);
+    }
+
     // VISITORS
     void visit(AstNodeModule* nodep) override {
         VL_RESTORER(m_modp);
@@ -618,19 +632,7 @@ private:
         editDType(nodep);
     }
     void visit(AstAssignDly* nodep) override {
-        {
-            // The event control is evaluated by the update, so reads must obey the same rules
-            VL_RESTORER(m_contNbap);
-            VL_RESTORER(m_contReads);
-            VL_RESTORER(m_inNba);
-            // A #delay is not an event control, so reads there are not restricted
-            if (!VN_IS(nodep->timingControlp(), Delay)) {
-                m_contNbap = "non-blocking timing control";
-                m_contReads = true;
-                m_inNba = true;
-            }
-            iterateAndNextNull(nodep->timingControlp());
-        }
+        iterateNbaTimingControl(nodep->timingControlp());
         iterateAndNextNull(nodep->rhsp());
         {
             VL_RESTORER(m_contNbap);
