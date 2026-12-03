@@ -10,6 +10,7 @@ import glob
 import hashlib
 import logging
 import multiprocessing
+import multiprocessing.connection
 import os
 import pickle
 import platform
@@ -381,6 +382,11 @@ class Forker:
             self._finished(process)
         return more_now
 
+    def wait(self, timeout: float) -> None:
+        """Block until a running process exits, or timeout"""
+        multiprocessing.connection.wait(
+            [process.mprocess.sentinel for process in self._running.values()], timeout)
+
     def running(self) -> list:
         return self._running.values()
 
@@ -593,7 +599,7 @@ class Runner:
             if not Args.interactive_debugger:
                 self.print_summary(force=False)
             if not more_now:
-                time.sleep(0.1)
+                forker.wait(0.1)
         self.report(None)
         self.report(self.driver_log_filename)
 
