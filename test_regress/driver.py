@@ -1249,6 +1249,9 @@ class VlTest:
         if not re.search(r'-unlimited-stack', checkflags):
             verilator_flags += ["--no-unlimited-stack"]  # Speed up bin/verilator harness
         verilator_flags += ["--x-assign unique"]  # More likely to be buggy
+        if re.search(r'( -?-build\b| -?-binary\b)', checkflags) and not param['benchmark']:
+            # Verilator runs make itself, so pass the optimization the driver's make uses
+            verilator_flags += ["-MAKEFLAGS OPT_FAST=-O0 -MAKEFLAGS OPT_GLOBAL=-O0"]
 
         if param['vltmt']:
             verilator_flags += ["--debug-partition"]
