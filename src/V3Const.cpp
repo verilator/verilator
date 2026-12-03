@@ -2439,6 +2439,8 @@ class ConstVisitor final : public VNVisitor {
         AstNodeAssign* const nextp = VN_CAST(nodep->nextp(), NodeAssign);
         if (!nextp) return false;
         if (nodep->type() != nextp->type()) return false;
+        // Merging would apply the first's intra-assignment timing control to both
+        if (nodep->timingControlp() || nextp->timingControlp()) return false;
         const AstSel* const sel2p = VN_CAST(nextp->lhsp(), Sel);
         if (!sel2p) return false;
         AstVarRef* const varref1p = VN_CAST(sel1p->fromp(), VarRef);
