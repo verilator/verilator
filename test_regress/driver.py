@@ -1259,7 +1259,10 @@ class VlTest:
             verilator_flags += ["--threads", str(param['threads'])]
         if param['make_main'] and param['verilator_make_gmake']:
             verilator_flags += ["--exe"]
-            verilator_flags += ["../" + self.main_filename]
+            # The main goes in the model archive via Makefile_obj. Not with SystemC: only
+            # libsystemc references sc_main, and it links after the archive.
+            if self.sc:
+                verilator_flags += ["../" + self.main_filename]
 
         cmdargs = [
             "--prefix",
@@ -1540,6 +1543,8 @@ class VlTest:
                         "TEST_OBJ_DIR=" + self.obj_dir,
                         "CPPFLAGS_DRIVER=-D" + self.name.upper(),
                         ("CPPFLAGS_DRIVER2=-DTEST_VERBOSE=1" if self.verbose else ""),
+                        ("DRIVER_MAIN=" + os.path.relpath(self.main_filename, self.obj_dir)
+                         if param['make_main'] and not self.sc else ""),
                         ("" if param['benchmark'] else "OPT_FAST=-O0"),
                         ("" if param['benchmark'] else "OPT_GLOBAL=-O0"),
                         self.vm_prefix,  # bypass default rule, as we don't need archive
