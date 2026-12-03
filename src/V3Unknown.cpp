@@ -135,10 +135,13 @@ class UnknownVisitor final : public VNVisitor {
                 VL_DO_DANGLING(pushDeletep(prepCopyp), prepCopyp);
                 // Start from the default value (IEEE 1800-2023 7.4.6), not what an earlier
                 // execution left, as an inout argument reads it, and push_back() extends it
-                elseStmtp = AstNode::addNext<AstNodeStmt, AstNodeStmt>(
-                    new AstAssign{fl, new AstVarRef{fl, varp, VAccess::WRITE},
-                                  new AstCReset{fl, varp, false}},
-                    elseStmtp);
+                // An event has no value to reset
+                if (!varp->isEvent()) {
+                    elseStmtp = AstNode::addNext<AstNodeStmt, AstNodeStmt>(
+                        new AstAssign{fl, new AstVarRef{fl, varp, VAccess::WRITE},
+                                      new AstCReset{fl, varp, false}},
+                        elseStmtp);
+                }
             }
             AstIf* const newp = new AstIf{fl, condp, origStmtp, elseStmtp};
             replaceHandle.relink(newp);

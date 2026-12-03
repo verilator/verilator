@@ -424,8 +424,9 @@ private:
         warnNonBlocking(nodep, "event trigger", "->>", "->");
 
         // Convert to blocking event trigger
-        nodep->replaceWith(
-            new AstFireEvent{nodep->fileline(), nodep->operandp()->unlinkFrBack(), false});
+        nodep->replaceWith(new AstFireEvent{
+            nodep->fileline(), nodep->operandp()->unlinkFrBack(), false,
+            nodep->timingControlp() ? nodep->timingControlp()->unlinkFrBack() : nullptr});
         VL_DO_DANGLING(nodep->deleteTree(), nodep);
     }
 

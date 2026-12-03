@@ -1106,6 +1106,9 @@ class WidthVisitor final : public VNVisitor {
     void visit(AstFireEvent* nodep) override {
         assertAtStatement(nodep);
         iterateCheckSelf(nodep, "LHS", nodep->operandp(), SELF, BOTH);
+        if (AstNode* const controlp = nodep->timingControlp()) {
+            iterateTimingControl(nodep, controlp, "event trigger");
+        }
     }
     void visit(AstFork* nodep) override {
         if (!m_underFork && VN_IS(m_ftaskp, Func) && !nodep->joinType().joinNone()) {
@@ -3684,6 +3687,9 @@ class WidthVisitor final : public VNVisitor {
                     if (!VN_IS(fromDtp, StreamDType) && !fromDtp->isString()) {
                         const int width = toDtp->width();
                         castSized(nodep, nodep->fromp(), width);
+                    } else if (AstNodeStream* const streamp
+                               = isDynamicArrayStream(nodep->fromp())) {
+                        castDynamicStream(streamp, toDtp);
                     }
                     nodep->dtypeFrom(origDTypep);  // If was enum, need dtype to preserve as enum
                     // Note castSized might modify nodep->fromp()
@@ -3998,6 +4004,32 @@ class WidthVisitor final : public VNVisitor {
         streamp->lhsp(bitsp);
         streamp->dtypeSetBitOrLogicUnsized(width, bitsp->widthMin(), VSigning::UNSIGNED,
                                            bitsp->isFourstateOrNoDtype());
+    }
+    // The expression if a stream of a queue or dynamic array of packed elements, else nullptr
+    static AstNodeStream* isDynamicArrayStream(AstNodeExpr* const exprp) {
+        AstNodeStream* const streamp = VN_CAST(exprp, NodeStream);
+        if (!streamp) return nullptr;
+        const AstNodeDType* const dtypep = streamp->lhsp()->dtypep()->skipRefp();
+        if (!VN_IS(dtypep, QueueDType) && !VN_IS(dtypep, DynArrayDType)) return nullptr;
+        if (!dtypep->subDTypep()->skipRefp()->isIntegralOrPacked()) return nullptr;
+        return streamp;
+    }
+    // Replace a stream of a dynamic array, whose size is known only at run time, with its bits
+    // packed into a packed type, as in a cast to it (IEEE 1800-2023 11.4.14.3)
+    void castDynamicStream(AstNodeStream* const streamp, AstNodeDType* const toDtp) {
+        AstNodeExpr* srcp = streamp->lhsp()->unlinkFrBack();
+        if (VN_IS(streamp, StreamL)) {
+            // Reverse the blocks of bits before packing them left-justified
+            AstNodeDType* const arrayDtp = srcp->dtypep()->skipRefp();
+            const int elementBits = arrayDtp->subDTypep()->width();
+            const int blockSize = VN_AS(streamp->rhsp(), Const)->toSInt();
+            srcp = new AstCvtArrayToArray{srcp->fileline(), srcp,        arrayDtp,   true,
+                                          blockSize,        elementBits, elementBits};
+        }
+        AstNodeExpr* const packp = new AstCvtArrayToPacked{srcp->fileline(), srcp, toDtp};
+        packp->didWidth(true);
+        streamp->replaceWith(packp);
+        VL_DO_DANGLING(pushDeletep(streamp), streamp);
     }
     // Append the bits of a bit-stream value to 'bits', as terms leftmost first
     void packBitstream(AstNodeExpr* valuep, Bitstream& bits) {
@@ -7971,25 +8003,7 @@ class WidthVisitor final : public VNVisitor {
         }
         if (VN_IS(nodep, AssignForce)) checkForceReleaseLhs(nodep, nodep->lhsp());
         if (AstNode* const controlp = nodep->timingControlp()) {
-            if (!m_underFork && VN_IS(m_ftaskp, Func)) {
-                controlp->v3error("Timing controls are not legal in functions. Suggest use a task "
-                                  "(IEEE 1800-2023 13.4.4)");
-                VL_DO_DANGLING(controlp->unlinkFrBackWithNext()->deleteTree(), controlp);
-            } else if (nodep->fileline()->timingOn() && v3Global.opt.timing().isSetTrue()) {
-                iterateNull(controlp);
-            } else {
-                if (nodep->fileline()->timingOn()) {
-                    if (v3Global.opt.timing().isSetFalse()) {
-                        controlp->v3warn(ASSIGNDLY, "Ignoring timing control on this "
-                                                    "assignment/primitive due to --no-timing");
-                    } else {
-                        controlp->v3warn(E_NEEDTIMINGOPT,
-                                         "Use --timing or --no-timing to specify how "
-                                         "timing controls should be handled");
-                    }
-                }
-                VL_DO_DANGLING(controlp->unlinkFrBackWithNext()->deleteTree(), controlp);
-            }
+            iterateTimingControl(nodep, controlp, "assignment/primitive");
         }
         if (VN_IS(nodep->rhsp(), EmptyQueue)) {
             UINFO(9, "= {} -> .delete(): " << nodep);
@@ -12203,6 +12217,27 @@ class WidthVisitor final : public VNVisitor {
         if (VL_UNCOVERABLE(m_vup && !m_vup->selfDtm())) {
             UINFO(1, "-: " << m_vup);
             nodep->v3fatalSrc("No dtype expected at statement " << nodep->prettyTypeNameQ());
+        }
+    }
+    void iterateTimingControl(AstNode* nodep, AstNode* controlp, const char* what) {
+        // Timing control of statement nodep, which is described as 'what' in warnings
+        if (!m_underFork && VN_IS(m_ftaskp, Func)) {
+            controlp->v3error("Timing controls are not legal in functions. Suggest use a task "
+                              "(IEEE 1800-2023 13.4.4)");
+            VL_DO_DANGLING(pushDeletep(controlp->unlinkFrBackWithNext()), controlp);
+        } else if (nodep->fileline()->timingOn() && v3Global.opt.timing().isSetTrue()) {
+            iterateNull(controlp);
+        } else {
+            if (nodep->fileline()->timingOn()) {
+                if (v3Global.opt.timing().isSetFalse()) {
+                    controlp->v3warn(ASSIGNDLY, "Ignoring timing control on this "
+                                                    << what << " due to --no-timing");
+                } else {
+                    controlp->v3warn(E_NEEDTIMINGOPT, "Use --timing or --no-timing to specify how "
+                                                      "timing controls should be handled");
+                }
+            }
+            VL_DO_DANGLING(pushDeletep(controlp->unlinkFrBackWithNext()), controlp);
         }
     }
     void checkConstantOrReplace(AstNode* nodep, bool noFourState, const string& message) {
