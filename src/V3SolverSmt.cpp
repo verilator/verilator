@@ -2559,6 +2559,14 @@ class ConstraintExprVisitor final : public VNVisitor {
             }
         }
         iterateChildren(nodep);
+        if (nodep->exprp()->exists([](const AstSFormatF* fmtp) {
+                const AstCond* const condp = VN_CAST(fmtp->exprsp(), Cond);
+                return condp && fmtp->name().rfind("%s.", 0) == 0
+                       && isRandModeGate(condp->condp());
+            })) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: whole or randomly indexed unpacked array "
+                                         "member of a rand_mode-gated struct in a constraint");
+        }
         if (m_wantSingle) {
             nodep->replaceWith(nodep->exprp()->unlinkFrBack());
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
