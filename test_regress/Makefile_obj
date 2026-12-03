@@ -55,4 +55,7 @@ ifneq ($(DRIVER_MAIN),)
   endif
 endif
 
+# Model objects are unique to each test, so on a miss skip ccache's preprocessor run
+$(VK_OBJS): export CCACHE_DEPEND = 1
+
 #######################################################################
