@@ -97,7 +97,7 @@ class Packet;
 
 endclass
 
-// The result of % takes the sign of the first operand (IEEE 1800-2023 11.4.2).
+// The result of % takes the sign of the first operand (IEEE 1800-2023 11.4.3).
 class SignedMod;
   rand bit signed [6:0] a7;
   rand bit signed [6:0] b7;
