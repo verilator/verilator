@@ -87,8 +87,8 @@ module t;
                 $write("");
             end
             $display("%p", $_EXPRSTMT(
-                    __Venum_ha0f45658__0 = in;
-                    , __Venum_ha0f45658__0);
+                    __Venum_ha0f452be__0 = in;
+                    , __Venum_ha0f452be__0);
             );
             if ((| $value$plusargs("TEST=%d", i1))) begin
                 $display("value was %d", i1);
@@ -1589,7 +1589,7 @@ module t;
     enum logic [2:0] {
         ZERO = 3'h0,
         ONE = 3'h1
-    } __Venum_ha0f45658__0;
+    } __Venum_ha0f452be__0;
 endmodule
 class Cls;
     bit cg_clk;

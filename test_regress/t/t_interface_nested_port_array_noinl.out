@@ -1,20 +1,26 @@
-%Error: t/t_interface_nested_port_array.v:91:5: Interface 'l2_if' not connected as parent's interface not connected
-                                              : ... note: In instance 't.m_l3.m_l2.m_l2b'
-                                              : ... Perhaps caused by another error on the parent interface that needs resolving
-                                              : ... Or, perhaps intended an interface instantiation but are missing parenthesis (IEEE 1800-2023 25.3)?
-   91 |     l2_if#(W, L0A_W) l2,
-      |     ^~~~~
+%Error-UNSUPPORTED: t/t_interface_nested_port_array.v:102:14: Unsupported: Interface port connected to an element of an interface array inside an interface port
+                                                            : ... note: In instance 't.m_l3.m_l2.m_l2a'
+  102 |       .l1(l2.l1[0]),
+      |              ^~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_interface_nested_port_array.v:110:14: Unsupported: Interface port connected to an element of an interface array inside an interface port
+                                                            : ... note: In instance 't.m_l3.m_l2.m_l2a'
+  110 |       .l1(l2.l1[1]),
+      |              ^~
+%Error: t/t_interface_nested_port_array.v:67:45: Can't find varpin scope of 'tb_in' in dotted signal: 'l1.tb_in'
+                                               : ... note: In instance 't.m_l3.m_l2.m_l2a.m_l1_0'
+   67 |   always_ff @(posedge clk) l1.dut_out <= l1.tb_in ^ W'('1);
+      |                                             ^~~~~
+        ... Known scopes under 'tb_in': m_l0a0, m_l0a1, m_l0b
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
-%Error: t/t_interface_nested_port_array.v:61:5: Interface 'l1_if' not connected as parent's interface not connected
-                                              : ... note: In instance 't.m_l3.m_l2.m_l2b.m_l1_1'
-                                              : ... Perhaps caused by another error on the parent interface that needs resolving
-                                              : ... Or, perhaps intended an interface instantiation but are missing parenthesis (IEEE 1800-2023 25.3)?
-   61 |     l1_if#(W, L0A_W) l1,
-      |     ^~~~~
-%Error: t/t_interface_nested_port_array.v:49:5: Interface 'l0_if' not connected as parent's interface not connected
-                                              : ... note: In instance 't.m_l3.m_l2.m_l2b.m_l1_1.m_l0a1'
-                                              : ... Perhaps caused by another error on the parent interface that needs resolving
-                                              : ... Or, perhaps intended an interface instantiation but are missing parenthesis (IEEE 1800-2023 25.3)?
-   49 |     l0_if#(W) l0,
-      |     ^~~~~
+%Error: t/t_interface_nested_port_array.v:67:31: Can't find varpin scope of 'dut_out' in dotted signal: 'l1.dut_out'
+                                               : ... note: In instance 't.m_l3.m_l2.m_l2a.m_l1_0'
+   67 |   always_ff @(posedge clk) l1.dut_out <= l1.tb_in ^ W'('1);
+      |                               ^~~~~~~
+        ... Known scopes under 'dut_out': m_l0a0, m_l0a1, m_l0b
+%Error: t/t_interface_nested_port_array.v:68:23: Can't find varpin scope of 'dut_out' in dotted signal: 'l1.dut_out'
+                                               : ... note: In instance 't.m_l3.m_l2.m_l2a.m_l1_0'
+   68 |   assign l1_dout = l1.dut_out;
+      |                       ^~~~~~~
+        ... Known scopes under 'dut_out': m_l0a0, m_l0a1, m_l0b
 %Error: Exiting due to
