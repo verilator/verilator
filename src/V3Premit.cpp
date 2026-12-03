@@ -378,7 +378,7 @@ class PremitVisitor final : public VNVisitor {
     }
     void visit(AstNodeCCall* nodep) override {
         // Don't copy element arguments, so a ref port binds to the stored element
-        for (AstNode* argp = nodep->argsp(); argp; argp = argp->nextp()) {
+        for (AstNode* const argp : nodep->argspList()) {
             if (VN_IS(argp, NodeSel)) argp->user1(true);
         }
         iterateChildren(nodep);
