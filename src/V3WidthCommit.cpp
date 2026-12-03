@@ -658,13 +658,14 @@ private:
         editDType(nodep);
     }
     void visit(AstFireEvent* nodep) override {
+        iterateNbaTimingControl(nodep->timingControlp());
         VL_RESTORER(m_contNbap);
         VL_RESTORER(m_inNba);
         if (nodep->isDelayed()) {
             m_contNbap = "non-blocking event trigger";
             m_inNba = true;
         }
-        iterateChildren(nodep);
+        iterateAndNextNull(nodep->operandp());
     }
     void visit(AstNodeFTaskRef* nodep) override {
         iterateChildren(nodep);

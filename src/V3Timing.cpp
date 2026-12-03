@@ -41,6 +41,8 @@
 //     - introduce an intermediate variable
 //     - write the original RHS to the intermediate variable before the timing control
 //     - write the intermediate variable to the original LHS after the timing control
+// - for each '->>' event trigger with a timing control:
+//     - put the control and the trigger in a fork..join_none, as for an NBA
 // - for each delay:
 //     - scale it according to the module's timescale
 //     - replace it with a CAwait statement waiting on the global delay scheduler (with the
@@ -585,7 +587,7 @@ class TimingControlVisitor final : public VNVisitor {
 
     // METHODS
     // Replace valuep of a statement with a temporary assigned just before beforep. A pending
-    // update (an NBA) keeps its own value.
+    // update (NBA or '->>' with a timing control) keeps its own value.
     void replaceWithIntermediate(AstNodeStmt* nodep, AstNode* beforep, AstNodeExpr* valuep,
                                  const std::string& name, bool pending) {
         FileLine* const flp = nodep->fileline();
@@ -1369,6 +1371,22 @@ class TimingControlVisitor final : public VNVisitor {
         replaceWithIntermediate(nodep, controlp, nodep->rhsp(), m_intraValueNames.get(nodep),
                                 inAssignDly);
         if (inAssignDly) evaluateImpureDelayNow(nodep, controlp, timingp);
+    }
+    void visit(AstFireEvent* nodep) override {
+        AstNodeStmt* const controlp = factorOutTimingControl(nodep, nodep->timingControlp());
+        if (!controlp) {
+            iterateChildren(nodep);
+            return;
+        }
+        // Put the trigger in a fork so the process doesn't block, as for an NBA
+        FileLine* const flp = nodep->fileline();
+        AstFork* const forkp = new AstFork{flp, VJoinType::JOIN_NONE};
+        controlp->replaceWith(forkp);
+        AstForkItem* const itemp = new AstForkItem{flp, controlp};
+        forkp->addForksp(itemp);
+        addFlags(itemp, T_NBA_UPDATE);
+        evaluateTargetIndicesNow(nodep, forkp, nodep->operandp());
+        evaluateImpureDelayNow(nodep, forkp, controlp);
     }
     void visit(AstAssignW* nodep) override {
         FileLine* const flp = nodep->fileline();

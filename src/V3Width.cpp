@@ -1106,6 +1106,9 @@ class WidthVisitor final : public VNVisitor {
     void visit(AstFireEvent* nodep) override {
         assertAtStatement(nodep);
         iterateCheckSelf(nodep, "LHS", nodep->operandp(), SELF, BOTH);
+        if (AstNode* const controlp = nodep->timingControlp()) {
+            iterateTimingControl(nodep, controlp, "event trigger");
+        }
     }
     void visit(AstFork* nodep) override {
         if (!m_underFork && VN_IS(m_ftaskp, Func) && !nodep->joinType().joinNone()) {
