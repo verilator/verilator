@@ -3687,6 +3687,9 @@ class WidthVisitor final : public VNVisitor {
                     if (!VN_IS(fromDtp, StreamDType) && !fromDtp->isString()) {
                         const int width = toDtp->width();
                         castSized(nodep, nodep->fromp(), width);
+                    } else if (AstNodeStream* const streamp
+                               = isDynamicArrayStream(nodep->fromp())) {
+                        castDynamicStream(streamp, toDtp);
                     }
                     nodep->dtypeFrom(origDTypep);  // If was enum, need dtype to preserve as enum
                     // Note castSized might modify nodep->fromp()
@@ -4001,6 +4004,32 @@ class WidthVisitor final : public VNVisitor {
         streamp->lhsp(bitsp);
         streamp->dtypeSetBitOrLogicUnsized(width, bitsp->widthMin(), VSigning::UNSIGNED,
                                            bitsp->isFourstateOrNoDtype());
+    }
+    // The expression if a stream of a queue or dynamic array of packed elements, else nullptr
+    static AstNodeStream* isDynamicArrayStream(AstNodeExpr* const exprp) {
+        AstNodeStream* const streamp = VN_CAST(exprp, NodeStream);
+        if (!streamp) return nullptr;
+        const AstNodeDType* const dtypep = streamp->lhsp()->dtypep()->skipRefp();
+        if (!VN_IS(dtypep, QueueDType) && !VN_IS(dtypep, DynArrayDType)) return nullptr;
+        if (!dtypep->subDTypep()->skipRefp()->isIntegralOrPacked()) return nullptr;
+        return streamp;
+    }
+    // Replace a stream of a dynamic array, whose size is known only at run time, with its bits
+    // packed into a packed type, as in a cast to it (IEEE 1800-2023 11.4.14.3)
+    void castDynamicStream(AstNodeStream* const streamp, AstNodeDType* const toDtp) {
+        AstNodeExpr* srcp = streamp->lhsp()->unlinkFrBack();
+        if (VN_IS(streamp, StreamL)) {
+            // Reverse the blocks of bits before packing them left-justified
+            AstNodeDType* const arrayDtp = srcp->dtypep()->skipRefp();
+            const int elementBits = arrayDtp->subDTypep()->width();
+            const int blockSize = VN_AS(streamp->rhsp(), Const)->toSInt();
+            srcp = new AstCvtArrayToArray{srcp->fileline(), srcp,        arrayDtp,   true,
+                                          blockSize,        elementBits, elementBits};
+        }
+        AstNodeExpr* const packp = new AstCvtArrayToPacked{srcp->fileline(), srcp, toDtp};
+        packp->didWidth(true);
+        streamp->replaceWith(packp);
+        VL_DO_DANGLING(pushDeletep(streamp), streamp);
     }
     // Append the bits of a bit-stream value to 'bits', as terms leftmost first
     void packBitstream(AstNodeExpr* valuep, Bitstream& bits) {
