@@ -311,6 +311,7 @@ private:
     bool m_main = false;            // main switch: --main
     bool m_optActivity = false;       // main switch: --opt-activity
     bool m_optActivityHoist = false;  // main switch: --opt-activity-hoist
+    bool m_optActivityNba = false;    // main switch: --opt-activity-nba
     bool m_outFormatOk = false;     // main switch: --cc, --sc or --sp was specified
     bool m_pedantic = false;        // main switch: --Wpedantic
     bool m_pinsInoutEnables = false;// main switch: --pins-inout-enables
@@ -648,6 +649,7 @@ public:
     bool main() const { return m_main; }
     bool optActivity() const { return m_optActivity; }
     bool optActivityHoist() const { return m_optActivityHoist; }
+    bool optActivityNba() const { return m_optActivityNba; }
     bool outFormatOk() const { return m_outFormatOk; }
     bool jsonOnly() const { return m_jsonOnly; }
     bool keepTempFiles() const { return (V3Error::debugDefault() != 0); }

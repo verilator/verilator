@@ -18,6 +18,12 @@
 // bits when a value changed. Activity bits are cleared when their supernode
 // runs.
 //
+// Clocked functions in the NBA region may instead be split into connected
+// components of statements and gated by comparing the values each component
+// reads against shadows. A component with side effects, or whose cost exceeds
+// the saved work, stays a seed. The whole component is kept together so a
+// skipped part cannot leave a temporary at a seed statement's value.
+//
 // This program is free software; you can redistribute it and/or modify it
 // under the terms of either the GNU Lesser General Public License Version 3
 // or the Perl Artistic License Version 2.0.
@@ -99,6 +105,24 @@ public:
         , m_assigns{assigns} {
         iterateConst(nodep);
     }
+};
+
+//######################################################################
+// Activity instruction visitor
+//
+// Estimates the work performed by one ordered statement.
+
+class ActivityInstrVisitor final : public VNVisitorConst {
+    uint64_t m_instrs = 0;  // Rough instruction count
+
+    void visit(AstNode* nodep) override {
+        m_instrs += static_cast<uint64_t>(std::max(1, nodep->instrCount()));
+        iterateChildrenConst(nodep);
+    }
+
+public:
+    explicit ActivityInstrVisitor(AstNode* nodep) { iterateConst(nodep); }
+    uint64_t instrs() const { return m_instrs; }
 };
 
 //######################################################################
@@ -184,6 +208,35 @@ public:
 };
 
 //######################################################################
+// Activity impure visitor
+//
+// Tests whether a statement has side effects that must not be skipped.
+
+class ActivityImpureVisitor final : public VNVisitorConst {
+    bool m_impure = false;  // True when a side-effecting node was found
+
+    void visit(AstNodeCCall* nodep) override { m_impure = true; }
+    void visit(AstCMethodHard* nodep) override { m_impure = true; }
+    void visit(AstCStmt* nodep) override { m_impure = true; }
+    void visit(AstCExpr* nodep) override { m_impure = true; }
+    void visit(AstTime* nodep) override { m_impure = true; }
+    void visit(AstTimeD* nodep) override { m_impure = true; }
+    void visit(AstTimeImport* nodep) override { m_impure = true; }
+    void visit(AstRand* nodep) override { m_impure = true; }
+    void visit(AstRandRNG* nodep) override { m_impure = true; }
+    void visit(AstURandomRange* nodep) override { m_impure = true; }
+    void visit(AstNodeCoverOrAssert* nodep) override { m_impure = true; }
+    void visit(AstNode* nodep) override {
+        if (!m_impure && !nodep->isPure()) m_impure = true;
+        if (!m_impure) iterateChildrenConst(nodep);
+    }
+
+public:
+    explicit ActivityImpureVisitor(AstNode* nodep) { iterateConst(nodep); }
+    bool impure() const { return m_impure; }
+};
+
+//######################################################################
 // Activity call visitor
 //
 // Collects the functions called from a function body.
@@ -262,6 +315,7 @@ struct GateEdge final {
 
 struct Group final {
     Region m_region = Region::ACT;  // Region this supernode belongs to
+    AstCFunc* m_funcp = nullptr;  // Function containing the supernode
     std::vector<AstNodeStmt*> m_stmtps;  // Statements in the supernode
     std::vector<VscpSet> m_stmtReads;  // Reads of each statement
     std::vector<std::vector<AstVarScope*>> m_stmtWrites;  // Writes of each statement
@@ -275,9 +329,11 @@ struct Group final {
     std::map<uint32_t, uint32_t> m_regMasks;  // Register masks by word
     std::vector<GateEdge> m_gateEdges;  // Compact generation edges
     uint32_t m_assigns = 0;  // Assignment count
+    uint64_t m_instrs = 0;  // Rough instruction count
     uint32_t m_word = 0;  // Activity word index
     uint32_t m_bit = 0;  // Activity bit index
     bool m_seed = false;  // True when always active
+    bool m_inputGated = false;  // True when gated by comparing its inputs
     bool m_hasProducer = false;  // True when a predecessor can activate this group
     bool m_barrier = false;  // True when the supernode has control flow
     bool m_trackChanges = false;  // True when outputs may activate successors
@@ -291,6 +347,7 @@ struct CfuncPlan final {
     std::vector<size_t> m_groupIndices;  // Indices of its supernodes
     AstVarScope* m_initVscp = nullptr;  // First-call flag
     AstVarScope* m_chgVscp = nullptr;  // Change flag used by the function
+    bool m_inputGated = false;  // True when groups compare their own inputs
 };
 
 class ActivityInstrumenter final {
@@ -323,6 +380,8 @@ class ActivityInstrumenter final {
     uint32_t m_regShadowNum = 0;  // Next register shadow number
     uint32_t m_initNum = 0;  // Next first-call flag number
     uint32_t m_compactNum = 0;  // Next compact temporary number
+    size_t m_inputPlanGroups = 0;  // Groups belonging to input-gated plans
+    size_t m_inputPlans = 0;  // Input-gated NBA functions
 
     AstVarScope* newTopTemp(const std::string& name, AstNodeDType* dtypep) {
         AstVarScope* const vscp = m_netlistp->topScopep()->createTemp(name, dtypep);
@@ -445,7 +504,9 @@ class ActivityInstrumenter final {
             VscpSet m_reads;  // Variables read by the atom
             std::vector<AstVarScope*> m_writes;  // Variables written by the atom
             uint32_t m_assigns = 0;  // Assignment count
+            uint64_t m_instrs = 0;  // Rough instruction count
             bool m_barrier = false;  // True when the atom has control flow
+            bool m_impure = false;  // True when the atom has side effects
         };
 
         std::vector<Atom> atoms;
@@ -458,6 +519,8 @@ class ActivityInstrumenter final {
             atom.m_writes.assign(writeSet.begin(), writeSet.end());
             std::sort(atom.m_writes.begin(), atom.m_writes.end(), varScopeLess);
             atom.m_barrier = ActivityBarrierVisitor{stmtp}.barrier();
+            atom.m_impure = ActivityImpureVisitor{stmtp}.impure();
+            atom.m_instrs = ActivityInstrVisitor{stmtp}.instrs();
             atoms.emplace_back(std::move(atom));
         }
 
@@ -508,13 +571,17 @@ class ActivityInstrumenter final {
             item.m_minAtom = chunk.front();
             Group& group = item.m_group;
             group.m_region = plan.m_region;
+            group.m_funcp = plan.m_funcp;
+            group.m_inputGated = plan.m_inputGated;
             for (const size_t atomIndex : chunk) {
                 const Atom& atom = atoms[atomIndex];
+                if (plan.m_inputGated && atom.m_impure) group.m_seed = true;
                 group.m_writes.insert(atom.m_writes.begin(), atom.m_writes.end());
                 group.m_stmtReads.emplace_back(atom.m_reads);
                 group.m_stmtWrites.emplace_back(atom.m_writes);
                 group.m_stmtps.emplace_back(atom.m_stmtp);
                 group.m_assigns += atom.m_assigns;
+                group.m_instrs += atom.m_instrs;
             }
             for (AstVarScope* const vscp : group.m_writes) {
                 if (isTrackedVar(vscp)) group.m_trackedWrites.emplace(vscp);
@@ -524,6 +591,19 @@ class ActivityInstrumenter final {
 
         for (const auto& pair : components) {
             const std::vector<size_t>& component = pair.second;
+            if (plan.m_inputGated) {
+                // Keep the whole connected component together. A seed statement
+                // and a gated statement sharing a temporary would otherwise be
+                // split, and skipping the gated part could leave the temporary
+                // at the seed statement's value.
+                bool impure = false;
+                for (const size_t atomIndex : component) {
+                    if (atoms[atomIndex].m_impure) impure = true;
+                }
+                emitGroup(component);
+                built.back().m_group.m_seed = impure;
+                continue;
+            }
             std::vector<size_t> chunk;
             uint32_t count = 0;
             for (const size_t atomIndex : component) {
@@ -561,6 +641,7 @@ class ActivityInstrumenter final {
     void buildSingleGroup(CfuncPlan& plan) {
         Group group;
         group.m_region = plan.m_region;
+        group.m_funcp = plan.m_funcp;
         group.m_runPropagate = true;
         group.m_activityBlock = true;
         for (AstNodeStmt* stmtp = plan.m_funcp->stmtsp(); stmtp;
@@ -605,6 +686,36 @@ class ActivityInstrumenter final {
             buildPlanGroups(m_plans.back());
         }
         funcSet.emplace(funcp);
+        return true;
+    }
+
+    bool addInputPlan(AstCFunc* funcp, uint32_t callsInParent,
+                      const std::unordered_map<const AstCFunc*, uint32_t>& totalCalls) {
+        if (m_atomic || callsInParent != 1 || totalCalls.at(funcp) != 1) return false;
+        if (m_actFuncs.count(funcp)) return false;
+        if (funcp->entryPoint() || funcp->dpiImportWrapper()) return false;
+        if (funcp->rtnTypeVoid() != "void" || !funcp->stmtsp()) return false;
+        CfuncPlan plan;
+        plan.m_funcp = funcp;
+        plan.m_region = Region::NBA;
+        plan.m_inputGated = true;
+        const size_t firstGroup = m_groups.size();
+        m_plans.emplace_back(std::move(plan));
+        buildPlanGroups(m_plans.back());
+        bool anyGated = false;
+        for (const size_t index : m_plans.back().m_groupIndices) {
+            if (!m_groups[index].m_seed) {
+                anyGated = true;
+                break;
+            }
+        }
+        if (!anyGated) {
+            m_groups.resize(firstGroup);
+            m_plans.pop_back();
+            return false;
+        }
+        m_inputPlanGroups += m_plans.back().m_groupIndices.size();
+        ++m_inputPlans;
         return true;
     }
 
@@ -692,6 +803,10 @@ class ActivityInstrumenter final {
             m_nbaFuncs.emplace(funcp);
             if (funcp->activityBlock()) {
                 addPlan(funcp, Region::NBA, nbaCalls[funcp], totalCalls);
+            } else if (!m_plans.empty() && v3Global.opt.optActivityNba()) {
+                // Input-gated NBA groups are an extension of ACT instrumentation;
+                // do not introduce activity logic into a design that has none.
+                addInputPlan(funcp, nbaCalls[funcp], totalCalls);
             }
         }
     }
@@ -752,8 +867,55 @@ class ActivityInstrumenter final {
 
         for (size_t i = 0; i < m_groups.size(); ++i) {
             Group& group = m_groups[i];
-            group.m_inputs = computeInputs(group);
 
+            if (group.m_inputGated) {
+                // Compare every value the group reads. This is conservative when
+                // a value is rewritten inside the group, but safe if another
+                // statement also writes it.
+                for (const VscpSet& reads : group.m_stmtReads) {
+                    group.m_inputs.insert(reads.begin(), reads.end());
+                }
+                // The group compares these values to shadows, so each must have
+                // a representation that can be compared cheaply.
+                uint64_t bits = 0;
+                for (AstVarScope* const vscp : group.m_inputs) {
+                    if (!isTrackedVar(vscp)) {
+                        group.m_seed = true;
+                        break;
+                    }
+                    bits += vscp->dtypep()->width();
+                }
+                // Skipping a group may not leave an output stale from another
+                // writer that ran in the meantime.
+                for (AstVarScope* const vscp : group.m_writes) {
+                    const auto wit = m_varWriters.find(vscp);
+                    if (wit == m_varWriters.end()) {
+                        group.m_seed = true;
+                        break;
+                    }
+                    bool sawSelf = false;
+                    for (const AstCFunc* const writerp : wit->second) {
+                        if (writerp == group.m_funcp) {
+                            sawSelf = true;
+                        } else if (!m_onceFuncs.count(writerp)) {
+                            group.m_seed = true;
+                            break;
+                        }
+                    }
+                    if (group.m_seed || !sawSelf) {
+                        group.m_seed = true;
+                        break;
+                    }
+                }
+                const uint64_t words = (bits + ACTIVITY_WORD_BITS - 1) / ACTIVITY_WORD_BITS;
+                const uint64_t gateCost = words + group.m_inputs.size();
+                if (bits > 4096 || group.m_instrs < 64 || group.m_instrs < 16 * gateCost) {
+                    group.m_seed = true;
+                }
+                continue;
+            }
+
+            group.m_inputs = computeInputs(group);
             bool anyUnsafe = false;
             std::vector<size_t> earlierWriters;
             VscpSet regInputs;
@@ -844,7 +1006,8 @@ class ActivityInstrumenter final {
         // change bit. Otherwise run the group on every call rather than risk
         // leaving it inactive forever.
         for (Group& group : m_groups) {
-            if (!group.m_seed && !group.m_hasProducer && group.m_regInputs.empty()) {
+            if (!group.m_inputGated && !group.m_seed && !group.m_hasProducer
+                && group.m_regInputs.empty()) {
                 group.m_seed = true;
             }
         }
@@ -853,6 +1016,7 @@ class ActivityInstrumenter final {
     void assignGroupBits() {
         uint32_t totalGroups = 0;
         for (Group& group : m_groups) {
+            if (group.m_inputGated) continue;
             if (m_atomic) {
                 group.m_word = totalGroups;
                 group.m_bit = 0;
@@ -904,6 +1068,7 @@ class ActivityInstrumenter final {
         if (!m_atomic || m_groups.empty()) return false;
         for (const Group& group : m_groups) {
             if (group.m_region != Region::NBA) return false;
+            if (group.m_inputGated) return false;
             if (group.m_seed) return false;
             if (group.m_regInputs.empty()) return false;
             if (!group.m_succs.empty()) return false;
@@ -1055,6 +1220,55 @@ class ActivityInstrumenter final {
 
     void rebuildCfunc(CfuncPlan& plan) {
         FileLine* const flp = plan.m_funcp->fileline();
+        if (plan.m_inputGated) {
+            AstNodeStmt* newHeadp = nullptr;
+            bool anyGated = false;
+            for (const size_t index : plan.m_groupIndices) {
+                Group& group = m_groups[index];
+                if (group.m_seed) {
+                    for (AstNodeStmt* const stmtp : group.m_stmtps) {
+                        stmtp->unlinkFrBack();
+                        newHeadp = AstNode::addNext(newHeadp, stmtp);
+                    }
+                    continue;
+                }
+                anyGated = true;
+                std::vector<AstVarScope*> inputs(group.m_inputs.begin(), group.m_inputs.end());
+                std::sort(inputs.begin(), inputs.end(), varScopeLess);
+                AstNodeExpr* condp
+                    = new AstNot{flp, new AstVarRef{flp, plan.m_initVscp, VAccess::READ}};
+                std::vector<AstVarScope*> shadows;
+                for (AstVarScope* const inputp : inputs) {
+                    AstVarScope* const shadowp
+                        = newTopTemp("__VactInOld_" + cvtToStr(m_shadowNum++), inputp->dtypep());
+                    shadows.emplace_back(shadowp);
+                    AstNodeExpr* const termp
+                        = new AstNeq{flp, new AstVarRef{flp, inputp, VAccess::READ},
+                                     new AstVarRef{flp, shadowp, VAccess::READ}};
+                    condp = new AstOr{flp, condp, termp};
+                }
+                AstIf* const ifp = new AstIf{flp, condp};
+                // Record the values seen by the comparison, before the group
+                // updates any of them, so a self-update is not mistaken for
+                // an unchanged input on the next call.
+                for (size_t i = 0; i < inputs.size(); ++i) {
+                    ifp->addThensp(newShadowUpdate(flp, inputs[i], shadows[i]));
+                }
+                for (AstNodeStmt* const stmtp : group.m_stmtps) {
+                    stmtp->unlinkFrBack();
+                    ifp->addThensp(stmtp);
+                }
+                newHeadp = AstNode::addNext(newHeadp, ifp);
+            }
+            if (anyGated) {
+                newHeadp = AstNode::addNext(
+                    newHeadp,
+                    new AstAssign{flp, new AstVarRef{flp, plan.m_initVscp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::BitTrue{}}});
+            }
+            plan.m_funcp->addStmtsp(newHeadp);
+            return;
+        }
         if (m_compactNba) {
             AstNodeStmt* newHeadp = nullptr;
             for (const size_t index : plan.m_groupIndices) {
@@ -1314,18 +1528,29 @@ class ActivityInstrumenter final {
 
         size_t seedGroups = 0;
         size_t regGatedGroups = 0;
+        size_t inputGatedGroups = 0;
+        size_t inputSeedGroups = 0;
         size_t nbaGroups = 0;
         for (const Group& group : m_groups) {
             if (group.m_region == Region::NBA) ++nbaGroups;
-            if (group.m_seed) {
+            if (group.m_inputGated) {
+                if (group.m_seed) {
+                    ++inputSeedGroups;
+                } else {
+                    ++inputGatedGroups;
+                }
+            } else if (group.m_seed) {
                 ++seedGroups;
             } else if (!group.m_regInputs.empty()) {
                 ++regGatedGroups;
             }
         }
-        V3Stats::addStat("Activity, Instrumented functions", m_plans.size());
-        V3Stats::addStat("Activity, Supernodes", m_groups.size());
+        V3Stats::addStat("Activity, Instrumented functions", m_plans.size() - m_inputPlans);
+        V3Stats::addStat("Activity, Supernodes", m_groups.size() - m_inputPlanGroups);
         V3Stats::addStat("Activity, NBA supernodes", nbaGroups);
+        V3Stats::addStat("Activity, Input-gated NBA functions", m_inputPlans);
+        V3Stats::addStat("Activity, Input-gated NBA supernodes", inputGatedGroups);
+        V3Stats::addStat("Activity, Input-gated NBA seed groups", inputSeedGroups);
         V3Stats::addStat("Activity, Compact NBA supernodes", m_compactNba ? m_groups.size() : 0);
         V3Stats::addStat("Activity, Generation registers", m_compactRegs);
         V3Stats::addStat("Activity, Seed supernodes", seedGroups);
