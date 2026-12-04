@@ -55,4 +55,14 @@ module t;
         `checkh(val6, cyc - 1);
       end
     end
+
+  // Slices with and without a delay must not be merged
+  wire [7:0] slc;
+  assign slc[3:0] = cyc;
+  assign #3 slc[7:4] = cyc;
+
+  always @(posedge clk)
+    #1 begin
+      if (cyc >= 3) `checkh(slc, {4'(cyc - 1), cyc});
+    end
 endmodule
