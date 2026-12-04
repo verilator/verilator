@@ -619,7 +619,6 @@ _MY_CXX_CHECK_OPT(CFG_CXXFLAGS_SRC,-Wno-unused-parameter)
 _MY_CXX_CHECK_OPT(CFG_CXXFLAGS_SRC,-Xclang -fno-pch-timestamp)
 _MY_CXX_CHECK_OPT(CFG_CXXFLAGS_SRC,-faligned-new)
 _MY_CXX_CHECK_OPT(CFG_CXXFLAGS_SRC,-fno-exceptions)
-_MY_CXX_CHECK_OPT(CFG_CXXFLAGS_SRC,-fpch-deps)
 AC_SUBST(CFG_CXXFLAGS_SRC)
 
 # Flags for compiling Verilator parser always (in addition to above CFG_CXXFLAGS_SRC)
@@ -673,7 +672,6 @@ m4_foreach([cflag],[
         [-fbracket-depth=4096],
         [-fcf-protection=none],
         [-Xclang -fno-pch-timestamp],
-        [-fpch-deps],
         [-mno-cet],
         [-Qunused-arguments],
         [-Wno-bool-operation],
