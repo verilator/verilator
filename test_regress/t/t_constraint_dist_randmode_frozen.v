@@ -337,6 +337,31 @@ class RandFunc;
   constraint c {f() dist {8'd5 := 1, 8'd10 := 1};}
 endclass
 
+typedef struct {
+  bit [6:0] f;
+  int g;
+} us_t;
+
+class UnpackedMember;
+  rand us_t rs;
+  us_t ns;
+  constraint c {
+    rs.f dist {7'd3 := 1, 7'd99 := 3};
+    ns.f dist {7'd3 := 1, 7'd99 := 3};
+  }
+endclass
+
+class SoftDist;
+  rand bit [5:0] x;
+  constraint c {soft x dist {6'd7 := 1, 6'd40 := 1};}
+endclass
+
+class CompIdx;
+  rand bit [4:0] ra[4];
+  int k;
+  constraint c {ra[k + 1] dist {5'd2 := 1, 5'd30 := 1};}
+endclass
+
 class QSel;
   rand Sub q[$];
   int pick;
@@ -1036,6 +1061,58 @@ module t;
         `checkd(ok, 1);
         `checkd(rf.x == 5 || rf.x == 10, 1'b1);
         seen[int'(rf.x)] = 1;
+      end
+      `checkd(seen.size(), 2);
+    end
+
+    // Unpacked struct members: a rand member draws from the set, a non-rand member is kept
+    // and an out-of-set value fails.
+    begin
+      UnpackedMember um;
+      int seen[int];
+      um = new;
+      um.ns.f = 99;
+      um.ns.g = 12;
+      for (int i = 0; i < 40; ++i) begin
+        ok = um.randomize();
+        `checkd(ok, 1);
+        `checkd(um.rs.f == 3 || um.rs.f == 99, 1'b1);
+        `checkd(um.ns.f, 99);
+        `checkd(um.ns.g, 12);
+        seen[int'(um.rs.f)] = 1;
+      end
+      `checkd(seen.size(), 2);
+      um.ns.f = 4;
+      ok = um.randomize();
+      `checkd(ok, 0);
+      `checkd(um.ns.f, 4);
+    end
+
+    // A soft dist on a rand variable draws from its set.
+    begin
+      SoftDist sd;
+      int seen[int];
+      sd = new;
+      for (int i = 0; i < 40; ++i) begin
+        ok = sd.randomize();
+        `checkd(ok, 1);
+        `checkd(sd.x == 7 || sd.x == 40, 1'b1);
+        seen[int'(sd.x)] = 1;
+      end
+      `checkd(seen.size(), 2);
+    end
+
+    // A rand element at a computed index draws from the set.
+    begin
+      CompIdx ci;
+      int seen[int];
+      ci = new;
+      ci.k = 1;
+      for (int i = 0; i < 40; ++i) begin
+        ok = ci.randomize();
+        `checkd(ok, 1);
+        `checkd(ci.ra[2] == 2 || ci.ra[2] == 30, 1'b1);
+        seen[int'(ci.ra[2])] = 1;
       end
       `checkd(seen.size(), 2);
     end
