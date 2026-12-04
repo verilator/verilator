@@ -45,10 +45,12 @@ bool isExternallyVisible(const AstVarScope* vscp) {
 }
 
 class WriteCollector final : public VNVisitorConst {
-    std::unordered_map<const AstVarScope*, uint32_t>& m_writeCounts;
-    std::unordered_map<const AstVarScope*, uint32_t>& m_otherWrites;
-    bool m_inDly = false;
-    bool m_inOnce = false;
+    std::unordered_map<const AstVarScope*, uint32_t>&
+        m_writeCounts;  // Write counts of candidate variables
+    std::unordered_map<const AstVarScope*, uint32_t>&
+        m_otherWrites;  // Write counts outside the candidate block
+    bool m_inDly = false;  // True inside a delayed assignment
+    bool m_inOnce = false;  // True inside an initial block
 
     void visit(AstInitial* nodep) override {
         VL_RESTORER(m_inOnce);
@@ -94,9 +96,9 @@ public:
 };
 
 class PureExprChecker final : public VNVisitorConst {
-    bool m_ok = true;
-    const VscpSet& m_triggers;
-    const bool m_allowTriggerReads;
+    bool m_ok = true;  // True while the expression is pure
+    const VscpSet& m_triggers;  // Trigger variables
+    const bool m_allowTriggerReads;  // True when reading triggers is allowed
 
     void visit(AstVarRef* nodep) override {
         if (!nodep->access().isReadOnly()) m_ok = false;
@@ -130,15 +132,15 @@ public:
 };
 
 struct ExprRead final {
-    AstVarScope* m_vscp = nullptr;
-    std::vector<uint32_t> m_branches;
-    bool m_cond = false;
+    AstVarScope* m_vscp = nullptr;  // Variable that was read
+    std::vector<uint32_t> m_branches;  // Enclosing branch path
+    bool m_cond = false;  // True when read in a condition
 };
 
 class ReadCollector final : public VNVisitorConst {
-    std::vector<ExprRead>& m_reads;
-    const std::vector<uint32_t>& m_branches;
-    const bool m_cond;
+    std::vector<ExprRead>& m_reads;  // Collected reads
+    const std::vector<uint32_t>& m_branches;  // Current branch path
+    const bool m_cond;  // True while in a condition
 
     void visit(AstVarRef* nodep) override {
         if (nodep->access().isReadOrRW()) {
@@ -158,10 +160,10 @@ public:
 };
 
 class OutsideReadChecker final : public VNVisitorConst {
-    const AstAlways* const m_alwaysp;
-    const VscpSet& m_vars;
-    bool m_inside = false;
-    bool m_outside = false;
+    const AstAlways* const m_alwaysp;  // Block being checked
+    const VscpSet& m_vars;  // Variables written by the block
+    bool m_inside = false;  // True while inside the block
+    bool m_outside = false;  // True when a variable is read outside
 
     void visit(AstAlways* nodep) override {
         if (nodep != m_alwaysp) {
@@ -189,32 +191,35 @@ public:
 };
 
 class HoistVisitor final : public VNVisitor {
-    AstNetlist* const m_rootp;
-    std::unordered_map<const AstVarScope*, uint32_t> m_writeCounts;
-    std::unordered_map<const AstVarScope*, uint32_t> m_otherWrites;
-    uint32_t m_tempNum = 0;
-    size_t m_blocks = 0;
-    size_t m_calcStmts = 0;
-    size_t m_commits = 0;
+    AstNetlist* const m_rootp;  // Netlist root
+    std::unordered_map<const AstVarScope*, uint32_t>
+        m_writeCounts;  // Write counts of candidate variables
+    std::unordered_map<const AstVarScope*, uint32_t>
+        m_otherWrites;  // Write counts outside candidate blocks
+    uint32_t m_tempNum = 0;  // Next temporary variable number
+    size_t m_blocks = 0;  // Number of hoisted blocks
+    size_t m_calcStmts = 0;  // Number of hoisted computation statements
+    size_t m_commits = 0;  // Number of register commits
 
     struct NbaInfo final {
-        AstNodeAssign* m_assignp = nullptr;
-        AstVarScope* m_targetp = nullptr;
+        AstNodeAssign* m_assignp = nullptr;  // Original NBA assignment
+        AstVarScope* m_targetp = nullptr;  // Assignment target
     };
     struct MovedInfo final {
-        AstNodeAssign* m_assignp = nullptr;
-        AstVarScope* m_lhsp = nullptr;
+        AstNodeAssign* m_assignp = nullptr;  // Moved assignment
+        AstVarScope* m_lhsp = nullptr;  // Moved target
     };
 
-    bool m_ok = true;
-    std::vector<NbaInfo> m_nbas;
-    std::vector<MovedInfo> m_moveds;
-    std::unordered_map<AstVarScope*, std::vector<uint32_t>> m_movedScope;
-    std::unordered_map<AstVarScope*, uint32_t> m_insideWrites;
-    std::vector<ExprRead> m_reads;
-    std::vector<uint32_t> m_branchStack;
-    uint32_t m_nextBranch = 0;
-    VscpSet m_triggers;
+    bool m_ok = true;  // True while hoisting is safe
+    std::vector<NbaInfo> m_nbas;  // NBA assignments in the current block
+    std::vector<MovedInfo> m_moveds;  // Commit assignments to move
+    std::unordered_map<AstVarScope*, std::vector<uint32_t>>
+        m_movedScope;  // Branch scope of each moved target
+    std::unordered_map<AstVarScope*, uint32_t> m_insideWrites;  // Writes inside the current block
+    std::vector<ExprRead> m_reads;  // Expression reads
+    std::vector<uint32_t> m_branchStack;  // Current branch path
+    uint32_t m_nextBranch = 0;  // Next branch id
+    VscpSet m_triggers;  // Clock and reset triggers
 
     static bool eligibleLhs(AstNodeAssign* assignp, AstVarScope*& lhsp) {
         AstVarRef* const refp = VN_CAST(assignp->lhsp(), VarRef);

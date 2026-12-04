@@ -130,8 +130,8 @@ public:
 // always-active supernode.
 
 class ActivityBlockCallVisitor final : public VNVisitorConst {
-    const CfuncSet& m_blockFuncs;
-    bool m_ok = true;
+    const CfuncSet& m_blockFuncs;  // Hoisted activity-block functions
+    bool m_ok = true;  // True while all calls are to activity blocks
 
     void visit(AstComment*) override {}
     void visit(AstIf* nodep) override {
@@ -259,8 +259,8 @@ public:
 };
 
 struct GateEdge final {
-    uint32_t m_reg = 0;
-    uint32_t m_seen = 0;
+    uint32_t m_reg = 0;  // Register generation index
+    uint32_t m_seen = 0;  // Seen generation index
 };
 
 struct Group final {
@@ -641,11 +641,11 @@ class ActivityInstrumenter final {
         }
     }
 
-    std::vector<size_t> registerMtaskCallees(
-        AstCFunc* mtaskp, const std::vector<AstCFunc*>& callees,
-        const std::unordered_map<const AstCFunc*, uint32_t>& mtaskCalls,
-        const std::unordered_map<const AstCFunc*, uint32_t>& totalCalls,
-        std::unordered_set<const AstCFunc*>& seen) {
+    std::vector<size_t>
+    registerMtaskCallees(AstCFunc* mtaskp, const std::vector<AstCFunc*>& callees,
+                         const std::unordered_map<const AstCFunc*, uint32_t>& mtaskCalls,
+                         const std::unordered_map<const AstCFunc*, uint32_t>& totalCalls,
+                         std::unordered_set<const AstCFunc*>& seen) {
         std::vector<size_t> groups;
         for (AstCFunc* const funcp : callees) {
             if (!seen.emplace(funcp).second) continue;
@@ -691,8 +691,7 @@ class ActivityInstrumenter final {
                         break;
                     }
                 }
-                if (allBlocks
-                    && ActivityBlockCallVisitor{mtaskp->stmtsp(), m_blockFuncs}.ok()) {
+                if (allBlocks && ActivityBlockCallVisitor{mtaskp->stmtsp(), m_blockFuncs}.ok()) {
                     m_mtaskGroups.emplace(mtaskp, mtaskGroups);
                 }
             }
