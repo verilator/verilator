@@ -1262,6 +1262,7 @@ class AssertVisitor final : public VNVisitor {
                 varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
                 m_ftaskp->prependDeclsp(varp);
             } else {
+                varp->lifetime(VLifetime::STATIC_EXPLICIT);
                 m_modp->prependStmtsp(varp);
             }
             VIsCached::clearCacheTree();
