@@ -936,7 +936,10 @@ class ParamProcessor final {
             }
 
             const size_t dotPos = dotted.find('.');
-            const string portName = (dotPos == string::npos) ? dotted : dotted.substr(0, dotPos);
+            // Interface array ports are dotted as "name__BRA__..__KET__"; strip to the
+            // declared name.
+            const string portName = AstNode::nameNoArray(
+                (dotPos == string::npos) ? dotted : dotted.substr(0, dotPos));
             if (portName.empty()) {
                 iterateChildren(nodep);
                 return;
@@ -958,7 +961,8 @@ class ParamProcessor final {
             }
 
             // Get the interface module from the port's dtype
-            AstIfaceRefDType* const irefp = VN_CAST(portVarp->subDTypep(), IfaceRefDType);
+            AstIfaceRefDType* const irefp
+                = VN_CAST(arraySubDTypeDeepp(portVarp->subDTypep()), IfaceRefDType);
             if (!irefp) {
                 iterateChildren(nodep);
                 return;
