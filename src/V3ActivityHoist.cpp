@@ -20,6 +20,7 @@
 
 #include "V3Stats.h"
 
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -94,11 +95,12 @@ public:
 
 class PureExprChecker final : public VNVisitorConst {
     bool m_ok = true;
-    const AstVarScope* const m_clockp;
+    const VscpSet& m_triggers;
+    const bool m_allowTriggerReads;
 
     void visit(AstVarRef* nodep) override {
         if (!nodep->access().isReadOnly()) m_ok = false;
-        if (nodep->varScopep() == m_clockp) m_ok = false;
+        if (!m_allowTriggerReads && m_triggers.count(nodep->varScopep())) m_ok = false;
         const AstBasicDType* const dtypep
             = VN_CAST(nodep->varScopep()->dtypep()->skipRefp(), BasicDType);
         if (!dtypep || !dtypep->isIntegralOrPacked() || dtypep->isFourstate()
@@ -119,46 +121,40 @@ class PureExprChecker final : public VNVisitorConst {
     }
 
 public:
-    PureExprChecker(AstNode* nodep, AstVarScope* clockp)
-        : m_clockp{clockp} {
+    PureExprChecker(AstNode* nodep, const VscpSet& triggers, bool allowTriggerReads)
+        : m_triggers{triggers}
+        , m_allowTriggerReads{allowTriggerReads} {
         iterateConst(nodep);
     }
     bool ok() const { return m_ok; }
 };
 
-class StableReadChecker final : public VNVisitorConst {
-    bool m_ok = true;
-    const VscpSet& m_movedVars;
-    const std::unordered_map<const AstVarScope*, uint32_t>& m_otherWrites;
-    const AstVarScope* const m_clockp;
+struct ExprRead final {
+    AstVarScope* m_vscp = nullptr;
+    std::vector<uint32_t> m_branches;
+    bool m_cond = false;
+};
+
+class ReadCollector final : public VNVisitorConst {
+    std::vector<ExprRead>& m_reads;
+    const std::vector<uint32_t>& m_branches;
+    const bool m_cond;
 
     void visit(AstVarRef* nodep) override {
-        if (!nodep->access().isReadOnly()) {
-            m_ok = false;
-            return;
+        if (nodep->access().isReadOrRW()) {
+            m_reads.push_back(ExprRead{nodep->varScopep(), m_branches, m_cond});
         }
-        AstVarScope* const vscp = nodep->varScopep();
-        if (vscp == m_clockp) {
-            m_ok = false;
-            return;
-        }
-        if (m_movedVars.count(vscp)) return;
-        const auto it = m_otherWrites.find(vscp);
-        if (it != m_otherWrites.end() && it->second != 0) m_ok = false;
     }
-    void visit(AstNode* nodep) override {
-        if (m_ok) iterateChildrenConst(nodep);
-    }
+    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
 
 public:
-    StableReadChecker(AstNode* nodep, AstVarScope* clockp, const VscpSet& movedVars,
-                      const std::unordered_map<const AstVarScope*, uint32_t>& otherWrites)
-        : m_movedVars{movedVars}
-        , m_otherWrites{otherWrites}
-        , m_clockp{clockp} {
+    ReadCollector(AstNode* nodep, std::vector<ExprRead>& reads,
+                  const std::vector<uint32_t>& branches, bool cond)
+        : m_reads{reads}
+        , m_branches{branches}
+        , m_cond{cond} {
         iterateConst(nodep);
     }
-    bool ok() const { return m_ok; }
 };
 
 class OutsideReadChecker final : public VNVisitorConst {
@@ -201,11 +197,24 @@ class HoistVisitor final : public VNVisitor {
     size_t m_calcStmts = 0;
     size_t m_commits = 0;
 
-    struct AssignInfo final {
+    struct NbaInfo final {
+        AstNodeAssign* m_assignp = nullptr;
+        AstVarScope* m_targetp = nullptr;
+    };
+    struct MovedInfo final {
         AstNodeAssign* m_assignp = nullptr;
         AstVarScope* m_lhsp = nullptr;
-        bool m_dly = false;
     };
+
+    bool m_ok = true;
+    std::vector<NbaInfo> m_nbas;
+    std::vector<MovedInfo> m_moveds;
+    std::unordered_map<AstVarScope*, std::vector<uint32_t>> m_movedScope;
+    std::unordered_map<AstVarScope*, uint32_t> m_insideWrites;
+    std::vector<ExprRead> m_reads;
+    std::vector<uint32_t> m_branchStack;
+    uint32_t m_nextBranch = 0;
+    VscpSet m_triggers;
 
     static bool eligibleLhs(AstNodeAssign* assignp, AstVarScope*& lhsp) {
         AstVarRef* const refp = VN_CAST(assignp->lhsp(), VarRef);
@@ -216,72 +225,146 @@ class HoistVisitor final : public VNVisitor {
         return true;
     }
 
-    void tryHoist(AstAlways* alwaysp, AstActive* activep, AstVarScope* clockp) {
-        std::vector<AssignInfo> infos;
-        VscpSet movedVars;
-        for (AstNodeStmt* stmtp = alwaysp->stmtsp(); stmtp;
-             stmtp = VN_AS(stmtp->nextp(), NodeStmt)) {
-            if (VN_IS(stmtp, Comment)) continue;
-            AssignInfo info;
-            info.m_assignp = VN_CAST(stmtp, NodeAssign);
-            if (!info.m_assignp) return;
-            info.m_dly = VN_IS(stmtp, AssignDly);
-            AstVarScope* lhsp = nullptr;
-            if (!eligibleLhs(info.m_assignp, lhsp)) return;
-            info.m_lhsp = lhsp;
-            if (m_writeCounts.at(lhsp) != 1) return;
-            if (!PureExprChecker{info.m_assignp->rhsp(), clockp}.ok()) return;
-            if (!info.m_dly) movedVars.emplace(lhsp);
-            infos.emplace_back(info);
-        }
-        if (infos.empty()) return;
+    static bool isPrefix(const std::vector<uint32_t>& prefix, const std::vector<uint32_t>& value) {
+        if (prefix.size() > value.size()) return false;
+        return std::equal(prefix.begin(), prefix.end(), value.begin());
+    }
 
-        for (const AssignInfo& info : infos) {
-            if (!StableReadChecker{info.m_assignp->rhsp(), clockp, movedVars, m_otherWrites}
-                     .ok()) {
+    void collectExpr(AstNodeExpr* exprp, bool cond) {
+        if (!m_ok) return;
+        if (!PureExprChecker{exprp, m_triggers, cond}.ok()) {
+            m_ok = false;
+            return;
+        }
+        ReadCollector{exprp, m_reads, m_branchStack, cond};
+    }
+
+    void scanList(AstNodeStmt* stmtsp) {
+        for (AstNodeStmt* stmtp = stmtsp; stmtp && m_ok; stmtp = VN_AS(stmtp->nextp(), NodeStmt)) {
+            scanStmt(stmtp);
+        }
+    }
+
+    void scanStmt(AstNodeStmt* stmtp) {
+        if (VN_IS(stmtp, Comment)) return;
+        if (AstIf* const ifp = VN_CAST(stmtp, If)) {
+            collectExpr(ifp->condp(), true);
+            m_branchStack.emplace_back(m_nextBranch++);
+            scanList(ifp->thensp());
+            m_branchStack.pop_back();
+            m_branchStack.emplace_back(m_nextBranch++);
+            scanList(ifp->elsesp());
+            m_branchStack.pop_back();
+            return;
+        }
+        if (AstBegin* const beginp = VN_CAST(stmtp, Begin)) {
+            scanList(beginp->stmtsp());
+            return;
+        }
+        AstNodeAssign* const assignp = VN_CAST(stmtp, NodeAssign);
+        if (!assignp) {
+            m_ok = false;
+            return;
+        }
+        AstVarScope* lhsp = nullptr;
+        if (!eligibleLhs(assignp, lhsp)) {
+            m_ok = false;
+            return;
+        }
+        ++m_insideWrites[lhsp];
+        if (VN_IS(assignp, AssignDly)) {
+            m_nbas.push_back(NbaInfo{assignp, lhsp});
+        } else {
+            if (m_movedScope.count(lhsp)) {
+                m_ok = false;
                 return;
             }
+            m_movedScope.emplace(lhsp, m_branchStack);
+            m_moveds.push_back(MovedInfo{assignp, lhsp});
         }
-        if (!movedVars.empty() && OutsideReadChecker{m_rootp, alwaysp, movedVars}.outside()) {
-            return;
+        collectExpr(assignp->rhsp(), false);
+    }
+
+    void transformList(AstNodeStmt* stmtsp, AstNodeStmt*& calcStmtsp) {
+        for (AstNodeStmt* stmtp = stmtsp; stmtp;) {
+            AstNodeStmt* const nextp = VN_AS(stmtp->nextp(), NodeStmt);
+            if (AstIf* const ifp = VN_CAST(stmtp, If)) {
+                transformList(ifp->thensp(), calcStmtsp);
+                transformList(ifp->elsesp(), calcStmtsp);
+                if (!ifp->thensp() && !ifp->elsesp()) ifp->unlinkFrBack()->deleteTree();
+            } else if (AstBegin* const beginp = VN_CAST(stmtp, Begin)) {
+                transformList(beginp->stmtsp(), calcStmtsp);
+            } else if (AstNodeAssign* const assignp = VN_CAST(stmtp, NodeAssign)) {
+                if (VN_IS(assignp, AssignDly)) {
+                    AstVarScope* const targetp = VN_AS(assignp->lhsp(), VarRef)->varScopep();
+                    AstVar* const targetVarp = targetp->varp();
+                    FileLine* const flp = assignp->fileline();
+                    AstScope* const scopep = targetp->scopep();
+                    const std::string name
+                        = "__VactNext__" + targetVarp->shortName() + "_" + cvtToStr(m_tempNum++);
+                    AstVar* const newVarp
+                        = new AstVar{flp, VVarType::MODULETEMP, name, targetVarp->dtypep()};
+                    newVarp->isInternal(true);
+                    newVarp->noReset(true);
+                    scopep->modp()->addStmtsp(newVarp);
+                    AstVarScope* const tempVscp = new AstVarScope{flp, scopep, newVarp};
+                    scopep->addVarsp(tempVscp);
+                    AstNodeExpr* const rhsp = assignp->rhsp()->unlinkFrBack();
+                    calcStmtsp = AstNode::addNext(
+                        calcStmtsp,
+                        new AstAssign{flp, new AstVarRef{flp, tempVscp, VAccess::WRITE}, rhsp});
+                    assignp->rhsp(new AstVarRef{flp, tempVscp, VAccess::READ});
+                    ++m_commits;
+                } else {
+                    assignp->unlinkFrBack();
+                    calcStmtsp = AstNode::addNext(calcStmtsp, assignp);
+                    ++m_calcStmts;
+                }
+            }
+            stmtp = nextp;
+        }
+    }
+
+    void tryHoist(AstAlways* alwaysp, AstActive* activep) {
+        m_ok = true;
+        m_nbas.clear();
+        m_moveds.clear();
+        m_movedScope.clear();
+        m_insideWrites.clear();
+        m_reads.clear();
+        m_branchStack.clear();
+        m_nextBranch = 0;
+
+        scanList(alwaysp->stmtsp());
+        if (!m_ok || (m_nbas.empty() && m_moveds.empty())) return;
+
+        for (const NbaInfo& info : m_nbas) {
+            if (m_movedScope.count(info.m_targetp)) return;
+        }
+        for (const auto& pair : m_insideWrites) {
+            const auto it = m_writeCounts.find(pair.first);
+            if (it == m_writeCounts.end() || it->second != pair.second) return;
+        }
+        if (!m_moveds.empty()) {
+            VscpSet movedVars;
+            for (const MovedInfo& info : m_moveds) movedVars.emplace(info.m_lhsp);
+            if (OutsideReadChecker{m_rootp, alwaysp, movedVars}.outside()) return;
+        }
+        for (const ExprRead& read : m_reads) {
+            const auto movedIt = m_movedScope.find(read.m_vscp);
+            if (movedIt != m_movedScope.end()) {
+                if (read.m_cond) return;
+                if (!isPrefix(movedIt->second, read.m_branches)) return;
+            } else if (!read.m_cond) {
+                const auto otherIt = m_otherWrites.find(read.m_vscp);
+                if (otherIt != m_otherWrites.end() && otherIt->second != 0) return;
+            }
         }
 
         FileLine* const flp = alwaysp->fileline();
-        AstScope* const scopep = infos.front().m_lhsp->scopep();
         AstNodeStmt* calcStmtsp = nullptr;
-        AstNodeStmt* nbaStmtsp = nullptr;
-        for (const AssignInfo& info : infos) {
-            AstNodeAssign* const assignp = info.m_assignp;
-            if (!info.m_dly) {
-                assignp->unlinkFrBack();
-                calcStmtsp = AstNode::addNext(calcStmtsp, assignp);
-                ++m_calcStmts;
-                continue;
-            }
-            AstVar* const lhsVarp = info.m_lhsp->varp();
-            const std::string name
-                = "__VactNext__" + lhsVarp->shortName() + "_" + cvtToStr(m_tempNum++);
-            AstVar* const newVarp = new AstVar{flp, VVarType::MODULETEMP, name, lhsVarp->dtypep()};
-            newVarp->isInternal(true);
-            newVarp->noReset(true);
-            scopep->modp()->addStmtsp(newVarp);
-            AstVarScope* const tempVscp = new AstVarScope{flp, scopep, newVarp};
-            scopep->addVarsp(tempVscp);
-            AstNodeExpr* const rhsp = assignp->rhsp()->unlinkFrBack();
-            calcStmtsp = AstNode::addNext(
-                calcStmtsp,
-                new AstAssign{flp, new AstVarRef{flp, tempVscp, VAccess::WRITE}, rhsp});
-            assignp->rhsp(new AstVarRef{flp, tempVscp, VAccess::READ});
-            assignp->unlinkFrBack();
-            nbaStmtsp = AstNode::addNext(nbaStmtsp, assignp);
-            ++m_commits;
-        }
-
-        if (nbaStmtsp) {
-            alwaysp->addStmtsp(nbaStmtsp);
-        } else {
-            alwaysp->unlinkFrBack()->deleteTree();
-        }
+        transformList(alwaysp->stmtsp(), calcStmtsp);
+        if (m_nbas.empty()) alwaysp->unlinkFrBack()->deleteTree();
         AstAlways* const calcAlwaysp
             = new AstAlways{flp, VAlwaysKwd::ALWAYS_FF, nullptr, calcStmtsp};
         calcAlwaysp->activityNext(true);
@@ -291,15 +374,13 @@ class HoistVisitor final : public VNVisitor {
 
     void visit(AstActive* nodep) override {
         AstSenTree* const sentreep = nodep->sentreep();
-        if (!sentreep) return;
-        AstSenItem* const sip = sentreep->sensesp();
-        if (!sip || sip->nextp()) return;
-        if (sip->edgeType() != VEdgeType::ET_POSEDGE && sip->edgeType() != VEdgeType::ET_NEGEDGE) {
-            return;
+        if (!sentreep || !sentreep->hasClocked()) return;
+        m_triggers.clear();
+        for (AstSenItem* sip = sentreep->sensesp(); sip; sip = VN_AS(sip->nextp(), SenItem)) {
+            sip->sensp()->foreach([this](AstVarRef* refp) {
+                if (refp->access().isReadOrRW()) m_triggers.emplace(refp->varScopep());
+            });
         }
-        const AstVarRef* const clockRefp = VN_CAST(sip->sensp(), VarRef);
-        if (!clockRefp) return;
-        AstVarScope* const clockp = clockRefp->varScopep();
 
         std::vector<AstAlways*> alwaysps;
         for (AstNodeProcedure* procp = nodep->procsp(); procp;
@@ -311,7 +392,7 @@ class HoistVisitor final : public VNVisitor {
                 && alwaysp->keyword() != VAlwaysKwd::ALWAYS) {
                 continue;
             }
-            tryHoist(alwaysp, nodep, clockp);
+            tryHoist(alwaysp, nodep);
         }
     }
 
