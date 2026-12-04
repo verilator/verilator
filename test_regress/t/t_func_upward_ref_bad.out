@@ -1,0 +1,14 @@
+%Error: t/t_func_upward_ref_bad.v:20:12: Can't find definition of task/function: 'func'
+   20 |    initial func();
+      |            ^~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_func_upward_ref_bad.v:10:12: Found definition of 'shadow_value' as a CELL but expected a task/function
+   10 |     return shadow_value();
+      |            ^~~~~~~~~~~~
+%Error: t/t_func_upward_ref_bad.v:52:20: Can't find definition of task/function: 'missing'
+   52 |       return super.missing();
+      |                    ^~~~~~~
+%Error: t/t_func_upward_ref_bad.v:56:19: Can't find definition of task/function: 'missing'
+   56 |       return this.missing();
+      |                   ^~~~~~~
+%Error: Exiting due to
