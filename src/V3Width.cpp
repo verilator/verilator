@@ -174,25 +174,31 @@ class WidthVP final {
     AstNodeDType* const m_dtypep;  // Parent's data type to resolve to
     const Stage m_stage;  // If true, report errors
     const StreamUse m_streamUse;  // Current expression may be a stream concat
+    const bool m_emptyQueueAllowed;  // Is empty queue allowed in the current context
 
 public:
-    WidthVP(AstNodeDType* dtypep, Stage stage, StreamUse streamUse = STREAM_USE_NONE)
+    WidthVP(AstNodeDType* dtypep, Stage stage, StreamUse streamUse = STREAM_USE_NONE,
+            bool emptyQueueAllowed = false)
         : m_dtypep{dtypep}
         , m_stage{stage}
-        , m_streamUse{streamUse} {
+        , m_streamUse{streamUse}
+        , m_emptyQueueAllowed{emptyQueueAllowed} {
         // Prelim doesn't look at assignments, so shouldn't need a dtype,
         // however AstPattern uses them
     }
-    WidthVP(Determ determ, Stage stage, StreamUse streamUse = STREAM_USE_NONE)
+    WidthVP(Determ determ, Stage stage, StreamUse streamUse = STREAM_USE_NONE,
+            bool emptyQueueAllowed = false)
         : m_dtypep{nullptr}
         , m_stage{stage}
-        , m_streamUse{streamUse} {
+        , m_streamUse{streamUse}
+        , m_emptyQueueAllowed{emptyQueueAllowed} {
         if (determ != SELF && stage != PRELIM)
             v3fatalSrc("Context-determined width request only allowed as prelim step");
     }
     WidthVP* p() { return this; }
     bool selfDtm() const { return m_dtypep == nullptr; }
     StreamUse streamUse() const { return m_streamUse; }
+    bool emptyQueueAllowed() const { return m_emptyQueueAllowed; }
     AstNodeDType* dtypep() const {
         // Detect where overrideDType is probably the intended call
         UASSERT(m_dtypep, "Width dtype request on self-determined or preliminary VUP");
@@ -228,6 +234,8 @@ public:
     bool prelim() const { return m_stage & PRELIM; }
     bool final() const { return m_stage & FINAL; }
     void dump(std::ostream& str) const {
+        // LCOV_EXCL_START
+        if (m_emptyQueueAllowed) str << "  empty-queue-allowed";
         if (!m_dtypep) {
             str << "  VUP(s=" << m_stage << ",self)";
         } else {
@@ -235,6 +243,7 @@ public:
             dtypep()->dumpSmall(str);
             str << ")";
         }
+        // LCOV_EXCL_STOP
     }
 };
 std::ostream& operator<<(std::ostream& str, const WidthVP* vup) {
@@ -814,8 +823,10 @@ class WidthVisitor final : public VNVisitor {
             iterateCheckBool(nodep, "Conditional Test", nodep->condp(), BOTH);
             // Determine sub expression widths only relying on what's in the subops
             //  CONTEXT_DET determined, but need data type for pattern assignments
-            userIterateAndNext(nodep->thenp(), WidthVP{m_vup->dtypeNullp(), PRELIM}.p());
-            userIterateAndNext(nodep->elsep(), WidthVP{m_vup->dtypeNullp(), PRELIM}.p());
+            WidthVP subVp{m_vup->dtypeNullp(), PRELIM, STREAM_USE_NONE,
+                          m_vup->emptyQueueAllowed()};
+            userIterateAndNext(nodep->thenp(), subVp.p());
+            userIterateAndNext(nodep->elsep(), subVp.p());
             // Calculate width of this expression.
             // First call (prelim()) m_vup->width() is probably zero, so we'll return
             //  the size of this subexpression only.
@@ -1922,23 +1933,30 @@ class WidthVisitor final : public VNVisitor {
         // to remain unsized, and numbers to remain unsized to avoid backp() warnings
     }
     void visit(AstEmptyQueue* nodep) override {
-        // {} in a non-default assignment pattern item is an empty unpacked array concatenation
-        // (IEEE 1800-2023 10.8, 10.10.3)
-        const AstPatternItem* const patp = VN_CAST(nodep->backp(), PatternItem);
-        if (patp && !patp->isDefault() && !patp->isConcat()) {
-            AstNodeDType* const vdtypep = m_vup->dtypeNullSkipRefp();
-            if (AstNodeExpr* const newp = newConsDynArrayOrQueue(nodep->fileline(), vdtypep)) {
-                newp->dtypeFrom(vdtypep);
+        if (m_vup->prelim() && !nodep->dtypep()) {
+            if (!m_vup->emptyQueueAllowed()) {
+                nodep->v3warn(E_UNSUPPORTED,
+                              "Unsupported/Illegal: empty queue ('{}') in this context");
+                AstNodeExpr* const newp
+                    = new AstConst{nodep->fileline(), AstConst::BitFalseErroring{}};
                 nodep->replaceWith(newp);
                 VL_DO_DANGLING(pushDeletep(nodep), nodep);
                 return;
             }
+            nodep->dtypeSetEmptyQueue();
         }
-        nodep->dtypeSetEmptyQueue();
-        if (!VN_IS(nodep->backp(), Assign) && !VN_IS(nodep->backp(), Var)
-            && !VN_IS(nodep->backp(), Arg)) {
-            nodep->v3warn(E_UNSUPPORTED,
-                          "Unsupported/Illegal: empty queue ('{}') in this context");
+        if (m_vup->final()) {
+            AstNodeDType* const vdtypep = m_vup->dtypeNullSkipRefp();
+            AstNodeExpr* newp = newConsDynArrayOrQueue(nodep->fileline(), vdtypep);
+            if (newp) {
+                newp->dtypeFrom(vdtypep);
+            } else {
+                nodep->v3warn(E_UNSUPPORTED,
+                              "Unsupported/Illegal: empty queue ('{}') in this context");
+                newp = new AstConst{nodep->fileline(), AstConst::BitFalseErroring{}};
+            }
+            nodep->replaceWith(newp);
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
         }
     }
     void visit(AstFell* nodep) override {
@@ -3583,14 +3601,16 @@ class WidthVisitor final : public VNVisitor {
                 // array concatenation, as if assigned (IEEE 1800-2023 10.8, 10.10.2)
                 if (VN_IS(nodep->fromp(), Replicate)
                     && VN_IS(nodep->dtypep()->skipRefp(), UnpackArrayDType)) {
-                    userIterateAndNext(nodep->fromp(), WidthVP{nodep->dtypep(), PRELIM}.p());
+                    userIterateAndNext(
+                        nodep->fromp(),
+                        WidthVP{nodep->dtypep(), PRELIM, STREAM_USE_NONE, true}.p());
                 } else {
                     AstNodeDType* const fromDtp
                         = isByteArrayDType(nodep->dtypep()->skipRefp(), false)
                               ? nodep->findStringDType()
                               : nullptr;
                     userIterateAndNext(nodep->fromp(),
-                                       WidthVP{fromDtp, PRELIM, STREAM_USE_CAST}.p());
+                                       WidthVP{fromDtp, PRELIM, STREAM_USE_CAST, true}.p());
                 }
             }
             UINFOTREE(9, nodep, "", "CastDit");
@@ -3634,6 +3654,11 @@ class WidthVisitor final : public VNVisitor {
                 constp->dtypeFrom(nodep);
                 constp->didWidth(true);
                 nodep->replaceWith(constp);
+                VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                return;
+            } else if (VN_IS(fromDtp, EmptyQueueDType)) {
+                userIterateAndNext(nodep->fromp(), WidthVP{nodep->dtypep(), FINAL}.p());
+                nodep->replaceWith(nodep->fromp()->unlinkFrBack());
                 VL_DO_DANGLING(pushDeletep(nodep), nodep);
                 return;
             } else if (stringBytes) {
@@ -4365,7 +4390,8 @@ class WidthVisitor final : public VNVisitor {
             m_valueOutsideFTaskp
                 = nodep->isIO() || nodep->lifetime().isStatic() ? m_ftaskp : nullptr;
             // AstPattern requires assignments to pass datatype on PRELIM
-            userIterateAndNext(nodep->valuep(), WidthVP{nodep->dtypep(), PRELIM}.p());
+            userIterateAndNext(nodep->valuep(),
+                               WidthVP{nodep->dtypep(), PRELIM, STREAM_USE_NONE, true}.p());
             iterateCheckAssign(nodep, "Initial value", nodep->valuep(), FINAL, nodep->dtypep());
         }
         userIterateAndNext(nodep->delayp(), WidthVP{nodep->dtypep(), PRELIM}.p());
@@ -4989,7 +5015,8 @@ class WidthVisitor final : public VNVisitor {
         nodep->widthFromSub(nodep->subDTypep());
         nodep->dtypeFrom(nodep->subDTypep());
         if (nodep->valuep()) {
-            userIterateAndNext(nodep->valuep(), WidthVP{nodep->dtypep(), PRELIM}.p());
+            userIterateAndNext(nodep->valuep(),
+                               WidthVP{nodep->dtypep(), PRELIM, STREAM_USE_NONE, true}.p());
             iterateCheckAssign(nodep, "Initial value", nodep->valuep(), FINAL, nodep->dtypep());
         }
     }
@@ -6070,7 +6097,8 @@ class WidthVisitor final : public VNVisitor {
             methodCallLValueRecurse(nodep, nodep->fromp(), VAccess::WRITE);
             AstNodeExpr* const index_exprp = methodCallQueueIndexExpr(nodep);
             AstArg* const argp = VN_AS(nodep->argsp()->nextp(), Arg);
-            iterateCheckTyped(nodep, "insert value", argp->exprp(), adtypep->subDTypep(), BOTH);
+            iterateCheckTyped(nodep, "insert value", argp->exprp(), adtypep->subDTypep(), BOTH,
+                              true);
             if (index_exprp->isZero()) {  // insert(0, ...) is a push_front
                 newp = new AstCMethodHard{nodep->fileline(), nodep->fromp()->unlinkFrBack(),
                                           VCMethod::DYN_PUSH_FRONT, argp->exprp()->unlinkFrBack()};
@@ -6090,10 +6118,12 @@ class WidthVisitor final : public VNVisitor {
             newp->dtypeFrom(adtypep->subDTypep());
         } else if (nodep->name() == "push_back" || nodep->name() == "push_front") {
             methodOkArguments(nodep, 1, 1);
-            iterateCheckTyped(nodep, "argument", methodArg(nodep, 0), adtypep->subDTypep(), BOTH);
+            iterateCheckTyped(nodep, "argument", methodArg(nodep, 0), adtypep->subDTypep(), BOTH,
+                              true);
             methodCallLValueRecurse(nodep, nodep->fromp(), VAccess::WRITE);
             AstArg* const argp = nodep->argsp();
-            iterateCheckTyped(nodep, "push value", argp->exprp(), adtypep->subDTypep(), BOTH);
+            iterateCheckTyped(nodep, "push value", argp->exprp(), adtypep->subDTypep(), BOTH,
+                              true);
             newp = new AstCMethodHard{nodep->fileline(), nodep->fromp()->unlinkFrBack(),
                                       VCMethod::arrayMethod(nodep->name()),
                                       argp->exprp()->unlinkFrBack()};
@@ -7118,8 +7148,7 @@ class WidthVisitor final : public VNVisitor {
             const VCastable castable = AstNode::computeCastable(
                 arrayDtp->subDTypep()->skipRefp(), valuep->dtypep()->skipRefp(), valuep);
             if (!castable.isSameish() && !castable.isCompatible()) {
-                // An empty queue '{}' was reported by visit(AstEmptyQueue)
-                if (!VN_IS(valuep, EmptyQueue)) {
+                if (!valuep->fileline()->erroringOn()) {
                     valuep->v3error("Unpacked array concatenation item is neither an element nor"
                                     " an array of elements of its target (IEEE 1800-2023 10.10)"
                                     << warnDTypes(valuep, arrayDtp->subDTypep(), valuep->dtypep(),
@@ -7391,20 +7420,17 @@ class WidthVisitor final : public VNVisitor {
         // computeCastable does not decide a class handle or an unpacked array against a type of
         // another kind (e.g. for a bit-stream cast), but a class handle is assignable only to a
         // class handle, and only a class handle or null is assignable to one; and an unpacked
-        // array only from an unpacked array of assignable elements (IEEE 1800-2023 7.6). An
-        // empty queue '{}' is left to computeCastable, as it is reported elsewhere.
+        // array only from an unpacked array of assignable elements (IEEE 1800-2023 7.6).
         const AstNodeDType* const toSkipp = toDtp->skipRefp();
         const AstNodeDType* const fromSkipp = fromDtp->skipRefp();
-        if (!VN_IS(fromSkipp, EmptyQueueDType)) {
-            const bool toArray = toSkipp->isNonPackedArray();
-            if (toArray && fromSkipp->isNonPackedArray()) {
-                return isNeverAssignable(toSkipp->subDTypep(), fromSkipp->subDTypep());
-            }
-            if (toArray != fromSkipp->isNonPackedArray()) return true;
-            if (VN_IS(toSkipp, ClassRefDType) != VN_IS(fromSkipp, ClassRefDType)) {
-                const AstBasicDType* const fromBasicp = VN_CAST(fromSkipp, BasicDType);
-                return !(fromBasicp && fromBasicp->keyword() == VBasicDTypeKwd::NULLTYPE);
-            }
+        const bool toArray = toSkipp->isNonPackedArray();
+        if (toArray && fromSkipp->isNonPackedArray()) {
+            return isNeverAssignable(toSkipp->subDTypep(), fromSkipp->subDTypep());
+        }
+        if (toArray != fromSkipp->isNonPackedArray()) return true;
+        if (VN_IS(toSkipp, ClassRefDType) != VN_IS(fromSkipp, ClassRefDType)) {
+            const AstBasicDType* const fromBasicp = VN_CAST(fromSkipp, BasicDType);
+            return !(fromBasicp && fromBasicp->keyword() == VBasicDTypeKwd::NULLTYPE);
         }
         return AstNode::computeCastable(toDtp, fromDtp, nullptr) == VCastable::INCOMPATIBLE;
     }
@@ -7424,9 +7450,12 @@ class WidthVisitor final : public VNVisitor {
         if (!isElement && isNeverAssignable(elemDtp, valueDtp)
             && (!valueDtp->isNonPackedArray()
                 || isNeverAssignable(elemDtp, valueDtp->subDTypep()))) {
-            valuep->v3error("Unpacked array concatenation item is neither an element nor"
-                            " an array of elements of its target (IEEE 1800-2023 10.10)"
-                            << warnDTypes(valuep, elemDtp, valuep->dtypep(), "Element", "Item"));
+            if (!valuep->fileline()->erroringOn()) {
+                valuep->v3error(
+                    "Unpacked array concatenation item is neither an element nor"
+                    " an array of elements of its target (IEEE 1800-2023 10.10)"
+                    << warnDTypes(valuep, elemDtp, valuep->dtypep(), "Element", "Item"));
+            }
             VL_DO_DANGLING(pushDeletep(valuep), valuep);
             return;
         }
@@ -7645,7 +7674,9 @@ class WidthVisitor final : public VNVisitor {
         UASSERT_OBJ(!nodep->lhssp()->nextp(), nodep,
                     "PatternItem value should be singular w/replicates removed");
         // Need to propagate assignment type downwards, even on prelim
-        userIterateChildren(nodep, WidthVP{vdtypep, PRELIM}.p());
+        userIterateChildren(nodep, WidthVP{vdtypep, PRELIM, STREAM_USE_NONE,
+                                           !nodep->isDefault() && !nodep->isConcat()}
+                                       .p());
         // An array of the elements in an unpacked array concatenation is spliced in, so is
         // checked against its own type
         AstNodeDType* const expDTypep
@@ -7982,7 +8013,8 @@ class WidthVisitor final : public VNVisitor {
             //
             // AstPattern needs to know the proposed data type of the lhs, so pass on the prelim
             // UINFOTREE(1, nodep, "", "assrhs");
-            userIterateAndNext(nodep->rhsp(), WidthVP{nodep->dtypep(), PRELIM}.p());
+            userIterateAndNext(nodep->rhsp(),
+                               WidthVP{nodep->dtypep(), PRELIM, STREAM_USE_NONE, true}.p());
             //
             // UINFOTREE(1, nodep, "", "assign");
             streamAssignLower(nodep);
@@ -8029,24 +8061,6 @@ class WidthVisitor final : public VNVisitor {
         if (VN_IS(nodep, AssignForce)) checkForceReleaseLhs(nodep, nodep->lhsp());
         if (AstNode* const controlp = nodep->timingControlp()) {
             iterateTimingControl(nodep, controlp, "assignment/primitive");
-        }
-        if (VN_IS(nodep->rhsp(), EmptyQueue)) {
-            UINFO(9, "= {} -> .delete(): " << nodep);
-            const AstNodeDType* const lhsDtp = nodep->lhsp()->dtypep()->skipRefp();
-            if (!VN_IS(lhsDtp, QueueDType) && !VN_IS(lhsDtp, DynArrayDType)) {
-                nodep->v3warn(E_UNSUPPORTED,
-                              "Unsupported/Illegal: empty queue ('{}') in this assign context");
-                VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
-                return;
-            }
-            AstMethodCall* const newp
-                = new AstMethodCall{nodep->fileline(), nodep->lhsp()->unlinkFrBack(), "delete"};
-            newp->dtypeSetVoid();
-            nodep->replaceWith(newp->makeStmt());
-            VL_DO_DANGLING(pushDeletep(nodep), nodep);
-            // Need to now convert it
-            visit(newp);
-            return;
         }
         if (const AstNewDynamic* const dynp = VN_CAST(nodep->rhsp(), NewDynamic)) {
             UINFO(9, "= new[] -> .resize(): " << nodep);
@@ -8618,7 +8632,10 @@ class WidthVisitor final : public VNVisitor {
                                         << pinDirection.prettyName()
                                         << "' port (IEEE 1800-2023 11.4.14)");
             }
-            userIterateAndNext(nodep->exprp(), WidthVP{nodep->modVarp()->dtypep(), PRELIM}.p());
+            userIterateAndNext(nodep->exprp(),
+                               WidthVP{nodep->modVarp()->dtypep(), PRELIM, STREAM_USE_NONE,
+                                       pinDirection == VDirection::INPUT}
+                                   .p());
             // Outputs are continuous assignments; inouts are transistor connections (23.3.3).
             if (pinDirection.isOutput() || pinDirection.isInout()) {
                 if (PortLValueVisitor::apply(nodep)) {
@@ -8988,7 +9005,8 @@ class WidthVisitor final : public VNVisitor {
             if (portp->basicp() && portp->basicp()->untyped()) {
                 iterateCheckSelf(nodep, "Function Argument", argp->exprp(), SELF, BOTH);
             } else {
-                userIterate(argp->exprp(), WidthVP{portp->dtypep(), PRELIM}.p());
+                userIterate(argp->exprp(),
+                            WidthVP{portp->dtypep(), PRELIM, STREAM_USE_NONE, true}.p());
                 iterateCheckAssign(nodep, "Function Argument", argp->exprp(), FINAL,
                                    portp->dtypep());
             }
@@ -9139,7 +9157,11 @@ class WidthVisitor final : public VNVisitor {
                     V3LinkLValue::linkLValueSet(pinp, portp->direction().pinAccess());
                 }
                 // AstPattern requires assignments to pass datatype on PRELIM
-                VL_DO_DANGLING(userIterate(pinp, WidthVP{portp->dtypep(), PRELIM}.p()), pinp);
+                VL_DO_DANGLING(
+                    userIterate(
+                        pinp,
+                        WidthVP{portp->dtypep(), PRELIM, STREAM_USE_NONE, portp->isInput()}.p()),
+                    pinp);
             }
         } while (false);
         // Stage 2
@@ -9168,7 +9190,8 @@ class WidthVisitor final : public VNVisitor {
                 if (!pinp) continue;  // Argument error we'll find later
                 // Do PRELIM again, because above accept may have exited early
                 // due to node replacement
-                userIterate(pinp, WidthVP{portp->dtypep(), PRELIM}.p());
+                userIterate(
+                    pinp, WidthVP{portp->dtypep(), PRELIM, STREAM_USE_NONE, portp->isInput()}.p());
             }
         }
         // Cleanup any open arrays
@@ -9182,18 +9205,6 @@ class WidthVisitor final : public VNVisitor {
                 AstNodeExpr* pinp = argp->exprp();
                 if (!pinp) continue;  // Argument error we'll find later
                 AstNodeDType* const portDTypep = portp->dtypep()->skipRefToEnump();
-                if (VN_IS(pinp, EmptyQueue)) {
-                    AstNodeExpr* newp = newConsDynArrayOrQueue(pinp->fileline(), portDTypep);
-                    if (!newp) {
-                        pinp->v3warn(E_UNSUPPORTED,
-                                     "Unsupported/Illegal: empty queue ('{}') in this context");
-                        newp = new AstConst{pinp->fileline(), AstConst::Unsized32{}, 0};
-                    }
-                    newp->dtypeFrom(portDTypep);
-                    pinp->replaceWith(newp);
-                    VL_DO_DANGLING(pushDeletep(pinp), pinp);
-                    pinp = newp;
-                }
                 const AstNodeDType* const pinDTypep = pinp->dtypep()->skipRefToEnump();
                 const AstIfaceRefDType* const portIfacep
                     = VN_CAST(portDTypep->elemDTypep(true), IfaceRefDType);
@@ -9205,7 +9216,8 @@ class WidthVisitor final : public VNVisitor {
                                                    ? ifaceCastable.isSameish()
                                                    : similarDTypeRecurse(portDTypep, pinDTypep);
                 const bool pinIsNull = VN_IS(pinp, Const) && VN_AS(pinp, Const)->num().isNull();
-                if ((portp->isRef() || portp->isConstRef()) && !matchingRefDTypes) {
+                if ((portp->isRef() || portp->isConstRef()) && !matchingRefDTypes
+                    && !pinp->fileline()->erroringOn()) {
                     if (portIfacep) {
                         pinp->v3error("Ref virtual interface argument "
                                       << portp->prettyNameQ()
@@ -9239,9 +9251,11 @@ class WidthVisitor final : public VNVisitor {
                 if (portp->direction() != VDirection::REF
                     && ((VN_IS(portDTypep, BasicDType) && pinDTypep->isNonPackedArray())
                         || (VN_IS(pinDTypep, BasicDType) && portDTypep->isNonPackedArray()))) {
-                    pinp->v3error("Function Argument expects " << portDTypep->prettyDTypeNameQ()
-                                                               << ", got "
-                                                               << pinDTypep->prettyDTypeNameQ());
+                    if (!pinp->fileline()->erroringOn()) {
+                        pinp->v3error("Function Argument expects "
+                                      << portDTypep->prettyDTypeNameQ() << ", got "
+                                      << pinDTypep->prettyDTypeNameQ());
+                    }
                     continue;
                 }
                 if (!portp->basicp() || portp->basicp()->isOpaque()) {
@@ -10874,9 +10888,10 @@ class WidthVisitor final : public VNVisitor {
         iterateCheckTyped(parentp, side, underp, parentp->findStringDType(), stage);
     }
     void iterateCheckTyped(AstNode* parentp, const char* side, AstNode* underp,
-                           AstNodeDType* expDTypep, Stage stage) {
+                           AstNodeDType* expDTypep, Stage stage, bool emptyQueueAllowed = false) {
         if (stage & PRELIM) {
-            underp = userIterateSubtreeReturnEdits(underp, WidthVP{expDTypep, PRELIM}.p());
+            underp = userIterateSubtreeReturnEdits(
+                underp, WidthVP{expDTypep, PRELIM, STREAM_USE_NONE, emptyQueueAllowed}.p());
         }
         if (stage & FINAL) {
             underp = iterateCheck(parentp, side, underp, SELF, FINAL, expDTypep, EXTEND_EXP);
