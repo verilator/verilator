@@ -819,17 +819,16 @@ class ActivityInstrumenter final {
         if (!bodyp || bodyp->isCoroutine()) return;
         std::vector<AstCFunc*> callees;
         ActivityCallVisitor{bodyp->stmtsp(), callees};
-        // A suspendable process runs more than once, as the timing scheduler resumes
-        // its coroutine, so none of its writes are constant after the first call.
-        for (const AstCFunc* const funcp : callees) {
-            if (funcp->isCoroutine()) return;
-        }
         std::unordered_map<const AstCFunc*, uint32_t> onceCalls;
         for (AstCFunc* const funcp : callees) ++onceCalls[funcp];
         std::unordered_set<const AstCFunc*> seen;
         m_onceFuncs.emplace(bodyp);
         for (AstCFunc* const funcp : callees) {
             if (!seen.emplace(funcp).second) continue;
+            // A suspendable process runs more than once, as the timing scheduler
+            // resumes its coroutine, so its writes are not constant after the
+            // first call. Other initial sub-functions remain one-shot.
+            if (funcp->isCoroutine()) continue;
             if (totalCalls.at(funcp) != onceCalls[funcp]) continue;
             m_onceFuncs.emplace(funcp);
         }
