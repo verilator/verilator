@@ -40,6 +40,8 @@ class V3OrderCFuncEmitter final {
     const std::string m_tag;
     // True if creating slow functions
     const bool m_slow;
+    // Whether the current logic is activity-hoisted
+    bool m_emitActivityBlock = false;
     // Whether to split functions
     const bool m_split = v3Global.opt.outputSplitCFuncs();
     // Size of code emitted so in the current function - for splitting
@@ -129,6 +131,9 @@ public:
         // Some properties to consider
         const bool suspendable = procp->isSuspendable();
         const bool needsVlProcess = procp->needsVlProcess();
+        const AstAlways* const alwaysp = VN_CAST(procp, Always);
+        m_emitActivityBlock = alwaysp && alwaysp->activityNext();
+        if (m_emitActivityBlock) forceNewFunction();
 
         // Put suspendable processes into individual functions on their own
         if (suspendable) forceNewFunction();
@@ -163,6 +168,7 @@ public:
                 m_funcp->isStatic(false);
                 m_funcp->isLoose(true);
                 m_funcp->slow(m_slow);
+                m_funcp->activityBlock(m_emitActivityBlock);
                 scopep->addBlocksp(m_funcp);
                 // Record function and sensitivity to call it with
                 m_result.emplace_back(m_funcp, domainp);
@@ -174,6 +180,7 @@ public:
         }
         // Put suspendable processes into individual functions on their own
         if (suspendable) forceNewFunction();
+        if (m_emitActivityBlock) forceNewFunction();
     }
 };
 

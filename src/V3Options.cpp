@@ -1706,6 +1706,7 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
             fl->v3error("--opt-activity-group must be >= 1: '" << valp << "'.");
         }
     }).undocumented();
+    DECL_OPTION("-opt-activity-hoist", FOnOff, &m_optActivityHoist).undocumented();
     DECL_OPTION("-order-clock-delay", CbOnOff, [fl](bool /*flag*/) {
         fl->v3warn(DEPRECATED, "Option order-clock-delay is deprecated and has no effect.");
     }).undocumented();

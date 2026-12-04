@@ -42,6 +42,7 @@ set(HEADERS
     V3Active.h
     V3ActiveTop.h
     V3Activity.h
+    V3ActivityHoist.h
     V3Assert.h
     V3AssertElab.h
     V3AssertNfa.h
@@ -227,6 +228,7 @@ set(COMMON_SOURCES
     V3Active.cpp
     V3ActiveTop.cpp
     V3Activity.cpp
+    V3ActivityHoist.cpp
     V3Assert.cpp
     V3AssertElab.cpp
     V3AssertNfa.cpp

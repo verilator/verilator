@@ -19,6 +19,7 @@
 #include "V3Active.h"
 #include "V3ActiveTop.h"
 #include "V3Activity.h"
+#include "V3ActivityHoist.h"
 #include "V3Assert.h"
 #include "V3AssertElab.h"
 #include "V3AssertNfa.h"
@@ -476,6 +477,8 @@ static void process() {
                 // suspendable processes
                 V3Timing::timingAll(v3Global.rootp());
             }
+
+            V3ActivityHoist::hoistAll(v3Global.rootp());
 
             // Create delayed assignments
             // This creates lots of duplicate ACTIVES so ActiveTop needs to be after this step.
