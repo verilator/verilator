@@ -5218,6 +5218,7 @@ public:
 // === AstNodeCCall ===
 class AstCCall final : public AstNodeCCall {
     // C++ function call
+    // @astgen ptr := m_activityFuncp : Optional[AstCFunc]  // MTask activity predicate
     VSelfPointerText m_selfPointer
         = VSelfPointerText{VSelfPointerText::Empty()};  // Output code object
                                                         // pointer (e.g.: 'this')
@@ -5225,8 +5226,11 @@ public:
     AstCCall(FileLine* fl, AstCFunc* funcp, AstNodeExpr* argsp = nullptr)
         : ASTGEN_SUPER_CCall(fl, funcp, argsp) {
         UASSERT_OBJ(funcp, this, "CCall created calling null function");
+        m_activityFuncp = nullptr;
     }
     ASTGEN_MEMBERS_AstCCall;
+    AstCFunc* activityFuncp() const { return m_activityFuncp; }
+    void activityFuncp(AstCFunc* nodep) { m_activityFuncp = nodep; }
     bool sameNode(const AstNode* samep) const override {
         return AstNodeCCall::sameNode(samep)
                && selfPointer() == VN_DBG_AS(samep, CCall)->selfPointer();

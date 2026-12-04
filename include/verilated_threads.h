@@ -27,6 +27,7 @@
 
 #include "verilated.h"  // for VerilatedMutex and clang annotations
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <set>
@@ -260,10 +261,12 @@ class VlExecGraph final {
 public:
     // TYPES
     using Fnp = void (*)(VlSelfP);  // Function taking the model's root instance
+    using ActiveFnp = bool (*)(VlSelfP);  // Activity predicate, null when always active
     struct Vertex final {
         Fnp m_fnp;  // MTask body
         uint64_t m_staticCost;  // Static cost estimate
         const QData* m_maskp;  // Trigger bits the MTask tests, one word per trigger word
+        ActiveFnp m_activep;  // Activity predicate, null when always active
     };
     struct Edge final {
         uint32_t m_from;  // Index of the MTask that runs first
@@ -280,6 +283,9 @@ private:
     const IData* const m_triggerCostsp;  // Static cost of the logic each trigger guards
     const Fnp m_dispatchp;  // Runs the graph on the thread pool, as scheduled by Verilator
     const uint64_t m_serialCost;  // Total cost of set triggers' logic run on the caller
+    const bool m_hasActivity;  // True when any vertex has an activity predicate
+    mutable int32_t m_activeBias = 0;  // Leaky bucket of dispatch-worthy evaluations
+    mutable uint32_t m_skipCountdown = 0;  // Evaluations to skip activity scanning
 
     VL_UNCOPYABLE(VlExecGraph);
 
@@ -289,7 +295,7 @@ public:
     // static constructors
     constexpr VlExecGraph(const Vertex* verticesp, uint32_t nVertices, const Edge* edgesp,
                           uint32_t nEdges, size_t nTriggerWords, const IData* triggerCostsp,
-                          Fnp dispatchp, uint64_t serialCost)
+                          Fnp dispatchp, uint64_t serialCost, bool hasActivity)
         : m_verticesp{verticesp}
         , m_nVertices{nVertices}
         , m_edgesp{edgesp}
@@ -297,7 +303,8 @@ public:
         , m_nTriggerWords{nTriggerWords}
         , m_triggerCostsp{triggerCostsp}
         , m_dispatchp{dispatchp}
-        , m_serialCost{serialCost} {}
+        , m_serialCost{serialCost}
+        , m_hasActivity{hasActivity} {}
 
     // ACCESSORS
     const Vertex* verticesp() const { return m_verticesp; }
@@ -308,6 +315,22 @@ public:
     const IData* triggerCostsp() const { return m_triggerCostsp; }
     Fnp dispatchp() const { return m_dispatchp; }
     uint64_t serialCost() const { return m_serialCost; }
+    bool hasActivity() const { return m_hasActivity; }
+    // Consume one skipped activity scan, if any
+    bool consumeActivitySkip() const {
+        if (!m_skipCountdown) return false;
+        --m_skipCountdown;
+        return true;
+    }
+    // Record whether activity scanning found a dispatch-worthy evaluation
+    void noteActivityDecision(bool dispatch) const {
+        if (dispatch) {
+            m_activeBias = std::min<int32_t>(m_activeBias + 2, 64);
+            if (m_activeBias >= 32) m_skipCountdown = 64;
+        } else {
+            m_activeBias = std::max<int32_t>(m_activeBias - 1, 0);
+        }
+    }
 };
 
 // Run 'graph' for the model's root instance 'selfp', when the trigger vector holds the

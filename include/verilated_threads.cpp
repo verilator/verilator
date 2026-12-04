@@ -316,6 +316,7 @@ void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggers
     size_t setWords[MAX_SET_WORDS];
     size_t nSetWords = 0;
     uint64_t cost = 0;
+    bool overflow = false;
     for (size_t word = 0; word < graph.nTriggerWords(); ++word) {
         if (!triggersp[word]) continue;
         for (QData bits = triggersp[word]; bits;) {
@@ -323,12 +324,72 @@ void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggers
             cost += graph.triggerCostsp()[word * VL_QUADSIZE + bit];
             bits ^= VL_BIT_Q(bit);
         }
-        if (cost > graph.serialCost() || nSetWords == MAX_SET_WORDS) {
-            graph.dispatchp()(selfp);
-            return;
+        if (nSetWords == MAX_SET_WORDS) {
+            overflow = true;
+            break;
         }
         setWords[nSetWords++] = word;
     }
+
+    // Profiling sets serialCost to zero, and must observe the real parallel dispatch.
+    if (!graph.hasActivity() || !graph.serialCost() || graph.consumeActivitySkip()) {
+        if (overflow || cost > graph.serialCost()) {
+            graph.dispatchp()(selfp);
+            return;
+        }
+    } else {
+        if (overflow) {
+            // Too many trigger words to test cheaply; keep the normal dispatch
+            graph.dispatchp()(selfp);
+            return;
+        }
+        // Count the vertices that both match a set trigger and report activity.
+        // A null predicate is an always-active vertex and must run.
+        uint32_t nActive = 0;
+        uint64_t activeCost = 0;
+        const VlExecGraph::Vertex* const endp = graph.verticesp() + graph.nVertices();
+        for (const VlExecGraph::Vertex* vertexp = graph.verticesp(); vertexp != endp; ++vertexp) {
+            bool triggered = false;
+            for (size_t i = 0; i < nSetWords; ++i) {
+                if (vertexp->m_maskp[setWords[i]] & triggersp[setWords[i]]) {
+                    triggered = true;
+                    break;
+                }
+            }
+            if (!triggered) continue;
+            if (vertexp->m_activep && !vertexp->m_activep(selfp)) continue;
+            ++nActive;
+            activeCost += vertexp->m_staticCost;
+            if (nActive > 2 && activeCost > graph.serialCost()) break;
+        }
+        if (!nActive) {
+            graph.noteActivityDecision(false);
+            Verilated::mtaskId(0);
+            return;
+        }
+        if (nActive > 2 && activeCost > graph.serialCost()) {
+            graph.noteActivityDecision(true);
+            graph.dispatchp()(selfp);
+            return;
+        }
+        graph.noteActivityDecision(false);
+        // Run only the active vertices on the calling thread, in topological order.
+        for (const VlExecGraph::Vertex* vertexp = graph.verticesp(); vertexp != endp; ++vertexp) {
+            bool triggered = false;
+            for (size_t i = 0; i < nSetWords; ++i) {
+                if (vertexp->m_maskp[setWords[i]] & triggersp[setWords[i]]) {
+                    triggered = true;
+                    break;
+                }
+            }
+            if (!triggered) continue;
+            if (vertexp->m_activep && !vertexp->m_activep(selfp)) continue;
+            vertexp->m_fnp(selfp);
+        }
+        Verilated::mtaskId(0);
+        return;
+    }
+
     // Otherwise run on this thread the MTasks testing a set trigger, in their topological order.
     // The others would do nothing.
     const VlExecGraph::Vertex* const endp = graph.verticesp() + graph.nVertices();

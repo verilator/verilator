@@ -385,6 +385,7 @@ class ActivityInstrumenter final {
     uint32_t m_compactNum = 0;  // Next compact temporary number
     size_t m_inputPlanGroups = 0;  // Groups belonging to input-gated plans
     size_t m_inputPlans = 0;  // Input-gated NBA functions
+    size_t m_activeMtasks = 0;  // MTasks with activity predicates
 
     AstVarScope* newTopTemp(const std::string& name, AstNodeDType* dtypep) {
         AstVarScope* const vscp = m_netlistp->topScopep()->createTemp(name, dtypep);
@@ -1152,24 +1153,48 @@ class ActivityInstrumenter final {
         prependStmt(nbaBodyp, newCompactEntry(nbaBodyp->fileline()));
     }
 
+    AstNodeExpr* newMtaskGate(FileLine* flp, const std::vector<size_t>& groups) {
+        AstNodeExpr* condp = nullptr;
+        for (const size_t groupIndex : groups) {
+            AstNodeExpr* const groupp = newGroupGate(flp, groupIndex);
+            condp = condp ? static_cast<AstNodeExpr*>(new AstOr{flp, condp, groupp}) : groupp;
+        }
+        UASSERT_OBJ(condp, m_netlistp, "Activity group without a gate condition");
+        return condp;
+    }
+
     void addCompactMtaskGates() {
         for (const auto& pair : m_mtaskGroups) {
             AstCFunc* const mtaskp = const_cast<AstCFunc*>(pair.first);
-            AstNodeExpr* condp = nullptr;
-            for (const size_t groupIndex : pair.second) {
-                AstNodeExpr* const groupp = newGroupGate(mtaskp->fileline(), groupIndex);
-                condp
-                    = condp
-                          ? static_cast<AstNodeExpr*>(new AstOr{mtaskp->fileline(), condp, groupp})
-                          : groupp;
-            }
-            UASSERT_OBJ(condp, mtaskp, "Activity group without a gate condition");
+            FileLine* const flp = mtaskp->fileline();
             AstNodeStmt* const bodyp = mtaskp->stmtsp();
             UASSERT_OBJ(bodyp, mtaskp, "Activity block without statements");
+            AstIf* const ifp = new AstIf{flp, newMtaskGate(flp, pair.second)};
             bodyp->unlinkFrBackWithNext();
-            AstIf* const ifp = new AstIf{mtaskp->fileline(), condp};
             ifp->addThensp(bodyp);
             mtaskp->addStmtsp(ifp);
+
+            // Expose the same activity condition to the exec graph dispatcher.
+            AstCFunc* const activep
+                = new AstCFunc{flp, mtaskp->name() + "__active", mtaskp->scopep(), "bool"};
+            activep->isLoose(true);
+            activep->voidSelf(true);
+            activep->dontCombine(true);
+            activep->declPrivate(true);
+            activep->addStmtsp(new AstCReturn{flp, newMtaskGate(flp, pair.second)});
+            AstScope* const scopep
+                = mtaskp->scopep() ? mtaskp->scopep() : m_netlistp->topScopep()->scopep();
+            scopep->addBlocksp(activep);
+            AstExecGraph* const execGraphp = m_netlistp->nbaExecGraphp();
+            if (execGraphp) {
+                for (AstCCall* const callp : execGraphp->callspList()) {
+                    if (callp->funcp() == mtaskp) {
+                        callp->activityFuncp(activep);
+                        break;
+                    }
+                }
+            }
+            ++m_activeMtasks;
         }
     }
 
@@ -1626,6 +1651,7 @@ class ActivityInstrumenter final {
         V3Stats::addStat("Activity, Input-gated NBA seed groups", inputSeedGroups);
         V3Stats::addStat("Activity, Input-gated NBA input bits", inputGatedBits);
         V3Stats::addStat("Activity, Input-gated NBA body instructions", inputGatedInstrs);
+        V3Stats::addStat("Activity, MTask active predicates", m_activeMtasks);
         V3Stats::addStat("Activity, Compact NBA supernodes", m_compactNba ? m_groups.size() : 0);
         V3Stats::addStat("Activity, Generation registers", m_compactRegs);
         V3Stats::addStat("Activity, Seed supernodes", seedGroups);
