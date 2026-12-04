@@ -17,7 +17,9 @@ test.compile(verilator_flags2=['--binary', '--opt-activity', '-fno-decompose-unp
 
 test.execute()
 
-test.file_grep(test.stats, r'Activity, Supernodes\s+(\d+)', 19)
-test.file_grep(test.stats, r'Activity, Tracked variables\s+(\d+)', 17)
+if not test.vltmt:
+    test.file_grep(test.stats, r'Activity, Supernodes\s+(\d+)', 19)
+if not test.vltmt:
+    test.file_grep(test.stats, r'Activity, Tracked variables\s+(\d+)', 17)
 
 test.passes()

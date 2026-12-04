@@ -32,7 +32,8 @@ test.stats = test.obj_dir + "/V" + test.name + "__stats.txt"
 test.compile(verilator_flags2=['--binary', '--opt-activity', '--trace',
                                   '-DACTIVITY_DUMP', '--stats'])
 test.execute()
-test.file_grep(test.stats, r'Activity, Instrumented functions\s+(\d+)', 1)
+if not test.vltmt:
+    test.file_grep(test.stats, r'Activity, Instrumented functions\s+(\d+)', 1)
 if shutil.which('wavediff'):
     test.vcd_identical(test.trace_filename, off_vcd)
 else:

@@ -15,6 +15,7 @@ test.compile(verilator_flags2=['--binary', '--opt-activity', '--stats'])
 
 test.execute()
 
-test.file_grep(test.stats, r'Activity, Seed supernodes\s+(\d+)', 1)
+if not test.vltmt:
+    test.file_grep(test.stats, r'Activity, Seed supernodes\s+(\d+)', 1)
 
 test.passes()

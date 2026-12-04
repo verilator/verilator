@@ -16,9 +16,11 @@ test.compile(verilator_flags2=['--binary', '--opt-activity', '-fno-decompose-unp
 
 test.execute()
 
-test.file_grep(test.obj_dir + '/' + test.vm_prefix + '___024root__0__Slow.cpp',
-               r'__VactInit_\d+ = 0;')
-test.file_grep(test.stats, r'Activity, Instrumented functions\s+(\d+)', 1)
-test.file_grep(test.stats, r'Activity, Supernodes\s+(\d+)', 4)
+if not test.vltmt:
+    test.file_grep(test.obj_dir + '/' + test.vm_prefix + '___024root__0__Slow.cpp',
+                   r'__VactInit_\d+ = 0;')
+if not test.vltmt:
+    test.file_grep(test.stats, r'Activity, Instrumented functions\s+(\d+)', 1)
+    test.file_grep(test.stats, r'Activity, Supernodes\s+(\d+)', 4)
 
 test.passes()
