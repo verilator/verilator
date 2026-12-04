@@ -1583,6 +1583,12 @@ Summary:
    deprecated and the various `-f<optimization>` arguments should be used
    instead.
 
+.. option:: --opt-activity
+
+   Enables activity-driven evaluation of combinational logic in the ACT
+   region. Experimental, for internal use only. Has no effect when
+   :option:`--threads` is greater than 1.
+
 .. option:: --no-order-clock-delay
 
    Deprecated and has no effect (ignored).
@@ -1592,12 +1598,6 @@ Summary:
    Rarely needed. Disables a bug fix for ordering of clock enables with
    delayed assignments. This option should only be used when suggested by
    the developers.
-
-.. option:: --opt-activity
-
-   Enables activity-driven evaluation of combinational logic in the ACT
-   region. Experimental, for internal use only. Has no effect when
-   :option:`--threads` is greater than 1.
 
 .. option:: --output-groups <numfiles>
 

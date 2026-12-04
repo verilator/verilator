@@ -76,9 +76,9 @@ bool isExternallyWritable(const AstVarScope* vscp) {
 // Records the reads, writes, and assignment count of one ordered statement.
 
 class ActivityAccessVisitor final : public VNVisitorConst {
-    VscpSet& m_reads;
-    VscpSet& m_writes;
-    uint32_t& m_assigns;
+    VscpSet& m_reads;  // Reads found
+    VscpSet& m_writes;  // Writes found
+    uint32_t& m_assigns;  // Assignments found
 
     void visit(AstVarRef* nodep) override {
         if (nodep->access().isReadOrRW()) m_reads.emplace(nodep->varScopep());
@@ -105,7 +105,7 @@ public:
 // Tests whether every node in a function body is pure and can be guarded.
 
 class ActivityGatableVisitor final : public VNVisitorConst {
-    bool m_gatable = true;
+    bool m_gatable = true;  // True while all visited nodes are pure
 
     void visit(AstNode* nodep) override {
         if (!m_gatable) return;
@@ -128,7 +128,7 @@ public:
 // always-active supernode.
 
 class ActivityBarrierVisitor final : public VNVisitorConst {
-    bool m_barrier = false;
+    bool m_barrier = false;  // True when control flow was found
 
     void visit(AstIf* nodep) override { m_barrier = true; }
     void visit(AstCase* nodep) override { m_barrier = true; }
@@ -152,7 +152,7 @@ public:
 // Collects the functions called from a function body.
 
 class ActivityCallVisitor final : public VNVisitorConst {
-    std::vector<AstCFunc*>& m_funcps;
+    std::vector<AstCFunc*>& m_funcps;  // Called functions
 
     void visit(AstCCall* nodep) override {
         m_funcps.emplace_back(nodep->funcp());
@@ -196,7 +196,7 @@ public:
 
 class ActivityWriterVisitor final : public VNVisitorConst {
     std::unordered_map<const AstVarScope*, CfuncSet>& m_writers;
-    const AstCFunc* m_cfuncp = nullptr;
+    const AstCFunc* m_cfuncp = nullptr;  // Function being scanned
 
     void visit(AstCFunc* nodep) override {
         VL_RESTORER(m_cfuncp);
@@ -219,48 +219,48 @@ public:
 };
 
 struct Group final {
-    std::vector<AstNodeStmt*> m_stmtps;
-    std::vector<VscpSet> m_stmtReads;
-    std::vector<std::vector<AstVarScope*>> m_stmtWrites;
-    VscpSet m_writes;
-    VscpSet m_trackedWrites;
-    VscpSet m_trackedOutputs;
-    VscpSet m_inputs;
-    VscpSet m_regInputs;
-    std::vector<uint32_t> m_succs;
-    std::map<uint32_t, uint32_t> m_succMasks;
-    std::map<uint32_t, uint32_t> m_regMasks;
-    uint32_t m_assigns = 0;
-    uint32_t m_word = 0;
-    uint32_t m_bit = 0;
-    bool m_seed = false;
-    bool m_barrier = false;
-    bool m_trackChanges = false;
+    std::vector<AstNodeStmt*> m_stmtps;  // Statements in the supernode
+    std::vector<VscpSet> m_stmtReads;  // Reads of each statement
+    std::vector<std::vector<AstVarScope*>> m_stmtWrites;  // Writes of each statement
+    VscpSet m_writes;  // All variables written by the supernode
+    VscpSet m_trackedWrites;  // Writes that can be compared
+    VscpSet m_trackedOutputs;  // Writes read by a successor
+    VscpSet m_inputs;  // Values read before written in the supernode
+    VscpSet m_regInputs;  // Inputs written by NBA registers
+    std::vector<uint32_t> m_succs;  // Successor supernodes
+    std::map<uint32_t, uint32_t> m_succMasks;  // Successor masks by word
+    std::map<uint32_t, uint32_t> m_regMasks;  // Register masks by word
+    uint32_t m_assigns = 0;  // Assignment count
+    uint32_t m_word = 0;  // Activity word index
+    uint32_t m_bit = 0;  // Activity bit index
+    bool m_seed = false;  // True when always active
+    bool m_barrier = false;  // True when the supernode has control flow
+    bool m_trackChanges = false;  // True when outputs may activate successors
 };
 
 struct CfuncPlan final {
-    AstCFunc* m_funcp = nullptr;
-    std::vector<size_t> m_groupIndices;
-    AstVarScope* m_initVscp = nullptr;
-    AstVarScope* m_chgVscp = nullptr;
+    AstCFunc* m_funcp = nullptr;  // Function being instrumented
+    std::vector<size_t> m_groupIndices;  // Indices of its supernodes
+    AstVarScope* m_initVscp = nullptr;  // First-call flag
+    AstVarScope* m_chgVscp = nullptr;  // Change flag used by the function
 };
 
 class ActivityInstrumenter final {
-    AstNetlist* const m_netlistp;
-    AstVarScope* m_bitsVscp = nullptr;
-    AstVarScope* m_regBitsVscp = nullptr;
-    VscpMap m_shadowVscps;
-    VscpMap m_regShadowVscps;
-    std::unordered_map<AstVarScope*, uint32_t> m_regBits;
-    std::vector<Group> m_groups;
-    std::vector<CfuncPlan> m_plans;
-    CfuncSet m_actFuncs;
-    CfuncSet m_nbaFuncs;
-    CfuncSet m_onceFuncs;
-    std::unordered_map<const AstVarScope*, CfuncSet> m_varWriters;
-    uint32_t m_shadowNum = 0;
-    uint32_t m_regShadowNum = 0;
-    uint32_t m_initNum = 0;
+    AstNetlist* const m_netlistp;  // Netlist being instrumented
+    AstVarScope* m_bitsVscp = nullptr;  // Supernode activity bits
+    AstVarScope* m_regBitsVscp = nullptr;  // Register change bits
+    VscpMap m_shadowVscps;  // Shadow value of each tracked variable
+    VscpMap m_regShadowVscps;  // Shadow value of each register
+    std::unordered_map<AstVarScope*, uint32_t> m_regBits;  // Register bit index
+    std::vector<Group> m_groups;  // All supernodes
+    std::vector<CfuncPlan> m_plans;  // Instrumented functions
+    CfuncSet m_actFuncs;  // Functions evaluated in the ACT region
+    CfuncSet m_nbaFuncs;  // Functions evaluated in the NBA region
+    CfuncSet m_onceFuncs;  // Functions evaluated once
+    std::unordered_map<const AstVarScope*, CfuncSet> m_varWriters;  // Writers by variable
+    uint32_t m_shadowNum = 0;  // Next shadow variable number
+    uint32_t m_regShadowNum = 0;  // Next register shadow number
+    uint32_t m_initNum = 0;  // Next first-call flag number
 
     AstVarScope* newTopTemp(const std::string& name, AstNodeDType* dtypep) {
         AstVarScope* const vscp = m_netlistp->topScopep()->createTemp(name, dtypep);
@@ -351,11 +351,11 @@ class ActivityInstrumenter final {
 
     void buildPlanGroups(CfuncPlan& plan) {
         struct Atom final {
-            AstNodeStmt* m_stmtp = nullptr;
-            VscpSet m_reads;
-            std::vector<AstVarScope*> m_writes;
-            uint32_t m_assigns = 0;
-            bool m_barrier = false;
+            AstNodeStmt* m_stmtp = nullptr;  // Statement of the atom
+            VscpSet m_reads;  // Variables read by the atom
+            std::vector<AstVarScope*> m_writes;  // Variables written by the atom
+            uint32_t m_assigns = 0;  // Assignment count
+            bool m_barrier = false;  // True when the atom has control flow
         };
 
         std::vector<Atom> atoms;
@@ -409,8 +409,8 @@ class ActivityInstrumenter final {
         for (size_t i = 0; i < nAtoms; ++i) components[findRoot(i)].emplace_back(i);
 
         struct Built final {
-            size_t m_minAtom = 0;
-            Group m_group;
+            size_t m_minAtom = 0;  // First atom index
+            Group m_group;  // Supernode built from the component
         };
         std::vector<Built> built;
         const auto emitGroup = [&](const std::vector<size_t>& chunk) {
