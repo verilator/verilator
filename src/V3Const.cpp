@@ -1832,7 +1832,7 @@ class ConstVisitor final : public VNVisitor {
         if (VN_IS(node1p, VarRef) && VN_IS(node2p, VarRef)) {
             // Avoid comparing widthMin's, which results in lost optimization attempts
             // If cleanup sameGateTree to be smarter, this can be restored.
-            // return node1p->sameGateTree(node2p);
+            // return AstNode::sameGateTree(node1p, node2p);
             return node1p->isSame(node2p);
         }
         // Pattern created by coverage-line/branch; avoid compiler tautological-compare warning
@@ -1840,7 +1840,7 @@ class ConstVisitor final : public VNVisitor {
             if (const AstAnd* const and2p = VN_CAST(node2p, And)) {
                 if (VN_IS(and1p->lhsp(), Const) && VN_IS(and1p->rhsp(), NodeVarRef)
                     && VN_IS(and2p->lhsp(), Const) && VN_IS(and2p->rhsp(), NodeVarRef))
-                    return node1p->sameGateTree(node2p);
+                    return AstNode::sameGateTree(node1p, node2p);
             }
         }
         return false;
@@ -1848,8 +1848,8 @@ class ConstVisitor final : public VNVisitor {
     // Not for reassociation, where cancelling can fold a legal comb loop into 'x = x'
     static bool operandsSameTree(AstNode* node1p, const AstNode* node2p) {
         return operandsSame(node1p, node2p)
-               || (!node1p->isLargerThan(SAME_TREE_MAX_NODES) && node1p->sameGateTree(node2p)
-                   && node1p->isPure());
+               || (!node1p->isLargerThan(SAME_TREE_MAX_NODES)
+                   && AstNode::sameGateTree(node1p, node2p) && node1p->isPure());
     }
     bool ifSameAssign(const AstIf* nodep) {
         const AstNodeAssign* const thensp = VN_CAST(nodep->thensp(), NodeAssign);
@@ -1858,11 +1858,9 @@ class ConstVisitor final : public VNVisitor {
         if (!elsesp || elsesp->nextp()) return false;
         if (thensp->type() != elsesp->type()) return false;  // Can't mix an assigndly with assign
         // The merged assignment would keep only the 'then' intra-assignment timing control
-        const AstNode* const thenTcp = thensp->timingControlp();
-        const AstNode* const elseTcp = elsesp->timingControlp();
-        if (!thenTcp != !elseTcp) return false;
-        if (thenTcp && !thenTcp->sameGateTree(elseTcp)) return false;
-        if (!thensp->lhsp()->sameGateTree(elsesp->lhsp())) return false;
+        if (!AstNode::sameGateTree(thensp->timingControlp(), elsesp->timingControlp()))
+            return false;
+        if (!AstNode::sameGateTree(thensp->lhsp(), elsesp->lhsp())) return false;
         if (!thensp->rhsp()->gateTree()) return false;
         if (!elsesp->rhsp()->gateTree()) return false;
         // Must not create an expression with unpacked array type
@@ -1894,7 +1892,7 @@ class ConstVisitor final : public VNVisitor {
         if (!lhsp || !rhsp) return false;
         const AstNode* const lfromp = lhsp->fromp();
         const AstNode* const rfromp = rhsp->fromp();
-        if (!lfromp || !rfromp || !lfromp->sameGateTree(rfromp)) return false;
+        if (!lfromp || !rfromp || !AstNode::sameGateTree(lfromp, rfromp)) return false;
         const AstConst* const lstartp = VN_CAST(lhsp->lsbp(), Const);
         const AstConst* const rstartp = VN_CAST(rhsp->lsbp(), Const);
         if (!lstartp || !rstartp) return false;  // too complicated
@@ -1918,14 +1916,15 @@ class ConstVisitor final : public VNVisitor {
         if (rselp && !lselp && VN_IS(lhsp, Concat))
             return ifMergeAdjacent(VN_AS(lhsp, Concat)->rhsp(), rhsp);
         // a a[msb:j]
-        const AstNodeExpr* const lfromp = lselp                                ? lselp->fromp()
-                                          : lhsp->sameGateTree(rselp->fromp()) ? lhsp
-                                                                               : nullptr;
+        const AstNodeExpr* const lfromp = lselp ? lselp->fromp()
+                                          : AstNode::sameGateTree(lhsp, rselp->fromp()) ? lhsp
+                                                                                        : nullptr;
         // a[i:0] a
-        const AstNodeExpr* const rfromp = rselp                                ? rselp->fromp()
-                                          : rhsp->sameGateTree(lselp->fromp()) ? rhsp
-                                                                               : nullptr;
-        if (!lfromp || !rfromp || !lfromp->sameGateTree(rfromp)) return false;
+        const AstNodeExpr* const rfromp = rselp ? rselp->fromp()
+                                          : AstNode::sameGateTree(rhsp, lselp->fromp()) ? rhsp
+                                                                                        : nullptr;
+        if (!lfromp || !rfromp) return false;
+        if (!AstNode::sameGateTree(lfromp, rfromp)) return false;
 
         const int32_t lstart = lselp ? lselp->lsbConst() : 0;
         const int32_t rstart = rselp ? rselp->lsbConst() : 0;
@@ -2448,7 +2447,7 @@ class ConstVisitor final : public VNVisitor {
         if (!varref1p) return false;
         const AstVarRef* const varref2p = VN_CAST(sel2p->fromp(), VarRef);
         if (!varref2p) return false;
-        if (!varref1p->sameGateTree(varref2p)) return false;
+        if (!AstNode::sameGateTree(varref1p, varref2p)) return false;
         const AstConst* const con1p = VN_CAST(sel1p->lsbp(), Const);
         if (!con1p) return false;
         const AstConst* const con2p = VN_CAST(sel2p->lsbp(), Const);
@@ -3734,12 +3733,9 @@ class ConstVisitor final : public VNVisitor {
                 const AstNodeExpr* const rSenp = rItemp->sensp();
                 if (!lSenp || !rSenp) continue;
 
-                if (lSenp->sameGateTree(rSenp)) {
-                    const AstNodeExpr* const lCondp = lItemp->condp();
-                    const AstNodeExpr* const rCondp = rItemp->condp();
-                    const bool sameCond
-                        = lCondp ? (rCondp && lCondp->sameGateTree(rCondp)) : !rCondp;
-                    if (!sameCond) continue;
+                if (AstNode::sameGateTree(lSenp, rSenp)) {
+                    if (!AstNode::sameGateTree(lItemp->condp(), rItemp->condp())) continue;
+
                     // POSEDGE or NEGEDGE -> BOTHEDGE. (We've sorted POSEDGE, before NEGEDGE, so we
                     // do not need to test for the opposite orders.)
                     if (lItemp->edgeType() == VEdgeType::ET_POSEDGE
