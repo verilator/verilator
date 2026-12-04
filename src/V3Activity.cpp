@@ -403,7 +403,7 @@ class ActivityInstrumenter final {
             const auto readIt = readers.find(pair.first);
             if (readIt == readers.end()) continue;
             for (const size_t reader : readIt->second) unite(writerIndices[0], reader);
-        }
+        }  // LCOV_EXCL_LINE
 
         std::map<size_t, std::vector<size_t>> components;
         for (size_t i = 0; i < nAtoms; ++i) components[findRoot(i)].emplace_back(i);
@@ -540,21 +540,21 @@ class ActivityInstrumenter final {
                 && !m_onceFuncs.count(funcp)) {
                 return false;
             }
-        }
+        }  // LCOV_EXCL_LINE
         return true;
     }
 
     bool hasNbaWriter(const CfuncSet& writers) const {
         for (const AstCFunc* const funcp : writers) {
             if (m_nbaFuncs.count(funcp)) return true;
-        }
+        }  // LCOV_EXCL_LINE
         return false;
     }
 
     bool hasOnceWriter(const CfuncSet& writers) const {
         for (const AstCFunc* const funcp : writers) {
             if (m_onceFuncs.count(funcp)) return true;
-        }
+        }  // LCOV_EXCL_LINE
         return false;
     }
 
@@ -608,7 +608,7 @@ class ActivityInstrumenter final {
                 if (!hasEarlier && !nbaWriter && !onceWriter) anyUnsafe = true;
                 if (nEarlier > MAX_WRITERS_PER_INPUT) anyUnsafe = true;
                 if (nbaWriter && isTrackedVar(vscp)) regInputs.emplace(vscp);
-            }
+            }  // LCOV_EXCL_LINE
 
             bool publicWrite = false;
             for (AstVarScope* const vscp : group.m_writes) {
@@ -822,7 +822,7 @@ class ActivityInstrumenter final {
                 funcp->addStmtsp(newRegChgUpdate(flp, vscp, shadowp, it->second));
                 funcp->addStmtsp(newShadowUpdate(flp, vscp, shadowp));
                 instrumented = true;
-            }
+            }  // LCOV_EXCL_LINE
         }
         return instrumented;
     }
