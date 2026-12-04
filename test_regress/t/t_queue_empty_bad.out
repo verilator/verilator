@@ -19,15 +19,75 @@
                                                : ... note: In instance 't'
    33 |     cq = {cq, {}};
       |               ^
-%Error-UNSUPPORTED: t/t_queue_empty_bad.v:38:11: Unsupported/Illegal: empty queue ('{}') in this context
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:41:11: Unsupported/Illegal: empty queue ('{}') in this context
                                                : ... note: In instance 't'
-   38 |     qa = {{}, {}};
+   41 |     qa = {{}, {}};
       |           ^
-%Error-UNSUPPORTED: t/t_queue_empty_bad.v:38:15: Unsupported/Illegal: empty queue ('{}') in this context
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:41:15: Unsupported/Illegal: empty queue ('{}') in this context
                                                : ... note: In instance 't'
-   38 |     qa = {{}, {}};
+   41 |     qa = {{}, {}};
       |               ^
-%Error-UNSUPPORTED: t/t_queue_empty_bad.v:39:21: Unsupported/Illegal: empty queue ('{}') in this context
-   39 |     qa = '{default: {}};
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:42:21: Unsupported/Illegal: empty queue ('{}') in this context
+   42 |     qa = '{default: {}};
       |                     ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:43:11: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   43 |     qa = ({} == {}) ? qa : qa;
+      |           ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:43:17: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   43 |     qa = ({} == {}) ? qa : qa;
+      |                 ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:44:15: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   44 |     qa = {c ? {} : q1, q2};
+      |               ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:45:15: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   45 |     qq = {c ? {} : q1, q2};
+      |               ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:46:20: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   46 |     qa = {c ? q1 : {}, q2};
+      |                    ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:47:20: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   47 |     qq = {c ? q1 : {}, q2};
+      |                    ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:48:20: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   48 |     qa = {c ? (c ? {} : q1) : q1, q2};
+      |                    ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:49:25: Unsupported/Illegal: empty queue ('{}') in this context
+   49 |     qa = '{default: c ? {} : q1};
+      |                         ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:50:10: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   50 |     q1 = {} ? q1 : q2;
+      |          ^
+%Error: t/t_queue_empty_bad.v:50:13: Operator COND expects a numeric Conditional Test operand, but it has data type 'EMPTYQUEUEDTYPE' (IEEE 1800-2023 11.3)
+                                   : ... note: In instance 't'
+   50 |     q1 = {} ? q1 : q2;
+      |             ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:51:20: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   51 |     qq = {c ? (c ? {} : q1) : q1, q2};
+      |                    ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:53:21: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   53 |           (c ? q1 : {}), q2};
+      |                     ^
+%Error: t/t_queue_empty_bad.v:54:12: Neither 'int$[$]' or 'int$[$]$[$]' is castable to the other one
+                                   : ... note: In instance 't'
+   54 |     q1 = c ? q1 : qq;
+      |            ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:63:13: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   63 |     ref_arg({});
+      |             ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:64:22: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   64 |     ref_arg(choose ? {} : values);
+      |                      ^
 %Error: Exiting due to
