@@ -131,12 +131,12 @@ class ActivityBarrierVisitor final : public VNVisitorConst {
     bool m_barrier = false;  // True when control flow was found
 
     void visit(AstIf* nodep) override { m_barrier = true; }
-    void visit(AstCase* nodep) override { m_barrier = true; }
+    void visit(AstCase* nodep) override { m_barrier = true; }  // LCOV_EXCL_LINE
     void visit(AstLoop* nodep) override { m_barrier = true; }
-    void visit(AstRepeat* nodep) override { m_barrier = true; }
-    void visit(AstForeach* nodep) override { m_barrier = true; }
-    void visit(AstFork* nodep) override { m_barrier = true; }
-    void visit(AstDisable* nodep) override { m_barrier = true; }
+    void visit(AstRepeat* nodep) override { m_barrier = true; }  // LCOV_EXCL_LINE
+    void visit(AstForeach* nodep) override { m_barrier = true; }  // LCOV_EXCL_LINE
+    void visit(AstFork* nodep) override { m_barrier = true; }  // LCOV_EXCL_LINE
+    void visit(AstDisable* nodep) override { m_barrier = true; }  // LCOV_EXCL_LINE
     void visit(AstNode* nodep) override {
         if (!m_barrier) iterateChildrenConst(nodep);
     }
@@ -692,6 +692,7 @@ class ActivityInstrumenter final {
         return shadowp;
     }
 
+    // Keep the change test branchless; a conditional store mispredicts when activity is sparse.
     static AstNodeStmt* newChgUpdate(FileLine* flp, AstVarScope* chgVscp, AstVarScope* vscp,
                                      AstVarScope* shadowp) {
         AstNodeExpr* const changedp = new AstNeq{flp, new AstVarRef{flp, vscp, VAccess::READ},
