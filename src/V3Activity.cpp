@@ -872,21 +872,9 @@ class ActivityInstrumenter final {
             Group& group = m_groups[i];
 
             if (group.m_inputGated) {
-                // Compare every value the group reads. This is conservative when
-                // a value is rewritten inside the group, but safe if another
-                // statement also writes it.
-                for (const VscpSet& reads : group.m_stmtReads) {
-                    group.m_inputs.insert(reads.begin(), reads.end());
-                }
-                // The group compares these values to shadows, so each must have
-                // a representation that can be compared cheaply.
-                uint64_t bits = 0;
-                for (AstVarScope* const vscp : group.m_inputs) {
-                    if (!isTrackedVar(vscp)) {
-                        group.m_seed = true;
-                        break;
-                    }
-                    bits += vscp->dtypep()->width();
+                VscpSet reads;
+                for (const VscpSet& stmtReads : group.m_stmtReads) {
+                    reads.insert(stmtReads.begin(), stmtReads.end());
                 }
                 // Skipping a group may not leave an output stale from another
                 // writer that ran in the meantime.
@@ -909,6 +897,25 @@ class ActivityInstrumenter final {
                         group.m_seed = true;
                         break;
                     }
+                }
+                // Values written only by this region are its own state, not
+                // inputs. Values that can also be written externally must
+                // still be compared.
+                for (AstVarScope* const vscp : group.m_writes) {
+                    if (!isExternallyWritable(vscp) && !vscp->varp()->isIO()) {
+                        reads.erase(vscp);
+                    }
+                }
+                group.m_inputs = std::move(reads);
+                // The group compares these values to shadows, so each must have
+                // a representation that can be compared cheaply.
+                uint64_t bits = 0;
+                for (AstVarScope* const vscp : group.m_inputs) {
+                    if (!isTrackedVar(vscp)) {
+                        group.m_seed = true;
+                        break;
+                    }
+                    bits += vscp->dtypep()->width();
                 }
                 const uint64_t words = (bits + ACTIVITY_WORD_BITS - 1) / ACTIVITY_WORD_BITS;
                 const uint64_t gateCost = words + group.m_inputs.size();
