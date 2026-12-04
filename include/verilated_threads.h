@@ -248,6 +248,17 @@ private:
 };
 
 //=============================================================================
+// Activity bit helpers
+
+inline void vl_activitySet(std::atomic<uint32_t>* wordp, uint32_t value) {
+    wordp->store(value, std::memory_order_release);
+}
+
+inline void vl_activityOr(std::atomic<uint32_t>* wordp, uint32_t mask) {
+    wordp->fetch_or(mask, std::memory_order_release);
+}
+
+//=============================================================================
 // VlExecGraph
 
 #ifndef VL_THREADS_SERIAL_COST
