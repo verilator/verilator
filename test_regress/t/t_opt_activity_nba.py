@@ -44,5 +44,9 @@ if read_checksum(off_log) != read_checksum(on_log):
 
 test.file_grep(test.stats, r'Activity, Input-gated NBA functions\s+([1-9]\d*)')
 test.file_grep(test.stats, r'Activity, Input-gated NBA supernodes\s+([1-9]\d*)')
+test.file_grep(test.stats, r'Activity, Input-gated NBA input bits\s+([1-9]\d*)')
+test.file_grep(test.stats, r'Activity, Input-gated NBA body instructions\s+([1-9]\d*)')
+test.file_grep(test.obj_dir + '/' + test.vm_prefix + '___024root__0.cpp',
+               r'__VactDis_\d+|__VactRun_\d+|__VactEpoch_\d+')
 
 test.passes()

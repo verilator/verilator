@@ -335,6 +335,9 @@ struct Group final {
     bool m_seed = false;  // True when always active
     bool m_inputGated = false;  // True when gated by comparing its inputs
     bool m_hasProducer = false;  // True when a predecessor can activate this group
+    AstVarScope* m_disabledp = nullptr;  // True when input gating was disabled
+    AstVarScope* m_runp = nullptr;  // Consecutive gated runs
+    AstVarScope* m_epochp = nullptr;  // Calls since gating was disabled
     bool m_barrier = false;  // True when the supernode has control flow
     bool m_trackChanges = false;  // True when outputs may activate successors
     bool m_runPropagate = false;  // True when the group propagates changes
@@ -1245,19 +1248,77 @@ class ActivityInstrumenter final {
                     AstNodeExpr* const termp
                         = new AstNeq{flp, new AstVarRef{flp, inputp, VAccess::READ},
                                      new AstVarRef{flp, shadowp, VAccess::READ}};
-                    condp = new AstOr{flp, condp, termp};
+                    condp = new AstLogOr{flp, condp, termp};
                 }
-                AstIf* const ifp = new AstIf{flp, condp};
-                // Record the values seen by the comparison, before the group
-                // updates any of them, so a self-update is not mistaken for
-                // an unchanged input on the next call.
+                group.m_disabledp = newInitTemp("__VactDis_" + cvtToStr(m_regShadowNum++));
+                group.m_runp = newTopTemp("__VactRun_" + cvtToStr(m_regShadowNum++), 8);
+                group.m_epochp = newTopTemp("__VactEpoch_" + cvtToStr(m_regShadowNum++), 16);
+                AstNodeExpr* const gatep = new AstLogOr{
+                    flp, new AstVarRef{flp, group.m_disabledp, VAccess::READ}, condp};
+                AstIf* const ifp = new AstIf{flp, gatep};
+
+                // A region that runs on every call will not become inactive.
+                // Stop comparing its inputs after a few runs, then retry later.
+                AstIf* const disabledIfp
+                    = new AstIf{flp, new AstVarRef{flp, group.m_disabledp, VAccess::READ}};
+                disabledIfp->addThensp(new AstAssign{
+                    flp, new AstVarRef{flp, group.m_epochp, VAccess::WRITE},
+                    new AstAdd{flp, new AstVarRef{flp, group.m_epochp, VAccess::READ},
+                               new AstConst{flp, AstConst::WidthedValue{}, 16, 1}}});
+                AstIf* const expireIfp = new AstIf{
+                    flp, new AstGte{flp, new AstVarRef{flp, group.m_epochp, VAccess::READ},
+                                    new AstConst{flp, AstConst::WidthedValue{}, 16, 1024}}};
+                expireIfp->addThensp(
+                    new AstAssign{flp, new AstVarRef{flp, group.m_disabledp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::BitFalse{}}});
+                expireIfp->addThensp(
+                    new AstAssign{flp, new AstVarRef{flp, group.m_runp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::WidthedValue{}, 8, 0}});
+                expireIfp->addThensp(
+                    new AstAssign{flp, new AstVarRef{flp, group.m_epochp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::WidthedValue{}, 16, 0}});
+                disabledIfp->addThensp(expireIfp);
+
+                AstNodeStmt* bookkeep = nullptr;
                 for (size_t i = 0; i < inputs.size(); ++i) {
-                    ifp->addThensp(newShadowUpdate(flp, inputs[i], shadows[i]));
+                    bookkeep
+                        = AstNode::addNext(bookkeep, newShadowUpdate(flp, inputs[i], shadows[i]));
                 }
+                AstIf* const runIfp = new AstIf{
+                    flp, new AstNot{flp, new AstVarRef{flp, group.m_runp, VAccess::READ}}};
+                runIfp->addThensp(
+                    new AstAssign{flp, new AstVarRef{flp, group.m_runp, VAccess::WRITE},
+                                  new AstAdd{flp, new AstVarRef{flp, group.m_runp, VAccess::READ},
+                                             new AstConst{flp, AstConst::WidthedValue{}, 8, 1}}});
+                AstIf* const hotIfp = new AstIf{
+                    flp, new AstGte{flp, new AstVarRef{flp, group.m_runp, VAccess::READ},
+                                    new AstConst{flp, AstConst::WidthedValue{}, 8, 8}}};
+                hotIfp->addThensp(
+                    new AstAssign{flp, new AstVarRef{flp, group.m_disabledp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::BitTrue{}}});
+                hotIfp->addThensp(
+                    new AstAssign{flp, new AstVarRef{flp, group.m_epochp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::WidthedValue{}, 16, 0}});
+                runIfp->addThensp(hotIfp);
+                AstIf* const firstIfp = new AstIf{
+                    flp, new AstNot{flp, new AstVarRef{flp, plan.m_initVscp, VAccess::READ}}};
+                firstIfp->addThensp(
+                    new AstAssign{flp, new AstVarRef{flp, group.m_runp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::WidthedValue{}, 8, 0}});
+                firstIfp->addThensp(
+                    new AstAssign{flp, new AstVarRef{flp, group.m_epochp, VAccess::WRITE},
+                                  new AstConst{flp, AstConst::WidthedValue{}, 16, 0}});
+                firstIfp->addElsesp(runIfp);
+                bookkeep = AstNode::addNext(bookkeep, firstIfp);
+                disabledIfp->addElsesp(bookkeep);
+                ifp->addThensp(disabledIfp);
+
                 for (AstNodeStmt* const stmtp : group.m_stmtps) {
                     stmtp->unlinkFrBack();
                     ifp->addThensp(stmtp);
                 }
+                ifp->addElsesp(new AstAssign{flp, new AstVarRef{flp, group.m_runp, VAccess::WRITE},
+                                             new AstConst{flp, AstConst::WidthedValue{}, 8, 0}});
                 newHeadp = AstNode::addNext(newHeadp, ifp);
             }
             if (anyGated) {
@@ -1530,6 +1591,8 @@ class ActivityInstrumenter final {
         size_t regGatedGroups = 0;
         size_t inputGatedGroups = 0;
         size_t inputSeedGroups = 0;
+        size_t inputGatedBits = 0;
+        uint64_t inputGatedInstrs = 0;
         size_t nbaGroups = 0;
         for (const Group& group : m_groups) {
             if (group.m_region == Region::NBA) ++nbaGroups;
@@ -1538,6 +1601,10 @@ class ActivityInstrumenter final {
                     ++inputSeedGroups;
                 } else {
                     ++inputGatedGroups;
+                    inputGatedInstrs += group.m_instrs;
+                    for (AstVarScope* const inputp : group.m_inputs) {
+                        inputGatedBits += static_cast<size_t>(inputp->dtypep()->width());
+                    }
                 }
             } else if (group.m_seed) {
                 ++seedGroups;
@@ -1551,6 +1618,8 @@ class ActivityInstrumenter final {
         V3Stats::addStat("Activity, Input-gated NBA functions", m_inputPlans);
         V3Stats::addStat("Activity, Input-gated NBA supernodes", inputGatedGroups);
         V3Stats::addStat("Activity, Input-gated NBA seed groups", inputSeedGroups);
+        V3Stats::addStat("Activity, Input-gated NBA input bits", inputGatedBits);
+        V3Stats::addStat("Activity, Input-gated NBA body instructions", inputGatedInstrs);
         V3Stats::addStat("Activity, Compact NBA supernodes", m_compactNba ? m_groups.size() : 0);
         V3Stats::addStat("Activity, Generation registers", m_compactRegs);
         V3Stats::addStat("Activity, Seed supernodes", seedGroups);
