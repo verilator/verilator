@@ -176,6 +176,22 @@ module UnpackedSamples(input clk, input [31:0] in);
     `checkh($past(build_packed(arg)[23:8]), {8'h11, previous_arg})
   end
 
+  // A slice of a conditional argument keeps the elements of the picked branch
+  localparam triple_t LOW = '{8'h11, 8'h22, 8'h33};
+  localparam triple_t HIGH = '{8'h44, 8'h55, 8'h66};
+  function automatic bit [7:0] head(pair_t v);
+    return v[0];
+  endfunction
+  property picked_head(triple_t t, bit [7:0] expected);
+    $past(head(t[0:1])) == expected;
+  endproperty
+  bit pick;
+  bit previous_pick;
+  always @(negedge clk) pick = in[27];
+  always @(posedge clk) previous_pick <= pick;
+  assert property (@(posedge clk) picked_head(pick ? HIGH : LOW, previous_pick ? 8'h44 : 8'h11))
+  else `stop;
+
   // Arguments and members of any type have their type's default value before the first sample
   typedef struct {
     bit [6:0] x;
