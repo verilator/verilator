@@ -1596,7 +1596,7 @@ Summary:
 .. option:: --opt-activity
 
    Enables activity-driven evaluation of combinational logic in the ACT
-   region. Experimental, for developer use only. Has no effect when
+   region. Experimental, for internal use only. Has no effect when
    :option:`--threads` is greater than 1.
 
 .. option:: --output-groups <numfiles>

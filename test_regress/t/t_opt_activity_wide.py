@@ -10,12 +10,14 @@
 import vltest_bootstrap
 
 test.scenarios('simulator')
-test.top_filename = "t/t_activity_basic.v"
+test.top_filename = "t/t_opt_activity_basic.v"
 
-test.compile(verilator_flags2=['--binary', '--opt-activity', '--trace', '--stats'])
+test.compile(verilator_flags2=['--binary', '--opt-activity', '-fno-decompose-unpacked',
+                              '--opt-activity-group', '8', '--stats'])
 
 test.execute()
 
-test.file_grep(test.stats, r'Activity, Instrumented functions\s+([1-9]\d*)')
+test.file_grep(test.stats, r'Activity, Supernodes\s+(\d+)', 19)
+test.file_grep(test.stats, r'Activity, Tracked variables\s+(\d+)', 17)
 
 test.passes()

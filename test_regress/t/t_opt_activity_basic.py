@@ -11,13 +11,14 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.compile(verilator_flags2=['--binary', '--opt-activity', '--output-split-cfuncs', '1000',
+test.compile(verilator_flags2=['--binary', '--opt-activity', '-fno-decompose-unpacked',
                               '--stats'])
 
 test.execute()
 
-test.file_grep(test.stats, r'Activity, Instrumented functions\s+([2-9]\d*)')
-test.file_grep(test.stats, r'Activity, Register-gated supernodes\s+([1-9]\d*)')
-test.file_grep(test.stats, r'Activity, Seed supernodes\s+0')
+test.file_grep(test.obj_dir + '/' + test.vm_prefix + '___024root__0__Slow.cpp',
+               r'__VactInit_\d+ = 0;')
+test.file_grep(test.stats, r'Activity, Instrumented functions\s+(\d+)', 1)
+test.file_grep(test.stats, r'Activity, Supernodes\s+(\d+)', 4)
 
 test.passes()

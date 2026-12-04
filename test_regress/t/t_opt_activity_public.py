@@ -10,12 +10,11 @@
 import vltest_bootstrap
 
 test.scenarios('simulator')
-test.top_filename = "t/t_activity_basic.v"
 
-test.compile(verilator_flags2=['--binary', '--stats'])
+test.compile(verilator_flags2=['--binary', '--opt-activity', '--stats'])
 
 test.execute()
 
-test.file_grep_not(test.stats, r'Activity, Supernodes')
+test.file_grep(test.stats, r'Activity, Seed supernodes\s+(\d+)', 1)
 
 test.passes()

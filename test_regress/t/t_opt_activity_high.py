@@ -15,6 +15,6 @@ test.compile(verilator_flags2=['--binary', '--opt-activity', '--stats'])
 
 test.execute()
 
-test.file_grep(test.stats, r'Activity, Supernodes\s+([1-9]\d*)')
+test.file_grep(test.stats, r'Activity, Supernodes\s+(\d+)', 2)
 
 test.passes()

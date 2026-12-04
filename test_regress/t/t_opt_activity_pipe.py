@@ -11,11 +11,13 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.compile(verilator_flags2=['--binary', '--opt-activity', '--stats'])
+test.compile(verilator_flags2=['--binary', '--opt-activity', '--output-split-cfuncs', '1000',
+                              '--stats'])
 
 test.execute()
 
-test.file_grep(test.stats, r'Activity, Instrumented functions\s+([1-9]\d*)')
-test.file_grep(test.stats, r'Activity, Supernodes\s+([3-9]\d*)')
+test.file_grep(test.stats, r'Activity, Instrumented functions\s+(\d+)', 2)
+test.file_grep(test.stats, r'Activity, Register-gated supernodes\s+(\d+)', 1)
+test.file_grep(test.stats, r'Activity, Seed supernodes\s+(\d+)', 0)
 
 test.passes()

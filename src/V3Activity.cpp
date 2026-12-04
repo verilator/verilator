@@ -6,6 +6,18 @@
 //
 //*************************************************************************
 //
+// The ordered ACT functions are partitioned into supernodes: groups of up to
+// --opt-activity-group assignments that are independent of each other's
+// intermediate values. Each supernode has one activity bit. A supernode is a
+// seed when its inputs cannot be proven to come from an earlier known
+// producer, when it reads an externally writable signal, or when it contains
+// control flow; seed supernodes run on every ACT entry. A non-seed
+// register-gated supernode is enabled by a change bit recorded from the NBA
+// region. A producer supernode compares the tracked outputs read by its
+// successor supernodes against shadow values and sets the successor activity
+// bits when a value changed. Activity bits are cleared when their supernode
+// runs.
+//
 // This program is free software; you can redistribute it and/or modify it
 // under the terms of either the GNU Lesser General Public License Version 3
 // or the Perl Artistic License Version 2.0.
@@ -52,7 +64,18 @@ bool isExternallyVisible(const AstVarScope* vscp) {
            || (v3Global.opt.trace() && vscp->isTrace());
 }
 
-class AccessCollector final : public VNVisitorConst {
+bool isExternallyWritable(const AstVarScope* vscp) {
+    const AstVar* const varp = vscp->varp();
+    return varp->isSigPublic() || varp->isSigModPublic() || varp->isSigUserRWPublic()
+           || varp->isInout() || varp->isWrittenByDpi();
+}
+
+//######################################################################
+// Activity access visitor
+//
+// Records the reads, writes, and assignment count of one ordered statement.
+
+class ActivityAccessVisitor final : public VNVisitorConst {
     VscpSet& m_reads;
     VscpSet& m_writes;
     uint32_t& m_assigns;
@@ -68,7 +91,7 @@ class AccessCollector final : public VNVisitorConst {
     void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
 
 public:
-    AccessCollector(AstNode* nodep, VscpSet& reads, VscpSet& writes, uint32_t& assigns)
+    ActivityAccessVisitor(AstNode* nodep, VscpSet& reads, VscpSet& writes, uint32_t& assigns)
         : m_reads{reads}
         , m_writes{writes}
         , m_assigns{assigns} {
@@ -76,7 +99,12 @@ public:
     }
 };
 
-class GatableChecker final : public VNVisitorConst {
+//######################################################################
+// Activity gatable visitor
+//
+// Tests whether every node in a function body is pure and can be guarded.
+
+class ActivityGatableVisitor final : public VNVisitorConst {
     bool m_gatable = true;
 
     void visit(AstNode* nodep) override {
@@ -89,11 +117,17 @@ class GatableChecker final : public VNVisitorConst {
     }
 
 public:
-    explicit GatableChecker(AstNode* nodep) { iterateConst(nodep); }
+    explicit ActivityGatableVisitor(AstNode* nodep) { iterateConst(nodep); }
     bool gatable() const { return m_gatable; }
 };
 
-class BarrierChecker final : public VNVisitorConst {
+//######################################################################
+// Activity barrier visitor
+//
+// Tests whether a statement contains control flow, which must form its own
+// always-active supernode.
+
+class ActivityBarrierVisitor final : public VNVisitorConst {
     bool m_barrier = false;
 
     void visit(AstIf* nodep) override { m_barrier = true; }
@@ -108,11 +142,16 @@ class BarrierChecker final : public VNVisitorConst {
     }
 
 public:
-    explicit BarrierChecker(AstNode* nodep) { iterateConst(nodep); }
+    explicit ActivityBarrierVisitor(AstNode* nodep) { iterateConst(nodep); }
     bool barrier() const { return m_barrier; }
 };
 
-class CallCollector final : public VNVisitorConst {
+//######################################################################
+// Activity call visitor
+//
+// Collects the functions called from a function body.
+
+class ActivityCallVisitor final : public VNVisitorConst {
     std::vector<AstCFunc*>& m_funcps;
 
     void visit(AstCCall* nodep) override {
@@ -122,13 +161,18 @@ class CallCollector final : public VNVisitorConst {
     void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
 
 public:
-    CallCollector(AstNode* nodep, std::vector<AstCFunc*>& funcps)
+    ActivityCallVisitor(AstNode* nodep, std::vector<AstCFunc*>& funcps)
         : m_funcps{funcps} {
         iterateAndNextConstNull(nodep);
     }
 };
 
-class CallCounter final : public VNVisitorConst {
+//######################################################################
+// Activity call counter visitor
+//
+// Counts how often each function is called from a function body.
+
+class ActivityCallCounterVisitor final : public VNVisitorConst {
     std::unordered_map<const AstCFunc*, uint32_t>& m_counts;
 
     void visit(AstCCall* nodep) override {
@@ -138,13 +182,19 @@ class CallCounter final : public VNVisitorConst {
     void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
 
 public:
-    CallCounter(AstNode* nodep, std::unordered_map<const AstCFunc*, uint32_t>& counts)
+    ActivityCallCounterVisitor(AstNode* nodep,
+                               std::unordered_map<const AstCFunc*, uint32_t>& counts)
         : m_counts{counts} {
         iterateConst(nodep);
     }
 };
 
-class WriterCollector final : public VNVisitorConst {
+//######################################################################
+// Activity writer visitor
+//
+// Records the functions that write each variable.
+
+class ActivityWriterVisitor final : public VNVisitorConst {
     std::unordered_map<const AstVarScope*, CfuncSet>& m_writers;
     const AstCFunc* m_cfuncp = nullptr;
 
@@ -161,7 +211,8 @@ class WriterCollector final : public VNVisitorConst {
     void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
 
 public:
-    WriterCollector(AstNode* nodep, std::unordered_map<const AstVarScope*, CfuncSet>& writers)
+    ActivityWriterVisitor(AstNode* nodep,
+                          std::unordered_map<const AstVarScope*, CfuncSet>& writers)
         : m_writers{writers} {
         iterateConst(nodep);
     }
@@ -183,7 +234,7 @@ struct Group final {
     uint32_t m_word = 0;
     uint32_t m_bit = 0;
     bool m_seed = false;
-    bool m_breakChain = false;
+    bool m_barrier = false;
     bool m_trackChanges = false;
 };
 
@@ -215,10 +266,17 @@ class ActivityInstrumenter final {
         AstVarScope* const vscp = m_netlistp->topScopep()->createTemp(name, dtypep);
         vscp->varp()->noReset(true);
         vscp->varp()->isInternal(true);
+        vscp->varp()->trace(false);
         return vscp;
     }
     AstVarScope* newTopTemp(const std::string& name, unsigned width) {
         return newTopTemp(name, m_netlistp->findBitDType(width, width, VSigning::UNSIGNED));
+    }
+    AstVarScope* newInitTemp(const std::string& name) {
+        AstVarScope* const vscp = m_netlistp->topScopep()->createTemp(name, 1);
+        vscp->varp()->isInternal(true);
+        vscp->varp()->trace(false);
+        return vscp;
     }
 
     AstVarScope* newBitArray(const std::string& name, uint32_t bits) {
@@ -250,14 +308,6 @@ class ActivityInstrumenter final {
 
     static AstNodeStmt* newOrWord(FileLine* flp, AstVarScope* arrayVscp, uint32_t word,
                                   uint32_t mask) {
-        return new AstAssign{
-            flp, newWordRef(flp, arrayVscp, word, VAccess::WRITE),
-            new AstOr{flp, newWordRef(flp, arrayVscp, word, VAccess::READ),
-                      new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS, mask}}};
-    }
-
-    static AstNodeStmt* newSetWord(FileLine* flp, AstVarScope* arrayVscp, uint32_t word,
-                                   uint32_t mask) {
         return new AstAssign{
             flp, newWordRef(flp, arrayVscp, word, VAccess::WRITE),
             new AstOr{flp, newWordRef(flp, arrayVscp, word, VAccess::READ),
@@ -314,11 +364,10 @@ class ActivityInstrumenter final {
             Atom atom;
             atom.m_stmtp = stmtp;
             VscpSet writeSet;
-            Atom* const atomp = &atom;
-            AccessCollector{stmtp, atom.m_reads, writeSet, atomp->m_assigns};
+            ActivityAccessVisitor{stmtp, atom.m_reads, writeSet, atom.m_assigns};
             atom.m_writes.assign(writeSet.begin(), writeSet.end());
             std::sort(atom.m_writes.begin(), atom.m_writes.end(), varScopeLess);
-            atom.m_barrier = BarrierChecker{stmtp}.barrier();
+            atom.m_barrier = ActivityBarrierVisitor{stmtp}.barrier();
             atoms.emplace_back(std::move(atom));
         }
 
@@ -377,11 +426,7 @@ class ActivityInstrumenter final {
                 group.m_assigns += atom.m_assigns;
             }
             for (AstVarScope* const vscp : group.m_writes) {
-                if (isTrackedVar(vscp)) {
-                    group.m_trackedWrites.emplace(vscp);
-                } else {
-                    group.m_breakChain = true;
-                }
+                if (isTrackedVar(vscp)) group.m_trackedWrites.emplace(vscp);
             }
             built.emplace_back(std::move(item));
         };
@@ -399,6 +444,7 @@ class ActivityInstrumenter final {
                         count = 0;
                     }
                     emitGroup(std::vector<size_t>{atomIndex});
+                    built.back().m_group.m_barrier = true;
                     continue;
                 }
                 const uint32_t atomCost = std::max(1U, atom.m_assigns);
@@ -429,7 +475,7 @@ class ActivityInstrumenter final {
         if (funcp->rtnTypeVoid() != "void") return false;
         AstNodeStmt* const bodyp = funcp->stmtsp();
         if (!bodyp) return false;
-        if (!GatableChecker{bodyp}.gatable()) return false;
+        if (!ActivityGatableVisitor{bodyp}.gatable()) return false;
         CfuncPlan plan;
         plan.m_funcp = funcp;
         m_plans.emplace_back(std::move(plan));
@@ -441,7 +487,7 @@ class ActivityInstrumenter final {
     void collectActPlans(AstCFunc* actBodyp,
                          const std::unordered_map<const AstCFunc*, uint32_t>& totalCalls) {
         std::vector<AstCFunc*> callees;
-        CallCollector{actBodyp->stmtsp(), callees};
+        ActivityCallVisitor{actBodyp->stmtsp(), callees};
         std::unordered_map<const AstCFunc*, uint32_t> actCalls;
         for (AstCFunc* const funcp : callees) ++actCalls[funcp];
 
@@ -455,7 +501,7 @@ class ActivityInstrumenter final {
     void collectNbaFuncs(AstCFunc* nbaBodyp,
                          const std::unordered_map<const AstCFunc*, uint32_t>& totalCalls) {
         std::vector<AstCFunc*> callees;
-        CallCollector{nbaBodyp->stmtsp(), callees};
+        ActivityCallVisitor{nbaBodyp->stmtsp(), callees};
         std::unordered_map<const AstCFunc*, uint32_t> nbaCalls;
         for (AstCFunc* const funcp : callees) ++nbaCalls[funcp];
 
@@ -476,7 +522,7 @@ class ActivityInstrumenter final {
         if (!bodyp) return;
         m_onceFuncs.emplace(bodyp);
         std::vector<AstCFunc*> callees;
-        CallCollector{bodyp->stmtsp(), callees};
+        ActivityCallVisitor{bodyp->stmtsp(), callees};
         std::unordered_map<const AstCFunc*, uint32_t> onceCalls;
         for (AstCFunc* const funcp : callees) ++onceCalls[funcp];
         std::unordered_set<const AstCFunc*> seen;
@@ -520,7 +566,6 @@ class ActivityInstrumenter final {
             }
         }
 
-        bool forceSeeds = false;
         for (size_t i = 0; i < m_groups.size(); ++i) {
             Group& group = m_groups[i];
             group.m_inputs = computeInputs(group);
@@ -529,6 +574,10 @@ class ActivityInstrumenter final {
             std::vector<size_t> earlierWriters;
             VscpSet regInputs;
             for (AstVarScope* const vscp : group.m_inputs) {
+                if (isExternallyWritable(vscp)) {
+                    anyUnsafe = true;
+                    continue;
+                }
                 const auto wit = m_varWriters.find(vscp);
                 const CfuncSet* const writersp
                     = wit == m_varWriters.end() ? nullptr : &wit->second;
@@ -554,6 +603,7 @@ class ActivityInstrumenter final {
                     }
                 }
                 if (hasLater) anyUnsafe = true;
+                if (hasEarlier && !isTrackedVar(vscp)) anyUnsafe = true;
                 if (nbaWriter && !isTrackedVar(vscp)) anyUnsafe = true;
                 if (!hasEarlier && !nbaWriter && !onceWriter) anyUnsafe = true;
                 if (nEarlier > MAX_WRITERS_PER_INPUT) anyUnsafe = true;
@@ -568,8 +618,7 @@ class ActivityInstrumenter final {
                 }
             }
 
-            group.m_seed = forceSeeds || anyUnsafe || publicWrite || group.m_breakChain;
-            if (group.m_breakChain) forceSeeds = true;
+            group.m_seed = group.m_barrier || anyUnsafe || publicWrite;
 
             if (!group.m_seed) {
                 group.m_regInputs.insert(regInputs.begin(), regInputs.end());
@@ -715,6 +764,7 @@ class ActivityInstrumenter final {
                 if (!group.m_trackChanges) continue;
                 for (AstVarScope* const vscp : group.m_stmtWrites[i]) {
                     if (!group.m_trackedWrites.count(vscp)) continue;
+                    if (!group.m_trackedOutputs.count(vscp)) continue;
                     AstVarScope* const shadowp = getShadow(vscp);
                     groupIfp->addThensp(newChgUpdate(flp, plan.m_chgVscp, vscp, shadowp));
                     groupIfp->addThensp(newShadowUpdate(flp, vscp, shadowp));
@@ -734,15 +784,14 @@ class ActivityInstrumenter final {
 
         AstNodeStmt* startp = nullptr;
         for (const auto& pair : seedMasks) {
-            startp
-                = AstNode::addNext(startp, newSetWord(flp, m_bitsVscp, pair.first, pair.second));
+            startp = AstNode::addNext(startp, newOrWord(flp, m_bitsVscp, pair.first, pair.second));
         }
         AstIf* const initIfp
             = new AstIf{flp, new AstNot{flp, new AstVarRef{flp, plan.m_initVscp, VAccess::READ}}};
         initIfp->addThensp(new AstAssign{flp, new AstVarRef{flp, plan.m_initVscp, VAccess::WRITE},
                                          new AstConst{flp, AstConst::BitTrue{}}});
         for (const auto& pair : allMasks) {
-            initIfp->addThensp(newSetWord(flp, m_bitsVscp, pair.first, pair.second));
+            initIfp->addThensp(newOrWord(flp, m_bitsVscp, pair.first, pair.second));
         }
         startp = AstNode::addNext(startp, initIfp);
         prependStmt(plan.m_funcp, startp);
@@ -760,7 +809,7 @@ class ActivityInstrumenter final {
             VscpSet reads;
             VscpSet writeSet;
             uint32_t assigns = 0;
-            AccessCollector{stmtp, reads, writeSet, assigns};
+            ActivityAccessVisitor{stmtp, reads, writeSet, assigns};
             std::vector<AstVarScope*> writes(writeSet.begin(), writeSet.end());
             std::sort(writes.begin(), writes.end(), varScopeLess);
             stmtp->unlinkFrBack();
@@ -801,7 +850,7 @@ class ActivityInstrumenter final {
                         = condp ? static_cast<AstNodeExpr*>(new AstOr{flp, condp, termp}) : termp;
                 }
                 AstIf* const ifp = new AstIf{flp, condp};
-                ifp->addThensp(newSetWord(flp, m_bitsVscp, group.m_word, 1u << group.m_bit));
+                ifp->addThensp(newOrWord(flp, m_bitsVscp, group.m_word, 1u << group.m_bit));
                 entryp = AstNode::addNext(entryp, ifp);
             }
             entryp = AstNode::addNext(entryp, newFill(flp, m_regBitsVscp, 0));
@@ -814,7 +863,7 @@ class ActivityInstrumenter final {
         if (!actBodyp) return;
 
         std::unordered_map<const AstCFunc*, uint32_t> totalCalls;
-        CallCounter{m_netlistp, totalCalls};
+        ActivityCallCounterVisitor{m_netlistp, totalCalls};
 
         collectActPlans(actBodyp, totalCalls);
         if (m_plans.empty()) return;
@@ -825,7 +874,7 @@ class ActivityInstrumenter final {
         collectOnceFuncs("_eval_initial", totalCalls);
         collectOnceFuncs("_eval_final", totalCalls);
 
-        WriterCollector{m_netlistp, m_varWriters};
+        ActivityWriterVisitor{m_netlistp, m_varWriters};
 
         analyzeGroups();
         assignGroupBits();
@@ -838,7 +887,7 @@ class ActivityInstrumenter final {
         }
 
         for (CfuncPlan& plan : m_plans) {
-            plan.m_initVscp = newTopTemp("__VactInit_" + cvtToStr(m_initNum++), 1);
+            plan.m_initVscp = newInitTemp("__VactInit_" + cvtToStr(m_initNum++));
             plan.m_chgVscp = newTopTemp("__VactChg_" + cvtToStr(m_initNum++), 1);
             rebuildCfunc(plan);
         }
@@ -871,20 +920,12 @@ public:
     }
 };
 
-class ActivityVisitor final : public VNVisitor {
-    void visit(AstNetlist* nodep) override { ActivityInstrumenter{nodep}; }
-    void visit(AstNode* nodep) override { iterateChildren(nodep); }
-
-public:
-    explicit ActivityVisitor(AstNetlist* nodep) { iterate(nodep); }
-};
-
 }  // namespace
 
 void V3Activity::activityAll(AstNetlist* nodep) {
     if (!v3Global.opt.optActivity()) return;
     if (v3Global.opt.mtasks()) return;
     UINFO(2, __FUNCTION__ << ":");
-    { ActivityVisitor{nodep}; }
+    { ActivityInstrumenter{nodep}; }
     V3Global::dumpCheckGlobalTree("activity", 0, dumpTreeEitherLevel() >= 6);
 }

@@ -6,10 +6,17 @@
 
 // verilog_format: off
 `define stop $stop
+`define STRINGIFY(x) `"x`"
 `define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0)
 // verilog_format: on
 
 module t(output bit [31:0] y);
+`ifdef ACTIVITY_DUMP
+  initial begin
+    $dumpfile(`STRINGIFY(`TEST_DUMPFILE));
+    $dumpvars();
+  end
+`endif
   bit clk = 0;
   always #5 clk = ~clk;
 
@@ -23,6 +30,8 @@ module t(output bit [31:0] y);
   always @(posedge clk) cyc <= cyc + 1;
 
   bit gclk;
+  bit gclk2;
+  bit gclk3;
   bit [31:0] v0;
   bit [31:0] v1;
   bit [31:0] v2;
@@ -152,7 +161,25 @@ module t(output bit [31:0] y);
   logic [31:0] l30;
   logic [31:0] l31;
   bit [31:0] arr[0:3];
+  bit [31:0] arr_read;
+  bit [31:0] r2, r3;
+  bit [6:0] w7_a, w7_b, w7_c;
+  bit [32:0] w33_a, w33_b, w33_c;
+  bit [64:0] w65_a, w65_b, w65_c;
+  bit [94:0] w95_a, w95_b, w95_c;
   always @(posedge clk) begin
+    w7_a = a[6:0] ^ 7'h5a;
+    w7_b = (w7_a << 1) ^ (w7_a >> 2);
+    w7_c = (w7_b << 2) ^ (w7_b >> 1);
+    w33_a = {a, 1'b1} ^ 33'd123456789;
+    w33_b = (w33_a << 1) ^ (w33_a >> 3);
+    w33_c = (w33_b << 2) ^ (w33_b >> 1);
+    w65_a = {a, a, 1'b1} ^ 65'd1234567890123456789;
+    w65_b = (w65_a << 1) ^ (w65_a >> 3);
+    w65_c = (w65_b << 2) ^ (w65_b >> 1);
+    w95_a = {a, a, a[30:0]} ^ 95'd123456789012345678901234567;
+    w95_b = (w95_a << 1) ^ (w95_a >> 3);
+    w95_c = (w95_b << 2) ^ (w95_b >> 1);
     v0 = a ^ {31'd0, en};
     v1 = (v0 * 32'd1103515245) ^ (v0 >> 7);
     v2 = (v1 * 32'd1103515245) ^ (v1 >> 7);
@@ -251,6 +278,9 @@ module t(output bit [31:0] y);
     v95 = (v94 * 32'd1103515245) ^ (v94 >> 7);
     l0 = v95;
     arr[0] = l0;
+    arr[1] = l0 ^ 32'd1;
+    arr[2] = l0 ^ 32'd2;
+    arr[3] = l0 ^ 32'd3;
     l1 = (l0 * 32'd1103515245) ^ (l0 >> 7);
     l2 = (l1 * 32'd1103515245) ^ (l1 >> 7);
     l3 = (l2 * 32'd1103515245) ^ (l2 >> 7);
@@ -282,12 +312,17 @@ module t(output bit [31:0] y);
     l29 = (l28 * 32'd1103515245) ^ (l28 >> 7);
     l30 = (l29 * 32'd1103515245) ^ (l29 >> 7);
     l31 = (l30 * 32'd1103515245) ^ (l30 >> 7);
+    arr_read = arr[cyc[1:0]] ^ 32'h55aa55aa;
     gclk = l31[0];
+    gclk2 = w7_c[0] ^ w33_c[0] ^ w65_c[0] ^ w95_c[0] ^ l31[0];
+    gclk3 = arr_read[0];
   end
 
   bit [31:0] r;
   always @(posedge gclk) r <= v0;
-  assign y = r;
+  always @(posedge gclk2) r2 <= {25'd0, w7_c} ^ w33_c[31:0] ^ w65_c[31:0] ^ w95_c[31:0];
+  always @(posedge gclk3) r3 <= arr_read;
+  assign y = r ^ r2 ^ r3;
 
   bit [31:0] e0;
   bit [31:0] e1;
@@ -481,6 +516,25 @@ module t(output bit [31:0] y);
   assign e93 = (e92 * 32'd1103515245) ^ (e92 >> 7);
   assign e94 = (e93 * 32'd1103515245) ^ (e93 >> 7);
   assign e95 = (e94 * 32'd1103515245) ^ (e94 >> 7);
+
+  bit [31:0] earr_read;
+  assign earr_read = e95 ^ {30'd0, cyc[1:0]} ^ 32'h55aa55aa;
+  bit [6:0] ew7_a, ew7_b, ew7_c;
+  bit [32:0] ew33_a, ew33_b, ew33_c;
+  bit [64:0] ew65_a, ew65_b, ew65_c;
+  bit [94:0] ew95_a, ew95_b, ew95_c;
+  assign ew7_a = a[6:0] ^ 7'h5a;
+  assign ew7_b = (ew7_a << 1) ^ (ew7_a >> 2);
+  assign ew7_c = (ew7_b << 2) ^ (ew7_b >> 1);
+  assign ew33_a = {a, 1'b1} ^ 33'd123456789;
+  assign ew33_b = (ew33_a << 1) ^ (ew33_a >> 3);
+  assign ew33_c = (ew33_b << 2) ^ (ew33_b >> 1);
+  assign ew65_a = {a, a, 1'b1} ^ 65'd1234567890123456789;
+  assign ew65_b = (ew65_a << 1) ^ (ew65_a >> 3);
+  assign ew65_c = (ew65_b << 2) ^ (ew65_b >> 1);
+  assign ew95_a = {a, a, a[30:0]} ^ 95'd123456789012345678901234567;
+  assign ew95_b = (ew95_a << 1) ^ (ew95_a >> 3);
+  assign ew95_c = (ew95_b << 2) ^ (ew95_b >> 1);
   logic [31:0] m0;
   logic [31:0] m1;
   logic [31:0] m2;
@@ -552,6 +606,11 @@ module t(output bit [31:0] y);
     `checkh(v47, e47);
     `checkh(l31, m31);
     `checkh(arr[0], e95);
+    `checkh(arr_read, earr_read);
+    `checkh(w7_c, ew7_c);
+    `checkh(w33_c, ew33_c);
+    `checkh(w65_c, ew65_c);
+    `checkh(w95_c, ew95_c);
     `checkh(gclk, m31[0]);
     if (cyc == 600) begin
       $write("*-* All Finished *-*\n");
