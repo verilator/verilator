@@ -436,11 +436,12 @@ class UnknownVisitor final : public VNVisitor {
             AstNodeExpr* condp
                 = V3Const::constifyEdit(new AstGte{nodep->fileline(), maxmsbConstp, lsbp});
             if (!lvalue) {
-                // SEL(...) -> COND(LTE(bit<=maxmsb), ARRAYSEL(...), {width{1'bx}})
+                // SEL(...) -> COND(LTE(bit<=maxmsb), SEL(...), {width{1'bx}}), or zeros if 2-state
                 VNRelinker replaceHandle;
                 nodep->unlinkFrBack(&replaceHandle);
-                V3Number xnum{nodep, nodep->width()};
-                xnum.setAllBitsX();
+                // Out-of-range read is x for a 4-state value, else 0 (IEEE 1800-2023 11.5.1)
+                V3Number xnum{nodep, nodep->width()};  // Zero
+                if (nodep->dtypep()->isFourstate()) xnum.setAllBitsX();
                 AstNodeExpr* const xexprp = new AstConst{nodep->fileline(), xnum};
                 AstNodeExpr* const newp = [&]() -> AstNodeExpr* {
                     if (condp->isZero()) {

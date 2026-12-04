@@ -7,6 +7,7 @@
 // verilog_format: off
 `define stop $stop
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0x exp=%0x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 `define checks(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got=\"%s\" exp=\"%s\"\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
@@ -219,6 +220,92 @@ module t;
     `checkd(hnd_vaa.exists(99), 0)
     `checkd(hnd_vwa.exists(99), 0)
   end
+
+  // Assignments to adjacent slices each use their own timing control
+  logic [14:0] slc_src = 0;
+  initial #1 slc_src = 15'h5a35;
+  // First delayed
+  logic [14:0] slc_a = '1;
+  initial begin
+    #2;
+    slc_a[14:6] <= #4 slc_src[14:6];
+    slc_a[5:0] <= slc_src[5:0];
+    #1 `checkh(slc_a, {9'h1ff, 6'h35})
+    #4 `checkh(slc_a, 15'h5a35)
+  end
+  // Second delayed
+  logic [14:0] slc_b = '1;
+  initial begin
+    #2;
+    slc_b[14:6] <= slc_src[14:6];
+    slc_b[5:0] <= #4 slc_src[5:0];
+    #1 `checkh(slc_b, {9'h168, 6'h3f})
+    #4 `checkh(slc_b, 15'h5a35)
+  end
+  // Different delays, lower slice first, nonzero lower bound
+  logic [15:1] slc_c = '1;
+  initial begin
+    #2;
+    slc_c[6:1] <= #3 slc_src[5:0];
+    slc_c[15:7] <= #6 slc_src[14:6];
+    #1 `checkh(slc_c, 15'h7fff)
+    #3 `checkh(slc_c, {9'h1ff, 6'h35})
+    #3 `checkh(slc_c, 15'h5a35)
+  end
+  // Same delay
+  logic [14:0] slc_d = '1;
+  initial begin
+    #2;
+    slc_d[14:6] <= #4 slc_src[14:6];
+    slc_d[5:0] <= #4 slc_src[5:0];
+    #1 `checkh(slc_d, 15'h7fff)
+    #4 `checkh(slc_d, 15'h5a35)
+  end
+  // Only last of three delayed
+  logic [22:0] slc_e = '1;
+  initial begin
+    #2;
+    slc_e[22:15] <= slc_src[7:0];
+    slc_e[14:6] <= slc_src[14:6];
+    slc_e[5:0] <= #4 slc_src[5:0];
+    #1 `checkh(slc_e, {8'h35, 9'h168, 6'h3f})
+    #4 `checkh(slc_e, {8'h35, 15'h5a35})
+  end
+  // Blocking, waits for each delay in turn
+  logic [14:0] slc_f = '1;
+  initial begin
+    #2;
+    slc_f[14:6] = #4 slc_src[14:6];
+    slc_f[5:0] = #4 slc_src[5:0];
+    `checkd($time, 10)
+    `checkh(slc_f, 15'h5a35)
+  end
+  initial #7 `checkh(slc_f, {9'h168, 6'h3f})
+  // Blocking, waits for each event in turn
+  logic [14:0] slc_g = '1;
+  event slc_ev;
+  initial begin
+    #2;
+    slc_g[14:6] = @(slc_ev) slc_src[14:6];
+    slc_g[5:0] = @(slc_ev) slc_src[5:0];
+    `checkd($time, 9)
+  end
+  initial begin
+    #5 ->slc_ev;
+    #2 `checkh(slc_g, {9'h168, 6'h3f})
+    #2 ->slc_ev;
+    #1 `checkh(slc_g, 15'h5a35)
+  end
+
+  // Nonblocking, same event control
+  logic [14:0] slc_h = '1;
+  initial begin
+    #2;
+    slc_h[14:6] <= @(slc_ev) slc_src[14:6];
+    slc_h[5:0] <= @(slc_ev) slc_src[5:0];
+    #2 `checkh(slc_h, 15'h7fff)
+  end
+  initial #6 `checkh(slc_h, 15'h5a35)
 
   initial begin
     #20;
