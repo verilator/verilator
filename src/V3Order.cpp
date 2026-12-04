@@ -124,6 +124,7 @@ AstCFunc* V3Order::order(const std::vector<V3Sched::ProcessList*>& logic,  //
     if (!moveGraphp->empty()) {
         if (parallel) {
             stmtsp = createParallel(*moveGraphp, tag, slow);
+            if (tag == "nba") { v3Global.rootp()->nbaExecGraphp(VN_AS(stmtsp, ExecGraph)); }
         } else {
             stmtsp = createSerial(*moveGraphp, tag, slow);
         }

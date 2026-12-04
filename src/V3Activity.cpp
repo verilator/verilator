@@ -170,13 +170,10 @@ public:
 class ActivityBarrierVisitor final : public VNVisitorConst {
     bool m_barrier = false;  // True when control flow was found
 
+    // Case, repeat, foreach, fork and disable have been lowered before scheduling,
+    // so only if and loop statements remain as control flow here.
     void visit(AstIf* nodep) override { m_barrier = true; }
-    void visit(AstCase* nodep) override { m_barrier = true; }  // LCOV_EXCL_LINE
     void visit(AstLoop* nodep) override { m_barrier = true; }
-    void visit(AstRepeat* nodep) override { m_barrier = true; }  // LCOV_EXCL_LINE
-    void visit(AstForeach* nodep) override { m_barrier = true; }  // LCOV_EXCL_LINE
-    void visit(AstFork* nodep) override { m_barrier = true; }  // LCOV_EXCL_LINE
-    void visit(AstDisable* nodep) override { m_barrier = true; }  // LCOV_EXCL_LINE
     void visit(AstNode* nodep) override {
         if (!m_barrier) iterateChildrenConst(nodep);
     }
@@ -361,15 +358,6 @@ class ActivityInstrumenter final {
         return newTopTemp(name, dtypep);
     }
 
-    static AstCFunc* findTopFunc(AstNetlist* netlistp, const std::string& name) {
-        for (AstNode* itemp = netlistp->topScopep()->scopep()->blocksp(); itemp;
-             itemp = itemp->nextp()) {
-            AstCFunc* const funcp = VN_CAST(itemp, CFunc);
-            if (funcp && funcp->name() == name) return funcp;
-        }
-        return nullptr;
-    }
-
     static AstNodeExpr* newWordRef(FileLine* flp, AstVarScope* arrayVscp, uint32_t word,
                                    VAccess access) {
         return new AstArraySel{
@@ -379,11 +367,12 @@ class ActivityInstrumenter final {
 
     AstNodeStmt* newOrWord(FileLine* flp, AstVarScope* arrayVscp, uint32_t word, uint32_t mask) {
         if (m_atomic) {
-            AstCStmt* const stmtp = new AstCStmt{flp};
-            stmtp->add("vl_activityOr(&");
-            stmtp->add(new AstVarRef{flp, arrayVscp, VAccess::WRITE});
-            stmtp->add("[" + std::to_string(word) + "], " + std::to_string(mask) + "U);\n");
-            return stmtp;
+            AstCMethodHard* const callp = new AstCMethodHard{
+                flp, newWordRef(flp, arrayVscp, word, VAccess::READWRITE),
+                VCMethod::ATOMIC_FETCH_OR,
+                new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS, mask}};
+            callp->dtypeSetUInt32();
+            return callp->makeStmt();
         }
         return new AstAssign{
             flp, newWordRef(flp, arrayVscp, word, VAccess::WRITE),
@@ -394,17 +383,8 @@ class ActivityInstrumenter final {
     static AstNodeExpr* newChangedTerm(FileLine* flp, AstVarScope* regGenVscp,
                                        AstVarScope* seenVscp, uint32_t regIndex,
                                        uint32_t seenIndex) {
-        AstCExpr* const exprp = new AstCExpr{flp, "", 1};
-        exprp->add("(");
-        exprp->add(new AstArraySel{
-            flp, new AstVarRef{flp, regGenVscp, VAccess::READ},
-            new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS, regIndex}});
-        exprp->add(" != ");
-        exprp->add(new AstArraySel{
-            flp, new AstVarRef{flp, seenVscp, VAccess::READ},
-            new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS, seenIndex}});
-        exprp->add(")");
-        return exprp;
+        return new AstNeq{flp, newWordRef(flp, regGenVscp, regIndex, VAccess::READ),
+                          newWordRef(flp, seenVscp, seenIndex, VAccess::READ)};
     }
 
     AstNodeExpr* newGroupGate(FileLine* flp, uint32_t groupIndex) const {
@@ -419,11 +399,11 @@ class ActivityInstrumenter final {
 
     AstNodeStmt* newClearBit(FileLine* flp, AstVarScope* arrayVscp, uint32_t word, uint32_t mask) {
         if (m_atomic) {
-            AstCStmt* const stmtp = new AstCStmt{flp};
-            stmtp->add("vl_activitySet(&");
-            stmtp->add(new AstVarRef{flp, arrayVscp, VAccess::WRITE});
-            stmtp->add("[" + std::to_string(word) + "], 0U);\n");
-            return stmtp;
+            AstCMethodHard* const callp = new AstCMethodHard{
+                flp, newWordRef(flp, arrayVscp, word, VAccess::WRITE), VCMethod::ATOMIC_STORE,
+                new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS, 0U}};
+            callp->dtypeSetVoid();
+            return callp->makeStmt();
         }
         return new AstAssign{
             flp, newWordRef(flp, arrayVscp, word, VAccess::WRITE),
@@ -512,7 +492,7 @@ class ActivityInstrumenter final {
             const auto readIt = readers.find(pair.first);
             if (readIt == readers.end()) continue;
             for (const size_t reader : readIt->second) unite(writerIndices[0], reader);
-        }  // LCOV_EXCL_LINE
+        }
 
         std::map<size_t, std::vector<size_t>> components;
         for (size_t i = 0; i < nAtoms; ++i) components[findRoot(i)].emplace_back(i);
@@ -669,31 +649,27 @@ class ActivityInstrumenter final {
     }
 
     void collectMtaskCallees(const std::unordered_map<const AstCFunc*, uint32_t>& totalCalls) {
-        std::vector<AstExecGraph*> execGraphps;
-        m_netlistp->topModulep()->foreach([&](AstExecGraph* execGraphp) {
-            if (execGraphp->name() == "nba") execGraphps.emplace_back(execGraphp);
-        });
-        for (AstExecGraph* const execGraphp : execGraphps) {
-            for (AstCCall* const callp : execGraphp->callspList()) {
-                AstCFunc* const mtaskp = callp->funcp();
-                if (!mtaskp->stmtsp()) continue;
-                std::vector<AstCFunc*> callees;
-                ActivityCallVisitor{mtaskp->stmtsp(), callees};
-                std::unordered_map<const AstCFunc*, uint32_t> mtaskCalls;
-                for (AstCFunc* const funcp : callees) ++mtaskCalls[funcp];
-                std::unordered_set<const AstCFunc*> seen;
-                const std::vector<size_t> mtaskGroups
-                    = registerMtaskCallees(mtaskp, callees, mtaskCalls, totalCalls, seen);
-                bool allBlocks = !mtaskGroups.empty();
-                for (const AstCFunc* const funcp : seen) {
-                    if (!m_blockFuncs.count(funcp)) {
-                        allBlocks = false;
-                        break;
-                    }
+        const AstExecGraph* const execGraphp = m_netlistp->nbaExecGraphp();
+        if (!execGraphp) return;
+        for (AstCCall* const callp : execGraphp->callspList()) {
+            AstCFunc* const mtaskp = callp->funcp();
+            if (!mtaskp->stmtsp()) continue;
+            std::vector<AstCFunc*> callees;
+            ActivityCallVisitor{mtaskp->stmtsp(), callees};
+            std::unordered_map<const AstCFunc*, uint32_t> mtaskCalls;
+            for (AstCFunc* const funcp : callees) ++mtaskCalls[funcp];
+            std::unordered_set<const AstCFunc*> seen;
+            const std::vector<size_t> mtaskGroups
+                = registerMtaskCallees(mtaskp, callees, mtaskCalls, totalCalls, seen);
+            bool allBlocks = !mtaskGroups.empty();
+            for (const AstCFunc* const funcp : seen) {
+                if (!m_blockFuncs.count(funcp)) {
+                    allBlocks = false;
+                    break;
                 }
-                if (allBlocks && ActivityBlockCallVisitor{mtaskp->stmtsp(), m_blockFuncs}.ok()) {
-                    m_mtaskGroups.emplace(mtaskp, mtaskGroups);
-                }
+            }
+            if (allBlocks && ActivityBlockCallVisitor{mtaskp->stmtsp(), m_blockFuncs}.ok()) {
+                m_mtaskGroups.emplace(mtaskp, mtaskGroups);
             }
         }
     }
@@ -719,9 +695,8 @@ class ActivityInstrumenter final {
         }
     }
 
-    void collectOnceFuncs(const std::string& evalName,
+    void collectOnceFuncs(AstCFunc* const bodyp,
                           const std::unordered_map<const AstCFunc*, uint32_t>& totalCalls) {
-        AstCFunc* const bodyp = findTopFunc(m_netlistp, evalName);
         if (!bodyp) return;
         m_onceFuncs.emplace(bodyp);
         std::vector<AstCFunc*> callees;
@@ -743,21 +718,21 @@ class ActivityInstrumenter final {
                 && !m_onceFuncs.count(funcp)) {
                 return false;
             }
-        }  // LCOV_EXCL_LINE
+        }
         return true;
     }
 
     bool hasNbaWriter(const CfuncSet& writers) const {
         for (const AstCFunc* const funcp : writers) {
             if (m_nbaFuncs.count(funcp)) return true;
-        }  // LCOV_EXCL_LINE
+        }
         return false;
     }
 
     bool hasOnceWriter(const CfuncSet& writers) const {
         for (const AstCFunc* const funcp : writers) {
             if (m_onceFuncs.count(funcp)) return true;
-        }  // LCOV_EXCL_LINE
+        }
         return false;
     }
 
@@ -830,7 +805,7 @@ class ActivityInstrumenter final {
                 if (!hasEarlier && !hasCrossAct && !nbaWriter && !onceWriter) anyUnsafe = true;
                 if (nEarlier > MAX_WRITERS_PER_INPUT) anyUnsafe = true;
                 if (nbaWriter && isTrackedVar(vscp)) regInputs.emplace(vscp);
-            }  // LCOV_EXCL_LINE
+            }
 
             bool publicWrite = false;
             for (AstVarScope* const vscp : group.m_writes) {
@@ -977,18 +952,8 @@ class ActivityInstrumenter final {
             = new AstIf{flp, new AstNot{flp, new AstVarRef{flp, m_initedVscp, VAccess::READ}}};
         initIfp->addThensp(new AstAssign{flp, new AstVarRef{flp, m_initedVscp, VAccess::WRITE},
                                          new AstConst{flp, AstConst::BitTrue{}}});
-        AstCStmt* const fillSeensp = new AstCStmt{flp};
-        fillSeensp->add("for (uint32_t __VactS = 0; __VactS < " + std::to_string(m_compactSeens)
-                        + "U; ++__VactS) {\n");
-        fillSeensp->add(new AstVarRef{flp, m_seenVscp, VAccess::WRITE});
-        fillSeensp->add("[__VactS] = ~0U;\n}\n");
-        initIfp->addThensp(fillSeensp);
-        AstCStmt* const fillRegsp = new AstCStmt{flp};
-        fillRegsp->add("for (uint32_t __VactR = 0; __VactR < " + std::to_string(m_compactRegs)
-                       + "U; ++__VactR) {\n");
-        fillRegsp->add(new AstVarRef{flp, m_regGenVscp, VAccess::WRITE});
-        fillRegsp->add("[__VactR] = 0U;\n}\n");
-        initIfp->addThensp(fillRegsp);
+        initIfp->addThensp(newFill(flp, m_seenVscp, ~0U));
+        initIfp->addThensp(newFill(flp, m_regGenVscp, 0U));
         return initIfp;
     }
 
@@ -1007,9 +972,9 @@ class ActivityInstrumenter final {
                           ? static_cast<AstNodeExpr*>(new AstOr{mtaskp->fileline(), condp, groupp})
                           : groupp;
             }
-            if (!condp) continue;
+            UASSERT_OBJ(condp, mtaskp, "Activity group without a gate condition");
             AstNodeStmt* const bodyp = mtaskp->stmtsp();
-            if (!bodyp) continue;
+            UASSERT_OBJ(bodyp, mtaskp, "Activity block without statements");
             bodyp->unlinkFrBackWithNext();
             AstIf* const ifp = new AstIf{mtaskp->fileline(), condp};
             ifp->addThensp(bodyp);
@@ -1078,7 +1043,7 @@ class ActivityInstrumenter final {
             for (const size_t index : plan.m_groupIndices) {
                 const Group& group = m_groups[index];
                 AstNodeExpr* const condp = newGroupGate(flp, static_cast<uint32_t>(index));
-                if (!condp) continue;
+                UASSERT_OBJ(condp, plan.m_funcp, "Activity group without a gate condition");
                 AstIf* const groupIfp = new AstIf{flp, condp};
                 newHeadp = AstNode::addNext(newHeadp, groupIfp);
                 for (AstNodeStmt* const stmtp : group.m_stmtps) {
@@ -1233,7 +1198,7 @@ class ActivityInstrumenter final {
                 funcp->addStmtsp(newRegChgUpdate(flp, vscp, shadowp, it->second));
                 funcp->addStmtsp(newShadowUpdate(flp, vscp, shadowp));
                 instrumented = true;
-            }  // LCOV_EXCL_LINE
+            }
         }
         return instrumented;
     }
@@ -1271,8 +1236,8 @@ class ActivityInstrumenter final {
     }
 
     void instrument() {
-        AstCFunc* const actBodyp = findTopFunc(m_netlistp, "_eval_body__act");
-        AstCFunc* const nbaBodyp = findTopFunc(m_netlistp, "_eval_body__nba");
+        AstCFunc* const actBodyp = m_netlistp->evalBodyFuncp(VEval::ACT);
+        AstCFunc* const nbaBodyp = m_netlistp->evalBodyFuncp(VEval::NBA);
         if (!actBodyp && !nbaBodyp) return;
 
         std::unordered_map<const AstCFunc*, uint32_t> totalCalls;
@@ -1285,9 +1250,11 @@ class ActivityInstrumenter final {
         } else {
             if (nbaBodyp) collectNbaFuncs(nbaBodyp, totalCalls);
         }
-        collectOnceFuncs("_eval_static", totalCalls);
-        collectOnceFuncs("_eval_initial", totalCalls);
-        collectOnceFuncs("_eval_final", totalCalls);
+        collectOnceFuncs(m_netlistp->evalFuncp(VEval::STATIC), totalCalls);
+        collectOnceFuncs(m_netlistp->evalFuncp(VEval::INITIAL), totalCalls);
+        collectOnceFuncs(m_netlistp->evalFuncp(VEval::FINAL), totalCalls);
+
+        if (m_plans.empty()) return;
 
         ActivityWriterVisitor{m_netlistp, m_varWriters};
 
@@ -1361,8 +1328,13 @@ public:
 }  // namespace
 
 void V3Activity::activityAll(AstNetlist* nodep) {
-    if (!v3Global.opt.optActivity()) return;
-    UINFO(2, __FUNCTION__ << ":");
-    { ActivityInstrumenter{nodep}; }
-    V3Global::dumpCheckGlobalTree("activity", 0, dumpTreeEitherLevel() >= 6);
+    if (v3Global.opt.optActivity()) {
+        UINFO(2, __FUNCTION__ << ":");
+        { ActivityInstrumenter{nodep}; }
+        V3Global::dumpCheckGlobalTree("activity", 0, dumpTreeEitherLevel() >= 6);
+    }
+    // Later passes may inline these functions, so don't leave references dangling
+    nodep->evalBodyFuncp(VEval::ACT, nullptr);
+    nodep->evalBodyFuncp(VEval::NBA, nullptr);
+    nodep->nbaExecGraphp(nullptr);
 }

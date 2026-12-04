@@ -1,10 +1,39 @@
 // -*- mode: C++; c-file-style: "cc-mode" -*-
 //*************************************************************************
-// DESCRIPTION: Verilator: Move clocked computation into the act region
+// DESCRIPTION: Verilator: Hoist clocked computation out of NBA commits
 //
 // Code available from: https://verilator.org
 //
 //*************************************************************************
+//
+// This pass splits eligible clocked always blocks into a computation block and
+// a register commit block, so that V3Activity can gate the computation.
+//
+// Eligibility:
+// - The process is an ALWAYS or ALWAYS_FF under a clocked AstActive.
+// - Every statement is an assignment whose left-hand side is a simple VarRef
+//   to a tracked (2-state, integral, non-externally-visible) variable.
+// - Conditions and right-hand sides are pure, do not call user code, and only
+//   read tracked variables. Trigger variables may be read in conditions, but
+//   not in right-hand sides.
+// - All writes to a target in the design are in this block.
+// - A target assigned with a blocking assignment may only be read in a later
+//   statement of the same branch.
+//
+// Transformation:
+// - Blocking assignments and right-hand-side computation move into a new
+//   clocked always block marked with activityNext(). V3Sched places that block
+//   in the ACT region.
+// - Each nonblocking assignment stays in the NBA region to commit the register,
+//   but its right-hand side is replaced by a read from a __VactNext__
+//   temporary computed in the new ACT block.
+// - Variables read outside the block are not hoisted, as moving the read would
+//   lose the value from the previous clock edge.
+//
+// This pass runs before V3Delayed and V3Sched, while the clocked always blocks
+// and their nonblocking assignments are still in their original form. V3Sched
+// records the activityNext() marker on the emitted function, which V3Activity
+// later uses to gate that function.
 //
 // This program is free software; you can redistribute it and/or modify it
 // under the terms of either the GNU Lesser General Public License Version 3
@@ -18,6 +47,7 @@
 
 #include "V3ActivityHoist.h"
 
+#include "V3SharedTmps.h"
 #include "V3Stats.h"
 
 #include <algorithm>
@@ -44,7 +74,12 @@ bool isExternallyVisible(const AstVarScope* vscp) {
            || (v3Global.opt.trace() && vscp->isTrace());
 }
 
-class WriteCollector final : public VNVisitorConst {
+//######################################################################
+// Activity hoist write visitor
+//
+// Records writes inside and outside clocked blocks.
+
+class ActivityHoistWriteVisitor final : public VNVisitorConst {
     std::unordered_map<const AstVarScope*, uint32_t>&
         m_writeCounts;  // Write counts of candidate variables
     std::unordered_map<const AstVarScope*, uint32_t>&
@@ -87,15 +122,22 @@ class WriteCollector final : public VNVisitorConst {
     void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
 
 public:
-    WriteCollector(AstNode* nodep, std::unordered_map<const AstVarScope*, uint32_t>& writeCounts,
-                   std::unordered_map<const AstVarScope*, uint32_t>& otherWrites)
+    ActivityHoistWriteVisitor(AstNode* nodep,
+                              std::unordered_map<const AstVarScope*, uint32_t>& writeCounts,
+                              std::unordered_map<const AstVarScope*, uint32_t>& otherWrites)
         : m_writeCounts{writeCounts}
         , m_otherWrites{otherWrites} {
         iterateConst(nodep);
     }
 };
 
-class PureExprChecker final : public VNVisitorConst {
+//######################################################################
+// Activity hoist pure expression visitor
+//
+// Tests whether an expression is side-effect free and only reads tracked
+// variables, optionally allowing reads of the trigger variables.
+
+class ActivityHoistPureExprVisitor final : public VNVisitorConst {
     bool m_ok = true;  // True while the expression is pure
     const VscpSet& m_triggers;  // Trigger variables
     const bool m_allowTriggerReads;  // True when reading triggers is allowed
@@ -123,7 +165,7 @@ class PureExprChecker final : public VNVisitorConst {
     }
 
 public:
-    PureExprChecker(AstNode* nodep, const VscpSet& triggers, bool allowTriggerReads)
+    ActivityHoistPureExprVisitor(AstNode* nodep, const VscpSet& triggers, bool allowTriggerReads)
         : m_triggers{triggers}
         , m_allowTriggerReads{allowTriggerReads} {
         iterateConst(nodep);
@@ -137,7 +179,12 @@ struct ExprRead final {
     bool m_cond = false;  // True when read in a condition
 };
 
-class ReadCollector final : public VNVisitorConst {
+//######################################################################
+// Activity hoist read visitor
+//
+// Records reads with their enclosing branch path.
+
+class ActivityHoistReadVisitor final : public VNVisitorConst {
     std::vector<ExprRead>& m_reads;  // Collected reads
     const std::vector<uint32_t>& m_branches;  // Current branch path
     const bool m_cond;  // True while in a condition
@@ -150,8 +197,8 @@ class ReadCollector final : public VNVisitorConst {
     void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
 
 public:
-    ReadCollector(AstNode* nodep, std::vector<ExprRead>& reads,
-                  const std::vector<uint32_t>& branches, bool cond)
+    ActivityHoistReadVisitor(AstNode* nodep, std::vector<ExprRead>& reads,
+                             const std::vector<uint32_t>& branches, bool cond)
         : m_reads{reads}
         , m_branches{branches}
         , m_cond{cond} {
@@ -159,44 +206,86 @@ public:
     }
 };
 
-class OutsideReadChecker final : public VNVisitorConst {
-    const AstAlways* const m_alwaysp;  // Block being checked
-    const VscpSet& m_vars;  // Variables written by the block
-    bool m_inside = false;  // True while inside the block
-    bool m_outside = false;  // True when a variable is read outside
+//######################################################################
+// Activity hoist outside read visitor
+//
+// Records candidate variables that are read outside a single clocked block.
+
+class ActivityHoistOutsideReadVisitor final : public VNVisitorConst {
+    const std::unordered_map<const AstVarScope*, uint32_t>&
+        m_writeCounts;  // Variables written in the design
+    std::unordered_map<AstVarScope*, AstAlways*>&
+        m_soleReader;  // The only block that reads each variable
+    VscpSet& m_outsideReads;  // Read outside any block, or by multiple blocks
+    AstAlways* m_alwaysp = nullptr;  // Block currently being scanned
 
     void visit(AstAlways* nodep) override {
-        if (nodep != m_alwaysp) {
-            iterateChildrenConst(nodep);
-            return;
-        }
-        VL_RESTORER(m_inside);
-        m_inside = true;
+        VL_RESTORER(m_alwaysp);
+        m_alwaysp = nodep;
         iterateChildrenConst(nodep);
     }
     void visit(AstVarRef* nodep) override {
-        if (!m_inside && nodep->access().isReadOrRW() && m_vars.count(nodep->varScopep())) {
-            m_outside = true;
+        if (!nodep->access().isReadOrRW()) return;
+        AstVarScope* const vscp = nodep->varScopep();
+        if (!m_writeCounts.count(vscp)) return;
+        if (!m_alwaysp) {
+            m_outsideReads.emplace(vscp);
+            return;
+        }
+        const auto it = m_soleReader.find(vscp);
+        if (it == m_soleReader.end()) {
+            m_soleReader.emplace(vscp, m_alwaysp);
+        } else if (it->second != m_alwaysp) {
+            m_outsideReads.emplace(vscp);
+            m_soleReader.erase(it);
         }
     }
     void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
 
 public:
-    OutsideReadChecker(AstNetlist* netlistp, AstAlways* alwaysp, const VscpSet& vars)
-        : m_alwaysp{alwaysp}
-        , m_vars{vars} {
+    ActivityHoistOutsideReadVisitor(
+        AstNetlist* netlistp, const std::unordered_map<const AstVarScope*, uint32_t>& writeCounts,
+        std::unordered_map<AstVarScope*, AstAlways*>& soleReader, VscpSet& outsideReads)
+        : m_writeCounts{writeCounts}
+        , m_soleReader{soleReader}
+        , m_outsideReads{outsideReads} {
         iterateConst(netlistp);
     }
-    bool outside() const { return m_outside; }
 };
 
-class HoistVisitor final : public VNVisitor {
-    AstNetlist* const m_rootp;  // Netlist root
+//######################################################################
+// Activity hoist trigger visitor
+//
+// Collects the variables read by a sensitivity list.
+
+class ActivityHoistTriggerVisitor final : public VNVisitorConst {
+    VscpSet& m_triggers;  // Trigger variables
+
+    void visit(AstVarRef* nodep) override {
+        if (nodep->access().isReadOrRW()) m_triggers.emplace(nodep->varScopep());
+    }
+    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+
+public:
+    ActivityHoistTriggerVisitor(AstNode* nodep, VscpSet& triggers)
+        : m_triggers{triggers} {
+        iterateConst(nodep);
+    }
+};
+
+//######################################################################
+// Activity hoist visitor
+//
+// Splits eligible clocked blocks and records statistics.
+
+class ActivityHoistVisitor final : public VNVisitor {
     std::unordered_map<const AstVarScope*, uint32_t>
         m_writeCounts;  // Write counts of candidate variables
     std::unordered_map<const AstVarScope*, uint32_t>
         m_otherWrites;  // Write counts outside candidate blocks
-    uint32_t m_tempNum = 0;  // Next temporary variable number
+    std::unordered_map<AstVarScope*, AstAlways*> m_soleReader;  // Only reading block
+    VscpSet m_outsideReads;  // Variables read outside their block
+    V3SharedTmps m_tmps{"__VactNext", VVarType::MODULETEMP};  // Hoisted RHS values
     size_t m_blocks = 0;  // Number of hoisted blocks
     size_t m_calcStmts = 0;  // Number of hoisted computation statements
     size_t m_commits = 0;  // Number of register commits
@@ -237,11 +326,11 @@ class HoistVisitor final : public VNVisitor {
 
     void collectExpr(AstNodeExpr* exprp, bool cond) {
         if (!m_ok) return;
-        if (!PureExprChecker{exprp, m_triggers, cond}.ok()) {
+        if (!ActivityHoistPureExprVisitor{exprp, m_triggers, cond}.ok()) {
             m_ok = false;
             return;
         }
-        ReadCollector{exprp, m_reads, m_branchStack, cond};
+        ActivityHoistReadVisitor{exprp, m_reads, m_branchStack, cond};
     }
 
     void scanList(AstNodeStmt* stmtsp) {
@@ -296,7 +385,9 @@ class HoistVisitor final : public VNVisitor {
             if (AstIf* const ifp = VN_CAST(stmtp, If)) {
                 transformList(ifp->thensp(), calcStmtsp);
                 transformList(ifp->elsesp(), calcStmtsp);
-                if (!ifp->thensp() && !ifp->elsesp()) ifp->unlinkFrBack()->deleteTree();
+                if (!ifp->thensp() && !ifp->elsesp()) {
+                    VL_DO_DANGLING(pushDeletep(ifp->unlinkFrBack()), ifp);
+                }
             } else if (AstBegin* const beginp = VN_CAST(stmtp, Begin)) {
                 transformList(beginp->stmtsp(), calcStmtsp);
             } else if (AstNodeAssign* const assignp = VN_CAST(stmtp, NodeAssign)) {
@@ -304,16 +395,11 @@ class HoistVisitor final : public VNVisitor {
                     AstVarScope* const targetp = VN_AS(assignp->lhsp(), VarRef)->varScopep();
                     AstVar* const targetVarp = targetp->varp();
                     FileLine* const flp = assignp->fileline();
-                    AstScope* const scopep = targetp->scopep();
-                    const std::string name
-                        = "__VactNext__" + targetVarp->shortName() + "_" + cvtToStr(m_tempNum++);
-                    AstVar* const newVarp
-                        = new AstVar{flp, VVarType::MODULETEMP, name, targetVarp->dtypep()};
-                    newVarp->isInternal(true);
-                    newVarp->noReset(true);
-                    scopep->modp()->addStmtsp(newVarp);
-                    AstVarScope* const tempVscp = new AstVarScope{flp, scopep, newVarp};
-                    scopep->addVarsp(tempVscp);
+                    AstVarScope* const tempVscp = m_tmps.make(
+                        flp, targetp->scopep(), targetVarp->dtypep(), targetVarp->shortName());
+                    tempVscp->varp()->isInternal(true);
+                    tempVscp->varp()->noReset(true);
+                    tempVscp->varp()->trace(false);
                     AstNodeExpr* const rhsp = assignp->rhsp()->unlinkFrBack();
                     calcStmtsp = AstNode::addNext(
                         calcStmtsp,
@@ -350,10 +436,10 @@ class HoistVisitor final : public VNVisitor {
             const auto it = m_writeCounts.find(pair.first);
             if (it == m_writeCounts.end() || it->second != pair.second) return;
         }
-        if (!m_moveds.empty()) {
-            VscpSet movedVars;
-            for (const MovedInfo& info : m_moveds) movedVars.emplace(info.m_lhsp);
-            if (OutsideReadChecker{m_rootp, alwaysp, movedVars}.outside()) return;
+        for (const MovedInfo& info : m_moveds) {
+            if (m_outsideReads.count(info.m_lhsp)) return;
+            const auto it = m_soleReader.find(info.m_lhsp);
+            if (it != m_soleReader.end() && it->second != alwaysp) return;
         }
         for (const ExprRead& read : m_reads) {
             const auto movedIt = m_movedScope.find(read.m_vscp);
@@ -369,7 +455,7 @@ class HoistVisitor final : public VNVisitor {
         FileLine* const flp = alwaysp->fileline();
         AstNodeStmt* calcStmtsp = nullptr;
         transformList(alwaysp->stmtsp(), calcStmtsp);
-        if (m_nbas.empty()) alwaysp->unlinkFrBack()->deleteTree();
+        if (m_nbas.empty()) VL_DO_DANGLING(pushDeletep(alwaysp->unlinkFrBack()), alwaysp);
         AstAlways* const calcAlwaysp
             = new AstAlways{flp, VAlwaysKwd::ALWAYS_FF, nullptr, calcStmtsp};
         calcAlwaysp->activityNext(true);
@@ -381,11 +467,7 @@ class HoistVisitor final : public VNVisitor {
         AstSenTree* const sentreep = nodep->sentreep();
         if (!sentreep || !sentreep->hasClocked()) return;
         m_triggers.clear();
-        for (AstSenItem* sip = sentreep->sensesp(); sip; sip = VN_AS(sip->nextp(), SenItem)) {
-            sip->sensp()->foreach([this](AstVarRef* refp) {
-                if (refp->access().isReadOrRW()) m_triggers.emplace(refp->varScopep());
-            });
-        }
+        ActivityHoistTriggerVisitor{sentreep, m_triggers};
 
         std::vector<AstAlways*> alwaysps;
         for (AstNodeProcedure* procp = nodep->procsp(); procp;
@@ -404,22 +486,14 @@ class HoistVisitor final : public VNVisitor {
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
 public:
-    explicit HoistVisitor(AstNetlist* nodep)
-        : m_rootp{nodep} {
-        WriteCollector{nodep, m_writeCounts, m_otherWrites};
+    explicit ActivityHoistVisitor(AstNetlist* nodep) {
+        ActivityHoistWriteVisitor{nodep, m_writeCounts, m_otherWrites};
+        ActivityHoistOutsideReadVisitor{nodep, m_writeCounts, m_soleReader, m_outsideReads};
         iterate(nodep);
         V3Stats::addStat("ActivityHoist, Blocks", m_blocks);
         V3Stats::addStat("ActivityHoist, Computation statements", m_calcStmts);
         V3Stats::addStat("ActivityHoist, Register commits", m_commits);
     }
-};
-
-class ActivityHoistVisitor final : public VNVisitor {
-    void visit(AstNetlist* nodep) override { HoistVisitor{nodep}; }
-    void visit(AstNode* nodep) override { iterateChildren(nodep); }
-
-public:
-    explicit ActivityHoistVisitor(AstNetlist* nodep) { iterate(nodep); }
 };
 
 }  // namespace

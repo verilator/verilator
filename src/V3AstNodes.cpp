@@ -602,9 +602,11 @@ void AstAddrOfCFunc::dump(std::ostream& str) const {
 void AstAlways::dump(std::ostream& str) const {
     Super::dump(str);
     if (keyword() != VAlwaysKwd::ALWAYS) str << " [" << keyword().ascii() << "]";
+    if (activityNext()) str << " [ACTIVITYNEXT]";
 }
 void AstAlways::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "keyword", keyword().ascii());
+    dumpJsonBoolFuncIf(str, activityNext);
     dumpJsonGen(str);
 }
 const char* AstAnd::widthMismatch() const VL_MT_STABLE {
@@ -898,6 +900,7 @@ void AstCFunc::dump(std::ostream& str) const {
     if (entryPoint()) str << " [ENTRY]";
     if (noLife()) str << " [NOLIFE]";
     if (voidSelf()) str << " [VOIDSELF]";
+    if (activityBlock()) str << " [ACTIVITY]";
     if (isConst().isKnown()) str << (isConst().trueKnown() ? " [CONST]" : " [!CONST]");
     if (m_cost) str << " cost=" << m_cost;
     if (!m_rtnType.empty()) str << " rt=" << m_rtnType;
@@ -923,6 +926,7 @@ void AstCFunc::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isProcessKill);
     dumpJsonBoolFuncIf(str, noLife);
     dumpJsonBoolFuncIf(str, voidSelf);
+    dumpJsonBoolFuncIf(str, activityBlock);
     dumpJsonStr(str, "isConst", isConst().ascii());
     dumpJsonNum(str, "cost", m_cost);
     dumpJsonStr(str, "ifdef", ifdef());
@@ -2440,8 +2444,10 @@ const char* AstNetlist::broken() const {
     }
     for (int i = 0; i < VEval::_ENUM_END; ++i) {
         const AstCFunc* const funcp = m_evalFuncps[i];
+        const AstCFunc* const bodyp = m_evalBodyFuncps[i];
         const AstCFunc* const dumpp = m_dumpTriggersFuncps[i];
         BROKEN_RTN(funcp && !funcp->brokeExists());
+        BROKEN_RTN(bodyp && !bodyp->brokeExists());
         BROKEN_RTN(dumpp && !dumpp->brokeExists());
         // Once created, an entry point has a trigger dump iff it has triggers
         BROKEN_RTN(funcp && VEval{i}.hasTriggers() && !dumpp);

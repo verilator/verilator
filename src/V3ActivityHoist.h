@@ -1,6 +1,6 @@
 // -*- mode: C++; c-file-style: "cc-mode" -*-
 //*************************************************************************
-// DESCRIPTION: Verilator: Move clocked computation into the act region
+// DESCRIPTION: Verilator: Hoist clocked computation out of NBA commits
 //
 // Code available from: https://verilator.org
 //

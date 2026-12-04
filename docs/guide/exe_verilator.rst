@@ -1585,9 +1585,15 @@ Summary:
 
 .. option:: --opt-activity
 
-   Enables activity-driven evaluation of combinational logic in the ACT
-   region. Experimental, for internal use only. Has no effect when
-   :option:`--threads` is greater than 1.
+   Enables activity-driven evaluation of ordered logic in the ACT region and
+   of activity-hoisted clocked blocks in the NBA region. Experimental, for
+   internal use only.
+
+.. option:: --opt-activity-hoist
+
+   Splits eligible clocked always blocks into computation in the ACT region
+   and register commits in the NBA region, allowing :vlopt:`--opt-activity`
+   to gate the computation. Experimental, for internal use only.
 
 .. option:: --no-order-clock-delay
 
