@@ -278,6 +278,7 @@ struct Group final {
     uint32_t m_word = 0;  // Activity word index
     uint32_t m_bit = 0;  // Activity bit index
     bool m_seed = false;  // True when always active
+    bool m_hasProducer = false;  // True when a predecessor can activate this group
     bool m_barrier = false;  // True when the supernode has control flow
     bool m_trackChanges = false;  // True when outputs may activate successors
     bool m_runPropagate = false;  // True when the group propagates changes
@@ -697,13 +698,18 @@ class ActivityInstrumenter final {
 
     void collectOnceFuncs(AstCFunc* const bodyp,
                           const std::unordered_map<const AstCFunc*, uint32_t>& totalCalls) {
-        if (!bodyp) return;
-        m_onceFuncs.emplace(bodyp);
+        if (!bodyp || bodyp->isCoroutine()) return;
         std::vector<AstCFunc*> callees;
         ActivityCallVisitor{bodyp->stmtsp(), callees};
+        // A suspendable process runs more than once, as the timing scheduler resumes
+        // its coroutine, so none of its writes are constant after the first call.
+        for (const AstCFunc* const funcp : callees) {
+            if (funcp->isCoroutine()) return;
+        }
         std::unordered_map<const AstCFunc*, uint32_t> onceCalls;
         for (AstCFunc* const funcp : callees) ++onceCalls[funcp];
         std::unordered_set<const AstCFunc*> seen;
+        m_onceFuncs.emplace(bodyp);
         for (AstCFunc* const funcp : callees) {
             if (!seen.emplace(funcp).second) continue;
             if (totalCalls.at(funcp) != onceCalls[funcp]) continue;
@@ -826,9 +832,20 @@ class ActivityInstrumenter final {
                     for (AstVarScope* const inputp : group.m_inputs) {
                         if (producer.m_writes.count(inputp)) {
                             producer.m_trackedOutputs.emplace(inputp);
+                            group.m_hasProducer = true;
                         }
                     }
                 }
+            }
+        }
+
+        // Every non-seed group must have a reliable activation source: a
+        // predecessor that compares the values this group reads, or a register
+        // change bit. Otherwise run the group on every call rather than risk
+        // leaving it inactive forever.
+        for (Group& group : m_groups) {
+            if (!group.m_seed && !group.m_hasProducer && group.m_regInputs.empty()) {
+                group.m_seed = true;
             }
         }
     }
