@@ -96,14 +96,16 @@ AstFuncRef::AstFuncRef(FileLine* fl, AstFunc* taskp, AstArg* argsp)
 
 AstRange::AstRange(FileLine* fl, int left, int right)
     : ASTGEN_SUPER_Range(fl) {
-    leftp(new AstConst{fl, static_cast<uint32_t>(left)});
-    rightp(new AstConst{fl, static_cast<uint32_t>(right)});
+    // Signed, so a negative bound is not mistaken for a large unsigned value
+    V3Number leftNum{fl, 32, static_cast<uint32_t>(left)};
+    V3Number rightNum{fl, 32, static_cast<uint32_t>(right)};
+    leftNum.isSigned(true);
+    rightNum.isSigned(true);
+    leftp(new AstConst{fl, leftNum});
+    rightp(new AstConst{fl, rightNum});
 }
 AstRange::AstRange(FileLine* fl, const VNumRange& range)
-    : ASTGEN_SUPER_Range(fl) {
-    leftp(new AstConst{fl, static_cast<uint32_t>(range.left())});
-    rightp(new AstConst{fl, static_cast<uint32_t>(range.right())});
-}
+    : AstRange{fl, range.left(), range.right()} {}
 int AstRange::leftConst() const VL_MT_STABLE {
     const AstConst* const constp = VN_CAST(leftp(), Const);
     return (constp ? constp->toSInt() : 0);

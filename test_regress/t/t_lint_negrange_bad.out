@@ -1,0 +1,35 @@
+%Warning-NEGRANGE: t/t_lint_negrange_bad.v:21:25: Range bound 32'h80000000 converts to negative integer -2147483648
+                                                : ... note: In instance 't.u_sub'
+   21 |   logic [7:0] param_bad[BASE : BASE + 3];   
+      |                         ^~~~
+                   ... For warning description see https://verilator.org/warn/NEGRANGE?v=latest
+                   ... Use "/* verilator lint_off NEGRANGE */" and lint_on around source to disable this message.
+%Warning-NEGRANGE: t/t_lint_negrange_bad.v:21:37: Range bound 32'h80000003 converts to negative integer -2147483645
+                                                : ... note: In instance 't.u_sub'
+   21 |   logic [7:0] param_bad[BASE : BASE + 3];   
+      |                                     ^
+%Warning-NEGRANGE: t/t_lint_negrange_bad.v:8:20: Range bound 32'h80000000 converts to negative integer -2147483648
+                                               : ... note: In instance 't'
+    8 |   logic [31:0] mem[32'h8000_0000 : 32'h8000_0000 + 2**16];   
+      |                    ^~~~~~~~~~~~~
+%Warning-NEGRANGE: t/t_lint_negrange_bad.v:8:50: Range bound 32'h80010000 converts to negative integer -2147418112
+                                               : ... note: In instance 't'
+    8 |   logic [31:0] mem[32'h8000_0000 : 32'h8000_0000 + 2**16];   
+      |                                                  ^
+%Warning-NEGRANGE: t/t_lint_negrange_bad.v:9:10: Range bound 32'h80000001 converts to negative integer -2147483647
+                                               : ... note: In instance 't'
+    9 |   logic [32'h8000_0001 : 32'h8000_0000] packed_bad;   
+      |          ^~~~~~~~~~~~~
+%Warning-NEGRANGE: t/t_lint_negrange_bad.v:9:26: Range bound 32'h80000000 converts to negative integer -2147483648
+                                               : ... note: In instance 't'
+    9 |   logic [32'h8000_0001 : 32'h8000_0000] packed_bad;   
+      |                          ^~~~~~~~~~~~~
+%Warning-NEGRANGE: t/t_lint_negrange_bad.v:10:24: Range bound 40'h80000000 converts to negative integer -2147483648
+                                                : ... note: In instance 't'
+   10 |   logic [7:0] wide_bad[40'h8000_0000 : 40'h8000_0003];   
+      |                        ^~~~~~~~~~~~~
+%Warning-NEGRANGE: t/t_lint_negrange_bad.v:10:40: Range bound 40'h80000003 converts to negative integer -2147483645
+                                                : ... note: In instance 't'
+   10 |   logic [7:0] wide_bad[40'h8000_0000 : 40'h8000_0003];   
+      |                                        ^~~~~~~~~~~~~
+%Error: Exiting due to
