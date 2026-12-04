@@ -186,6 +186,16 @@ module t;
       `checkeq(differ, 1'b1);
     end
 
+    $display("srandom - Qux object after Quux objects");
+    begin
+      Qux q3;
+      int ok;
+      q3 = new;
+      q3.srandom(4);
+      ok = q3.randomize();
+      `checkeq(ok, 1);
+    end
+
     $write("*-* All Finished *-*\n");
     $finish;
   end
