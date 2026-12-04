@@ -246,14 +246,6 @@ private:
         return new AstIf{flp, new AstNot{flp, isTriggeredp}, waitp};
     }
 
-    static void checkSamplingFuncDType(AstNodeExpr* nodep, const AstNode* exprp) {
-        const AstNodeDType* const dtypep = exprp->dtypep()->skipRefp();
-        if (!dtypep->isIntegralOrPacked()) {
-            nodep->v3error("Expected numeric type, but got a " << dtypep->prettyDTypeNameQ()
-                                                               << " data type");
-        }
-    }
-
     AstSenTree* newSenTree(AstNode* nodep, AstSenTree* useTreep = nullptr,
                            AstNodeCoverOrAssert* cassertp = nullptr) {
         // Create sentree based on clocked or default clock
@@ -794,7 +786,7 @@ private:
     void visit(AstFalling* nodep) override {
         if (nodep->user1SetOnce()) return;
         iterateChildren(nodep);
-        checkSamplingFuncDType(nodep, nodep->exprp());
+        V3AssertCommon::checkSampledDType(nodep, nodep->exprp()->dtypep());
         FileLine* const fl = nodep->fileline();
         AstNodeExpr* exprp = nodep->exprp()->unlinkFrBack();
         if (exprp->width() > 1) exprp = new AstSel{fl, exprp, 0, 1};
@@ -808,7 +800,7 @@ private:
     void visit(AstFell* nodep) override {
         if (nodep->user1SetOnce()) return;
         iterateChildren(nodep);
-        checkSamplingFuncDType(nodep, nodep->exprp());
+        V3AssertCommon::checkSampledDType(nodep, nodep->exprp()->dtypep());
         FileLine* const fl = nodep->fileline();
         AstNodeExpr* exprp = nodep->exprp()->unlinkFrBack();
         if (exprp->width() > 1) exprp = new AstSel{fl, exprp, 0, 1};
@@ -825,13 +817,15 @@ private:
     void visit(AstFuture* nodep) override {
         if (nodep->user1SetOnce()) return;
         iterateChildren(nodep);
-        checkSamplingFuncDType(nodep, nodep->exprp());
+        V3AssertCommon::checkSampledDType(nodep, nodep->exprp()->dtypep(),
+                                          /* allowUnpacked */ true);
         AstSenTree* const sentreep = nodep->sentreep();
         if (sentreep) VL_DO_DANGLING(pushDeletep(sentreep->unlinkFrBack()), sentreep);
         nodep->sentreep(newSenTree(nodep));
     }
     void visit(AstPast* nodep) override {
-        checkSamplingFuncDType(nodep, nodep->exprp());
+        V3AssertCommon::checkSampledDType(nodep, nodep->exprp()->dtypep(),
+                                          /* allowUnpacked */ true);
         if (nodep->sentreep()) return;  // Already processed
         iterateChildren(nodep);
         nodep->sentreep(newSenTree(nodep));
@@ -889,7 +883,7 @@ private:
     void visit(AstRising* nodep) override {
         if (nodep->user1SetOnce()) return;
         iterateChildren(nodep);
-        checkSamplingFuncDType(nodep, nodep->exprp());
+        V3AssertCommon::checkSampledDType(nodep, nodep->exprp()->dtypep());
         FileLine* const fl = nodep->fileline();
         AstNodeExpr* exprp = nodep->exprp()->unlinkFrBack();
         if (exprp->width() > 1) exprp = new AstSel{fl, exprp, 0, 1};
@@ -903,7 +897,7 @@ private:
     void visit(AstRose* nodep) override {
         if (nodep->user1SetOnce()) return;
         iterateChildren(nodep);
-        checkSamplingFuncDType(nodep, nodep->exprp());
+        V3AssertCommon::checkSampledDType(nodep, nodep->exprp()->dtypep());
         FileLine* const fl = nodep->fileline();
         AstNodeExpr* exprp = nodep->exprp()->unlinkFrBack();
         if (exprp->width() > 1) exprp = new AstSel{fl, exprp, 0, 1};
@@ -1044,7 +1038,8 @@ private:
     void visit(AstStable* nodep) override {
         if (nodep->user1SetOnce()) return;
         iterateChildren(nodep);
-        checkSamplingFuncDType(nodep, nodep->exprp());
+        V3AssertCommon::checkSampledDType(nodep, nodep->exprp()->dtypep(),
+                                          /* allowUnpacked */ true);
         FileLine* const fl = nodep->fileline();
         AstNodeExpr* exprp = nodep->exprp()->unlinkFrBack();
         AstSenTree* sentreep = nodep->sentreep();
@@ -1060,10 +1055,10 @@ private:
     void visit(AstSteady* nodep) override {
         if (nodep->user1SetOnce()) return;
         iterateChildren(nodep);
-        checkSamplingFuncDType(nodep, nodep->exprp());
+        V3AssertCommon::checkSampledDType(nodep, nodep->exprp()->dtypep(),
+                                          /* allowUnpacked */ true);
         FileLine* const fl = nodep->fileline();
         AstNodeExpr* exprp = nodep->exprp()->unlinkFrBack();
-        if (exprp->width() > 1) exprp = new AstSel{fl, exprp, 0, 1};
         AstNodeExpr* const futurep = new AstFuture{fl, exprp, newSenTree(nodep)};
         futurep->dtypeFrom(exprp);
         exprp = new AstEq{fl, exprp->cloneTreePure(false), futurep};
@@ -1073,7 +1068,9 @@ private:
     }
     void visit(AstSampled* nodep) override {
         iterateChildren(nodep);
-        if (!nodep->internal()) checkSamplingFuncDType(nodep, nodep->exprp());
+        if (!nodep->internal())
+            V3AssertCommon::checkSampledDType(nodep, nodep->exprp()->dtypep(),
+                                              /* allowUnpacked */ true);
     }
 
     // Validate repetition count: must be a non-negative elaboration-time constant.
