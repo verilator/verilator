@@ -987,8 +987,8 @@ public:
     AstNode* cloneTreePure(bool cloneNextLink) { return cloneTree(cloneNextLink, true); }
     bool gateTree() { return gateTreeIter(); }  // Is tree isGateOptimizable?
     inline bool sameTree(const AstNode* node2p) const;  // Does tree of this == node2p?
-    // Does tree of this == node2p?, not allowing non-isGateOptimizable
-    inline bool sameGateTree(const AstNode* node2p) const;
+    // Does tree of node1p == node2p?, nullptr ok, not allowing non-isGateOptimizable
+    static bool sameGateTree(const AstNode* node1p, const AstNode* node2p);
     void deleteTree();  // Always deletes the next link
     void checkTree() const VL_MT_STABLE {
         if (v3Global.opt.debugCheck()) checkTreeIter(backp());
