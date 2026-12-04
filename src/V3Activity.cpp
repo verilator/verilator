@@ -129,6 +129,44 @@ public:
 // Tests whether a statement contains control flow, which must form its own
 // always-active supernode.
 
+class ActivityBlockCallVisitor final : public VNVisitorConst {
+    const CfuncSet& m_blockFuncs;
+    bool m_ok = true;
+
+    void visit(AstComment*) override {}
+    void visit(AstIf* nodep) override {
+        if (m_ok) iterateChildrenConst(nodep);
+    }
+    void visit(AstBegin* nodep) override {
+        if (m_ok) iterateChildrenConst(nodep);
+    }
+    void visit(AstStmtExpr* nodep) override {
+        if (!VN_IS(nodep->exprp(), CCall)) {
+            m_ok = false;
+            return;
+        }
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstCCall* nodep) override {
+        if (!m_blockFuncs.count(nodep->funcp())) {
+            m_ok = false;
+            return;
+        }
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstNodeStmt*) override { m_ok = false; }
+    void visit(AstNode* nodep) override {
+        if (m_ok) iterateChildrenConst(nodep);
+    }
+
+public:
+    ActivityBlockCallVisitor(AstNode* nodep, const CfuncSet& blockFuncs)
+        : m_blockFuncs{blockFuncs} {
+        iterateAndNextConstNull(nodep);
+    }
+    bool ok() const { return m_ok; }
+};
+
 class ActivityBarrierVisitor final : public VNVisitorConst {
     bool m_barrier = false;  // True when control flow was found
 
@@ -220,7 +258,11 @@ public:
     }
 };
 
-struct Group final {
+struct GateEdge final {
+    uint32_t m_reg = 0;
+    uint32_t m_seen = 0;
+};
+
 struct Group final {
     Region m_region = Region::ACT;  // Region this supernode belongs to
     std::vector<AstNodeStmt*> m_stmtps;  // Statements in the supernode
@@ -234,6 +276,7 @@ struct Group final {
     std::vector<uint32_t> m_succs;  // Successor supernodes
     std::map<uint32_t, uint32_t> m_succMasks;  // Successor masks by word
     std::map<uint32_t, uint32_t> m_regMasks;  // Register masks by word
+    std::vector<GateEdge> m_gateEdges;  // Compact generation edges
     uint32_t m_assigns = 0;  // Assignment count
     uint32_t m_word = 0;  // Activity word index
     uint32_t m_bit = 0;  // Activity bit index
@@ -256,9 +299,17 @@ class ActivityInstrumenter final {
     AstNetlist* const m_netlistp;  // Netlist being instrumented
     AstVarScope* m_bitsVscp = nullptr;  // Supernode activity bits
     AstVarScope* m_regBitsVscp = nullptr;  // Register change bits
+    AstVarScope* m_regGenVscp = nullptr;  // Compact register generations
+    AstVarScope* m_seenVscp = nullptr;  // Compact consumed generations
+    AstVarScope* m_initedVscp = nullptr;  // Compact first-call flag
     VscpMap m_shadowVscps;  // Shadow value of each tracked variable
     VscpMap m_regShadowVscps;  // Shadow value of each register
     std::unordered_map<AstVarScope*, uint32_t> m_regBits;  // Register bit index
+    std::unordered_map<AstVarScope*, uint32_t> m_compactRegBits;  // Compact register index
+    std::unordered_map<const AstCFunc*, std::unordered_map<AstVarScope*, uint32_t>>
+        m_funcRegBits;  // Compact bits by function
+    std::unordered_map<const AstCFunc*, const AstCFunc*> m_funcOwners;  // MTask owner by function
+    std::unordered_map<const AstCFunc*, std::vector<size_t>> m_mtaskGroups;  // Groups by MTask
     std::vector<Group> m_groups;  // All supernodes
     std::vector<CfuncPlan> m_plans;  // Instrumented functions
     CfuncSet m_actFuncs;  // Functions evaluated in the ACT region
@@ -266,10 +317,14 @@ class ActivityInstrumenter final {
     CfuncSet m_blockFuncs;  // Hoisted activity-block functions
     CfuncSet m_onceFuncs;  // Functions evaluated once
     const bool m_atomic = v3Global.opt.mtasks();  // True when bitmaps use atomics
+    bool m_compactNba = false;  // True when using compact NBA gating
+    uint32_t m_compactRegs = 0;  // Number of compact register generations
+    uint32_t m_compactSeens = 0;  // Number of compact seen slots
     std::unordered_map<const AstVarScope*, CfuncSet> m_varWriters;  // Writers by variable
     uint32_t m_shadowNum = 0;  // Next shadow variable number
     uint32_t m_regShadowNum = 0;  // Next register shadow number
     uint32_t m_initNum = 0;  // Next first-call flag number
+    uint32_t m_compactNum = 0;  // Next compact temporary number
 
     AstVarScope* newTopTemp(const std::string& name, AstNodeDType* dtypep) {
         AstVarScope* const vscp = m_netlistp->topScopep()->createTemp(name, dtypep);
@@ -334,6 +389,32 @@ class ActivityInstrumenter final {
             flp, newWordRef(flp, arrayVscp, word, VAccess::WRITE),
             new AstOr{flp, newWordRef(flp, arrayVscp, word, VAccess::READ),
                       new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS, mask}}};
+    }
+
+    static AstNodeExpr* newChangedTerm(FileLine* flp, AstVarScope* regGenVscp,
+                                       AstVarScope* seenVscp, uint32_t regIndex,
+                                       uint32_t seenIndex) {
+        AstCExpr* const exprp = new AstCExpr{flp, "", 1};
+        exprp->add("(");
+        exprp->add(new AstArraySel{
+            flp, new AstVarRef{flp, regGenVscp, VAccess::READ},
+            new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS, regIndex}});
+        exprp->add(" != ");
+        exprp->add(new AstArraySel{
+            flp, new AstVarRef{flp, seenVscp, VAccess::READ},
+            new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS, seenIndex}});
+        exprp->add(")");
+        return exprp;
+    }
+
+    AstNodeExpr* newGroupGate(FileLine* flp, uint32_t groupIndex) const {
+        AstNodeExpr* condp = nullptr;
+        for (const GateEdge& edge : m_groups[groupIndex].m_gateEdges) {
+            AstNodeExpr* const termp
+                = newChangedTerm(flp, m_regGenVscp, m_seenVscp, edge.m_reg, edge.m_seen);
+            condp = condp ? static_cast<AstNodeExpr*>(new AstOr{flp, condp, termp}) : termp;
+        }
+        return condp;
     }
 
     AstNodeStmt* newClearBit(FileLine* flp, AstVarScope* arrayVscp, uint32_t word, uint32_t mask) {
@@ -560,6 +641,33 @@ class ActivityInstrumenter final {
         }
     }
 
+    std::vector<size_t> registerMtaskCallees(
+        AstCFunc* mtaskp, const std::vector<AstCFunc*>& callees,
+        const std::unordered_map<const AstCFunc*, uint32_t>& mtaskCalls,
+        const std::unordered_map<const AstCFunc*, uint32_t>& totalCalls,
+        std::unordered_set<const AstCFunc*>& seen) {
+        std::vector<size_t> groups;
+        for (AstCFunc* const funcp : callees) {
+            if (!seen.emplace(funcp).second) continue;
+            const auto ownerIt = m_funcOwners.find(funcp);
+            if (ownerIt == m_funcOwners.end()) {
+                m_funcOwners.emplace(funcp, mtaskp);
+            } else if (ownerIt->second != mtaskp) {
+                ownerIt->second = nullptr;
+            }
+            if (m_actFuncs.count(funcp) || funcp->entryPoint() || funcp->dpiImportWrapper()
+                || funcp->rtnTypeVoid() != "void") {
+                continue;
+            }
+            m_nbaFuncs.emplace(funcp);
+            if (!funcp->activityBlock()) continue;
+            const size_t planIndex = m_plans.size();
+            if (!addPlan(funcp, Region::NBA, mtaskCalls.at(funcp), totalCalls)) continue;
+            groups.emplace_back(m_plans[planIndex].m_groupIndices.front());
+        }
+        return groups;
+    }
+
     void collectMtaskCallees(const std::unordered_map<const AstCFunc*, uint32_t>& totalCalls) {
         std::vector<AstExecGraph*> execGraphps;
         m_netlistp->topModulep()->foreach([&](AstExecGraph* execGraphp) {
@@ -574,15 +682,18 @@ class ActivityInstrumenter final {
                 std::unordered_map<const AstCFunc*, uint32_t> mtaskCalls;
                 for (AstCFunc* const funcp : callees) ++mtaskCalls[funcp];
                 std::unordered_set<const AstCFunc*> seen;
-                for (AstCFunc* const funcp : callees) {
-                    if (!seen.emplace(funcp).second) continue;
-                    if (m_actFuncs.count(funcp)) continue;
-                    if (funcp->entryPoint() || funcp->dpiImportWrapper()) continue;
-                    if (funcp->rtnTypeVoid() != "void") continue;
-                    m_nbaFuncs.emplace(funcp);
-                    if (funcp->activityBlock()) {
-                        addPlan(funcp, Region::NBA, mtaskCalls[funcp], totalCalls);
+                const std::vector<size_t> mtaskGroups
+                    = registerMtaskCallees(mtaskp, callees, mtaskCalls, totalCalls, seen);
+                bool allBlocks = !mtaskGroups.empty();
+                for (const AstCFunc* const funcp : seen) {
+                    if (!m_blockFuncs.count(funcp)) {
+                        allBlocks = false;
+                        break;
                     }
+                }
+                if (allBlocks
+                    && ActivityBlockCallVisitor{mtaskp->stmtsp(), m_blockFuncs}.ok()) {
+                    m_mtaskGroups.emplace(mtaskp, mtaskGroups);
                 }
             }
         }
@@ -798,6 +909,115 @@ class ActivityInstrumenter final {
         }
     }
 
+    bool compactPossible() const {
+        if (!m_atomic || m_groups.empty()) return false;
+        for (const Group& group : m_groups) {
+            if (group.m_region != Region::NBA) return false;
+            if (group.m_seed) return false;
+            if (group.m_regInputs.empty()) return false;
+            if (!group.m_succs.empty()) return false;
+            for (AstVarScope* const vscp : group.m_regInputs) {
+                const auto writersIt = m_varWriters.find(vscp);
+                if (writersIt == m_varWriters.end()) return false;
+                size_t nWriters = 0;
+                for (const AstCFunc* const writerp : writersIt->second) {
+                    if (m_onceFuncs.count(writerp)) continue;
+                    if (!m_nbaFuncs.count(writerp)) return false;
+                    const auto ownerIt = m_funcOwners.find(writerp);
+                    if (ownerIt == m_funcOwners.end() || !ownerIt->second) return false;
+                    ++nWriters;
+                }
+                if (nWriters != 1) return false;
+            }
+        }
+        return true;
+    }
+
+    void assignCompactRegBits() {
+        std::vector<AstVarScope*> regVars;
+        std::unordered_set<AstVarScope*> seen;
+        for (const Group& group : m_groups) {
+            for (AstVarScope* const vscp : group.m_regInputs) {
+                if (seen.emplace(vscp).second) regVars.emplace_back(vscp);
+            }
+        }
+        std::sort(regVars.begin(), regVars.end(), varScopeLess);
+        for (size_t i = 0; i < regVars.size(); ++i) {
+            AstVarScope* const vscp = regVars[i];
+            m_compactRegBits.emplace(vscp, static_cast<uint32_t>(i));
+            for (const AstCFunc* const writerp : m_varWriters.at(vscp)) {
+                if (m_onceFuncs.count(writerp)) continue;
+                m_funcRegBits[const_cast<AstCFunc*>(writerp)].emplace(vscp,
+                                                                      static_cast<uint32_t>(i));
+            }
+        }
+        m_compactRegs = static_cast<uint32_t>(regVars.size());
+        for (Group& group : m_groups) {
+            for (AstVarScope* const vscp : group.m_regInputs) {
+                group.m_gateEdges.emplace_back(
+                    GateEdge{m_compactRegBits.at(vscp), m_compactSeens++});
+            }
+        }
+    }
+
+    AstNodeStmt* newCompactChgUpdate(FileLine* flp, AstVarScope* vscp, AstVarScope* shadowp,
+                                     uint32_t regIndex) {
+        AstNodeExpr* const changedp = new AstNeq{flp, new AstVarRef{flp, vscp, VAccess::READ},
+                                                 new AstVarRef{flp, shadowp, VAccess::READ}};
+        AstIf* const ifp = new AstIf{flp, changedp};
+        ifp->addThensp(new AstAssign{
+            flp, newWordRef(flp, m_regGenVscp, regIndex, VAccess::WRITE),
+            new AstAdd{flp, newWordRef(flp, m_regGenVscp, regIndex, VAccess::READ),
+                       new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS, 1}}});
+        AstNodeStmt* const headp = ifp;
+        return AstNode::addNext(headp, newShadowUpdate(flp, vscp, shadowp));
+    }
+
+    AstNodeStmt* newCompactEntry(FileLine* flp) {
+        AstIf* const initIfp
+            = new AstIf{flp, new AstNot{flp, new AstVarRef{flp, m_initedVscp, VAccess::READ}}};
+        initIfp->addThensp(new AstAssign{flp, new AstVarRef{flp, m_initedVscp, VAccess::WRITE},
+                                         new AstConst{flp, AstConst::BitTrue{}}});
+        AstCStmt* const fillSeensp = new AstCStmt{flp};
+        fillSeensp->add("for (uint32_t __VactS = 0; __VactS < " + std::to_string(m_compactSeens)
+                        + "U; ++__VactS) {\n");
+        fillSeensp->add(new AstVarRef{flp, m_seenVscp, VAccess::WRITE});
+        fillSeensp->add("[__VactS] = ~0U;\n}\n");
+        initIfp->addThensp(fillSeensp);
+        AstCStmt* const fillRegsp = new AstCStmt{flp};
+        fillRegsp->add("for (uint32_t __VactR = 0; __VactR < " + std::to_string(m_compactRegs)
+                       + "U; ++__VactR) {\n");
+        fillRegsp->add(new AstVarRef{flp, m_regGenVscp, VAccess::WRITE});
+        fillRegsp->add("[__VactR] = 0U;\n}\n");
+        initIfp->addThensp(fillRegsp);
+        return initIfp;
+    }
+
+    void prependCompactEntry(AstCFunc* nbaBodyp) {
+        prependStmt(nbaBodyp, newCompactEntry(nbaBodyp->fileline()));
+    }
+
+    void addCompactMtaskGates() {
+        for (const auto& pair : m_mtaskGroups) {
+            AstCFunc* const mtaskp = const_cast<AstCFunc*>(pair.first);
+            AstNodeExpr* condp = nullptr;
+            for (const size_t groupIndex : pair.second) {
+                AstNodeExpr* const groupp = newGroupGate(mtaskp->fileline(), groupIndex);
+                condp
+                    = condp
+                          ? static_cast<AstNodeExpr*>(new AstOr{mtaskp->fileline(), condp, groupp})
+                          : groupp;
+            }
+            if (!condp) continue;
+            AstNodeStmt* const bodyp = mtaskp->stmtsp();
+            if (!bodyp) continue;
+            bodyp->unlinkFrBackWithNext();
+            AstIf* const ifp = new AstIf{mtaskp->fileline(), condp};
+            ifp->addThensp(bodyp);
+            mtaskp->addStmtsp(ifp);
+        }
+    }
+
     AstVarScope* getShadow(AstVarScope* vscp) {
         const auto it = m_shadowVscps.find(vscp);
         if (it != m_shadowVscps.end()) return it->second;
@@ -854,6 +1074,27 @@ class ActivityInstrumenter final {
 
     void rebuildCfunc(CfuncPlan& plan) {
         FileLine* const flp = plan.m_funcp->fileline();
+        if (m_compactNba) {
+            AstNodeStmt* newHeadp = nullptr;
+            for (const size_t index : plan.m_groupIndices) {
+                const Group& group = m_groups[index];
+                AstNodeExpr* const condp = newGroupGate(flp, static_cast<uint32_t>(index));
+                if (!condp) continue;
+                AstIf* const groupIfp = new AstIf{flp, condp};
+                newHeadp = AstNode::addNext(newHeadp, groupIfp);
+                for (AstNodeStmt* const stmtp : group.m_stmtps) {
+                    stmtp->unlinkFrBack();
+                    groupIfp->addThensp(stmtp);
+                }
+                for (const GateEdge& edge : group.m_gateEdges) {
+                    groupIfp->addThensp(new AstAssign{
+                        flp, newWordRef(flp, m_seenVscp, edge.m_seen, VAccess::WRITE),
+                        newWordRef(flp, m_regGenVscp, edge.m_reg, VAccess::READ)});
+                }
+            }
+            plan.m_funcp->addStmtsp(newHeadp);
+            return;
+        }
         std::map<uint32_t, uint32_t> seedMasks;
         std::map<uint32_t, uint32_t> allMasks;
         for (const size_t index : plan.m_groupIndices) {
@@ -940,7 +1181,35 @@ class ActivityInstrumenter final {
             stmtps.emplace_back(stmtp);
         }
         FileLine* const flp = funcp->fileline();
+        const auto funcBitsIt = m_compactNba ? m_funcRegBits.find(funcp) : m_funcRegBits.end();
         for (AstNodeStmt* const stmtp : stmtps) {
+            if (m_compactNba && funcBitsIt != m_funcRegBits.end()) {
+                AstNodeAssign* const assignp = VN_CAST(stmtp, NodeAssign);
+                AstVarRef* const lhsp = assignp ? VN_CAST(assignp->lhsp(), VarRef) : nullptr;
+                AstVarRef* const rhsp = assignp ? VN_CAST(assignp->rhsp(), VarRef) : nullptr;
+                if (assignp && lhsp && rhsp && lhsp->access().isWriteOnly()
+                    && !VN_IS(assignp, AssignDly)) {
+                    const auto bitIt = funcBitsIt->second.find(lhsp->varScopep());
+                    if (bitIt != funcBitsIt->second.end()) {
+                        AstVarScope* const vscp = lhsp->varScopep();
+                        AstNodeExpr* const changedp
+                            = new AstNeq{flp, new AstVarRef{flp, vscp, VAccess::READ},
+                                         new AstVarRef{flp, rhsp->varScopep(), VAccess::READ}};
+                        AstIf* const ifp = new AstIf{flp, changedp};
+                        stmtp->unlinkFrBack();
+                        ifp->addThensp(stmtp);
+                        ifp->addThensp(new AstAssign{
+                            flp, newWordRef(flp, m_regGenVscp, bitIt->second, VAccess::WRITE),
+                            new AstAdd{flp,
+                                       newWordRef(flp, m_regGenVscp, bitIt->second, VAccess::READ),
+                                       new AstConst{flp, AstConst::WidthedValue{},
+                                                    ACTIVITY_WORD_BITS, 1}}});
+                        funcp->addStmtsp(ifp);
+                        instrumented = true;
+                        continue;
+                    }
+                }
+            }
             VscpSet reads;
             VscpSet writeSet;
             uint32_t assigns = 0;
@@ -950,6 +1219,15 @@ class ActivityInstrumenter final {
             stmtp->unlinkFrBack();
             funcp->addStmtsp(stmtp);
             for (AstVarScope* const vscp : writes) {
+                if (m_compactNba) {
+                    if (funcBitsIt == m_funcRegBits.end()) continue;
+                    const auto bitIt = funcBitsIt->second.find(vscp);
+                    if (bitIt == funcBitsIt->second.end()) continue;
+                    AstVarScope* const shadowp = getRegShadow(vscp);
+                    funcp->addStmtsp(newCompactChgUpdate(flp, vscp, shadowp, bitIt->second));
+                    instrumented = true;
+                    continue;
+                }
                 const auto it = m_regBits.find(vscp);
                 if (it == m_regBits.end()) continue;
                 AstVarScope* const shadowp = getRegShadow(vscp);
@@ -1015,26 +1293,41 @@ class ActivityInstrumenter final {
         ActivityWriterVisitor{m_netlistp, m_varWriters};
 
         analyzeGroups();
-        assignGroupBits();
-        assignRegBits();
-        buildSuccMasks();
-
-        m_bitsVscp = newBitArray("__VactBits", static_cast<uint32_t>(m_groups.size()), m_atomic);
-        if (!m_regBits.empty()) {
-            const uint32_t regBits
-                = m_atomic ? static_cast<uint32_t>(m_regBits.size()) * ACTIVITY_WORD_BITS
-                           : static_cast<uint32_t>(m_regBits.size());
-            m_regBitsVscp = newBitArray("__VactRegBits", regBits, false);
+        m_compactNba = compactPossible();
+        if (m_compactNba) {
+            assignCompactRegBits();
+            m_regGenVscp = newBitArray("__VactRegGen", m_compactRegs * ACTIVITY_WORD_BITS, false);
+            m_seenVscp = newBitArray("__VactSeen", m_compactSeens * ACTIVITY_WORD_BITS, false);
+            m_initedVscp = newInitTemp("__VactInit_" + cvtToStr(m_compactNum++));
+        } else {
+            assignGroupBits();
+            assignRegBits();
+            buildSuccMasks();
+            m_bitsVscp
+                = newBitArray("__VactBits", static_cast<uint32_t>(m_groups.size()), m_atomic);
+            if (!m_regBits.empty()) {
+                const uint32_t regBits
+                    = m_atomic ? static_cast<uint32_t>(m_regBits.size()) * ACTIVITY_WORD_BITS
+                               : static_cast<uint32_t>(m_regBits.size());
+                m_regBitsVscp = newBitArray("__VactRegBits", regBits, false);
+            }
         }
 
         for (CfuncPlan& plan : m_plans) {
-            plan.m_initVscp = newInitTemp("__VactInit_" + cvtToStr(m_initNum++));
-            plan.m_chgVscp = newTopTemp("__VactChg_" + cvtToStr(m_initNum++), 1);
+            if (!m_compactNba) {
+                plan.m_initVscp = newInitTemp("__VactInit_" + cvtToStr(m_initNum++));
+                plan.m_chgVscp = newTopTemp("__VactChg_" + cvtToStr(m_initNum++), 1);
+            }
             rebuildCfunc(plan);
         }
 
-        prependActEntry(actBodyp ? actBodyp : nbaBodyp);
+        if (m_compactNba) {
+            prependCompactEntry(nbaBodyp ? nbaBodyp : actBodyp);
+        } else {
+            prependActEntry(actBodyp ? actBodyp : nbaBodyp);
+        }
         const size_t changeFunctions = instrumentNba();
+        if (m_compactNba) addCompactMtaskGates();
 
         size_t seedGroups = 0;
         size_t regGatedGroups = 0;
@@ -1050,6 +1343,8 @@ class ActivityInstrumenter final {
         V3Stats::addStat("Activity, Instrumented functions", m_plans.size());
         V3Stats::addStat("Activity, Supernodes", m_groups.size());
         V3Stats::addStat("Activity, NBA supernodes", nbaGroups);
+        V3Stats::addStat("Activity, Compact NBA supernodes", m_compactNba ? m_groups.size() : 0);
+        V3Stats::addStat("Activity, Generation registers", m_compactRegs);
         V3Stats::addStat("Activity, Seed supernodes", seedGroups);
         V3Stats::addStat("Activity, Register-gated supernodes", regGatedGroups);
         V3Stats::addStat("Activity, Tracked variables", m_shadowVscps.size());
