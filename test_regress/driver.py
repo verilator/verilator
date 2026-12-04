@@ -3336,9 +3336,10 @@ if __name__ == '__main__':
     if len(Arg_Tests) >= 2 and Args.jobs >= 2:
         Args.driver_build_jobs_n = 2
         # Many models link at once, so mold's threads would only compete for CPU
-        if '-fuse-ld=mold' in VtOs.run_capture(os.environ['MAKE'] + " --silent -C " +
-                                               os.environ['TEST_REGRESS'] +
-                                               " -f Makefile print-ldflags-verilated"):
+        if re.search(
+                r'^CFG_LDFLAGS_VERILATED =.*-fuse-ld=mold',
+                VlTest._file_contents_static(os.environ['VERILATOR_ROOT'] +
+                                             "/include/verilated.mk"), re.MULTILINE):
             os.environ['USER_LDFLAGS'] = VtOs.getenv_def('USER_LDFLAGS', '') + " -Wl,--threads=1"
         # Read supported into master process, so don't call every subprocess
         Capabilities.warmup_cache()
