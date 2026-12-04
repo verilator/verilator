@@ -1699,6 +1699,11 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-O3", CbCall, [this]() { optimize(3); });
 
     DECL_OPTION("-o", Set, &m_exeName);
+    DECL_OPTION("-opt-activity", OnOff, &m_optActivity);
+    DECL_OPTION("-opt-activity-group", CbVal, [this, fl](const char* valp) {
+        m_optActivityGroup = std::atoi(valp);
+        if (m_optActivityGroup < 1) { fl->v3error("--opt-activity-group must be >= 1: " << valp); }
+    }).undocumented();
     DECL_OPTION("-order-clock-delay", CbOnOff, [fl](bool /*flag*/) {
         fl->v3warn(DEPRECATED, "Option order-clock-delay is deprecated and has no effect.");
     }).undocumented();

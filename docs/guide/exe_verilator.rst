@@ -1593,6 +1593,12 @@ Summary:
    delayed assignments. This option should only be used when suggested by
    the developers.
 
+.. option:: --opt-activity
+
+   Enables activity-driven evaluation of combinational logic in the ACT
+   region. Experimental, for developer use only. Has no effect when
+   :option:`--threads` is greater than 1.
+
 .. option:: --output-groups <numfiles>
 
    Enables concatenating the output .cpp files into the given number of

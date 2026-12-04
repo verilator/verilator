@@ -531,6 +531,7 @@ detailed descriptions of these arguments.
      -O2                        Stronger optimizations
      -O3                        High-performance optimizations
      -O<optimization-letter>    Selectable optimizations
+    --opt-activity              Enable activity-driven evaluation
     --output-groups <numfiles>  Group .cpp files into larger ones
     --output-groups-size <bytes>     Limit size of grouped .cpp files
     --output-split <statements>          Split .cpp files into pieces

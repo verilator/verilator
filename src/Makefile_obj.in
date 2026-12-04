@@ -240,6 +240,7 @@ RAW_OBJS_PCH_ASTMT = \
 RAW_OBJS_PCH_ASTNOMT = \
   V3Active.o \
   V3ActiveTop.o \
+  V3Activity.o \
   V3Assert.o \
   V3AssertElab.o \
   V3AssertNfa.o \

@@ -309,6 +309,7 @@ private:
     bool m_gmake = false;           // main switch: --make gmake
     bool m_makeJson = false;        // main switch: --make json
     bool m_main = false;            // main switch: --main
+    bool m_optActivity = false;     // main switch: --opt-activity
     bool m_outFormatOk = false;     // main switch: --cc, --sc or --sp was specified
     bool m_pedantic = false;        // main switch: --Wpedantic
     bool m_pinsInoutEnables = false;// main switch: --pins-inout-enables
@@ -384,6 +385,7 @@ private:
     int         m_maxNumWidth = 65536;  // main switch: --max-num-width
     int         m_funcRecursion = 1000;  // main switch: --func-recursion-depth
     int         m_moduleRecursion = 100;  // main switch: --module-recursion-depth
+    int         m_optActivityGroup = 48;  // main switch: --opt-activity-group
     int         m_outputGroups = -1;  // main switch: --output-groups
     int64_t     m_outputGroupsSize = 512 * 1024 * 1024;  // main switch: --output-groups-size
     int         m_outputSplit = 20000;  // main switch: --output-split
@@ -643,6 +645,7 @@ public:
     bool traceStructs() const { return m_traceStructs; }
     bool traceUnderscore() const { return m_traceUnderscore; }
     bool main() const { return m_main; }
+    bool optActivity() const { return m_optActivity; }
     bool outFormatOk() const { return m_outFormatOk; }
     bool jsonOnly() const { return m_jsonOnly; }
     bool keepTempFiles() const { return (V3Error::debugDefault() != 0); }
@@ -702,6 +705,7 @@ public:
     int maxNumWidth() const { return m_maxNumWidth; }
     int funcRecursionDepth() const { return m_funcRecursion; }
     int moduleRecursionDepth() const { return m_moduleRecursion; }
+    int optActivityGroup() const { return m_optActivityGroup; }
     int outputSplit() const { return m_outputSplit; }
     int outputSplitCFuncs() const { return m_outputSplitCFuncs; }
     uint32_t outputSplitRtmdLog2() const { return m_outputSplitRtmdLog2; }

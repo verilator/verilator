@@ -18,6 +18,7 @@
 
 #include "V3Active.h"
 #include "V3ActiveTop.h"
+#include "V3Activity.h"
 #include "V3Assert.h"
 #include "V3AssertElab.h"
 #include "V3AssertNfa.h"
@@ -493,6 +494,7 @@ static void process() {
             // Schedule the logic
             V3Sched::schedule(v3Global.rootp());
             V3Sched::transformForks(v3Global.rootp());
+            V3Activity::activityAll(v3Global.rootp());
 
             // Cleanup any dly vars or other temps that are simple assignments
             // Life must be done before Subst, as it assumes each CFunc under
