@@ -15,6 +15,26 @@
                                                          : ... note: In instance 't'
    33 |     p.m_struct.y.rand_mode(0);
       |                  ^~~~~~~~~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:52:29: Unsupported: whole or randomly indexed unpacked array member of a rand_mode-gated struct in a constraint
+                                                         : ... note: In instance 't'
+   52 |     constraint c {i == 1; y == s.a[i].tag;}
+      |                             ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:53:26: Unsupported: whole or randomly indexed unpacked array member of a rand_mode-gated struct in a constraint
+                                                         : ... note: In instance 't'
+   53 |     constraint c_expr {y == s.a[~i].tag;}
+      |                          ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:54:27: Unsupported: whole or randomly indexed unpacked array member of a rand_mode-gated struct in a constraint
+                                                         : ... note: In instance 't'
+   54 |     constraint c_queue {y == s.qa[i].tag;}
+      |                           ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:55:25: Unsupported: whole or randomly indexed unpacked array member of a rand_mode-gated struct in a constraint
+                                                         : ... note: In instance 't'
+   55 |     constraint c_dyn {y == s.darr[i];}
+      |                         ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:56:27: Unsupported: whole or randomly indexed unpacked array member of a rand_mode-gated struct in a constraint
+                                                         : ... note: In instance 't'
+   56 |     constraint c_assoc {y == s.aarr[i];}
+      |                           ^~
 %Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:16:34: Unsupported: whole or randomly indexed unpacked array member of a rand_mode-gated struct in a constraint
                                                          : ... note: In instance 't'
    16 |   constraint c_index {idx < 3; y == s.arr[idx];}

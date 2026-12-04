@@ -122,6 +122,18 @@ class ModeStaticHolder;
   static rand bit [3:0] k;
 endclass
 
+// Constraints on elements of static rand arrays
+class StaticArrayElem;
+  static rand bit [6:0] a[3:1];
+  static rand bit [6:0] q[$];
+  rand bit [6:0] y;
+  rand bit [6:0] z;
+  constraint c {
+    y == a[2];
+    z == q[1];
+  }
+endclass
+
 module t;
   Simple s1, s2;
   Derived d1, d2;
@@ -397,6 +409,28 @@ module t;
         `checkd(ModeCfg::g != 0, 1);
         `checkd(ModeStaticHolder::k, 5);
       end
+    end
+
+    begin
+      automatic StaticArrayElem sa = new;
+      StaticArrayElem::q = '{7'd3, 7'd51};
+      StaticArrayElem::a[2] = 7'd45;
+      sa.a.rand_mode(0);
+      sa.q.rand_mode(0);
+      repeat (3) begin
+        rok = sa.randomize();
+        `checkd(rok, 1);
+        `checkd(sa.y, 45);
+        `checkd(sa.z, 51);
+        `checkd(StaticArrayElem::a[2], 45);
+        `checkd(StaticArrayElem::q[1], 51);
+      end
+      sa.a.rand_mode(1);
+      sa.q.rand_mode(1);
+      rok = sa.randomize();
+      `checkd(rok, 1);
+      `checkd(sa.y, StaticArrayElem::a[2]);
+      `checkd(sa.z, StaticArrayElem::q[1]);
     end
 
     $write("*-* All Finished *-*\n");

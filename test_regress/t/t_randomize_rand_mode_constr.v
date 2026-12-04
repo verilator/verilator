@@ -100,6 +100,18 @@ class Quux;
   rand int x;
 endclass
 
+typedef struct {rand bit [6:0] f;} field_t;
+
+class FieldArray;
+  rand field_t fa[3:1];
+endclass
+
+class FieldArrayOwner;
+  rand FieldArray h = new;
+  rand bit [6:0] y;
+  constraint c {y == h.fa[2].f;}
+endclass
+
 module t;
   initial begin
     automatic logic ok = 0;
@@ -141,6 +153,26 @@ module t;
     quux.rand_mode(1);
     res = quux.randomize() with {x != 1000;};
     if (quux.x == 1000) $stop;
+
+    begin
+      // A sub-object's struct array with rand_mode off keeps its fields
+      automatic FieldArrayOwner owner = new;
+      owner.h.fa[2].f = 45;
+      owner.h.fa.rand_mode(0);
+      for (int i = 0; i < 5; ++i) begin
+        if (owner.randomize() != 1) $stop;
+        if (owner.y != 45) $stop;
+        if (owner.h.fa[2].f != 45) $stop;
+      end
+      ok = 0;
+      owner.h.fa.rand_mode(1);
+      for (int i = 0; i < 20; ++i) begin
+        if (owner.randomize() != 1) $stop;
+        if (owner.y != owner.h.fa[2].f) $stop;
+        if (owner.h.fa[2].f != 45) ok = 1;
+      end
+      if (!ok) $stop;
+    end
 
     qux.x = 1024;
     qux.y = 512;

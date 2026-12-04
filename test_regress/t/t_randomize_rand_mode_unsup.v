@@ -37,4 +37,28 @@ module t;
     automatic GatedArrayMember g = new;
     void'(g.randomize(y, idx));
   end
+
+  typedef struct {rand bit [6:0] tag;} tag_t;
+  typedef struct {
+    rand tag_t a[2];
+    rand tag_t qa[$];
+    rand bit [6:0] darr[];
+    rand bit [6:0] aarr[bit];
+  } rows_t;
+  class FrozenRows;
+    rand rows_t s;
+    rand bit i;
+    rand bit [6:0] y;
+    constraint c {i == 1; y == s.a[i].tag;}
+    constraint c_expr {y == s.a[~i].tag;}
+    constraint c_queue {y == s.qa[i].tag;}
+    constraint c_dyn {y == s.darr[i];}
+    constraint c_assoc {y == s.aarr[i];}
+  endclass
+
+  initial begin
+    automatic FrozenRows g = new;
+    g.s.rand_mode(0);
+    void'(g.randomize());
+  end
 endmodule

@@ -21,6 +21,26 @@ typedef struct {rand rand_inner_t in;} rand_outer_t;
 
 typedef struct {rand bit [6:0] arr[3];} arr_field_t;
 
+class StructChild;
+  rand rand_inner_t s;
+  function void freeze();
+    this.rand_mode(0);
+  endfunction
+endclass
+
+// A field of a sub-object's struct whose rand_mode is off.
+class GatedChildField;
+  rand StructChild h = new;
+  rand bit [14:0] y;
+  constraint c {y == h.s.f;}
+endclass
+
+class GatedStaticField;
+  static rand rand_inner_t s;
+  rand bit [14:0] y;
+  constraint c {y == s.f;}
+endclass
+
 class ConstrClass;
   struct_t obj;
   rand int rand_int;
@@ -56,6 +76,24 @@ class GatedMemberArray;
   rand arr_field_t s;
   rand bit [6:0] y;
   constraint c {y == s.arr[1];}
+endclass
+
+// Member arrays of elements of struct arrays whose rand_mode is on.
+class EnabledStructArray;
+  rand arr_field_t s[2];
+  rand arr_field_t q[$];
+  rand arr_field_t d[];
+  rand bit [1:0] i;
+  rand bit [6:0] y;
+  constraint c {
+    y == s[0].arr[i];
+    s[0].arr[0] == 7'd11;
+    s[0].arr[1] == 7'd22;
+    s[0].arr[2] == 7'd33;
+    s[1].arr == s[0].arr;
+    q[0].arr[i] == y;
+    d[0].arr == q[0].arr;
+  }
 endclass
 
 module t;
@@ -107,6 +145,7 @@ module t;
     ok = g.randomize();
     `checkd(ok, 1);
     `checkd(g.y, 15'h31);
+    `checkd(g.r.in.f, 15'h31);
   end
 
   initial begin
@@ -141,15 +180,76 @@ module t;
     `checkd(g.y, 7'h15);
   end
 
+  initial begin
+    automatic EnabledStructArray g = new;
+    automatic int ok;
+    g.q.push_back('{default: 0});
+    g.d = new[1];
+    g.s.rand_mode(1);
+    g.q.rand_mode(1);
+    g.d.rand_mode(1);
+    for (int j = 0; j < 3; j++) begin
+      ok = g.randomize() with {i == 2'(j);};
+      `checkd(ok, 1);
+      `checkd(g.y, 7'(11 * (j + 1)));
+      `checkd(g.s[1].arr[j], g.y);
+      `checkd(g.q[0].arr[j], g.y);
+      `checkd(g.d[0].arr[j], g.y);
+    end
+  end
+
+  initial begin
+    automatic GatedChildField g = new;
+    automatic int ok;
+    automatic int changed = 0;
+    g.h.s.f = 15'h1234;
+    g.h.s.rand_mode(0);
+    repeat (3) begin
+      ok = g.randomize();
+      `checkd(ok, 1);
+      `checkd(g.y, 15'h1234);
+      `checkd(g.h.s.f, 15'h1234);
+    end
+    g.h.s.rand_mode(1);
+    repeat (8) begin
+      ok = g.randomize();
+      `checkd(ok, 1);
+      `checkd(g.y, g.h.s.f);
+      if (g.h.s.f != 15'h1234) changed = 1;
+    end
+    `checkd(changed, 1);
+    g.h.s.f = 15'h0567;
+    g.h.freeze();
+    ok = g.randomize();
+    `checkd(ok, 1);
+    `checkd(g.y, 15'h0567);
+    `checkd(g.h.s.f, 15'h0567);
+  end
+
+  initial begin
+    automatic GatedStaticField g = new;
+    automatic int ok;
+    ok = g.randomize();
+    `checkd(ok, 1);
+    `checkd(g.y, g.s.f);
+    g.s.rand_mode(0);
+    g.s.f = 15'h0b33;
+    repeat (3) begin
+      ok = g.randomize();
+      `checkd(ok, 1);
+      `checkd(g.y, 15'h0b33);
+      `checkd(g.s.f, 15'h0b33);
+    end
+  end
+
   ConstrClass o;
   initial begin
+    automatic int ok;
     o = new;
     o.obj.x = 42;
-    if (o.randomize() == 0) begin
-      $display("Randomization failed");
-      $stop;
-    end
-    else if (o.obj.x != o.rand_int) $stop;
+    ok = o.randomize();
+    `checkd(ok, 1);
+    `checkd(o.rand_int, o.obj.x);
     $write("*-* All Finished *-*\n");
     $finish;
   end

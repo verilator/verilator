@@ -162,6 +162,8 @@ class ConstraintExprVisitor final : public VNVisitor {
     bool m_structSel = false;  // Marks when inside structSel
                                // (used to format "%s.%s" for struct arrays and nested structs)
     bool m_deferRandModeHoist = false;  // Wait for the complete struct member path
+    bool m_gateMemberSel = false;  // Constraint selects a member of a rand_mode gate
+    bool m_frozenAtSolvedIndex = false;  // A frozen value is read at an index being solved
     std::set<std::string>& m_writtenVars;  // Track which variable paths have write_var generated
                                            // (shared across all constraints)
     std::set<std::string> m_inlineWrittenVars;  // Per-instance tracking for inline constraints
@@ -1886,10 +1888,13 @@ class ConstraintExprVisitor final : public VNVisitor {
             if (newp->exprsp()->nextp()->name().rfind("#x", 0) == 0)
                 newp->exprsp()->nextp()->name("%x");  //  for #x%x to %x
         } else if (frompFmtp) {
+            // Member name, keeping the gate of a gated struct as its argument
             newp = new AstSFormatF{fl, frompFmtp->name() + "." + nodep->name(), false,
-                                   frompFmtp->exprsp() ? frompFmtp->exprsp()->cloneTreePure(true)
-                                                       : nullptr};
+                                   VN_IS(frompFmtp->exprsp(), Cond)
+                                       ? frompFmtp->exprsp()->cloneTreePure(true)
+                                       : nullptr};
         } else {
+            m_gateMemberSel = true;
             newp = new AstSFormatF{fl, "%s." + nodep->name(), false,
                                    nodep->fromp()->unlinkFrBack()};
         }
@@ -1991,6 +1996,12 @@ class ConstraintExprVisitor final : public VNVisitor {
             newp->exprsp()->nextp()->name("%x");
         }
     }
+    // True when the index references a variable that the solver decides
+    static bool isSolvedIndex(const AstNodeExpr* bitp) {
+        return bitp->exists([](const AstNodeVarRef* refp) {
+            return refp->varp()->rand().isRandomizable() || refp->varp()->isStdRandomizeArg();
+        });
+    }
     void visit(AstArraySel* nodep) override {
         if (editFormat(nodep)) return;
         FileLine* const fl = nodep->fileline();
@@ -1999,12 +2010,7 @@ class ConstraintExprVisitor final : public VNVisitor {
         // which can be over-marked in sum/with expansion contexts). A
         // std::randomize() with-clause argument carries no rand qualifier of
         // its own but is still part of the solve.
-        bool indexIsRand = false;
-        nodep->bitp()->foreach([&](const AstNodeVarRef* vrefp) {
-            if (vrefp->varp()->rand().isRandomizable() || vrefp->varp()->isStdRandomizeArg()) {
-                indexIsRand = true;
-            }
-        });
+        const bool indexIsRand = isSolvedIndex(nodep->bitp());
         if (m_nestedAccessp) {
             AstNodeExpr* const bitp = nodep->bitp()->cloneTreePure(false);
             AstNodeExpr* const bitFormatp
@@ -2051,8 +2057,8 @@ class ConstraintExprVisitor final : public VNVisitor {
             }
         }
     }
-    // True iff exprp is an element of a class's own instance mode array.
-    static bool isRandModeGate(const AstNodeExpr* exprp) {
+    // True iff exprp is an element of a class's own instance or static mode array.
+    bool isRandModeGate(const AstNodeExpr* exprp) const {
         const AstDynArraySel* const atp = VN_CAST(exprp, DynArraySel);
         if (!atp) return false;
         const AstVar* varp = nullptr;
@@ -2062,8 +2068,8 @@ class ConstraintExprVisitor final : public VNVisitor {
             varp = memberRefp->varp();
         }
         if (!varp) return false;
-        const AstClass* const classp = VN_CAST(varp->user2p(), Class);
-        return classp && classp->user2p() == varp;
+        AstClass* const classp = VN_CAST(varp->user2p(), Class);
+        return classp && (classp->user2p() == varp || findStaticRandModeVarMember(classp) == varp);
     }
     // Lift a rand_mode Cond above the (select ...) chain of a frozen array element.
     bool hoistRandModeOverSelectAndMember(AstSFormatF* newp, AstNodeExpr* origp) {
@@ -2086,6 +2092,10 @@ class ConstraintExprVisitor final : public VNVisitor {
             curp = VN_CAST(firstp, SFormatF);
         }
         if (!modeCondp) return false;
+        // The frozen value is read before solving, so a solved index in it reads an old element
+        if (origp->exists([](const AstNodeSel* selp) { return isSolvedIndex(selp->bitp()); })) {
+            m_frozenAtSolvedIndex = true;
+        }
         FileLine* const fl = newp->fileline();
         AstNodeExpr* const modep = modeCondp->condp()->unlinkFrBack();
         AstNodeExpr* activep = modeCondp->thenp()->unlinkFrBack();
@@ -2539,6 +2549,10 @@ class ConstraintExprVisitor final : public VNVisitor {
         }
         VL_RESTORER(m_constraintVarsp);
         m_constraintVarsp = m_wantSingle ? &m_constraintVars : &vars;
+        VL_RESTORER(m_gateMemberSel);
+        VL_RESTORER(m_frozenAtSolvedIndex);
+        m_gateMemberSel = false;
+        m_frozenAtSolvedIndex = false;
         if (nodep->isDisableSoft()) {
             nodep->replaceWith(buildDisableSoftCallStmt(nodep));
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
@@ -2559,11 +2573,14 @@ class ConstraintExprVisitor final : public VNVisitor {
             }
         }
         iterateChildren(nodep);
-        if (nodep->exprp()->exists([](const AstSFormatF* fmtp) {
-                const AstCond* const condp = VN_CAST(fmtp->exprsp(), Cond);
-                return condp && fmtp->name().rfind("%s.", 0) == 0
-                       && isRandModeGate(condp->condp());
-            })) {
+        // A frozen aggregate left unlifted has no solver constant
+        const auto unliftedAggregate = [this](const AstCond* condp) {
+            if (!isRandModeGate(condp->condp())) return false;
+            const AstNodeExpr* const frozenp = VN_AS(condp->elsep(), SFormatF)->exprsp();
+            return !frozenp->dtypep()->skipRefp()->isIntegralOrPacked();
+        };
+        if (m_gateMemberSel
+            && (m_frozenAtSolvedIndex || nodep->exprp()->exists(unliftedAggregate))) {
             nodep->v3warn(E_UNSUPPORTED, "Unsupported: whole or randomly indexed unpacked array "
                                          "member of a rand_mode-gated struct in a constraint");
         }
