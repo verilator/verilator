@@ -131,6 +131,7 @@ class EmitCSyms final : EmitCBaseVisitorConst {
     ScopeNames m_dpiScopeNames;  // Each unique AstScopeName for DPI export
     ScopeNames m_vpiScopeCandidates;  // All scopes for VPI
     std::vector<IfaceRefData> m_ifaceRefs;  // Each interface reference, for VPI
+    std::vector<const AstIndirect*> m_indirects;  // Target of each indirect variable
     // The actual hierarchy of scopes
     std::map<const std::string, std::vector<std::string>> m_vpiScopeHierarchy;
     int m_coverBins = 0;  // Global coverage bin number for non-object helper functions
@@ -934,6 +935,7 @@ class EmitCSyms final : EmitCBaseVisitorConst {
         m_scopep = nodep;
         iterateChildrenConst(nodep);
     }
+    void visit(AstIndirect* nodep) override { m_indirects.push_back(nodep); }
     void visit(AstScopeName* nodep) override {
         if (nodep->selfRelative()) return;  // Its absolute copy is under the scope
         if (nodep->forFormat()) m_origTopNames = true;  // %m prints the original names
@@ -1423,6 +1425,17 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         stmt += " = &vlSymsp->";
         stmt += instName(scopep) + ";";
         stmts.add(stmt);
+    }
+
+    if (!m_indirects.empty()) {
+        stmts.add("// Setup each indirect variable");
+        const auto memberName = [](const AstVarRef* refp) {
+            return refp->selfPointerProtect(false) + "->" + varName(refp->varp());
+        };
+        for (const AstIndirect* const nodep : m_indirects) {
+            stmts.add(memberName(nodep->indirectp()) + " = &(" + memberName(nodep->targetp())
+                      + ");");
+        }
     }
 
     if (v3Global.opt.coverage()) {
