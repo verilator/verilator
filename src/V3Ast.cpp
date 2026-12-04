@@ -1282,6 +1282,12 @@ void AstNode::cloneRelinkTree() {
 //======================================================================
 // Comparison
 
+bool AstNode::sameGateTree(const AstNode* node1p, const AstNode* node2p) {
+    if (!node1p && !node2p) return true;
+    if (!(node1p && node2p)) return false;
+    return node1p->sameTreeIter(node1p, node2p, true, true);
+}
+
 bool AstNode::gateTreeIter() const {
     // private: Return true if the two trees are identical
     if (!isGateOptimizable()) return false;

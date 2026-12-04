@@ -585,6 +585,9 @@ string EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
         }
         return literal;
     } else if (basicp && basicp->keyword() == VBasicDTypeKwd::STRING) {
+        if (valuep) {
+            return varNameProtected + suffix + " = " + VN_AS(valuep, Const)->num().emitC() + ";\n";
+        }
         if (constructing) return "";  // String's constructor deals with it
         return varNameProtected + suffix + ".clear();\n";
     } else if (basicp && basicp->isForkSync()) {
@@ -652,8 +655,7 @@ string EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
                 // EmitCFunc::emitVarReset, EmitCFunc::emitConstant
                 const AstConst* const constp = VN_AS(valuep, Const);
                 UASSERT_OBJ(constp, varp, "non-const initializer for variable");
-                out += cvtToStr(constp->num().edataWord(0)) + "U;\n";
-                out += ";\n";
+                out += constp->num().emitC() + ";\n";
             } else if (zeroit) {
                 out += " = 0;\n";
             } else {

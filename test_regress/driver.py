@@ -10,6 +10,7 @@ import glob
 import hashlib
 import logging
 import multiprocessing
+import multiprocessing.connection
 import os
 import pickle
 import platform
@@ -381,6 +382,11 @@ class Forker:
             self._finished(process)
         return more_now
 
+    def wait(self, timeout: float) -> None:
+        """Block until a running process exits, or timeout"""
+        multiprocessing.connection.wait(
+            [process.mprocess.sentinel for process in self._running.values()], timeout)
+
     def running(self) -> list:
         return self._running.values()
 
@@ -593,7 +599,7 @@ class Runner:
             if not Args.interactive_debugger:
                 self.print_summary(force=False)
             if not more_now:
-                time.sleep(0.1)
+                forker.wait(0.1)
         self.report(None)
         self.report(self.driver_log_filename)
 
@@ -1243,6 +1249,9 @@ class VlTest:
         if not re.search(r'-unlimited-stack', checkflags):
             verilator_flags += ["--no-unlimited-stack"]  # Speed up bin/verilator harness
         verilator_flags += ["--x-assign unique"]  # More likely to be buggy
+        if re.search(r'( -?-build\b| -?-binary\b)', checkflags) and not param['benchmark']:
+            # Verilator runs make itself, so pass the optimization the driver's make uses
+            verilator_flags += ["-MAKEFLAGS OPT_FAST=-O0 -MAKEFLAGS OPT_GLOBAL=-O0"]
 
         if param['vltmt']:
             verilator_flags += ["--debug-partition"]
@@ -1250,7 +1259,10 @@ class VlTest:
             verilator_flags += ["--threads", str(param['threads'])]
         if param['make_main'] and param['verilator_make_gmake']:
             verilator_flags += ["--exe"]
-            verilator_flags += ["../" + self.main_filename]
+            # The main goes in the model archive via Makefile_obj. Not with SystemC: only
+            # libsystemc references sc_main, and it links after the archive.
+            if self.sc:
+                verilator_flags += ["../" + self.main_filename]
 
         cmdargs = [
             "--prefix",
@@ -1531,6 +1543,8 @@ class VlTest:
                         "TEST_OBJ_DIR=" + self.obj_dir,
                         "CPPFLAGS_DRIVER=-D" + self.name.upper(),
                         ("CPPFLAGS_DRIVER2=-DTEST_VERBOSE=1" if self.verbose else ""),
+                        ("DRIVER_MAIN=" + os.path.relpath(self.main_filename, self.obj_dir)
+                         if param['make_main'] and not self.sc else ""),
                         ("" if param['benchmark'] else "OPT_FAST=-O0"),
                         ("" if param['benchmark'] else "OPT_GLOBAL=-O0"),
                         self.vm_prefix,  # bypass default rule, as we don't need archive
@@ -3321,6 +3335,11 @@ if __name__ == '__main__':
 
     if len(Arg_Tests) >= 2 and Args.jobs >= 2:
         Args.driver_build_jobs_n = 2
+        # Many models link at once, so mold's threads would only compete for CPU
+        if '-fuse-ld=mold' in VtOs.run_capture(os.environ['MAKE'] + " --silent -C " +
+                                               os.environ['TEST_REGRESS'] +
+                                               " -f Makefile print-ldflags-verilated"):
+            os.environ['USER_LDFLAGS'] = VtOs.getenv_def('USER_LDFLAGS', '') + " -Wl,--threads=1"
         # Read supported into master process, so don't call every subprocess
         Capabilities.warmup_cache()
         # Without this tests such as t_debug_sigsegv_bt_bad.py will occasionally
