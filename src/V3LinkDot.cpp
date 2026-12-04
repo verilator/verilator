@@ -408,26 +408,51 @@ public:
         m_packageEntp->fallbackp(dunitEntp());
         rootEntp()->insert("$packages ", m_packageEntp);
     }
-    // When an upward reference resolves to different targets from different instances of its
-    // module, mark each module it resolves outside of, so V3Param specializes them per context
-    void markUpwardEscapes(AstNodeModule* modp, const string& ident, const string& altIdent) {
+    // Check whether the scope's variants can differ by generate loops or parameters
+    static bool variantScope(VSymEnt* symp) {
+        for (; symp; symp = symp->parentp()) {
+            if (const AstGenBlock* const blockp = VN_CAST(symp->nodep(), GenBlock)) {
+                if (blockp->genforp()) return true;
+            } else if (const AstCell* const cellp = VN_CAST(symp->nodep(), Cell)) {
+                return cellp->modp()->hasGParam();
+            } else if (const AstNodeModule* const modp = VN_CAST(symp->nodep(), NodeModule)) {
+                return modp->hasGParam();
+            }
+        }
+        return false;
+    }
+    static VSymEnt* findFTaskAt(VSymEnt* symp, const string& name) {
+        VSymEnt* const foundp = symp->findIdFallback(name);
+        return foundp && VN_IS(foundp->nodep(), NodeFTask) ? foundp : nullptr;
+    }
+    // Mark each module an upward reference resolves outside of, so V3Param specializes them
+    // per context, when instances resolve it to different targets or a task/function target
+    // may differ per parametric environment. Returns whether any instance resolves it.
+    bool markUpwardEscapes(AstNodeModule* modp, const string& ident, const string& altIdent,
+                           bool ftaskRef) {
         std::vector<AstNodeModule*> escapedModps{modp};
         std::set<const AstNode*> targetps;
+        bool variantTarget = false;  // A target that may differ per generate/param scope variant
         for (VSymEnt* const instSymp : m_modInstSyms[modp]) {
             for (VSymEnt* symp = instSymp->parentp(); symp; symp = symp->parentp()) {
                 const AstCell* const cellp = VN_CAST(symp->nodep(), Cell);
-                if (cellp && cellp->modp()->origName() == ident) {
+                if (!ftaskRef && cellp && cellp->modp()->origName() == ident) {
                     targetps.insert(cellp);
                     break;
-                } else if (VSymEnt* const foundp = findWithAltFallback(symp, ident, altIdent)) {
+                } else if (VSymEnt* const foundp
+                           = ftaskRef ? findFTaskAt(symp, ident)
+                                      : findWithAltFallback(symp, ident, altIdent)) {
                     targetps.insert(foundp->nodep());
+                    variantTarget |= ftaskRef && variantScope(symp);
                     break;
                 }
                 if (cellp) escapedModps.push_back(cellp->modp());
             }
         }
-        if (targetps.size() < 2) return;
-        for (AstNodeModule* const escModp : escapedModps) escModp->hasUpwardRef(true);
+        if (targetps.size() >= 2 || variantTarget) {
+            for (AstNodeModule* const escModp : escapedModps) escModp->hasUpwardRef(true);
+        }
+        return !targetps.empty();
     }
     VSymEnt* insertTopCell(AstNodeModule* nodep, const string& scopename) {
         // Only called on the module at the very top of the hierarchy
@@ -922,7 +947,7 @@ public:
                     }
                     if (!lookupSymp) return nullptr;  // Not found
                     if (fromCellp && !forScopeCreation()) {
-                        markUpwardEscapes(fromCellp->modp(), ident, altIdent);
+                        markUpwardEscapes(fromCellp->modp(), ident, altIdent, /*ftaskRef=*/false);
                     }
                 }
             } else {  // Searching for middle path component, must be a cell or interface port
@@ -6075,8 +6100,28 @@ class LinkDotResolveVisitor final : public VNVisitor {
                 // which may find std::randomize and overwrite classOrPackagep
                 return;
             }
-            VSymEnt* const foundp
+            VSymEnt* foundp
                 = m_statep->findSymPrefixed(dotSymp, nodep->name(), baddot, first, !first);
+            // A simple task/function name uses upward
+            // hierarchical name resolution (IEEE 1800-2023 23.8.1).
+            if (!foundp && first && nodep->dotted().empty()
+                && !(VN_IS(m_modp, Class) && isBuiltinClassMethod(nodep->name()))) {
+                // Cell instantiating module holding the function/task reference
+                const AstCell* refCellp = nullptr;
+                for (VSymEnt* symp = dotSymp; symp && !foundp; symp = symp->parentp()) {
+                    if (!refCellp) refCellp = VN_CAST(symp->nodep(), Cell);
+                    foundp = LinkDotState::findFTaskAt(symp, nodep->name());
+                }
+                // Defer if during primary pass and any instance resolves function/task
+                // reference in the upward hierarchy.
+                if (m_statep->forPrimary() && refCellp
+                    && m_statep->markUpwardEscapes(refCellp->modp(), nodep->name(), "",
+                                                   /*ftaskRef=*/true)) {
+                    nodep->upwardReference(true);
+                    UINFO(9, indent() << "deferring until after a V3Param pass: " << nodep);
+                    return;
+                }
+            }
             AstNodeFTask* const taskp = foundp ? VN_CAST(foundp->nodep(), NodeFTask) : nullptr;
             AstNodeModule* const taskModulep = foundp ? foundp->classOrPackagep() : nullptr;
             // Ignore deferring linking of functions inside params of classes extending

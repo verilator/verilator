@@ -2554,6 +2554,17 @@ class ParamProcessor final {
                 }
             }
         }
+        void visit(AstNodeFTaskRef* nodep) override {
+            if (nodep->upwardReference()) {
+                nodep->v3warn(E_UNSUPPORTED,
+                              "Unsupported: Upward reference to task/function in parameter value: "
+                                  << nodep->prettyNameQ());
+                nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalse{}});
+                VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                return;
+            }
+            iterateChildren(nodep);
+        }
 
     public:
         DeferredResolverVisitor(ParamProcessor& processor, AstNode* rootp)
@@ -3354,7 +3365,7 @@ class ParamVisitor final : public VNVisitor {
                     continue;
                 }
             } else if (AstNodeFTaskRef* const refp = VN_CAST(nodep, NodeFTaskRef)) {
-                if (refp->dotted() != "") {
+                if (refp->dotted() != "" || (refp->upwardReference() && !underTypeQuery)) {
                     refp->v3error("Parameter values cannot call hierarchical functions"
                                   " (IEEE 1800-2023 6.20.2)");
                     // The function may be unlinked (see ParamTop), so widthing must not see it

@@ -1,0 +1,8 @@
+%Error: t/t_func_upward_ref_bad.v:18:20: Can't find definition of task/function: 'missing'
+   18 |       return super.missing();
+      |                    ^~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_func_upward_ref_bad.v:22:19: Can't find definition of task/function: 'missing'
+   22 |       return this.missing();
+      |                   ^~~~~~~
+%Error: Exiting due to
