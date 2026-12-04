@@ -1656,6 +1656,8 @@ class AstNetlist final : public AstNode {
     std::unordered_map<const AstNode*, const AstNodeModule*> m_containingModules;
     // The model's evaluation entry point functions
     std::array<AstCFunc*, VEval::_ENUM_END> m_evalFuncps{};
+    // The ordered body function of each region, if it is separate from the entry point
+    std::array<AstCFunc*, VEval::_ENUM_END> m_evalBodyFuncps{};
     // The trigger dump function of each region if exists, otherwise nullptr
     std::array<AstCFunc*, VEval::_ENUM_END> m_dumpTriggersFuncps{};
     // Activity flag sets of the design, built by V3Trace for the RTMD.
@@ -1689,6 +1691,9 @@ public:
     void dollarUnitPkgp(AstPackage* const packagep) { m_dollarUnitPkgp = packagep; }
     // Returns the entry point eval function, lazy constructed on first call
     AstCFunc* evalFuncp(VEval eval);
+    // Returns the ordered body function of the region, or nullptr if it has none
+    AstCFunc* evalBodyFuncp(VEval eval) const { return m_evalBodyFuncps[eval]; }
+    void evalBodyFuncp(VEval eval, AstCFunc* funcp) { m_evalBodyFuncps[eval] = funcp; }
     // Returns the trigger dump function of the given eval function, lazy constructed
     AstCFunc* dumpTriggersFuncp(VEval eval);
     AstVarScope* dpiExportTriggerp() const { return m_dpiExportTriggerp; }
