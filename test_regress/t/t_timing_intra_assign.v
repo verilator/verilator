@@ -297,6 +297,16 @@ module t;
     #1 `checkh(slc_g, 15'h5a35)
   end
 
+  // Nonblocking, same event control
+  logic [14:0] slc_h = '1;
+  initial begin
+    #2;
+    slc_h[14:6] <= @(slc_ev) slc_src[14:6];
+    slc_h[5:0] <= @(slc_ev) slc_src[5:0];
+    #2 `checkh(slc_h, 15'h7fff)
+  end
+  initial #6 `checkh(slc_h, 15'h5a35)
+
   initial begin
     #20;
     `checks(cat_log, "11@3 11@5 11@7 ")
