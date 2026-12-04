@@ -309,7 +309,7 @@ private:
     bool m_gmake = false;           // main switch: --make gmake
     bool m_makeJson = false;        // main switch: --make json
     bool m_main = false;            // main switch: --main
-    bool m_optActivity = true;      // TEMP: default on for RTLMeter
+    bool m_optActivity = false;     // main switch: --opt-activity
     bool m_outFormatOk = false;     // main switch: --cc, --sc or --sp was specified
     bool m_pedantic = false;        // main switch: --Wpedantic
     bool m_pinsInoutEnables = false;// main switch: --pins-inout-enables
