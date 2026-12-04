@@ -81,6 +81,13 @@ class Bar extends Foo;
   endfunction
 endclass
 
+class Qux;
+  rand int m_r;
+endclass
+
+class Quux extends Qux;
+endclass
+
 module t;
 
   Cls ca;
@@ -149,6 +156,35 @@ module t;
     sa = ca.test3(3);
     sb = cb.test3(3);
     `checkeq(sa, sb);
+
+    $display("srandom - Quux objects");
+    begin
+      Quux q1;
+      Quux q2;
+      int ok;
+      bit differ;
+      q1 = new;
+      q2 = new;
+      q1.srandom(4);
+      q2.srandom(4);
+      repeat (20) begin
+        ok = q1.randomize();
+        `checkeq(ok, 1);
+        ok = q2.randomize();
+        `checkeq(ok, 1);
+        `checkeq(q1.m_r, q2.m_r);
+      end
+      q2.srandom(5);
+      differ = 0;
+      repeat (20) begin
+        ok = q1.randomize();
+        `checkeq(ok, 1);
+        ok = q2.randomize();
+        `checkeq(ok, 1);
+        if (q1.m_r != q2.m_r) differ = 1;
+      end
+      `checkeq(differ, 1'b1);
+    end
 
     $write("*-* All Finished *-*\n");
     $finish;
