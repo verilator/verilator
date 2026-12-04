@@ -27,7 +27,6 @@
 
 #include "verilated.h"  // for VerilatedMutex and clang annotations
 
-#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <set>
@@ -284,8 +283,6 @@ private:
     const Fnp m_dispatchp;  // Runs the graph on the thread pool, as scheduled by Verilator
     const uint64_t m_serialCost;  // Total cost of set triggers' logic run on the caller
     const bool m_hasActivity;  // True when any vertex has an activity predicate
-    mutable int32_t m_activeBias = 0;  // Leaky bucket of dispatch-worthy evaluations
-    mutable uint32_t m_skipCountdown = 0;  // Evaluations to skip activity scanning
 
     VL_UNCOPYABLE(VlExecGraph);
 
@@ -316,21 +313,6 @@ public:
     Fnp dispatchp() const { return m_dispatchp; }
     uint64_t serialCost() const { return m_serialCost; }
     bool hasActivity() const { return m_hasActivity; }
-    // Consume one skipped activity scan, if any
-    bool consumeActivitySkip() const {
-        if (!m_skipCountdown) return false;
-        --m_skipCountdown;
-        return true;
-    }
-    // Record whether activity scanning found a dispatch-worthy evaluation
-    void noteActivityDecision(bool dispatch) const {
-        if (dispatch) {
-            m_activeBias = std::min<int32_t>(m_activeBias + 2, 64);
-            if (m_activeBias >= 32) m_skipCountdown = 64;
-        } else {
-            m_activeBias = std::max<int32_t>(m_activeBias - 1, 0);
-        }
-    }
 };
 
 // Run 'graph' for the model's root instance 'selfp', when the trigger vector holds the

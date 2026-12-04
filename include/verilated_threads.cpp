@@ -25,6 +25,8 @@
 
 #include "verilated_threads.h"
 
+#include <algorithm>
+
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -309,6 +311,16 @@ std::string VlThreadPool::numaAssign(VerilatedContext* contextp) {
 //=============================================================================
 // VlExecGraph
 
+namespace {
+// Per-thread activity heuristic. This is a performance hint only, and is shared by
+// graphs evaluated on the same thread.
+struct ActivityHeuristic final {
+    int32_t m_bias = 0;  // Leaky bucket of dispatch-worthy evaluations
+    uint32_t m_skip = 0;  // Evaluations to skip activity scanning
+};
+thread_local ActivityHeuristic s_activity;
+}  // namespace
+
 void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggersp) VL_MT_UNSAFE {
     // Sum the cost of the logic the set triggers guard, noting the trigger words with any trigger
     // set. Run in parallel as soon as the pass is costly, or sets too many words to note.
@@ -332,7 +344,9 @@ void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggers
     }
 
     // Profiling sets serialCost to zero, and must observe the real parallel dispatch.
-    if (!graph.hasActivity() || !graph.serialCost() || graph.consumeActivitySkip()) {
+    const bool skipActivity = s_activity.m_skip && graph.hasActivity() && graph.serialCost();
+    if (skipActivity) --s_activity.m_skip;
+    if (!graph.hasActivity() || !graph.serialCost() || skipActivity) {
         if (overflow || cost > graph.serialCost()) {
             graph.dispatchp()(selfp);
             return;
@@ -363,16 +377,17 @@ void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggers
             if (nActive > 2 && activeCost > graph.serialCost()) break;
         }
         if (!nActive) {
-            graph.noteActivityDecision(false);
+            s_activity.m_bias = std::max<int32_t>(s_activity.m_bias - 1, 0);
             Verilated::mtaskId(0);
             return;
         }
         if (nActive > 2 && activeCost > graph.serialCost()) {
-            graph.noteActivityDecision(true);
+            s_activity.m_bias = std::min<int32_t>(s_activity.m_bias + 2, 64);
+            if (s_activity.m_bias >= 32) s_activity.m_skip = 64;
             graph.dispatchp()(selfp);
             return;
         }
-        graph.noteActivityDecision(false);
+        s_activity.m_bias = std::max<int32_t>(s_activity.m_bias - 1, 0);
         // Run only the active vertices on the calling thread, in topological order.
         for (const VlExecGraph::Vertex* vertexp = graph.verticesp(); vertexp != endp; ++vertexp) {
             bool triggered = false;
