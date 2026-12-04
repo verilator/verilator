@@ -386,6 +386,7 @@ class ActivityInstrumenter final {
     size_t m_inputPlanGroups = 0;  // Groups belonging to input-gated plans
     size_t m_inputPlans = 0;  // Input-gated NBA functions
     size_t m_activeMtasks = 0;  // MTasks with activity predicates
+    size_t m_nonCompactMtasks = 0;  // Non-compact MTasks with predicates
 
     AstVarScope* newTopTemp(const std::string& name, AstNodeDType* dtypep) {
         AstVarScope* const vscp = m_netlistp->topScopep()->createTemp(name, dtypep);
@@ -1163,7 +1164,60 @@ class ActivityInstrumenter final {
         return condp;
     }
 
+    void newMtaskActive(AstCFunc* mtaskp, AstNodeExpr* condp) {
+        FileLine* const flp = mtaskp->fileline();
+        AstCFunc* const activep
+            = new AstCFunc{flp, mtaskp->name() + "__active", mtaskp->scopep(), "bool"};
+        activep->isLoose(true);
+        activep->voidSelf(true);
+        activep->dontCombine(true);
+        activep->declPrivate(true);
+        activep->addStmtsp(new AstCReturn{flp, condp});
+        AstScope* const scopep
+            = mtaskp->scopep() ? mtaskp->scopep() : m_netlistp->topScopep()->scopep();
+        scopep->addBlocksp(activep);
+        AstExecGraph* const execGraphp = m_netlistp->nbaExecGraphp();
+        if (execGraphp) {
+            for (AstCCall* const callp : execGraphp->callspList()) {
+                if (callp->funcp() == mtaskp) {
+                    callp->activityFuncp(activep);
+                    break;
+                }
+            }
+        }
+        ++m_activeMtasks;
+    }
+
+    bool callsForeignActivityBlock(AstCFunc* mtaskp, AstCFunc* funcp, CfuncSet& seen) {
+        if (!seen.emplace(funcp).second) return false;
+        std::vector<AstCFunc*> callees;
+        ActivityCallVisitor{funcp->stmtsp(), callees};
+        for (AstCFunc* const calleep : callees) {
+            if (m_blockFuncs.count(calleep)) {
+                const auto ownerIt = m_funcOwners.find(calleep);
+                if (ownerIt == m_funcOwners.end() || ownerIt->second != mtaskp) return true;
+                continue;
+            }
+            if (callsForeignActivityBlock(mtaskp, calleep, seen)) return true;
+        }
+        return false;
+    }
+
     void addCompactMtaskGates() {
+        AstExecGraph* const execGraphp = m_netlistp->nbaExecGraphp();
+        bool canPrune = execGraphp && !m_mtaskGroups.empty();
+        if (execGraphp) {
+            for (const AstCCall* const callp : execGraphp->callspList()) {
+                if (m_mtaskGroups.count(callp->funcp())) continue;
+                CfuncSet seen;
+                if (callsForeignActivityBlock(callp->funcp(), callp->funcp(), seen)) {
+                    // A predicate-less MTask could clear another MTask's activity bit.
+                    canPrune = false;
+                    break;
+                }
+            }
+            execGraphp->activityPrune(canPrune);
+        }
         for (const auto& pair : m_mtaskGroups) {
             AstCFunc* const mtaskp = const_cast<AstCFunc*>(pair.first);
             FileLine* const flp = mtaskp->fileline();
@@ -1173,28 +1227,91 @@ class ActivityInstrumenter final {
             bodyp->unlinkFrBackWithNext();
             ifp->addThensp(bodyp);
             mtaskp->addStmtsp(ifp);
+            newMtaskActive(mtaskp, newMtaskGate(flp, pair.second));
+        }
+    }
 
-            // Expose the same activity condition to the exec graph dispatcher.
-            AstCFunc* const activep
-                = new AstCFunc{flp, mtaskp->name() + "__active", mtaskp->scopep(), "bool"};
-            activep->isLoose(true);
-            activep->voidSelf(true);
-            activep->dontCombine(true);
-            activep->declPrivate(true);
-            activep->addStmtsp(new AstCReturn{flp, newMtaskGate(flp, pair.second)});
-            AstScope* const scopep
-                = mtaskp->scopep() ? mtaskp->scopep() : m_netlistp->topScopep()->scopep();
-            scopep->addBlocksp(activep);
-            AstExecGraph* const execGraphp = m_netlistp->nbaExecGraphp();
-            if (execGraphp) {
-                for (AstCCall* const callp : execGraphp->callspList()) {
-                    if (callp->funcp() == mtaskp) {
-                        callp->activityFuncp(activep);
-                        break;
-                    }
-                }
+    static bool isTlsCStmt(const AstCStmt* nodep) {
+        for (const AstNode* nodeup = nodep->nodesp(); nodeup; nodeup = nodeup->nextp()) {
+            const AstText* const textp = VN_CAST(nodeup, Text);
+            if (!textp) continue;
+            if (textp->text().find("Verilated::mtaskId") != std::string::npos) return true;
+            if (textp->text().find("Verilated::endOfThreadMTask") != std::string::npos) {
+                return true;
             }
-            ++m_activeMtasks;
+        }
+        return false;
+    }
+
+    bool mtaskStmtsPrunable(AstNodeStmt* stmtp, std::vector<size_t>& groups,
+                            const std::unordered_map<const AstCFunc*, size_t>& planByFunc) {
+        for (; stmtp; stmtp = VN_AS(stmtp->nextp(), NodeStmt)) {
+            if (!mtaskStmtPrunable(stmtp, groups, planByFunc)) return false;
+        }
+        return true;
+    }
+
+    bool mtaskStmtPrunable(AstNodeStmt* stmtp, std::vector<size_t>& groups,
+                           const std::unordered_map<const AstCFunc*, size_t>& planByFunc) {
+        if (!stmtp) return true;
+        if (VN_IS(stmtp, Comment)) return true;
+        if (AstBegin* const beginp = VN_CAST(stmtp, Begin)) {
+            return mtaskStmtsPrunable(beginp->stmtsp(), groups, planByFunc);
+        }
+        if (AstIf* const ifp = VN_CAST(stmtp, If)) {
+            std::vector<AstCFunc*> condCalls;
+            ActivityCallVisitor{ifp->condp(), condCalls};
+            if (!condCalls.empty()) return false;
+            return mtaskStmtsPrunable(ifp->thensp(), groups, planByFunc)
+                   && mtaskStmtsPrunable(ifp->elsesp(), groups, planByFunc);
+        }
+        if (AstStmtExpr* const stmtExprp = VN_CAST(stmtp, StmtExpr)) {
+            const AstCCall* const callp = VN_CAST(stmtExprp->exprp(), CCall);
+            if (!callp) return false;
+            const auto planIt = planByFunc.find(callp->funcp());
+            if (planIt == planByFunc.end()) return false;
+            const CfuncPlan& plan = m_plans[planIt->second];
+            if (plan.m_inputGated || plan.m_region != Region::NBA) return false;
+            for (const size_t groupIndex : plan.m_groupIndices) {
+                const Group& group = m_groups[groupIndex];
+                if (group.m_seed || group.m_inputGated) return false;
+                groups.emplace_back(groupIndex);
+            }
+            return true;
+        }
+        if (const AstCStmt* const cstmtp = VN_CAST(stmtp, CStmt)) return isTlsCStmt(cstmtp);
+        return false;
+    }
+
+    void addNonCompactMtaskPredicates() {
+        AstExecGraph* const execGraphp = m_netlistp->nbaExecGraphp();
+        if (!execGraphp || !m_bitsVscp) return;
+        std::unordered_map<const AstCFunc*, size_t> planByFunc;
+        for (size_t i = 0; i < m_plans.size(); ++i) { planByFunc.emplace(m_plans[i].m_funcp, i); }
+        for (AstCCall* const callp : execGraphp->callspList()) {
+            if (callp->activityFuncp()) continue;
+            std::vector<size_t> groups;
+            const bool prunable = mtaskStmtsPrunable(callp->funcp()->stmtsp(), groups, planByFunc);
+            if (!prunable || groups.empty()) continue;
+            std::map<uint32_t, uint32_t> masks;
+            for (const size_t groupIndex : groups) {
+                const Group& group = m_groups[groupIndex];
+                masks[group.m_word] |= 1u << group.m_bit;
+            }
+            FileLine* const flp = callp->fileline();
+            AstNodeExpr* condp = nullptr;
+            for (const auto& pair : masks) {
+                AstNodeExpr* const termp = new AstNeq{
+                    flp,
+                    new AstAnd{flp, newWordRef(flp, m_bitsVscp, pair.first, VAccess::READ),
+                               new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS,
+                                            pair.second}},
+                    new AstConst{flp, AstConst::WidthedValue{}, ACTIVITY_WORD_BITS, 0}};
+                condp = condp ? static_cast<AstNodeExpr*>(new AstLogOr{flp, condp, termp}) : termp;
+            }
+            UASSERT_OBJ(condp, callp, "MTask predicate without a condition");
+            newMtaskActive(callp->funcp(), condp);
+            ++m_nonCompactMtasks;
         }
     }
 
@@ -1617,6 +1734,7 @@ class ActivityInstrumenter final {
         }
         const size_t changeFunctions = instrumentNba();
         if (m_compactNba) addCompactMtaskGates();
+        if (!m_compactNba) addNonCompactMtaskPredicates();
 
         size_t seedGroups = 0;
         size_t regGatedGroups = 0;
@@ -1652,6 +1770,7 @@ class ActivityInstrumenter final {
         V3Stats::addStat("Activity, Input-gated NBA input bits", inputGatedBits);
         V3Stats::addStat("Activity, Input-gated NBA body instructions", inputGatedInstrs);
         V3Stats::addStat("Activity, MTask active predicates", m_activeMtasks);
+        V3Stats::addStat("Activity, Non-compact MTask predicates", m_nonCompactMtasks);
         V3Stats::addStat("Activity, Compact NBA supernodes", m_compactNba ? m_groups.size() : 0);
         V3Stats::addStat("Activity, Generation registers", m_compactRegs);
         V3Stats::addStat("Activity, Seed supernodes", seedGroups);

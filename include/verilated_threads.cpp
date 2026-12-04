@@ -26,7 +26,6 @@
 #include "verilated_threads.h"
 
 #include <algorithm>
-
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -346,19 +345,12 @@ void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggers
     // Profiling sets serialCost to zero, and must observe the real parallel dispatch.
     const bool skipActivity = s_activity.m_skip && graph.hasActivity() && graph.serialCost();
     if (skipActivity) --s_activity.m_skip;
-    if (!graph.hasActivity() || !graph.serialCost() || skipActivity) {
-        if (overflow || cost > graph.serialCost()) {
-            graph.dispatchp()(selfp);
-            return;
-        }
-    } else {
-        if (overflow) {
-            // Too many trigger words to test cheaply; keep the normal dispatch
-            graph.dispatchp()(selfp);
-            return;
-        }
+    if (graph.hasActivity() && graph.serialCost() && !skipActivity && !overflow) {
         // Count the vertices that both match a set trigger and report activity.
-        // A null predicate is an always-active vertex and must run.
+        // A null predicate is an always-active vertex and must run. Only graphs with
+        // stable activity bits may skip individual vertices; others use the predicates
+        // just to skip the whole dispatch.
+        const bool prune = graph.activityPrune();
         uint32_t nActive = 0;
         uint64_t activeCost = 0;
         const VlExecGraph::Vertex* const endp = graph.verticesp() + graph.nVertices();
@@ -374,6 +366,7 @@ void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggers
             if (vertexp->m_activep && !vertexp->m_activep(selfp)) continue;
             ++nActive;
             activeCost += vertexp->m_staticCost;
+            if (!prune) break;
             if (nActive > 2 && activeCost > graph.serialCost()) break;
         }
         if (!nActive) {
@@ -381,27 +374,35 @@ void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggers
             Verilated::mtaskId(0);
             return;
         }
-        if (nActive > 2 && activeCost > graph.serialCost()) {
-            s_activity.m_bias = std::min<int32_t>(s_activity.m_bias + 2, 64);
-            if (s_activity.m_bias >= 32) s_activity.m_skip = 64;
-            graph.dispatchp()(selfp);
+        if (prune) {
+            if (nActive > 2 && activeCost > graph.serialCost()) {
+                s_activity.m_bias = std::min<int32_t>(s_activity.m_bias + 2, 64);
+                if (s_activity.m_bias >= 32) s_activity.m_skip = 64;
+                graph.dispatchp()(selfp);
+                return;
+            }
+            s_activity.m_bias = std::max<int32_t>(s_activity.m_bias - 1, 0);
+            // Run only the active vertices on the calling thread, in topological order.
+            for (const VlExecGraph::Vertex* vertexp = graph.verticesp(); vertexp != endp;
+                 ++vertexp) {
+                bool triggered = false;
+                for (size_t i = 0; i < nSetWords; ++i) {
+                    if (vertexp->m_maskp[setWords[i]] & triggersp[setWords[i]]) {
+                        triggered = true;
+                        break;
+                    }
+                }
+                if (!triggered) continue;
+                if (vertexp->m_activep && !vertexp->m_activep(selfp)) continue;
+                vertexp->m_fnp(selfp);
+            }
+            Verilated::mtaskId(0);
             return;
         }
-        s_activity.m_bias = std::max<int32_t>(s_activity.m_bias - 1, 0);
-        // Run only the active vertices on the calling thread, in topological order.
-        for (const VlExecGraph::Vertex* vertexp = graph.verticesp(); vertexp != endp; ++vertexp) {
-            bool triggered = false;
-            for (size_t i = 0; i < nSetWords; ++i) {
-                if (vertexp->m_maskp[setWords[i]] & triggersp[setWords[i]]) {
-                    triggered = true;
-                    break;
-                }
-            }
-            if (!triggered) continue;
-            if (vertexp->m_activep && !vertexp->m_activep(selfp)) continue;
-            vertexp->m_fnp(selfp);
-        }
-        Verilated::mtaskId(0);
+    }
+
+    if (overflow || cost > graph.serialCost()) {
+        graph.dispatchp()(selfp);
         return;
     }
 

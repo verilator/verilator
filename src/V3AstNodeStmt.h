@@ -733,6 +733,7 @@ class AstExecGraph final : public AstNodeStmt {
     // @astgen ptr := m_runfuncp : Optional[AstCFunc]  // Statically scheduled dispatch function
     V3Graph* const m_depGraphp;  // contains ExecMTask vertices
     const string m_name;  // Name of this AstExecGraph (for uniqueness at code generation)
+    bool m_activityPrune = false;  // True when activity predicates can prune vertices
 
 public:
     AstExecGraph(FileLine* fl, const string& name, AstVarScope* trigVscp) VL_MT_DISABLED;
@@ -745,6 +746,8 @@ public:
     const V3Graph* depGraphp() const { return m_depGraphp; }
     AstCFunc* runfuncp() const { return m_runfuncp; }
     void runfuncp(AstCFunc* funcp) { m_runfuncp = funcp; }
+    bool activityPrune() const { return m_activityPrune; }
+    void activityPrune(bool flag) { m_activityPrune = flag; }
 };
 class AstFClose final : public AstNodeStmt {
     // Parents: stmtlist

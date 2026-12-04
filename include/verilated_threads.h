@@ -283,6 +283,7 @@ private:
     const Fnp m_dispatchp;  // Runs the graph on the thread pool, as scheduled by Verilator
     const uint64_t m_serialCost;  // Total cost of set triggers' logic run on the caller
     const bool m_hasActivity;  // True when any vertex has an activity predicate
+    const bool m_activityPrune;  // True when inactive vertices can be skipped
 
     VL_UNCOPYABLE(VlExecGraph);
 
@@ -292,7 +293,7 @@ public:
     // static constructors
     constexpr VlExecGraph(const Vertex* verticesp, uint32_t nVertices, const Edge* edgesp,
                           uint32_t nEdges, size_t nTriggerWords, const IData* triggerCostsp,
-                          Fnp dispatchp, uint64_t serialCost, bool hasActivity)
+                          Fnp dispatchp, uint64_t serialCost, bool hasActivity, bool activityPrune)
         : m_verticesp{verticesp}
         , m_nVertices{nVertices}
         , m_edgesp{edgesp}
@@ -301,7 +302,8 @@ public:
         , m_triggerCostsp{triggerCostsp}
         , m_dispatchp{dispatchp}
         , m_serialCost{serialCost}
-        , m_hasActivity{hasActivity} {}
+        , m_hasActivity{hasActivity}
+        , m_activityPrune{activityPrune} {}
 
     // ACCESSORS
     const Vertex* verticesp() const { return m_verticesp; }
@@ -313,6 +315,7 @@ public:
     Fnp dispatchp() const { return m_dispatchp; }
     uint64_t serialCost() const { return m_serialCost; }
     bool hasActivity() const { return m_hasActivity; }
+    bool activityPrune() const { return m_activityPrune; }
 };
 
 // Run 'graph' for the model's root instance 'selfp', when the trigger vector holds the

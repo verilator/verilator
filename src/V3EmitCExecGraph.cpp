@@ -110,7 +110,8 @@ class EmitCExecGraph final : public EmitCFunc {
         // Profiling measures the parallel execution, so never run serially
         const bool profiling = v3Global.opt.profExec() || v3Global.opt.profPgo();
         puts(profiling ? "0" : "VL_THREADS_SERIAL_COST");
-        puts(hasActivity ? ", true\n};\n" : ", false\n};\n");
+        puts(hasActivity ? ", true" : ", false");
+        puts(nodep->activityPrune() ? ", true\n};\n" : ", false\n};\n");
     }
 
 public:
