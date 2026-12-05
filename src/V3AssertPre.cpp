@@ -71,7 +71,7 @@ private:
     struct SynchDrive final {
         AstClockingItem* itemp;  // Clocking item of the driven clockvar
         AstNodeExpr* refp;  // Reference to the driven clockvar
-        AstSel* selp;  // Outermost packed selection of the clockvar, if any
+        AstNodeExpr* selp;  // Outermost selection of the clockvar, if any
     };
 
     // NODE STATE
@@ -111,7 +111,7 @@ private:
     V3UniqueNames m_activeNames{"__VassertsActive"};  // Active asserts map name generator
     V3UniqueNames m_drivenNames{"__VclockingDriven"};  // Clockvar drive mask name generator
     V3UniqueNames m_driveIndexNames{"__VclockingIndex"};  // Captured drive index names
-    AstSel* m_driveSelp = nullptr;  // Outermost packed selection on an assignment LHS
+    AstNodeExpr* m_driveSelp = nullptr;  // Outermost selection on an assignment LHS
     bool m_inAssign = false;  // True if in an AssignNode
     bool m_inAssignDlyLhs = false;  // True if in AssignDly's LHS
     bool m_inSynchDrive = false;  // True if in synchronous drive
@@ -174,7 +174,7 @@ private:
     }
     // Use the same evaluated indices for the clockvar and its mask. In particular, calling
     // a function in an index must not call it again when recording the driven bits.
-    AstNodeExpr* newDriveMaskLhsp(FileLine* flp, const SynchDrive& drive, AstBegin* beginp) {
+    AstNodeExpr* makeDriveMaskLhsp(FileLine* flp, const SynchDrive& drive, AstBegin* beginp) {
         AstVar* const maskp = getCreateDrivenVarp(drive.itemp);
         if (!drive.selp) return newDriveRefp(flp, drive, maskp, VAccess::WRITE);
         std::vector<AstSel*> selps;
@@ -740,18 +740,33 @@ private:
             sampledp->v3warn(E_UNSUPPORTED, "Unsupported: $sampled inside sensitivity list");
         }
     }
+    void iterateDriveSelect(AstNodeExpr* nodep, AstNodeExpr* fromp) {
+        VL_RESTORER(m_driveSelp);
+        if (m_inAssignDlyLhs && !m_driveSelp) m_driveSelp = nodep;
+        iterate(fromp);
+    }
     void visit(AstSel* nodep) override {
-        {
-            VL_RESTORER(m_driveSelp);
-            if (m_inAssignDlyLhs && !m_driveSelp) m_driveSelp = nodep;
-            iterate(nodep->fromp());
-        }
+        iterateDriveSelect(nodep, nodep->fromp());
         {
             VL_RESTORER(m_inAssignDlyLhs);
             m_inAssignDlyLhs = false;
             iterate(nodep->lsbp());
         }
     }
+    void visit(AstNodeSel* nodep) override {
+        iterateDriveSelect(nodep, nodep->fromp());
+        VL_RESTORER(m_inAssignDlyLhs);
+        m_inAssignDlyLhs = false;
+        iterate(nodep->bitp());
+    }
+    void visit(AstSliceSel* nodep) override {
+        iterateDriveSelect(nodep, nodep->fromp());
+        VL_RESTORER(m_inAssignDlyLhs);
+        m_inAssignDlyLhs = false;
+        iterate(nodep->rhsp());
+        iterate(nodep->thsp());
+    }
+    void visit(AstStructSel* nodep) override { iterateDriveSelect(nodep, nodep->fromp()); }
     void visit(AstNodeVarRef* nodep) override {
         UINFO(8, " -varref:  " << nodep);
         UINFO(8, " -varref-var-back:  " << nodep->varp()->backp());
@@ -839,6 +854,13 @@ private:
         iterate(nodep->rhsp());
         if (nodep->timingControlp()) iterate(nodep->timingControlp());
         if (m_drives.empty()) return;
+        for (const SynchDrive& drive : m_drives) {
+            if (drive.selp && !drive.refp->dtypep()->skipRefp()->isIntegralOrPacked()) {
+                drive.selp->v3warn(E_UNSUPPORTED,
+                                   "Unsupported: partial drive to an unpacked clockvar.");
+                return;
+            }
+        }
         // Update the value and its selected mask bits in the same assignment. A cycle delay
         // then captures both targets together, before waiting, using the normal NBA lowering.
         AstBegin* const beginp
@@ -846,7 +868,7 @@ private:
         for (const SynchDrive& drive : m_drives) {
             if (!drive.refp->dtypep()->skipRefp()->isIntegralOrPacked()) continue;
             FileLine* const flp = nodep->fileline();
-            AstNodeExpr* const maskLhsp = newDriveMaskLhsp(flp, drive, beginp);
+            AstNodeExpr* const maskLhsp = makeDriveMaskLhsp(flp, drive, beginp);
             AstConst* const onesp = new AstConst{flp, AstConst::DTyped{}, maskLhsp->dtypep()};
             onesp->num().setAllBits1();
             nodep->lhsp(new AstConcat{flp, nodep->lhsp()->unlinkFrBack(), maskLhsp});

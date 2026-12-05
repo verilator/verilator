@@ -92,9 +92,9 @@ module partial_driver #(
       index = (n % 2) * (W - 3);
       @(posedge clk);
       // Evaluate an index with side effects once, and keep the other packed bits.
-      cb.value[next_index() +: 3] <= 3'(n);
-      cb.ascending[W-1-index -: 3] <= 3'(n);
-      expected[index +: 3] = 3'(n);
+      cb.value[next_index()+:3] <= 3'(n);
+      cb.ascending[W-1-index-:3] <= 3'(n);
+      expected[index+:3] = 3'(n);
       @(negedge clk);
       `checkh(value, expected);
       `checkh(ascending, expected);
@@ -116,7 +116,9 @@ module partial_driver #(
   end
 endmodule
 
-module partial_skew(input logic clk);
+module partial_skew (
+    input logic clk
+);
   logic [7:0] value = '0;
   clocking cb @(posedge clk);
     output #12 value;
@@ -136,7 +138,9 @@ module partial_skew(input logic clk);
   end
 endmodule
 
-module partial_cycle(input logic clk);
+module partial_cycle (
+    input logic clk
+);
   logic [15:0] value = '0;
   int index = 0;
   clocking cb @(posedge clk);
@@ -146,7 +150,7 @@ module partial_cycle(input logic clk);
     #1 value = 16'hffff;
     // Both pending drives must retain their own target indices and RHS values.
     for (int n = 1; n <= 2; n++) begin
-      cb.value[index +: 4] <= ##(n + 1) 4'(n);
+      cb.value[index+:4] <= ##(n + 1) 4'(n);
       index += 4;
     end
     @(negedge clk);
@@ -156,6 +160,67 @@ module partial_cycle(input logic clk);
     value[15:8] = 8'hab;
     @(negedge clk);
     `checkh(value, 16'hab21);
+  end
+endmodule
+
+module whole_unpacked (
+    input logic clk
+);
+  typedef logic [6:0] word_t;
+  typedef word_t array_t[3:1];
+  typedef struct {
+    word_t hi;
+    word_t lo;
+  } pair_t;
+  array_t immediate_array = '{default: '0};
+  array_t delayed_array = '{default: '0};
+  pair_t immediate_pair = '{default: '0};
+  pair_t delayed_pair = '{default: '0};
+  array_t payload;
+  pair_t pair_payload;
+  clocking cb @(posedge clk);
+    output immediate_array, immediate_pair;
+    output #12 delayed_array, delayed_pair;
+  endclocking
+  initial begin
+    for (int n = 1; n <= 2; n++) begin
+      @(posedge clk);
+      payload = '{7'(n), 7'(n + 1), 7'(n + 2)};
+      pair_payload = '{7'(n), 7'(n + 1)};
+      cb.immediate_array <= payload;
+      cb.immediate_pair <= pair_payload;
+      cb.delayed_array <= payload;
+      cb.delayed_pair <= pair_payload;
+      #1;
+      payload = '{default: '0};
+      pair_payload = '{default: '0};
+      `checkh(immediate_array[3], 7'(n));
+      `checkh(immediate_array[2], 7'(n + 1));
+      `checkh(immediate_array[1], 7'(n + 2));
+      `checkh(immediate_pair.hi, 7'(n));
+      `checkh(immediate_pair.lo, 7'(n + 1));
+      `checkh(delayed_array[3], 7'h00);
+      `checkh(delayed_pair.hi, 7'h00);
+    end
+    // Overlapping whole-value drives retain their own values until their skew expires.
+    #2;  // t=18, after the first drive at t=17
+    `checkh(delayed_array[3], 7'h01);
+    `checkh(delayed_array[2], 7'h02);
+    `checkh(delayed_array[1], 7'h03);
+    `checkh(delayed_pair.hi, 7'h01);
+    `checkh(delayed_pair.lo, 7'h02);
+    #8;  // t=26, before the second drive at t=27
+    `checkh(delayed_array[3], 7'h01);
+    `checkh(delayed_pair.hi, 7'h01);
+    #2;
+    `checkh(delayed_array[3], 7'h02);
+    `checkh(delayed_array[2], 7'h03);
+    `checkh(delayed_array[1], 7'h04);
+    `checkh(delayed_pair.hi, 7'h02);
+    `checkh(delayed_pair.lo, 7'h03);
+    #10;  // No drive was issued at t=25
+    `checkh(delayed_array[3], 7'h02);
+    `checkh(delayed_pair.hi, 7'h02);
   end
 endmodule
 
@@ -170,12 +235,13 @@ module t;
       .i
   );
   driver drv = new(i);
-  partial_driver #(7) p7(clk);
-  partial_driver #(33) p33(clk);
-  partial_driver #(65) p65(clk);
-  partial_driver #(95) p95(clk);
-  partial_skew ps(clk);
-  partial_cycle pc(clk);
+  partial_driver #(7) p7 (clk);
+  partial_driver #(33) p33 (clk);
+  partial_driver #(65) p65 (clk);
+  partial_driver #(95) p95 (clk);
+  partial_skew ps (clk);
+  partial_cycle pc (clk);
+  whole_unpacked wu (clk);
   logic [7:0] partial = 8'h00;
   clocking partial_cb @(posedge clk);
     output partial;

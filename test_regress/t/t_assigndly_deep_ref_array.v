@@ -6,7 +6,8 @@
 
 interface Iface;
   bit clk;
-  int x[2:0];
+  // Changing the index or handles must not drive another array element.
+  logic [2:0][31:0] x;
 
   clocking cb @(posedge clk);
     default input #0 output #0;
