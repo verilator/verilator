@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
     VERILATED_TRACE_C* tfp = new VERILATED_TRACE_C;
     ap->trace(tfp, 99);
     bp->trace(tfp, 99);
-    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx." VL_STRINGIFY(TRACE_FMT));
+    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
 
     ap->eval_step();
     bp->eval_step();

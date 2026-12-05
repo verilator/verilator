@@ -20,8 +20,6 @@ def run(test):
             f"--trace-{fmt}",
             "t/t_trace_dumpvars_sparse.cpp",
             "-CFLAGS",
-            f"-DTRACE_FMT={fmt}",
-            "-CFLAGS",
             f"-DVERILATED_TRACE_C=Verilated{fmt.capitalize()}C",
             # Bounds-check std::vector<bool> indexing in the trace runtime
             "-CFLAGS",

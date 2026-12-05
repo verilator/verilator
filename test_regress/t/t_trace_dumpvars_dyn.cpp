@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
 #endif
 
     top->trace(tfp.get(), 99);
-    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx." VL_STRINGIFY(TRACE_FMT));
+    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
     top->clk = 0;
 
     while (main_time <= 20) {

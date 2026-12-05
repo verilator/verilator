@@ -22,13 +22,7 @@ def run(test, *, verilator_flags2=()):
     # Any variations after the format name must yield the exact same trace
     test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
 
-    common_flags = [
-        f"--{mode}",
-        f"--trace-{fmt}",
-        f"+define+TRACE_FMT={fmt}",
-        "-CFLAGS",
-        f"-DTRACE_FMT={fmt}",
-    ]
+    common_flags = [f"--{mode}", f"--trace-{fmt}"]
     match mode:
         case "cc":
             common_flags.extend([

@@ -22,8 +22,6 @@ def run(test, *, verilator_flags2=()):
         f"--trace-{fmt}",
         "t/t_trace_cat.cpp",
         "-CFLAGS",
-        f"-DTRACE_FMT={fmt}",
-        "-CFLAGS",
         f"-DVERILATED_TRACE_C=Verilated{fmt.capitalize()}C",
     ]
     match variant:
