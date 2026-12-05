@@ -1040,7 +1040,7 @@ public:
                                     bool keep) const {
         FileLine* const flp = exprp->fileline();
         AstNodeStmt* keepsp = nullptr;
-        AstNodeStmt* releasesp = nullptr;
+        std::vector<int> indices;
         for (const auto& below : varInfo.forcedPathsBelow(exprp)) {
             if (keep) {
                 keepsp = AstNode::addNext(
@@ -1049,8 +1049,18 @@ public:
                                   createForceReadIndexExpression(varInfo, below.first,
                                                                  makeConst32(flp, below.second))});
             }
+            indices.push_back(below.second);
+        }
+        // Adjacent indices are released as one range
+        std::sort(indices.begin(), indices.end());
+        AstNodeStmt* releasesp = nullptr;
+        size_t first = 0;  // First index of the current range
+        for (size_t i = 1; i <= indices.size(); ++i) {
+            if (i < indices.size() && indices[i] == indices[i - 1] + 1) continue;
             releasesp = AstNode::addNext(
-                releasesp, newReleaseCall(varInfo, flp, below.second, below.second)->makeStmt());
+                releasesp,
+                newReleaseCall(varInfo, flp, indices[first], indices[i - 1])->makeStmt());
+            first = i;
         }
         return AstNode::addNextNull(keepsp, releasesp);
     }
