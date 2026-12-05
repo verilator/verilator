@@ -985,6 +985,14 @@ class SvaNfaBuilder final {
             [](const AstNodeExpr* np) { return np->isMultiCycleSva() || VN_IS(np, Implication); });
     }
 
+    // A property operator, e.g. 'not' of a sequence, that buildExpr left as a boolean leaf.
+    // Unlike !isPlainBoolean, a single-cycle implication passes: 'a and not (b |-> c)' works.
+    static bool isPropertyLeaf(const AstNodeExpr* condp) {
+        return condp && condp->exists([](const AstNodeExpr* np) {
+            return np->isMultiCycleSva() || VN_IS(np, Eventually);
+        });
+    }
+
     // Build merge vertex for SOr / LogOr: both branches feed into one vertex.
     BuildResult buildOrMerge(AstNodeExpr* lhsp, AstNodeExpr* rhsp, SvaStateVertex* entryVtxp,
                              FileLine* flp, bool wantBoolLeaf) {
@@ -1043,7 +1051,8 @@ class SvaNfaBuilder final {
 
     // Build done-latch combiner for SAnd/SIntersect (IEEE 1800-2023 16.9.5).
     BuildResult buildAndCombiner(AstNodeExpr* lhsExprp, AstNodeExpr* rhsExprp,
-                                 SvaStateVertex* entryVtxp, FileLine* flp) {
+                                 SvaStateVertex* entryVtxp, FileLine* flp,
+                                 const bool propertyControl) {
         // Snapshot-restore scope so LHS liveness does not leak into RHS.
         const bool savedScope = m_inUnboundedScope;
         const BuildResult lhs = buildExpr(lhsExprp, entryVtxp);
@@ -1057,6 +1066,15 @@ class SvaNfaBuilder final {
             freeUnlinkedCondp(rhs.finalCondp);
             return BuildResult::fail(lhs.errorEmitted || rhs.errorEmitted);
         }  // LCOV_EXCL_STOP
+        // A property if/case reports its own unsupported shapes after the build
+        if (!propertyControl
+            && (isPropertyLeaf(lhs.finalCondp) || isPropertyLeaf(rhs.finalCondp))) {
+            flp->v3warn(E_UNSUPPORTED, "Unsupported: property operator in an operand of 'and'"
+                                       " (IEEE 1800-2023 16.12.5)");
+            freeUnlinkedCondp(lhs.finalCondp);
+            freeUnlinkedCondp(rhs.finalCondp);
+            return BuildResult::failWithError();
+        }
 
         // Single-cycle operands: use boolean AND (done-latch would fire across cycles).
         // If both operands stayed at entry, they must be boolean leaves which
@@ -1660,7 +1678,8 @@ public:
                                 wantBoolLeaf);
         }
         if (AstSAnd* const andp = VN_CAST(nodep, SAnd)) {
-            return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline());
+            return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline(),
+                                    andp->propertyControl());
         }
         if (AstSIntersect* const intp = VN_CAST(nodep, SIntersect)) {
             // IEEE 1800-2023 16.9.6: both operands match over one window with
@@ -1681,7 +1700,8 @@ public:
                     = conjoinFixedSeqs(intp->lhsp(), intp->rhsp(), intp->fileline())) {
                     return buildFromLoweringTree(conjp, entryVtxp, isTopLevelStep);
                 }
-                return buildAndCombiner(intp->lhsp(), intp->rhsp(), entryVtxp, intp->fileline());
+                return buildAndCombiner(intp->lhsp(), intp->rhsp(), entryVtxp, intp->fileline(),
+                                        false);
             }
             return buildVarLenIntersect(intp, entryVtxp, isTopLevelStep);
         }
