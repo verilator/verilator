@@ -6533,14 +6533,14 @@ class WidthVisitor final : public VNVisitor {
             iterateCheckSigned8(nodep, "argument 1", methodArg(nodep, 1), BOTH);
             AstArg* const arg0p = nodep->argsp();
             AstArg* const arg1p = VN_AS(arg0p->nextp(), Arg);
-            AstNodeVarRef* const fromp = VN_AS(nodep->fromp()->unlinkFrBack(), VarRef);
+            // Clone before marking fromp as written, so the clone remains a read
+            AstNodeExpr* const readp = nodep->fromp()->cloneTreePure(false);
+            methodCallLValueRecurse(nodep, nodep->fromp(), VAccess::WRITE);
+            AstNodeExpr* const fromp = nodep->fromp()->unlinkFrBack();
             AstNodeExpr* const rhsp = arg0p->exprp()->unlinkFrBack();
             AstNodeExpr* const thsp = arg1p->exprp()->unlinkFrBack();
-            AstVarRef* const varrefp
-                = new AstVarRef{nodep->fileline(), fromp->varp(), VAccess::READ};
             AstNode* const newp = new AstAssign{
-                nodep->fileline(), fromp, new AstPutcN{nodep->fileline(), varrefp, rhsp, thsp}};
-            fromp->access(VAccess::WRITE);
+                nodep->fileline(), fromp, new AstPutcN{nodep->fileline(), readp, rhsp, thsp}};
             pushDeletep(nodep->backp());
             VL_DO_DANGLING(nodep->backp()->replaceWith(newp), nodep);
         } else if (nodep->name() == "getc") {
@@ -11632,11 +11632,11 @@ class WidthVisitor final : public VNVisitor {
         AstArg* const argp = nodep->argsp();
         UASSERT_OBJ(argp, nodep,
                     "Argument needed for string method, call methodOkArguments before here");
-        AstNodeVarRef* const fromp = VN_AS(nodep->fromp()->unlinkFrBack(), VarRef);
+        methodCallLValueRecurse(nodep, nodep->fromp(), VAccess::WRITE);
+        AstNodeExpr* const fromp = nodep->fromp()->unlinkFrBack();
         AstNode* const newp = new AstAssign{
             nodep->fileline(), fromp,
             new AstSFormatF{nodep->fileline(), format, false, argp->exprp()->unlinkFrBack()}};
-        fromp->access(VAccess::WRITE);
         pushDeletep(nodep->backp());
         VL_DO_DANGLING(nodep->backp()->replaceWith(newp), newp);
     }
