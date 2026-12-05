@@ -1,0 +1,22 @@
+%Error: t/t_func_ref_elem_bad.v:38:26: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression
+                                     : ... note: In instance 't'
+   38 |     cls.bump(cls.get_aa()[1]);
+      |                          ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_func_ref_elem_bad.v:39:26: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression
+                                     : ... note: In instance 't'
+   39 |     cls.bump(cls.get_wc()[1]);
+      |                          ^
+%Error: t/t_func_ref_elem_bad.v:40:25: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression
+                                     : ... note: In instance 't'
+   40 |     cls.bump(cls.get_q()[0]);
+      |                         ^
+%Error: t/t_func_ref_elem_bad.v:41:18: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression
+                                     : ... note: In instance 't'
+   41 |     cls.bump(cls.get_v());
+      |                  ^~~~~
+%Error: t/t_func_ref_elem_bad.v:42:16: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression
+                                     : ... note: In instance 't'
+   42 |     cls.bump(c ? a : b);
+      |                ^
+%Error: Exiting due to
