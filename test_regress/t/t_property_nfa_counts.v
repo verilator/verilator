@@ -17,7 +17,11 @@ module t (
 
   int cyc = 0;
 
-  initial $assertpasson;
+  // PassOff (7) for concurrent (1) assumes (4) only
+  initial begin
+    $assertpasson;
+    $assertcontrol(7, 1, 4);
+  end
 
   // Overlapping attempts maturing in the same time slot
   bit imp_a = 1, imp_b = 0;
@@ -189,11 +193,47 @@ module t (
   assert property (@(posedge clk) p_goto_chain(inst_b, 1'b0))
   else inst_goto_fail++;
 
+  // A later step of one attempt and the first step of the next failing on the same tick
+  wire same_a = cyc % 3 == 0;
+  wire same_b = cyc % 2 == 1;
+  wire same_c = cyc % 4 != 0;
+  wire same_d = cyc % 7 == 0;
+  bit same_dis = 0;
+  int same_pass = 0, same_fail = 0, same_dis_fail = 0, same_thr_fail = 0, same_range_fail = 0;
+
+  always @(negedge clk) same_dis <= cyc == 4;
+
+  assert property (@(posedge clk) same_a ##1 same_b) same_pass++;
+  else same_fail++;
+  assert property (@(posedge clk) disable iff (same_dis) same_a ##1 same_b)
+  else same_dis_fail++;
+  assert property (@(posedge clk) same_a ##1 (same_c throughout same_b))
+  else same_thr_fail++;
+  assert property (@(posedge clk) same_a ##[1:2] same_d)
+  else same_range_fail++;
+  int same_pass_only = 0;
+  assert property (@(posedge clk) same_a ##1 same_b) same_pass_only++;
+  bit same_c0 = 0;
+  int same_thr_pass_only = 0;
+  assert property (@(posedge clk) 1 ##1 (same_c0 throughout 1'b1)) same_thr_pass_only++;
+  wire same_passoff_a = cyc % 2 == 0;
+  int same_passoff = 0;
+  assume property (@(posedge clk) same_passoff_a ##1 1'b1) same_passoff++;
+  // Several threads of one attempt dying on the same tick
+  bit same_one = 1, same_zero = 0;
+  wire same_rep_a = cyc % 6 >= 3;
+  wire same_rep_b = cyc % 6 == 1 || cyc % 6 == 2;
+  int same_neg_and_pass = 0, same_rep_range_fail = 0;
+  assert property (@(posedge clk) not ((same_one ##1 same_zero) and (same_one ##2 same_zero)))
+    same_neg_and_pass++;
+  assert property (@(posedge clk) same_rep_a [*2:3] ##[1:2] same_rep_b)
+  else same_rep_range_fail++;
+
   always @(negedge clk) begin
     if (cyc == 12) begin
-      `checkd(imp_pass, 10);
+      `checkd(imp_pass, 11);
       `checkd(imp_fail, 1);
-      `checkd(chain_pass, 2);
+      `checkd(chain_pass, 1);
       `checkd(chain_fail, 11);
       `checkd(range_pass, 1);
       `checkd(range_fail, 10);
@@ -205,7 +245,7 @@ module t (
       `checkd(neg_fail_at_b, 1);
       `checkd(neg_large_fail_at_b, 1);
       `checkd(neg_chain_pass, 2);
-      `checkd(neg_chain_fail, 2);
+      `checkd(neg_chain_fail, 1);
       `checkd(neg_chain_cover, 1);
       `checkd(neg_imp_pass, 2);
       `checkd(vacuous_pass, 12);
@@ -214,6 +254,16 @@ module t (
       `checkd(throughout_or_fail, 3);
       `checkd(inst_or_fail, 1);
       `checkd(inst_goto_fail, 3);
+      `checkd(same_pass, 2);
+      `checkd(same_fail, 10);
+      `checkd(same_dis_fail, 8);
+      `checkd(same_thr_fail, 10);
+      `checkd(same_range_fail, 11);
+      `checkd(same_pass_only, 2);
+      `checkd(same_thr_pass_only, 0);
+      `checkd(same_passoff, 0);
+      `checkd(same_neg_and_pass, 11);
+      `checkd(same_rep_range_fail, 7);
       $write("*-* All Finished *-*\n");
       $finish;
     end
