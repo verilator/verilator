@@ -1583,6 +1583,24 @@ Summary:
    deprecated and the various `-f<optimization>` arguments should be used
    instead.
 
+.. option:: --opt-activity
+
+   Enables activity-driven evaluation of ordered logic in the ACT region and
+   of activity-hoisted clocked blocks in the NBA region. Experimental, for
+   internal use only.
+
+.. option:: --opt-activity-hoist
+
+   Splits eligible clocked always blocks into computation in the ACT region
+   and register commits in the NBA region, allowing :vlopt:`--opt-activity`
+   to gate the computation. Experimental, for internal use only.
+
+.. option:: --opt-activity-nba
+
+   When :vlopt:`--opt-activity` is enabled, splits clocked functions in the
+   NBA region into connected regions and skips a region when the values it
+   reads are unchanged. Experimental, for internal use only.
+
 .. option:: --no-order-clock-delay
 
    Deprecated and has no effect (ignored).

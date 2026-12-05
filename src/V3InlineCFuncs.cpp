@@ -414,6 +414,11 @@ class InlineCFuncsVisitor final : public VNVisitor {
             getInlineCFuncsFunctionVertexp(vtx.as<ExecMTask>()->funcp())
                 ->setKeep("MTask function");
         }
+        for (const AstCCall* const callp : nodep->callspList()) {
+            if (AstCFunc* const activep = callp->activityFuncp()) {
+                getInlineCFuncsFunctionVertexp(activep)->setKeep("MTask activity predicate");
+            }
+        }
         VL_RESTORER(m_inExecGraph);
         m_inExecGraph = true;
         iterateChildrenConst(nodep);

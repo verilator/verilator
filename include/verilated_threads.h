@@ -260,10 +260,12 @@ class VlExecGraph final {
 public:
     // TYPES
     using Fnp = void (*)(VlSelfP);  // Function taking the model's root instance
+    using ActiveFnp = bool (*)(VlSelfP);  // Activity predicate, null when always active
     struct Vertex final {
         Fnp m_fnp;  // MTask body
         uint64_t m_staticCost;  // Static cost estimate
         const QData* m_maskp;  // Trigger bits the MTask tests, one word per trigger word
+        ActiveFnp m_activep;  // Activity predicate, null when always active
     };
     struct Edge final {
         uint32_t m_from;  // Index of the MTask that runs first
@@ -280,6 +282,8 @@ private:
     const IData* const m_triggerCostsp;  // Static cost of the logic each trigger guards
     const Fnp m_dispatchp;  // Runs the graph on the thread pool, as scheduled by Verilator
     const uint64_t m_serialCost;  // Total cost of set triggers' logic run on the caller
+    const bool m_hasActivity;  // True when any vertex has an activity predicate
+    const bool m_activityPrune;  // True when inactive vertices can be skipped
 
     VL_UNCOPYABLE(VlExecGraph);
 
@@ -289,7 +293,7 @@ public:
     // static constructors
     constexpr VlExecGraph(const Vertex* verticesp, uint32_t nVertices, const Edge* edgesp,
                           uint32_t nEdges, size_t nTriggerWords, const IData* triggerCostsp,
-                          Fnp dispatchp, uint64_t serialCost)
+                          Fnp dispatchp, uint64_t serialCost, bool hasActivity, bool activityPrune)
         : m_verticesp{verticesp}
         , m_nVertices{nVertices}
         , m_edgesp{edgesp}
@@ -297,7 +301,9 @@ public:
         , m_nTriggerWords{nTriggerWords}
         , m_triggerCostsp{triggerCostsp}
         , m_dispatchp{dispatchp}
-        , m_serialCost{serialCost} {}
+        , m_serialCost{serialCost}
+        , m_hasActivity{hasActivity}
+        , m_activityPrune{activityPrune} {}
 
     // ACCESSORS
     const Vertex* verticesp() const { return m_verticesp; }
@@ -308,6 +314,8 @@ public:
     const IData* triggerCostsp() const { return m_triggerCostsp; }
     Fnp dispatchp() const { return m_dispatchp; }
     uint64_t serialCost() const { return m_serialCost; }
+    bool hasActivity() const { return m_hasActivity; }
+    bool activityPrune() const { return m_activityPrune; }
 };
 
 // Run 'graph' for the model's root instance 'selfp', when the trigger vector holds the

@@ -30,6 +30,8 @@
 
 #include <unordered_map>
 
+class AstExecGraph;
+
 // === Abstract base node types (AstNode*) =====================================
 
 class AstNodeConsItem VL_NOT_FINAL : public AstNode {
@@ -626,6 +628,7 @@ class AstCFunc final : public AstNode {
     bool m_isCovergroupSample : 1;  // Automatic covergroup sample() function
     bool m_isProcessKill : 1;  // std::process::kill() method
     bool m_voidSelf : 1;  // Loose method taking its 'self' pointer as 'void* vlVoidSelf'
+    bool m_activityBlock : 1;  // Emitted from an activity-hoisted process
     int m_cost;  // Function call cost
 public:
     AstCFunc(FileLine* fl, const string& name, AstScope* scopep, const string& rtnType = "")
@@ -659,6 +662,7 @@ public:
         m_isCovergroupSample = false;
         m_isProcessKill = false;
         m_voidSelf = false;
+        m_activityBlock = false;
         m_cost = v3Global.opt.instrCountDpi();  // As proxy for unknown general DPI cost
     }
     ASTGEN_MEMBERS_AstCFunc;
@@ -670,6 +674,7 @@ public:
         const AstCFunc* const asamep = VN_DBG_AS(samep, CFunc);
         return ((rtnTypeVoid() == asamep->rtnTypeVoid()) && (argTypes() == asamep->argTypes())
                 && isLoose() == asamep->isLoose() && voidSelf() == asamep->voidSelf()
+                && activityBlock() == asamep->activityBlock()
                 && (!(dpiImportPrototype() || dpiExportImpl()) || name() == asamep->name()));
     }
     //
@@ -744,6 +749,8 @@ public:
     void cost(int cost) { m_cost = cost; }
     bool isProcessKill() const { return m_isProcessKill; }
     void isProcessKill(bool flag) { m_isProcessKill = flag; }
+    bool activityBlock() const { return m_activityBlock; }
+    void activityBlock(bool flag) { m_activityBlock = flag; }
     // Special methods
     bool emptyBody() const {
         return !keepIfEmpty() && !argsp() && !varsp() && !stmtsp() && !scopeNamep() && !isVirtual()
@@ -1656,6 +1663,10 @@ class AstNetlist final : public AstNode {
     std::unordered_map<const AstNode*, const AstNodeModule*> m_containingModules;
     // The model's evaluation entry point functions
     std::array<AstCFunc*, VEval::_ENUM_END> m_evalFuncps{};
+    // The ordered body function of each region, if it is separate from the entry point
+    std::array<AstCFunc*, VEval::_ENUM_END> m_evalBodyFuncps{};
+    // The NBA execution graph, if the region is parallelized
+    AstExecGraph* m_nbaExecGraphp = nullptr;
     // The trigger dump function of each region if exists, otherwise nullptr
     std::array<AstCFunc*, VEval::_ENUM_END> m_dumpTriggersFuncps{};
     // Activity flag sets of the design, built by V3Trace for the RTMD.
@@ -1689,6 +1700,12 @@ public:
     void dollarUnitPkgp(AstPackage* const packagep) { m_dollarUnitPkgp = packagep; }
     // Returns the entry point eval function, lazy constructed on first call
     AstCFunc* evalFuncp(VEval eval);
+    // Returns the ordered body function of the region, or nullptr if it has none
+    AstCFunc* evalBodyFuncp(VEval eval) const { return m_evalBodyFuncps[eval]; }
+    void evalBodyFuncp(VEval eval, AstCFunc* funcp) { m_evalBodyFuncps[eval] = funcp; }
+    // The NBA execution graph, if the region is parallelized
+    AstExecGraph* nbaExecGraphp() const { return m_nbaExecGraphp; }
+    void nbaExecGraphp(AstExecGraph* graphp) { m_nbaExecGraphp = graphp; }
     // Returns the trigger dump function of the given eval function, lazy constructed
     AstCFunc* dumpTriggersFuncp(VEval eval);
     AstVarScope* dpiExportTriggerp() const { return m_dpiExportTriggerp; }
@@ -3623,6 +3640,7 @@ public:
 class AstAlways final : public AstNodeProcedure {
     // @astgen op1 := sentreep : Optional[AstSenTree] // Sensitivity list iff clocked
     VAlwaysKwd m_keyword;
+    bool m_activityNext = false;  // True when this is a hoisted activity computation block
 
 public:
     AstAlways(FileLine* fl, VAlwaysKwd keyword, AstSenTree* sentreep,
@@ -3638,6 +3656,12 @@ public:
     void dumpJson(std::ostream& str) const override;
     VAlwaysKwd keyword() const { return m_keyword; }
     void keyword(VAlwaysKwd keyword) { m_keyword = keyword; }
+    bool activityNext() const { return m_activityNext; }
+    void activityNext(bool flag) { m_activityNext = flag; }
+    bool sameNode(const AstNode* samep) const override {
+        const AstAlways* const asamep = VN_DBG_AS(samep, Always);
+        return keyword() == asamep->keyword() && activityNext() == asamep->activityNext();
+    }
 };
 class AstAlwaysObserved final : public AstNodeProcedure {
     // Like always but Observed scheduling region

@@ -25,6 +25,7 @@
 
 #include "verilated_threads.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -309,6 +310,16 @@ std::string VlThreadPool::numaAssign(VerilatedContext* contextp) {
 //=============================================================================
 // VlExecGraph
 
+namespace {
+// Per-thread activity heuristic. This is a performance hint only, and is shared by
+// graphs evaluated on the same thread.
+struct ActivityHeuristic final {
+    int32_t m_bias = 0;  // Leaky bucket of dispatch-worthy evaluations
+    uint32_t m_skip = 0;  // Evaluations to skip activity scanning
+};
+thread_local ActivityHeuristic s_activity;
+}  // namespace
+
 void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggersp) VL_MT_UNSAFE {
     // Sum the cost of the logic the set triggers guard, noting the trigger words with any trigger
     // set. Run in parallel as soon as the pass is costly, or sets too many words to note.
@@ -316,6 +327,7 @@ void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggers
     size_t setWords[MAX_SET_WORDS];
     size_t nSetWords = 0;
     uint64_t cost = 0;
+    bool overflow = false;
     for (size_t word = 0; word < graph.nTriggerWords(); ++word) {
         if (!triggersp[word]) continue;
         for (QData bits = triggersp[word]; bits;) {
@@ -323,12 +335,77 @@ void vl_invokeExecGraph(VlExecGraph& graph, VlSelfP selfp, const QData* triggers
             cost += graph.triggerCostsp()[word * VL_QUADSIZE + bit];
             bits ^= VL_BIT_Q(bit);
         }
-        if (cost > graph.serialCost() || nSetWords == MAX_SET_WORDS) {
-            graph.dispatchp()(selfp);
-            return;
+        if (nSetWords == MAX_SET_WORDS) {
+            overflow = true;
+            break;
         }
         setWords[nSetWords++] = word;
     }
+
+    // Profiling sets serialCost to zero, and must observe the real parallel dispatch.
+    const bool skipActivity = s_activity.m_skip && graph.hasActivity() && graph.serialCost();
+    if (skipActivity) --s_activity.m_skip;
+    if (graph.hasActivity() && graph.serialCost() && !skipActivity && !overflow) {
+        // Count the vertices that both match a set trigger and report activity.
+        // A null predicate is an always-active vertex and must run. Only graphs with
+        // stable activity bits may skip individual vertices; others use the predicates
+        // just to skip the whole dispatch.
+        const bool prune = graph.activityPrune();
+        uint32_t nActive = 0;
+        uint64_t activeCost = 0;
+        const VlExecGraph::Vertex* const endp = graph.verticesp() + graph.nVertices();
+        for (const VlExecGraph::Vertex* vertexp = graph.verticesp(); vertexp != endp; ++vertexp) {
+            bool triggered = false;
+            for (size_t i = 0; i < nSetWords; ++i) {
+                if (vertexp->m_maskp[setWords[i]] & triggersp[setWords[i]]) {
+                    triggered = true;
+                    break;
+                }
+            }
+            if (!triggered) continue;
+            if (vertexp->m_activep && !vertexp->m_activep(selfp)) continue;
+            ++nActive;
+            activeCost += vertexp->m_staticCost;
+            if (!prune) break;
+            if (nActive > 2 && activeCost > graph.serialCost()) break;
+        }
+        if (!nActive) {
+            s_activity.m_bias = std::max<int32_t>(s_activity.m_bias - 1, 0);
+            Verilated::mtaskId(0);
+            return;
+        }
+        if (prune) {
+            if (nActive > 2 && activeCost > graph.serialCost()) {
+                s_activity.m_bias = std::min<int32_t>(s_activity.m_bias + 2, 64);
+                if (s_activity.m_bias >= 32) s_activity.m_skip = 64;
+                graph.dispatchp()(selfp);
+                return;
+            }
+            s_activity.m_bias = std::max<int32_t>(s_activity.m_bias - 1, 0);
+            // Run only the active vertices on the calling thread, in topological order.
+            for (const VlExecGraph::Vertex* vertexp = graph.verticesp(); vertexp != endp;
+                 ++vertexp) {
+                bool triggered = false;
+                for (size_t i = 0; i < nSetWords; ++i) {
+                    if (vertexp->m_maskp[setWords[i]] & triggersp[setWords[i]]) {
+                        triggered = true;
+                        break;
+                    }
+                }
+                if (!triggered) continue;
+                if (vertexp->m_activep && !vertexp->m_activep(selfp)) continue;
+                vertexp->m_fnp(selfp);
+            }
+            Verilated::mtaskId(0);
+            return;
+        }
+    }
+
+    if (overflow || cost > graph.serialCost()) {
+        graph.dispatchp()(selfp);
+        return;
+    }
+
     // Otherwise run on this thread the MTasks testing a set trigger, in their topological order.
     // The others would do nothing.
     const VlExecGraph::Vertex* const endp = graph.verticesp() + graph.nVertices();

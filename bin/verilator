@@ -531,6 +531,9 @@ detailed descriptions of these arguments.
      -O2                        Stronger optimizations
      -O3                        High-performance optimizations
      -O<optimization-letter>    Selectable optimizations
+    --opt-activity              Enable activity-driven evaluation
+    --opt-activity-hoist        Hoist clocked computation for activity gating
+    --opt-activity-nba          Gate clocked NBA functions on input changes
     --output-groups <numfiles>  Group .cpp files into larger ones
     --output-groups-size <bytes>     Limit size of grouped .cpp files
     --output-split <statements>          Split .cpp files into pieces

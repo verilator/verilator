@@ -58,6 +58,14 @@ class EmitCExecGraph final : public EmitCFunc {
         m_lazyDecls.emit(nodep);
         emitCFuncDecl(nodep->runfuncp(), EmitCParentModule::get(nodep->runfuncp()));
 
+        bool hasActivity = false;
+        for (const AstCCall* const callp : nodep->callspList()) {
+            AstCFunc* const activep = callp->activityFuncp();
+            if (!activep) continue;
+            hasActivity = true;
+            putns(callp, "bool " + funcNameProtect(activep) + "(void* vlVoidSelf);\n");
+        }
+
         // The MTasks
         puts("\n");
         putns(nodep, "static VL_CONSTINIT_CXX20 const VlExecGraph::Vertex " + name
@@ -68,7 +76,9 @@ class EmitCExecGraph final : public EmitCFunc {
             putns(callp, "{&" + funcNameProtect(callp->funcp()) + ", ");
             puts(std::to_string(mtaskps.at(callp->funcp())->cost()) + ", ");
             iterateConst(maskp);
-            puts(".data()},\n");
+            puts(".data()");
+            AstCFunc* const activep = callp->activityFuncp();
+            puts(activep ? ", &" + funcNameProtect(activep) + "},\n" : ", nullptr},\n");
             maskp = VN_AS(maskp->nextp(), VarRef);
         }
         puts("};\n");
@@ -100,7 +110,8 @@ class EmitCExecGraph final : public EmitCFunc {
         // Profiling measures the parallel execution, so never run serially
         const bool profiling = v3Global.opt.profExec() || v3Global.opt.profPgo();
         puts(profiling ? "0" : "VL_THREADS_SERIAL_COST");
-        puts("\n};\n");
+        puts(hasActivity ? ", true" : ", false");
+        puts(nodep->activityPrune() ? ", true\n};\n" : ", false\n};\n");
     }
 
 public:

@@ -901,6 +901,7 @@ void schedule(AstNetlist* netlistp) {
         = V3Order::order({&logicRegions.m_pre, &logicRegions.m_act, &logicReplicas.m_act}, trigKit,
                          trigKit.vscp(), cgRefBindings, "act", false, false, externalTriggers);
     util::splitCheck(actFuncp);
+    netlistp->evalBodyFuncp(VEval::ACT, actFuncp);
     if (v3Global.opt.stats()) V3Stats::statsStage("sched-create-act");
 
     const EvalKit actKit{trigKit.vscp(), actFuncp};
@@ -923,6 +924,7 @@ void schedule(AstNetlist* netlistp) {
     // Step 12: Create the 'nba' region evaluation function
     const EvalKit nbaKit = order("nba", {&logicRegions.m_nba, &logicReplicas.m_nba});
     util::splitCheck(nbaKit.m_funcp);
+    netlistp->evalBodyFuncp(VEval::NBA, nbaKit.m_funcp);
     if (v3Global.opt.stats()) V3Stats::statsStage("sched-create-nba");
 
     // Orders a region's logic and creates the region eval function (only if there is any logic in

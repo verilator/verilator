@@ -18,6 +18,8 @@
 
 #include "V3Active.h"
 #include "V3ActiveTop.h"
+#include "V3Activity.h"
+#include "V3ActivityHoist.h"
 #include "V3Assert.h"
 #include "V3AssertElab.h"
 #include "V3AssertNfa.h"
@@ -476,6 +478,8 @@ static void process() {
                 V3Timing::timingAll(v3Global.rootp());
             }
 
+            V3ActivityHoist::hoistAll(v3Global.rootp());
+
             // Create delayed assignments
             // This creates lots of duplicate ACTIVES so ActiveTop needs to be after this step.
             V3Delayed::delayedAll(v3Global.rootp());
@@ -493,6 +497,7 @@ static void process() {
             // Schedule the logic
             V3Sched::schedule(v3Global.rootp());
             V3Sched::transformForks(v3Global.rootp());
+            V3Activity::activityAll(v3Global.rootp());
 
             // Cleanup any dly vars or other temps that are simple assignments
             // Life must be done before Subst, as it assumes each CFunc under
