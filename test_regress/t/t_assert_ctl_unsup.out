@@ -1,0 +1,90 @@
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:37:5: Unsupported: assert control assertion_type
+                                               : ... note: In instance 't'
+   37 |     $assertcontrol(OFF, UNIQUE);
+      |     ^~~~~~~~~~~~~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:38:5: Unsupported: assert control assertion_type
+                                               : ... note: In instance 't'
+   38 |     $assertcontrol(OFF, UNIQUE0);
+      |     ^~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:39:5: Unsupported: assert control assertion_type
+                                               : ... note: In instance 't'
+   39 |     $assertcontrol(OFF, PRIORITY);
+      |     ^~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:40:5: Unsupported: non-const assert directive type expression
+                                               : ... note: In instance 't'
+   40 |     $assertcontrol(OFF, 1, directive_type);
+      |     ^~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:42:16: Unsupported: assertion control level other than zero
+                                                : ... note: In instance 't'
+   42 |     $assertoff(1, c.check.check_child);
+      |                ^
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:42:5: Unsupported: scoped assertion control
+                                               : ... note: In instance 't'
+   42 |     $assertoff(1, c.check.check_child);
+      |     ^~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:46:5: Unsupported: scoped assertion control
+                                               : ... note: In instance 't'
+   46 |     $assertcontrol(4, 15, 7, 0, a, b);
+      |     ^~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:50:16: Unsupported: assertion control level other than zero
+                                                : ... note: In instance 't'
+   50 |     $assertoff(1);
+      |                ^
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:54:5: Unsupported: scoped assertion control
+                                               : ... note: In instance 't'
+   54 |     $assertoff(LEVELS, c);
+      |     ^~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:65:19: Unsupported: non-constant assertion control level
+                                                : ... note: In instance 't'
+   65 |     $assertpasson(count);
+      |                   ^~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:66:5: Unsupported: scoped assertion control
+                                               : ... note: In instance 't'
+   66 |     $assertpasson(0, t);
+      |     ^~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:67:20: Unsupported: non-constant assertion control level
+                                                : ... note: In instance 't'
+   67 |     $assertpassoff(count);
+      |                    ^~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:68:5: Unsupported: scoped assertion control
+                                               : ... note: In instance 't'
+   68 |     $assertpassoff(0, t);
+      |     ^~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:70:19: Unsupported: non-constant assertion control level
+                                                : ... note: In instance 't'
+   70 |     $assertfailon(count);
+      |                   ^~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:71:5: Unsupported: scoped assertion control
+                                               : ... note: In instance 't'
+   71 |     $assertfailon(0, t);
+      |     ^~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:72:20: Unsupported: non-constant assertion control level
+                                                : ... note: In instance 't'
+   72 |     $assertfailoff(count);
+      |                    ^~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:73:5: Unsupported: scoped assertion control
+                                               : ... note: In instance 't'
+   73 |     $assertfailoff(0, t);
+      |     ^~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:75:25: Unsupported: non-constant assertion control level
+                                                : ... note: In instance 't'
+   75 |     $assertnonvacuouson(count);
+      |                         ^~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:76:5: Unsupported: scoped assertion control
+                                               : ... note: In instance 't'
+   76 |     $assertnonvacuouson(0, t);
+      |     ^~~~~~~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:77:23: Unsupported: non-constant assertion control level
+                                                : ... note: In instance 't'
+   77 |     $assertvacuousoff(count);
+      |                       ^~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:78:5: Unsupported: scoped assertion control
+                                               : ... note: In instance 't'
+   78 |     $assertvacuousoff(0, t);
+      |     ^~~~~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_assert_ctl_unsup.v:79:5: Unsupported: scoped assertion control
+                                               : ... note: In instance 't'
+   79 |     $assertoff(, t);
+      |     ^~~~~~~~~~
+%Error: Exiting due to

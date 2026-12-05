@@ -8417,6 +8417,7 @@ class WidthVisitor final : public VNVisitor {
     void visit(AstAssertCtl* nodep) override {
         assertAtStatement(nodep);
         userIterateChildren(nodep, WidthVP{SELF, BOTH}.p());
+        if (nodep->levelp()) V3Const::constifyParamsNoWarnEdit(nodep->levelp());
     }
     void visit(AstAssertIntrinsic* nodep) override {
         assertAtStatement(nodep);
