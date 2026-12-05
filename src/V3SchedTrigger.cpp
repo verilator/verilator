@@ -51,6 +51,20 @@ AstVarScope* newLocal(AstCFunc* funcp, AstNodeDType* dtypep, const std::string& 
 
 }  // namespace
 
+AstNodeExpr* TriggerKit::newAnyTriggeredp(AstVarScope* const trigVscp,
+                                          const std::map<uint32_t, uint64_t>& wordMasks) {
+    FileLine* const flp = v3Global.rootp()->topScopep()->fileline();
+    AstNodeExpr* resultp = nullptr;
+    for (const auto& pair : wordMasks) {
+        AstNodeExpr* const wordp = new AstArraySel{
+            flp, new AstVarRef{flp, trigVscp, VAccess::READ}, static_cast<int>(pair.first)};
+        AstNodeExpr* const maskedp
+            = new AstAnd{flp, wordp, new AstConst{flp, AstConst::Unsized64{}, pair.second}};
+        resultp = resultp ? new AstOr{flp, resultp, maskedp} : maskedp;
+    }
+    return new AstRedOr{flp, resultp};
+}
+
 AstCFunc* TriggerKit::createDumpExtFunc() const {
     UASSERT(m_nPreWords, "Just call the regular dumping function if there are no pre triggers");
 
@@ -98,46 +112,27 @@ AstCFunc* TriggerKit::createDumpExtFunc() const {
         funcp->addStmtsp(callp->makeStmt());
     }
 
-    // Copy the pre part, zero top bits, dump it
-    {
-        AstVarScope* const pVscp = newLocal(funcp, m_trigVecDTypep, "pre");
-        AstVarScope* const jVscp = newLocal(funcp, u32DTypep, "j");
-        funcp->addStmtsp(util::setVar(jVscp, 0));
-        // Copy pre words
-        {
-            // Add loop
-            AstLoop* const loopp = new AstLoop{flp};
-            funcp->addStmtsp(loopp);
-            // Loop body
-            AstNodeExpr* const lhsp = new AstArraySel{flp, wr(pVscp), rd(jVscp)};
-            AstNodeExpr* const rhsp = new AstArraySel{flp, rd(eVscp), rd(jVscp)};
-            AstNodeExpr* const limp = new AstConst{flp, AstConst::WidthedValue{}, 32, m_nPreWords};
-            loopp->addStmtsp(new AstAssign{flp, lhsp, rhsp});
-            loopp->addStmtsp(util::incrementVar(jVscp));
-            loopp->addStmtsp(new AstLoopTest{flp, loopp, new AstLt{flp, rd(jVscp), limp}});
-        }
-        // Zero the rest
-        {
-            // Add loop - copy
-            AstLoop* const loopp = new AstLoop{flp};
-            funcp->addStmtsp(loopp);
-            // Loop body
-            AstNodeExpr* const lhsp = new AstArraySel{flp, wr(pVscp), rd(jVscp)};
-            AstNodeExpr* const rhsp = new AstConst{flp, AstConst::DTyped{}, m_wordDTypep};
-            AstNodeExpr* const limp = new AstConst{flp, AstConst::WidthedValue{}, 32, m_nVecWords};
-            loopp->addStmtsp(new AstAssign{flp, lhsp, rhsp});
-            loopp->addStmtsp(util::incrementVar(jVscp));
-            loopp->addStmtsp(new AstLoopTest{flp, loopp, new AstLt{flp, rd(jVscp), limp}});
-        }
-        // Use the vec dumping function
-        AstCCall* const callp = new AstCCall{flp, m_dumpp};
-        callp->dtypeSetVoid();
-        callp->addArgsp(rd(pVscp));
-        callp->addArgsp(
-            new AstConcatN{flp, rd(tVscp), new AstConst{flp, AstConst::String{}, " pre"}});
-        funcp->addStmtsp(callp->makeStmt());
+    // Pre triggers represent whole sensitivity trees, not individual items.
+    for (size_t i = 0; i < m_preTreeps.size(); ++i) {
+        const uint32_t index = m_nVecWords * WORD_SIZE + i;
+        AstNodeExpr* const wordp
+            = new AstArraySel{flp, rd(eVscp), static_cast<int>(index / WORD_SIZE)};
+        AstIf* const ifp
+            = new AstIf{flp, new AstSel{flp, wordp, static_cast<int>(index % WORD_SIZE), 1}};
+        funcp->addStmtsp(ifp);
+        std::stringstream ss;
+        V3EmitV::verilogForTree(m_preTreeps[i], ss);
+        const std::string desc = VString::replaceSubstr(
+            VString::quoteBackslash(VName::dehash(ss.str())), "\n", "\\n");
+        AstCStmt* const cstmtp = new AstCStmt{flp};
+        ifp->addThensp(cstmtp);
+        cstmtp->add("VL_DBG_MSGS(\"         '\" + ");
+        cstmtp->add(rd(tVscp));
+        cstmtp->add(" + \" pre' region trigger index " + std::to_string(index)
+                    + " is active: " + desc + "\\n\");");
     }
 
+    if (v3Global.opt.protectIds()) funcp->stmtsp()->unlinkFrBackWithNext()->deleteTree();
     return funcp;
 }
 
@@ -370,14 +365,12 @@ uint32_t TriggerKit::extraTriggerIndex(uint32_t index) const {
 }
 
 std::set<uint32_t> TriggerKit::triggerIndices(const AstSenTree* senTreep, bool pre) const {
+    if (pre) {
+        return {static_cast<uint32_t>(m_nVecWords * WORD_SIZE + m_preTree2TrigIdx.at(senTreep))};
+    }
     std::set<uint32_t> indices;
     for (const AstSenItem* const sip : senTreep->sensespList()) {
-        uint32_t index = m_senItem2TrigIdx.at(*sip);
-        if (pre) {
-            UASSERT_OBJ(index < m_nPreWords * WORD_SIZE, sip, "Not a 'pre' trigger");
-            index += m_nVecWords * WORD_SIZE;
-        }
-        indices.insert(index);
+        indices.insert(m_senItem2TrigIdx.at(*sip));
     }
     return indices;
 }
@@ -487,21 +480,28 @@ void TriggerKit::addValueChangeTriggerAssignment(AstNetlist* netlistp, AstCFunc*
 TriggerKit::TriggerKit(const std::string& name, bool slow, uint32_t nSenseWords,
                        uint32_t nExtraWords, uint32_t nPreWords,
                        std::unordered_map<VNRef<const AstSenItem>, size_t> senItem2TrigIdx,
-                       const std::vector<const AstSenItem*>& senItemps, bool useAcc)
+                       const std::vector<const AstSenItem*>& senItemps,
+                       const std::vector<const AstSenTree*>& preTreeps, bool useAcc)
     : m_name{name}
     , m_slow{slow}
     , m_nSenseWords{nSenseWords}
     , m_nExtraWords{nExtraWords}
     , m_nPreWords{nPreWords}
     , m_senItem2TrigIdx{std::move(senItem2TrigIdx)}
-    , m_trigIdx2SenItem{senItemps} {
+    , m_trigIdx2SenItem{senItemps}
+    , m_preTreeps{preTreeps} {
     // If no triggers, we don't need to generate anything
     if (!m_nVecWords) return;
     // Otherwise construct the parts of the kit
-    // Map from bit index to SenItem, including the 'pre' copies in the extended vector
+    // Only singleton pre trees represent a single item for edge exclusivity analysis.
     m_trigIdx2SenItem.resize((m_nVecWords + m_nPreWords) * WORD_SIZE);
-    std::copy(senItemps.begin(), senItemps.begin() + m_nPreWords * WORD_SIZE,
-              m_trigIdx2SenItem.begin() + m_nVecWords * WORD_SIZE);
+    for (size_t i = 0; i < preTreeps.size(); ++i) {
+        const AstSenTree* const treep = preTreeps[i];
+        m_preTree2TrigIdx.emplace(treep, i);
+        if (!treep->sensesp()->nextp()) {
+            m_trigIdx2SenItem[m_nVecWords * WORD_SIZE + i] = treep->sensesp();
+        }
+    }
     AstNetlist* const netlistp = v3Global.rootp();
     AstScope* const scopep = netlistp->topScopep()->scopep();
     FileLine* const flp = scopep->fileline();
@@ -537,7 +537,8 @@ TriggerKit::TriggerKit(const std::string& name, bool slow, uint32_t nSenseWords,
 }
 
 AstAssign* TriggerKit::createSenTrigVecAssignment(AstVarScope* const targetp,
-                                                  std::vector<AstNodeExpr*>& trigps) {
+                                                  std::vector<AstNodeExpr*>& trigps,
+                                                  uint32_t wordOffset) {
     FileLine* const flp = targetp->fileline();
     AstAssign* trigStmtsp = nullptr;
     // Assign sense triggers vector one word at a time
@@ -553,7 +554,7 @@ AstAssign* TriggerKit::createSenTrigVecAssignment(AstVarScope* const targetp,
         }
 
         // Set the whole word in the trigger vector
-        const int wordIndex = static_cast<int>(i / WORD_SIZE);
+        const int wordIndex = static_cast<int>(wordOffset + i / WORD_SIZE);
         AstArraySel* const aselp
             = new AstArraySel{flp, new AstVarRef{flp, targetp, VAccess::WRITE}, wordIndex};
         trigStmtsp = AstNode::addNext(trigStmtsp, new AstAssign{flp, aselp, trigps[i]});
@@ -578,7 +579,7 @@ TriggerKit TriggerKit::create(AstNetlist* netlistp,  //
     // be duplicate SenItems, we map all of them to the same index.
     std::unordered_map<VNRef<const AstSenItem>, size_t> senItem2TrigIdx;
 
-    // Process the 'pre' trees first, so they are at the begining of the vector
+    // Collect sensitivity items used by the 'pre' trees.
     for (const AstSenTree* const senTreep : preTreeps) {
         for (const AstSenItem* const itemp : senTreep->sensespList()) {
             UASSERT_OBJ(itemp->isClocked() || itemp->isHybrid(), itemp,
@@ -587,13 +588,8 @@ TriggerKit TriggerKit::create(AstNetlist* netlistp,  //
             if (pair.second) senItemps.push_back(itemp);
         }
     }
-    const uint32_t nPreSenItems = senItemps.size();
-    V3Stats::addStat("Scheduling, '" + name + "' pre triggers", nPreSenItems);
-    // Number of pre triggers, rounded up to a full word.
-    const uint32_t nPreTriggers = vlstd::roundUpToMultipleOf<WORD_SIZE>(senItemps.size());
-    // Pad 'senItemps' to nSenseTriggers with nullptr
-    senItemps.resize(nPreTriggers);
-    // Number of words for pre triggers
+    V3Stats::addStat("Scheduling, '" + name + "' pre triggers", preTreeps.size());
+    const uint32_t nPreTriggers = vlstd::roundUpToMultipleOf<WORD_SIZE>(preTreeps.size());
     const uint32_t nPreWords = nPreTriggers / WORD_SIZE;
 
     // Process the rest of the trees
@@ -605,8 +601,7 @@ TriggerKit TriggerKit::create(AstNetlist* netlistp,  //
             if (pair.second) senItemps.push_back(itemp);
         }
     }
-    const uint32_t nSenItems = senItemps.size() - nPreTriggers;
-    V3Stats::addStat("Scheduling, '" + name + "' sense triggers", nSenItems + nPreSenItems);
+    V3Stats::addStat("Scheduling, '" + name + "' sense triggers", senItemps.size());
     // Number of sense triggers, rounded up to a full word
     const uint32_t nSenseTriggers = vlstd::roundUpToMultipleOf<WORD_SIZE>(senItemps.size());
     // Pad 'senItemps' to nSenseTriggers with nullptr
@@ -621,8 +616,8 @@ TriggerKit TriggerKit::create(AstNetlist* netlistp,  //
     const uint32_t nExtraWords = nExtraTriggers / WORD_SIZE;
 
     // We can now construct the trigger kit - this constructs all items that will be kept
-    TriggerKit kit{name,      slow,  nSenseWords, nExtraWords, nPreWords, senItem2TrigIdx,
-                   senItemps, useAcc};
+    TriggerKit kit{name,      slow,      nSenseWords, nExtraWords, nPreWords, senItem2TrigIdx,
+                   senItemps, preTreeps, useAcc};
 
     // If there are no triggers we are done
     if (!kit.m_nVecWords) return kit;
@@ -751,24 +746,22 @@ TriggerKit TriggerKit::create(AstNetlist* netlistp,  //
         // Add an argument to the function that takes the latched values
         AstVarScope* const latchedp
             = newArgument(fp, kit.m_trigVecDTypep, "latched", VDirection::CONSTREF);
-        // Add loop counter variable - this can't be local because we call util::splitCheck
-        AstVarScope* const nVscp = topScopep->createTemp("__V" + name + "TrigPreLoopCounter", 32);
-        nVscp->varp()->noReset(true);
-        // Add a loop to compute the pre words
-        AstLoop* const loopp = new AstLoop{flp};
-        fp->addStmtsp(util::setVar(nVscp, 0));
-        fp->addStmtsp(loopp);
-        // Loop body
-        AstNodeExpr* const offsetp = new AstConst{flp, kit.m_nVecWords};
-        AstNodeExpr* const lIdxp = new AstAdd{flp, rd(nVscp), offsetp};
-        AstNodeExpr* const lhsp = new AstArraySel{flp, wr(kit.m_vscp), lIdxp};
-        AstNodeExpr* const aWordp = new AstArraySel{flp, rd(kit.m_vscp), rd(nVscp)};
-        AstNodeExpr* const bWordp = new AstArraySel{flp, rd(latchedp), rd(nVscp)};
-        AstNodeExpr* const rhsp = new AstAnd{flp, aWordp, new AstNot{flp, bWordp}};
-        AstNodeExpr* const limp = new AstConst{flp, AstConst::WidthedValue{}, 32, nPreWords};
-        loopp->addStmtsp(new AstAssign{flp, lhsp, rhsp});
-        loopp->addStmtsp(util::incrementVar(nVscp));
-        loopp->addStmtsp(new AstLoopTest{flp, loopp, new AstLt{flp, rd(nVscp), limp}});
+        std::vector<AstNodeExpr*> preTrigps;
+        for (const AstSenTree* const treep : preTreeps) {
+            // Test the whole tree before masking latched triggers. Masking each item
+            // separately would reinitialize shared NBA state on a later firing item.
+            std::map<uint32_t, uint64_t> wordMasks;
+            for (const uint32_t index : kit.triggerIndices(treep, false)) {
+                wordMasks[index / WORD_SIZE] |= uint64_t{1} << (index % WORD_SIZE);
+            }
+            preTrigps.push_back(
+                new AstAnd{flp, newAnyTriggeredp(kit.m_vscp, wordMasks),
+                           new AstLogNot{flp, newAnyTriggeredp(latchedp, wordMasks)}});
+        }
+        while (preTrigps.size() < nPreTriggers) {
+            preTrigps.push_back(new AstConst{flp, AstConst::BitFalse{}});
+        }
+        fp->addStmtsp(createSenTrigVecAssignment(kit.m_vscp, preTrigps, kit.m_nVecWords));
         util::splitCheck(fp);
     }
     // Done with the trigger computation function, split as might be large
