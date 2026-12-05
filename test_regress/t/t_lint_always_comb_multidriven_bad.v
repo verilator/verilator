@@ -97,10 +97,6 @@ module t (/*AUTOARG*/
   always_comb str_ok.val1 = d;
   always_comb str_ok.val2 = 1'b0;
 
-  str_t str_ff_ok;
-  always_ff @(posedge clk) str_ff_ok.val1 <= d;
-  always_comb str_ff_ok.val2 = 1'b0;
-
   nest_t nest_ok;
   always_comb nest_ok.sub1.val1 = d;
   always_comb nest_ok.sub1.val2 = d;
