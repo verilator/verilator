@@ -21,6 +21,8 @@
 #include "verilatedos.h"
 
 class AstNetlist;
+class AstNodeStmt;
+class AstCase;
 class AstGenCase;
 
 //============================================================================
@@ -28,6 +30,7 @@ class AstGenCase;
 class V3Case final {
 public:
     static void caseAll(AstNetlist* nodep) VL_MT_DISABLED;
+    static AstNodeStmt* caseEdit(AstCase* nodep) VL_MT_DISABLED;
     static void caseLint(AstGenCase* nodep) VL_MT_DISABLED;
 };
 

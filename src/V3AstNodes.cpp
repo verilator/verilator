@@ -576,6 +576,11 @@ bool AstNode::isDisableQueuePushSelfStmt() {
 // Ast* methods (except AstNode:: tree methods which generally go in V3Ast.cpp)
 // dist-ast-style-sort
 
+const char* AstABits::broken() const {
+    BROKEN_RTN((dtypep()->isFourstate()));
+    BROKEN_RTN(!(lhsp() && (lhsp()->dtypep()->isFourstate() || lhsp()->dtypep()->isWide())));
+    return nullptr;
+}
 void AstAbortOn::dump(std::ostream& str) const {
     Super::dump(str);
     str << " [" << kind().ascii() << "]";
@@ -685,6 +690,14 @@ void AstAttrOf::dump(std::ostream& str) const {
 void AstAttrOf::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "attrType", attrType().ascii());
     dumpJsonGen(str);
+}
+const char* AstBBits::broken() const {
+    BROKEN_RTN(dtypep()->isFourstate());
+    BROKEN_RTN(!(lhsp() && lhsp()->dtypep()->isFourstate()));
+    // const AstNodeVarRef* const varrefp = VN_CAST(lhsp(), NodeVarRef);
+    // BROKEN_RTN(!(v3Global.opt.fourstate() || VN_IS(lhsp(), Const)
+    //              || (varrefp && varrefp->varp()->isXTemp())));
+    return nullptr;
 }
 void AstBasicDType::cvtRangeConst() {
     if (rangep() && VN_IS(rangep()->leftp(), Const) && VN_IS(rangep()->rightp(), Const)) {
@@ -3242,6 +3255,12 @@ const AstNodeExpr* AstNodeExpr::getVAccessTargetRecurse() const {
     if (VN_IS(this, NodeVarRef)) return this;
     if (VN_IS(this, MemberRef)) return this;
     if (VN_IS(this, SelBit)) return this;
+    if (const AstABits* const anodep = VN_CAST(this, ABits)) {
+        return anodep->lhsp()->getVAccessTargetRecurse();
+    }
+    if (const AstBBits* const anodep = VN_CAST(this, BBits)) {
+        return anodep->lhsp()->getVAccessTargetRecurse();
+    }
     if (const AstNodeSel* const anodep = VN_CAST(this, NodeSel)) {
         return anodep->fromp()->getVAccessTargetRecurse();
     }
@@ -4194,6 +4213,7 @@ std::string AstScopeName::scopePrettyNameFormatter(const std::string& text) {
 void AstSel::dump(std::ostream& str) const {
     Super::dump(str);
     str << " widthConst=" << this->widthConst();
+    if (boundsCheckHandled()) str << " boundsCheckHandled";
     if (declRange().ranged()) {
         str << " decl" << declRange() << "]";
         if (declElWidth() != 1) str << "/" << declElWidth();
@@ -4201,6 +4221,7 @@ void AstSel::dump(std::ostream& str) const {
 }
 void AstSel::dumpJson(std::ostream& str) const {
     dumpJsonNumFunc(str, widthConst);
+    dumpJsonBoolFuncIf(str, boundsCheckHandled);
     if (declRange().ranged()) {
         dumpJsonStr(str, "declRange", cvtToStr(declRange()));
         dumpJsonNumFunc(str, declElWidth);

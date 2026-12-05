@@ -301,11 +301,18 @@ static void process() {
                 V3Fork::makeTasks(v3Global.rootp());
             }
 
+            // Lift expressions out of statements.
+            if (!v3Global.opt.serializeOnly()) V3LiftExpr::liftExprAll(v3Global.rootp());
+
             // Task inlining & pushing BEGINs names to variables/cells
             // Begin processing must be after Param, before module inlining
             // No more AstGenBlocks after this
             V3Begin::debeginAll(v3Global.rootp());  // Flatten cell names, before inliner
             v3Global.staticsLifted(true);  // All static variables now live under a NodeModule
+
+            // Convert case statements to if() blocks.
+            // Must be before V3Task so don't need to deal with task in case value compares
+            if (!v3Global.opt.serializeOnly()) V3Case::caseAll(v3Global.rootp());
 
             // Expand inouts, stage 2
             // Also simplify pin connections to always be AssignWs in prep for V3Unknown
@@ -313,9 +320,6 @@ static void process() {
         }
 
         if (!v3Global.opt.serializeOnly()) {
-            // Lift expressions out of statements.
-            V3LiftExpr::liftExprAll(v3Global.rootp());
-
             // Move assignments from X into MODULE temps.
             // (Before flattening, so each new X variable is shared between all scopes of that
             // module.)
@@ -381,12 +385,6 @@ static void process() {
             if (v3Global.opt.fConstBeforeDfg()) V3Const::constifyAll(v3Global.rootp());
             V3Dead::deadifyDTypesScoped(v3Global.rootp());
             v3Global.checkTree();
-        }
-
-        if (!v3Global.opt.serializeOnly()) {
-            // Convert case statements to if() blocks.  Must be after V3Unknown
-            // Must be before V3Task so don't need to deal with task in case value compares
-            V3Case::caseAll(v3Global.rootp());
         }
 
         if (!(v3Global.opt.serializeOnly() && !v3Global.opt.flatten())) {

@@ -16,7 +16,7 @@ test.compile(verilator_flags2=["--stats -fno-case-tree"])
 
 test.execute()
 
-test.file_grep(test.stats, r'Optimizations, Cases table normal\s+(\d+)', 8)
+test.file_grep(test.stats, r'Optimizations, Cases table normal\s+(\d+)', 1)
 test.file_grep(test.stats, r'Optimizations, Cases table tiny\s+(\d+)', 0)
 test.file_grep(test.stats, r'Optimizations, Cases parallelized\s+(\d+)', 0)
 

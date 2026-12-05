@@ -4250,6 +4250,7 @@ class AstSel final : public AstNodeBiop {
     // *Resolved* (tyep checked) multiple bit range extraction. Always const width
     // @astgen alias op1 := fromp
     // @astgen alias op2 := lsbp
+    bool m_boundsCheckHandled = false;  // Enclosing expression implements out-of-range behavior
     VNumRange m_declRange;  // Range of the 'from' array if isRanged() is set, else invalid
     int m_declElWidth;  // If a packed array, the number of bits per element
     // Selection width (!= this->width() from V3Clean onwards, != this->widthMin() in V3Width)
@@ -4293,13 +4294,17 @@ public:
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
     bool sameNode(const AstNode* otherp) const override {
-        return widthConst() == VN_DBG_AS(otherp, Sel)->widthConst();
+        const AstSel* const selp = VN_DBG_AS(otherp, Sel);
+        return widthConst() == selp->widthConst()
+               && boundsCheckHandled() == selp->boundsCheckHandled();
     }
     int instrCount() const override {
         return widthInstrs() * (VN_CAST(lsbp(), Const) ? 3 : 10) + 1;
     }
     int widthConst() const { return m_widthConst; }
     void widthConst(int value) { m_widthConst = value; }
+    bool boundsCheckHandled() const { return m_boundsCheckHandled; }
+    void boundsCheckHandled(bool flag) { m_boundsCheckHandled = flag; }
     int lsbConst() const { return VN_AS(lsbp(), Const)->toSInt(); }
     int msbConst() const { return lsbConst() + widthConst() - 1; }
     VNumRange& declRange() VL_MT_STABLE { return m_declRange; }
@@ -5008,6 +5013,7 @@ public:
 // === AstNodeSel ===
 class AstArraySel final : public AstNodeSel {
     // @astgen makeDfgVertex
+    bool m_boundsCheckHandled = false;  // Enclosing expression implements out-of-range behavior
 public:
     AstArraySel(FileLine* fl, AstNodeExpr* fromp, AstNodeExpr* bitp)
         : ASTGEN_SUPER_ArraySel(fl, fromp, bitp) {
@@ -5030,6 +5036,8 @@ public:
     bool isPredictOptimizable() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     int instrCount() const override { return widthInstrs(); }
+    bool boundsCheckHandled() const { return m_boundsCheckHandled; }
+    void boundsCheckHandled(bool flag) { m_boundsCheckHandled = flag; }
 };
 class AstAssocSel final : public AstNodeSel {
 public:
@@ -5694,6 +5702,26 @@ public:
 };
 
 // === AstNodeUniop ===
+class AstABits final : public AstNodeUniop {
+    // Node to extract bits representing aval from a four-state value
+public:
+    AstABits(FileLine* const flp, AstNodeExpr* const lhsp)
+        : ASTGEN_SUPER_ABits(flp, lhsp) {
+        dtypeSetBitUnsized(lhsp->width(), lhsp->widthMin(), lhsp->dtypep()->numeric());
+    }
+    ASTGEN_MEMBERS_AstABits;
+    string emitVerilog() override { V3ERROR_NA_RETURN(""); }
+    string emitC() override {
+        if (isWide()) return "VL_ASSIGN_W(%nw, %P, (%li).aval())";
+        return "(%li).aval"s + (lhsp()->isLValue() ? "_mut" : "") + "()";
+    }
+    string emitSimpleOperator() override { return ""; }
+    bool cleanOut() const override { return true; }
+    void numberOperate(V3Number& out, const V3Number& lhs) override { out.opExtractABits(lhs); }
+    bool cleanLhs() const override { return true; }
+    bool sizeMattersLhs() const override { return false; }
+    const char* broken() const override;
+};
 class AstAtoN final : public AstNodeUniop {
     // string.atoi(), atobin(), atohex(), atooct(), atoireal()
 public:
@@ -5738,6 +5766,26 @@ public:
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     FmtType fmtType() const { return m_fmtType; }
+};
+class AstBBits final : public AstNodeUniop {
+    // Node to extract bits representing bval from a four-state value
+public:
+    AstBBits(FileLine* const flp, AstNodeExpr* const lhsp)
+        : ASTGEN_SUPER_BBits(flp, lhsp) {
+        dtypeSetBitUnsized(lhsp->width(), lhsp->widthMin(), lhsp->dtypep()->numeric());
+    }
+    ASTGEN_MEMBERS_AstBBits;
+    string emitVerilog() override { V3ERROR_NA_RETURN(""); }
+    string emitC() override {
+        if (isWide()) return "VL_ASSIGN_W(%nw, %P, (%li).bval())";
+        return "(%li).bval"s + (lhsp()->isLValue() ? "_mut" : "") + "()";
+    }
+    string emitSimpleOperator() override { return ""; }
+    bool cleanOut() const override { return true; }
+    void numberOperate(V3Number& out, const V3Number& lhs) override { out.opExtractBBits(lhs); }
+    bool cleanLhs() const override { return true; }
+    bool sizeMattersLhs() const override { return false; }
+    const char* broken() const override;
 };
 class AstBitsToRealD final : public AstNodeUniop {
 public:

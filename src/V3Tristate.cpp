@@ -311,6 +311,7 @@ public:
         if (AstNode* const refp = nodep->op4p()) deleteVerticesFromSubtreeRecurse(refp);
     }
     void setTristate(AstNode* nodep) { makeVertex(nodep)->isTristate(true); }
+    void setFeedsTri(AstNode* const nodep) { makeVertex(nodep)->feedsTri(true); }
     bool isTristate(const AstNode* nodep) {
         const TristateVertex* const vertexp = reinterpret_cast<TristateVertex*>(nodep->user4p());
         return vertexp && vertexp->isTristate();
@@ -876,7 +877,13 @@ class TristateVisitor final : public TristateBaseVisitor {
         }  // LCOV_EXCL_LINE
         return new AstConst{varp->fileline(), num};
     }
-
+    AstConst* createPullPresenceConst(AstVar* const varp) {
+        const auto& bitPulls = m_varAux(varp).bitPulls;
+        V3Number num{varp, varp->width(), 0};
+        if (m_varAux(varp).pullp) num.setAllBits1();
+        for (const auto& pair : bitPulls) num.setBit(pair.first, true);
+        return new AstConst{varp->fileline(), num};
+    }
     bool hasPerBitPulls(AstVar* varp) {
         // Note: Not const - m_varAux allocates on access
         return !m_varAux(varp).bitPulls.empty();
@@ -2182,6 +2189,16 @@ class TristateVisitor final : public TristateBaseVisitor {
             UINFOTREE(4, nodep, "", "");
             nodep->v3warn(E_UNSUPPORTED, "Unsupported pullup/down (weak driver) construct.");
         } else {
+            const AstSel* const selp = VN_CAST(nodep->lhsp(), Sel);
+            const AstConst* const lsbp = selp ? VN_CAST(selp->lsbp(), Const) : nullptr;
+            if (lsbp) {
+                const int lsb = lsbp->toSInt();
+                for (int i = 0; i < selp->widthConst(); ++i) {
+                    setBitPullDirection(varrefp->varp(), lsb + i, nodep->direction());
+                }
+            } else {
+                setPullDirection(varrefp->varp(), nodep);
+            }
             if (m_graphing) {
                 VL_RESTORER(m_logicp);
                 m_logicp = nodep;
@@ -2189,24 +2206,9 @@ class TristateVisitor final : public TristateBaseVisitor {
                 m_tgraph.setTristate(nodep);
                 associateLogic(nodep, varrefp->varp());
             } else {
-                // Replace any pullup/pulldowns with assignw logic and set the
-                // direction of the pull in the var aux data.  A pull on a
-                // constant part select is recorded per bit, so different bits
-                // of a bus may be pulled in opposite directions.  Otherwise
-                // the pull applies to all bits of the variable.
                 varrefp->access(VAccess::WRITE);
                 m_tgraph.didProcess(nodep);
                 m_tgraph.didProcess(varrefp->varp());
-                const AstSel* const selp = VN_CAST(nodep->lhsp(), Sel);
-                const AstConst* const lsbp = selp ? VN_CAST(selp->lsbp(), Const) : nullptr;
-                if (lsbp) {
-                    const int lsb = lsbp->toSInt();
-                    for (int i = 0; i < selp->widthConst(); ++i) {
-                        setBitPullDirection(varrefp->varp(), lsb + i, nodep->direction());
-                    }
-                } else {
-                    setPullDirection(varrefp->varp(), nodep);
-                }
             }
         }
         if (!m_graphing) {
@@ -2425,6 +2427,89 @@ class TristateVisitor final : public TristateBaseVisitor {
             iteratePinGuts(nodep);
         }
     }
+
+    void visitProjection(AstNodeUniop* const nodep) {
+        AstNodeExpr* sourcep = nodep->lhsp();
+        if (m_graphing) {
+            AstNodeVarRef* refp = VN_CAST(sourcep, NodeVarRef);
+            if (AstSel* const selp = VN_CAST(sourcep, Sel)) {
+                refp = VN_CAST(selp->fromp(), NodeVarRef);
+                if (refp) m_tgraph.associate(refp, selp);
+            }
+            if (refp) m_tgraph.setFeedsTri(refp);
+            iterateChildren(nodep);
+            m_tgraph.associate(sourcep, nodep);
+            return;
+        }
+
+        iterateChildren(nodep);
+        sourcep = nodep->lhsp();
+        AstNodeExpr* const oldEnp = VN_CAST(sourcep->user1p(), NodeExpr);
+        if (!oldEnp) return;  // V3Unknown lowers projections of ordinary variables.
+        AstNodeExpr* enp = getEnp(sourcep);
+        std::set<AstNodeExpr*> staleEnps;
+        sourcep->foreach([&](AstNode* const exprp) {
+            AstNodeExpr* const childEnp = VN_CAST(exprp->user1p(), NodeExpr);
+            if (childEnp && childEnp != enp) staleEnps.insert(childEnp);
+            exprp->user1p(nullptr);
+        });
+        for (AstNodeExpr* const staleEnp : staleEnps) {
+            if (!staleEnp->backp()) pushDeletep(staleEnp);
+        }
+
+        AstNodeVarRef* refp = VN_CAST(sourcep, NodeVarRef);
+        const AstSel* const sourceSelp = VN_CAST(sourcep, Sel);
+        if (sourceSelp) refp = VN_CAST(sourceSelp->fromp(), NodeVarRef);
+        if (refp && (m_varAux(refp->varp()).pullp || !m_varAux(refp->varp()).bitPulls.empty())) {
+            AstNodeExpr* pullPresencep = createPullPresenceConst(refp->varp());
+            if (sourceSelp) {
+                pullPresencep = new AstSel{sourceSelp->fileline(), pullPresencep,
+                                           sourceSelp->lsbp()->cloneTreePure(false),
+                                           sourceSelp->widthConst()};
+            }
+            enp = new AstOr{nodep->fileline(), enp, pullPresencep};
+        }
+        sourcep = sourcep->unlinkFrBack();
+
+        FileLine* const flp = nodep->fileline();
+        std::vector<AstNodeExpr*> bitps;
+        bitps.reserve(nodep->width());
+        for (int bit = nodep->width() - 1; bit >= 0; --bit) {
+            const auto newBit = [=](AstNodeExpr* const exprp) -> AstNodeExpr* {
+                AstNodeExpr* const clonep = exprp->cloneTreePure(false);
+                return nodep->width() == 1 ? clonep : new AstSel{flp, clonep, bit, 1};
+            };
+            V3Number xnum{nodep, 1, 0};
+            xnum.setAllBitsX();
+            AstNodeExpr* const xbitp
+                = new AstEqCase{flp, new AstConst{flp, xnum}, newBit(sourcep)};
+            AstNodeExpr* projectedp;
+            if (VN_IS(nodep, ABits)) {
+                projectedp = new AstOr{flp, new AstAnd{flp, newBit(sourcep), newBit(enp)}, xbitp};
+            } else {
+                UASSERT_OBJ(VN_IS(nodep, BBits), nodep, "This function is meant for Ast[AB]Bits");
+                projectedp = new AstOr{flp, new AstNot{flp, newBit(enp)}, xbitp};
+            }
+            bitps.push_back(projectedp);
+        }
+        while (bitps.size() > 1) {
+            std::vector<AstNodeExpr*> nextps;
+            nextps.reserve((bitps.size() + 1) / 2);
+            for (size_t i = 0; i < bitps.size(); i += 2) {
+                nextps.push_back(i + 1 < bitps.size() ? static_cast<AstNodeExpr*>(new AstConcat{
+                                                            flp, bitps[i], bitps[i + 1]})
+                                                      : bitps[i]);
+            }
+            bitps = std::move(nextps);
+        }
+        pushDeletep(sourcep);
+        pushDeletep(enp);
+        m_tgraph.didProcess(nodep);
+        nodep->replaceWithKeepDType(bitps.front());
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    void visit(AstABits* const nodep) override { visitProjection(nodep); }
+    void visit(AstBBits* const nodep) override { visitProjection(nodep); }
 
     void handleNodeVarRef(AstNodeVarRef* nodep) {
         UINFO(9, dbgState() << nodep);
