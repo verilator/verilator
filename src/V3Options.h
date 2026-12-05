@@ -853,6 +853,7 @@ public:
     bool fTable() const { return m_fTable; }
     bool fTaskifyAll() const { return m_fTaskifyAll; }
 
+    std::vector<std::string> traceFormatsU() const VL_MT_SAFE;
     std::vector<std::string> traceSourceBases() const VL_MT_SAFE;
 
     bool hierarchical() const { return m_hierarchical; }

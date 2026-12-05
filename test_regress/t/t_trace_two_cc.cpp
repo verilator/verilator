@@ -31,16 +31,28 @@ int main(int argc, char** argv) {
     bp = new Vt_trace_two_b{&context, "topb"};
 
 #ifdef TEST_HDR_TRACE
-    VERILATED_TRACE_C* tfp = new VERILATED_TRACE_C;
-    ap->trace(tfp, 99);
-    bp->trace(tfp, 99);
-    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
+    std::unique_ptr<VerilatedFstC> tfFstp{new VerilatedFstC};
+    std::unique_ptr<VerilatedSaifC> tfSaifp{new VerilatedSaifC};
+    std::unique_ptr<VerilatedVcdC> tfVcdp{new VerilatedVcdC};
+
+    ap->trace(tfFstp.get(), 99);
+    ap->trace(tfSaifp.get(), 99);
+    ap->trace(tfVcdp.get(), 99);
+    bp->trace(tfFstp.get(), 99);
+    bp->trace(tfSaifp.get(), 99);
+    bp->trace(tfVcdp.get(), 99);
+    tfFstp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
+    tfSaifp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
+    tfVcdp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
 
     ap->eval_step();
     bp->eval_step();
     ap->eval_end_step();
     bp->eval_end_step();
-    if (tfp) tfp->dump(context.time());
+
+    if (tfFstp) tfFstp->dump(context.time());
+    if (tfSaifp) tfSaifp->dump(context.time());
+    if (tfVcdp) tfVcdp->dump(context.time());
 #endif
 
     {
@@ -55,7 +67,9 @@ int main(int argc, char** argv) {
         ap->eval_end_step();
         bp->eval_end_step();
 #ifdef TEST_HDR_TRACE
-        if (tfp) tfp->dump(context.time());
+        if (tfFstp) tfFstp->dump(context.time());
+        if (tfSaifp) tfSaifp->dump(context.time());
+        if (tfVcdp) tfVcdp->dump(context.time());
 #endif
         context.timeInc(5);
     }
@@ -66,8 +80,12 @@ int main(int argc, char** argv) {
     bp->final();
 
 #ifdef TEST_HDR_TRACE
-    if (tfp) tfp->close();
-    VL_DO_DANGLING(delete tfp, tfp);
+    if (tfFstp) tfFstp->close();
+    if (tfSaifp) tfSaifp->close();
+    if (tfVcdp) tfVcdp->close();
+    tfFstp.reset();
+    tfSaifp.reset();
+    tfVcdp.reset();
 #endif
 
     VL_DO_DANGLING(delete ap, ap);
