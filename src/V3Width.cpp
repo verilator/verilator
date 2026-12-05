@@ -9392,6 +9392,13 @@ class WidthVisitor final : public VNVisitor {
                 if (sensDtp->isDouble()) {
                     nodep->sensp()->v3error(
                         "Edge event control not legal on real type (IEEE 1800-2023 6.12.1)");
+                } else if (VN_IS(sensDtp, ClassRefDType)) {
+                    // A handle has no bit to take an edge of, so detect any change instead
+                    if (nodep->edgeType() != VEdgeType::ET_BOTHEDGE) {
+                        nodep->v3warn(NONSTD, "Non-standard edge event control on class handle, "
+                                              "treating as 'edge' (IEEE 1800-2023 9.4.2)");
+                    }
+                    nodep->edgeType(VEdgeType::ET_CHANGED);
                 } else if (sensDtp->basicp() && !sensDtp->basicp()->keyword().isIntNumeric()) {
                     nodep->sensp()->v3error("Edge event control not legal on non-integral type "
                                             "(IEEE 1800-2023 9.4.2)");
