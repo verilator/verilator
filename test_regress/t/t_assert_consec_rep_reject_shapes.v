@@ -43,12 +43,17 @@ module t (input logic clk);
   else begin end
   assert property (@(posedge clk) disable iff (c) a [*1:$] ##0 b)
   else begin end
+  assert property (@(posedge clk) disable iff (c) a |-> b);
+  assert property (@(posedge clk) disable iff (c) a ##1 b);
   assert property (@(posedge clk) not (a [*1:$] ##0 b));
   assert property (@(posedge clk) (a ##1 b) |-> c [*1:$] ##0 d);
   assert property (@(posedge clk) a |-> b [*1:$] ##0 c);
   assert property (@(posedge clk) a |-> (b [*1:$] ##0 c));
   assert property (@(posedge clk) a |-> b)
+    $display("general implication pass");
   else $display("general implication failure");
+  assert property (@(posedge clk) a |-> b)
+    $display("implication pass only");
   assert property (@(posedge clk) a ##0 b);
   assert property (@(posedge clk) a [*1:$] ##0 (b ##1 c));
   assert property (@(posedge clk) a [*2:$] ##0 b);

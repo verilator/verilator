@@ -10,9 +10,9 @@
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
-module t (
-    input clk
-);
+module t;
+  logic clk = 0;
+  always #5 clk = ~clk;
 
   localparam int MIN_N = 3;
 
@@ -206,10 +206,14 @@ module reject_shape_runtime_test (input logic clk);
   logic mid_start = 0;
   logic mid_a = 0;
   logic mid_b = 0;
+  logic overlap_start = 0;
+  logic overlap_a = 0;
+  logic overlap_b = 0;
   int min2_failures = 0;
   int prefix_failures = 0;
   int nonoverlapped_failures = 0;
   int mid_failures = 0;
+  int overlap_failures = 0;
 
   assert property (@(posedge clk)
     min2_start |-> min2_a[*2:$] ##0 min2_b)
@@ -226,6 +230,12 @@ module reject_shape_runtime_test (input logic clk);
   assert property (@(posedge clk)
     mid_start |-> mid_a[*1:$] ##0 mid_b)
   else mid_failures++;
+
+  assert property (@(posedge clk)
+    overlap_start |-> overlap_a[*1:$] ##0 overlap_b)
+  else begin
+    overlap_failures++;
+  end
 
   initial begin
     repeat (2) @(negedge clk);
@@ -275,6 +285,17 @@ module reject_shape_runtime_test (input logic clk);
     `checkh(prefix_failures, 1);
     `checkh(nonoverlapped_failures, 1);
     `checkh(mid_failures, 2);
+  end
+
+  initial begin
+    repeat (2) @(negedge clk);
+    overlap_start = 1;
+    overlap_a = 1;
+    @(negedge clk);
+    overlap_start = 0;
+    overlap_a = 0;
+    @(negedge clk);
+    `checkh(overlap_failures, 1);
   end
 endmodule
 
@@ -346,6 +367,7 @@ module reject_shape_composite_test (input logic clk);
     `checkh(nested_true_failures, 0);
     `checkh(nested_consequent_failures, 1);
     `checkh(implies_failures, 0);
+
   end
 endmodule
 
@@ -439,7 +461,7 @@ module unbounded_rep_reject_test (input logic clk);
   end
 
   initial begin
-    // This is global; suppress pass actions from vacuous successes before any property starts.
+    // Suppress vacuous pass actions for the count-based checks below.
     $assertvacuousoff(0);
   end
 
