@@ -48,6 +48,46 @@
                       t/t_lint_always_comb_multidriven_bad.v:40:15: ... Location of other write
    40 |   always_comb out6 = d;
       |               ^~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:119:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'str_same'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:119:15: 
+  119 |   always_comb str_same.val1 = 1'b0;   
+      |               ^~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:118:15: ... Location of other write
+  118 |   always_comb str_same.val1 = d;
+      |               ^~~~~~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:123:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'str_whole'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:123:15: 
+  123 |   always_comb str_whole.val2 = 1'b0;   
+      |               ^~~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:122:15: ... Location of other write
+  122 |   always_comb str_whole = '{d, d};
+      |               ^~~~~~~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:127:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'str_member'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:127:15: 
+  127 |   always_comb str_member = '{d, d};   
+      |               ^~~~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:126:15: ... Location of other write
+  126 |   always_comb str_member.val2 = 1'b0;
+      |               ^~~~~~~~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:131:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'nest_sub'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:131:15: 
+  131 |   always_comb nest_sub.sub2 = '{d, d};   
+      |               ^~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:130:15: ... Location of other write
+  130 |   always_comb nest_sub.sub2.val1 = d;
+      |               ^~~~~~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:135:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'nest_union'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:135:15: 
+  135 |   always_comb nest_union.un.val2 = d;   
+      |               ^~~~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:134:15: ... Location of other write
+  134 |   always_comb nest_union.un.val1 = d;
+      |               ^~~~~~~~~~
 %Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:21:14: Bit [0] of signal 't.out6' have multiple combinational drivers. This can cause performance degradation.
                       t/t_lint_always_comb_multidriven_bad.v:40:20: ... Location of offending driver
    40 |   always_comb out6 = d;
@@ -76,4 +116,14 @@
                       t/t_lint_always_comb_multidriven_bad.v:29:20: ... Location of offending driver
    29 |   always_comb out2 = 1'b0;   
       |                    ^
+%Error-BLKANDNBLK: t/t_lint_always_comb_multidriven_bad.v:100:9: Unsupported: Blocking and non-blocking assignments to same non-packed variable: 't.str_ff_ok'
+  100 |   str_t str_ff_ok;
+      |         ^~~~~~~~~
+                   t/t_lint_always_comb_multidriven_bad.v:102:15: ... Location of blocking assignment
+  102 |   always_comb str_ff_ok.val2 = 1'b0;
+      |               ^~~~~~~~~
+                   t/t_lint_always_comb_multidriven_bad.v:101:28: ... Location of nonblocking assignment
+  101 |   always_ff @(posedge clk) str_ff_ok.val1 <= d;
+      |                            ^~~~~~~~~
+                   ... For error description see https://verilator.org/warn/BLKANDNBLK?v=latest
 %Error: Exiting due to

@@ -73,4 +73,65 @@ module t (/*AUTOARG*/
     end
   endgenerate
 
+  typedef struct {
+    logic val1;
+    logic val2;
+  } str_t;
+
+  typedef union {
+    logic val1;
+    logic val2;
+  } union_t;
+
+  typedef struct {
+    str_t sub1;
+    str_t sub2;
+    logic [3:0] vec;
+    logic arr[3];
+    str_t subarr[2];
+    union_t un;
+  } nest_t;
+
+  // Different members of an unpacked struct written by each, which is fine
+  str_t str_ok;
+  always_comb str_ok.val1 = d;
+  always_comb str_ok.val2 = 1'b0;
+
+  str_t str_ff_ok;
+  always_ff @(posedge clk) str_ff_ok.val1 <= d;
+  always_comb str_ff_ok.val2 = 1'b0;
+
+  nest_t nest_ok;
+  always_comb nest_ok.sub1.val1 = d;
+  always_comb nest_ok.sub1.val2 = d;
+  always_comb nest_ok.sub2 = '{d, d};
+  always_comb nest_ok.vec[1:0] = {d, d};
+  always_comb nest_ok.vec[3:2] = {d, d};
+  always_comb nest_ok.arr[0] = d;
+  always_comb nest_ok.arr[1:2] = '{d, d};
+  always_comb nest_ok.subarr[0].val2 = d;
+  always_comb nest_ok.subarr[1].val2 = d;
+  always_comb nest_ok.un.val1 = d;
+
+  // Same or overlapping members of an unpacked struct written by each
+  str_t str_same;
+  always_comb str_same.val1 = d;
+  always_comb str_same.val1 = 1'b0;  // <--- Warning
+
+  str_t str_whole;
+  always_comb str_whole = '{d, d};
+  always_comb str_whole.val2 = 1'b0;  // <--- Warning
+
+  str_t str_member;
+  always_comb str_member.val2 = 1'b0;
+  always_comb str_member = '{d, d};  // <--- Warning
+
+  nest_t nest_sub;
+  always_comb nest_sub.sub2.val1 = d;
+  always_comb nest_sub.sub2 = '{d, d};  // <--- Warning
+
+  nest_t nest_union;
+  always_comb nest_union.un.val1 = d;
+  always_comb nest_union.un.val2 = d;  // <--- Warning
+
 endmodule
