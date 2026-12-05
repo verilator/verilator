@@ -320,13 +320,30 @@ class NonRandElems;
   rand bit [3:0] r;
   int fa[3];
   int dq[$];
+  int dd[];
+  int aa[int];
   typedef struct packed {bit [2:0] k; byte v;} kv_t;
   kv_t s;
   constraint c {
     foreach (fa[i]) fa[i] dist {[1 : 3] :/ 1, 9 := 1};
     foreach (dq[i]) dq[i] dist {40 := 1, [50 : 60] :/ 3};
+    foreach (dd[i]) dd[i] dist {[1 : 3] :/ 1, 9 := 1};
+    foreach (aa[i]) aa[i] dist {[1 : 3] :/ 1, 9 := 1};
     s.v dist {8'sd7 := 1, -8'sd17 := 1};
   }
+endclass
+
+class ArrHolder;
+  rand bit [3:0] q;
+  int arr[3];
+endclass
+
+class HandleArr;
+  rand ArrHolder m;
+  constraint c {foreach (m.arr[i]) m.arr[i] dist {[1 : 3] :/ 1, 9 := 1};}
+  function new();
+    m = new;
+  endfunction
 endclass
 
 class RandFunc;
@@ -1020,18 +1037,25 @@ module t;
       `checkd(nl.lnf, 21);
     end
 
-    // Same, for elements of non-rand fixed arrays and queues and a packed struct member.
+    // Same, for elements of non-rand fixed, queue, dynamic and associative arrays and a
+    // packed struct member.
     begin
       NonRandElems ne;
       ne = new;
       ne.fa = '{2, 9, 1};
       ne.dq = '{40, 55};
+      ne.dd = '{3, 9};
+      ne.aa[-5] = 9;
+      ne.aa[7] = 1;
       ne.s = '{k: 3'd5, v: -8'sd17};
       for (int i = 0; i < 20; ++i) begin
         ok = ne.randomize();
         `checkd(ok, 1);
         `checkd(ne.fa[1], 9);
         `checkd(ne.dq[1], 55);
+        `checkd(ne.dd[0], 3);
+        `checkd(ne.aa[-5], 9);
+        `checkd(ne.aa[7], 1);
         `checkd(ne.s.v, -17);
         `checkd(ne.s.k, 5);
       end
@@ -1045,10 +1069,44 @@ module t;
       `checkd(ok, 0);
       `checkd(ne.dq[2], 61);
       void'(ne.dq.pop_back());
+      ne.dd[1] = 5;
+      ok = ne.randomize();
+      `checkd(ok, 0);
+      `checkd(ne.dd[1], 5);
+      ne.dd[1] = 9;
+      ne.aa[7] = 6;
+      ok = ne.randomize();
+      `checkd(ok, 0);
+      `checkd(ne.aa[7], 6);
+      ne.aa[7] = 1;
       ne.s.v = 8'sd8;
       ok = ne.randomize();
       `checkd(ok, 0);
       `checkd(ne.s.v, 8);
+    end
+
+    // Same, for elements of a non-rand array of an object behind a rand handle.
+    begin
+      HandleArr ha;
+      int changed;
+      bit [3:0] q;
+      ha = new;
+      ha.m.arr = '{2, 9, 1};
+      changed = 0;
+      for (int i = 0; i < 20; ++i) begin
+        q = ha.m.q;
+        ok = ha.randomize();
+        `checkd(ok, 1);
+        `checkd(ha.m.arr[0], 2);
+        `checkd(ha.m.arr[1], 9);
+        `checkd(ha.m.arr[2], 1);
+        if (ha.m.q != q) ++changed;
+      end
+      `checkd(changed > 0, 1'b1);
+      ha.m.arr[0] = 4;
+      ok = ha.randomize();
+      `checkd(ok, 0);
+      `checkd(ha.m.arr[0], 4);
     end
 
     // A dist on a function call keeps its existing meaning.
