@@ -172,16 +172,19 @@ auto callExportFunction(Callable&& call, Args&&... args)
 
 #if VM_TIMING
 
+// Notify the worker thread through callp in case the process was killed. Not local to
+// resumeDpiCallAfter, as GCC 11 sometimes crashes mangling a class local to a coroutine.
+struct VlDpiAbortNotify final {
+    VlDpiCall* callp;
+
+    ~VlDpiAbortNotify() {
+        if (callp) callp->markAborted();
+    }
+};
+
 // Resume the DPI call once the exported task completes
 inline VlCoroutine resumeDpiCallAfter(VlCoroutine coro, VlDpiCall* callp) {
-    // Notify the worker thread through callp in case the process was killed.
-    struct VlAbortNotify final {
-        VlDpiCall* callp;
-
-        ~VlAbortNotify() {
-            if (callp) callp->markAborted();
-        }
-    } notify{callp};
+    VlDpiAbortNotify notify{callp};
     co_await coro;
 
     notify.callp = nullptr;
