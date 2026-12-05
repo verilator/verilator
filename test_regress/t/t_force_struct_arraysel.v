@@ -705,9 +705,220 @@ module t;
     `checkh(rf.a, 7'h77);
   end
 
+  // Members and elements forced, the variable and a nested member released at several sites:
+  // the initial process, a task, a function and a clocked process
+  typedef struct {
+    logic [6:0] x;
+    logic [6:0] y[3];
+  } mn_in_t;
+  typedef struct {
+    logic [6:0] a;
+    logic [3:0] b;
+    mn_in_t n;
+    logic [6:0] c[2];
+  } mn_t;
+  mn_t mn;
+  mn_t mnv;
+  logic mnClk = 1'b0;
+  logic mnRel = 1'b0;
+  task automatic mnReleaseTask();
+    release mn;
+  endtask
+  function automatic void mnReleaseFunc();
+    release mn;
+  endfunction
+  always @(posedge mnClk) if (mnRel) release mn;
+  initial begin
+    mn.a = 7'h01;
+    mn.b = 4'h2;
+    mn.n.x = 7'h03;
+    mn.n.y[0] = 7'h04;
+    mn.n.y[1] = 7'h05;
+    mn.n.y[2] = 7'h06;
+    mn.c[0] = 7'h07;
+    mn.c[1] = 7'h08;
+    force mn.a = 7'h11;
+    force mn.b = 4'h9;
+    force mn.n.x = 7'h13;
+    force mn.n.y[1] = 7'h14;
+    force mn.c[1] = 7'h15;
+    #1;
+    release mn;
+    mn.a = 7'h21;
+    mn.n.y[1] = 7'h24;
+    #1;
+    `checkh(mn.a, 7'h21);
+    `checkh(mn.b, 4'h9);
+    `checkh(mn.n.x, 7'h13);
+    `checkh(mn.n.y[0], 7'h04);
+    `checkh(mn.n.y[1], 7'h24);
+    `checkh(mn.c[0], 7'h07);
+    `checkh(mn.c[1], 7'h15);
+    force mn.b = 4'h5;
+    force mn.n.y[2] = 7'h16;
+    #1;
+    mnReleaseTask();
+    mn.b = 4'h6;
+    #1;
+    `checkh(mn.b, 4'h6);
+    `checkh(mn.n.y[2], 7'h16);
+    force mn.n.x = 7'h17;
+    force mn.c[0] = 7'h18;
+    #1;
+    release mn.n;
+    mn.n.x = 7'h27;
+    mn.c[0] = 7'h28;
+    #1;
+    `checkh(mn.n.x, 7'h27);
+    `checkh(mn.c[0], 7'h18);
+    mnReleaseFunc();
+    mn.c[0] = 7'h29;
+    #1;
+    `checkh(mn.c[0], 7'h29);
+    force mn.a = 7'h19;
+    force mn.n.y[0] = 7'h1a;
+    mnRel = 1'b1;
+    #1;
+    mnClk = 1'b1;
+    #1;
+    mnRel = 1'b0;
+    mn.a = 7'h2a;
+    mn.n.y[0] = 7'h2b;
+    #1;
+    `checkh(mn.a, 7'h2a);
+    `checkh(mn.n.y[0], 7'h2b);
+    `checkh(mn.n.y[2], 7'h16);
+    // The whole variable also forced, then members over it
+    mnv.a = 7'h31;
+    mnv.b = 4'h3;
+    mnv.n.x = 7'h33;
+    mnv.n.y[0] = 7'h34;
+    mnv.n.y[1] = 7'h35;
+    mnv.n.y[2] = 7'h36;
+    mnv.c[0] = 7'h37;
+    mnv.c[1] = 7'h38;
+    force mn.n.x = 7'h41;
+    force mn = mnv;
+    force mn.b = 4'hc;
+    force mn.c[1] = 7'h42;
+    #1;
+    `checkh(mn.b, 4'hc);
+    release mn;
+    mn.a = 7'h51;
+    #1;
+    `checkh(mn.a, 7'h51);
+    `checkh(mn.b, 4'hc);
+    `checkh(mn.n.x, 7'h33);
+    `checkh(mn.n.y[2], 7'h36);
+    `checkh(mn.c[0], 7'h37);
+    `checkh(mn.c[1], 7'h42);
+  end
+
+  // Forceable struct with elements forced, released as a whole at two sites
+  fa_t fr  /*verilator forceable*/;
+  fa_t frv;
+  initial begin
+    fr.arr[2] = 7'h01;
+    fr.arr[3] = 7'h02;
+    fr.flag = 1'b0;
+    frv.arr[2] = 7'h21;
+    frv.arr[3] = 7'h22;
+    frv.flag = 1'b1;
+    force fr.arr[2] = 7'h11;
+    force fr.arr[3] = 7'h12;
+    #1;
+    release fr;
+    fr.arr[2] = 7'h13;
+    #1;
+    `checkh(fr.arr[2], 7'h13);
+    `checkh(fr.arr[3], 7'h12);
+    force fr = frv;
+    #1;
+    force fr.arr[3] = 7'h14;
+    #1;
+    release fr;
+    #1;
+    `checkh(fr.arr[2], 7'h21);
+    `checkh(fr.arr[3], 7'h14);
+    `checkh(fr.flag, 1'b1);
+  end
+
+  // Continuously driven struct, members forced with an index between them, released
+  rel_t cd;
+  logic [6:0] cdm1;
+  logic [6:0] cdm2;
+  logic [2:0] cdk;
+  assign cd.m[1] = cdm1;
+  assign cd.m[2] = cdm2;
+  assign cd.k = cdk;
+  initial begin
+    cdm1 = 7'h01;
+    cdm2 = 7'h02;
+    cdk = 3'h3;
+    force cd.m[1] = 7'h11;
+    force cd.k = 3'h4;
+    force cd.m[2] = 7'h12;
+    #1;
+    `checkh(cd.m[1], 7'h11);
+    `checkh(cd.m[2], 7'h12);
+    release cd.m;
+    #1;
+    `checkh(cd.m[1], 7'h01);
+    `checkh(cd.m[2], 7'h02);
+    `checkh(cd.k, 3'h4);
+    force cd.m[1] = 7'h13;
+    #1;
+    release cd.m;
+    release cd;
+    #1;
+    `checkh(cd.m[1], 7'h01);
+    `checkh(cd.k, 3'h3);
+  end
+
+  // Members forced, the variable released from a combinational process, where the statements
+  // stay in place, and from the initial process
+  typedef struct {
+    logic [6:0] a;
+    logic [6:0] b;
+    logic [6:0] c;
+  } cb_t;
+  cb_t cb;
+  logic cbRel = 1'b0;
+  logic [6:0] cbSeen;
+  // verilator lint_off LATCH
+  always @* if (cbRel) release cb;
+  // verilator lint_on LATCH
+  always @* cbSeen = cb.b;
+  initial begin
+    cb.a = 7'h01;
+    cb.b = 7'h02;
+    cb.c = 7'h03;
+    force cb.a = 7'h11;
+    force cb.b = 7'h12;
+    #1;
+    `checkh(cbSeen, 7'h12);
+    release cb;
+    cb.a = 7'h21;
+    #1;
+    `checkh(cb.a, 7'h21);
+    `checkh(cb.b, 7'h12);
+    `checkh(cbSeen, 7'h12);
+    force cb.b = 7'h13;
+    force cb.c = 7'h14;
+    cbRel = 1'b1;
+    #1;
+    `checkh(cb.b, 7'h13);
+    `checkh(cb.c, 7'h14);
+    `checkh(cbSeen, 7'h13);
+    cb.b = 7'h25;
+    #1;
+    `checkh(cb.b, 7'h25);
+    `checkh(cbSeen, 7'h25);
+  end
+
   // After every case
   initial begin
-    #20;
+    #40;
     $write("*-* All Finished *-*\n");
     $finish;
   end

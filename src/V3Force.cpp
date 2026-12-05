@@ -30,12 +30,19 @@
 //  For each read of <name>:
 //    - Replace with: VlForceVec::read(<name>, __VforceVec)
 //
+//  A struct variable is forced by path, each path with its own index in the VlForceVec.  A force
+//  or release of a path also releases the forces of the paths below it, and a release first
+//  reads each of them back.  Where that takes more than one statement, the statements are in
+//  one function per path, <name>__VreleaseBelow<N>, called by each such force or release.  It
+//  takes the variables by reference, so later passes see what each call reads and writes.
+//
 //*************************************************************************
 
 #include "V3PchAstNoMT.h"  // VL_MT_DISABLED_CODE_UNIT
 
 #include "V3Force.h"
 
+#include "V3Sched.h"
 #include "V3Stats.h"
 #include "V3UniqueNames.h"
 #include "V3VNUserAllocator.h"
@@ -81,6 +88,12 @@ public:
         AstNodeExpr* m_targetp = nullptr;
     };
 
+    struct ReleaseBelowFunc final {
+        AstCFunc* m_funcp = nullptr;  // The function, see createReleaseBelow
+        // The variable each argument passes, and how the function accesses it
+        std::vector<std::pair<AstVarScope*, VAccess>> m_args;
+    };
+
     struct VarForceInfo final {
         AstVarScope* m_forceVecVscp = nullptr;  // Scope of the __VforceVec (VlForceVec) variable
         AstVarScope* m_forceRdVscp = nullptr;  // Scope of the __VforceRd (read-back) variable
@@ -98,6 +111,10 @@ public:
         // which has the empty key.  Derived from m_forcedPaths, so a read is checked with one
         // lookup instead of a scan of the paths below it
         std::unordered_set<string> m_aboveForcedArrays;
+        // Functions releasing the forces of the paths below a path, see createReleaseBelow, by key
+        // of the path, without and with reading them back first
+        std::array<std::unordered_map<string, ReleaseBelowFunc>, 2> m_releaseBelowFuncs;
+        int m_nextReleaseBelowFunc = 0;  // Number in the name of the next such function
 
     private:
         // Return false if a selector cannot be on a forced path, with its type in 'out'.  Only a
@@ -134,6 +151,10 @@ public:
         }
 
     public:
+        ReleaseBelowFunc& releaseBelowFunc(AstNodeExpr* nodep, bool keep) {
+            return m_releaseBelowFuncs[keep][forcePathKey(nodep)];
+        }
+
         int getOrCreateForcePathIndex(AstNodeExpr* nodep) {
             const auto pair
                 = m_forcedPaths.emplace(forcePathKey(nodep), ForcedPath{m_nextForcePathIndex});
@@ -270,6 +291,8 @@ private:
                                  // statements instead of force statements
     ProtectedVarRefSet& m_permanentlyProtected;
     BuiltVarScopeSet& m_forceRdUpdateBuilt;
+    VDouble0 m_statReleaseBelowFuncs;  // Statistic tracking
+    VDouble0 m_statReleaseBelowReadBacks;  // Statistic tracking
 
 public:
     ForceState(bool doingAssign, ForceHelperVarsByVar& forceHelperVarsByVar,
@@ -283,6 +306,10 @@ public:
             for (const auto& it : info.m_forcedPaths) {
                 if (it.second.m_targetp) it.second.m_targetp->deleteTree();
             }
+        }
+        if (!m_doingAssign) {
+            V3Stats::addStat("Release-below functions", m_statReleaseBelowFuncs);
+            V3Stats::addStat("Release-below read-backs", m_statReleaseBelowReadBacks);
         }
     }
     VL_UNCOPYABLE(ForceState);
@@ -663,6 +690,9 @@ public:
         const auto it = m_varToId.find(vscp);
         return it != m_varToId.end() ? &m_varInfos[it->second] : nullptr;
     }
+    VarForceInfo* getVarInfo(AstVarScope* vscp) {
+        return const_cast<VarForceInfo*>(static_cast<const ForceState*>(this)->getVarInfo(vscp));
+    }
 
     AstVarScope* findScopeVar(AstScope* scopep, const AstVar* varp) {
         ScopeVarCache& cache = m_scopeVarCaches[scopep];
@@ -1034,10 +1064,9 @@ public:
         return callp;
     }
 
-    // Release the forces of the paths below the path of a variable.  With 'keep' the variable
-    // first takes their values.
-    AstNodeStmt* createReleaseBelow(const VarForceInfo& varInfo, AstNodeExpr* exprp,
-                                    bool keep) const {
+    // Statements releasing the forces of the paths below the path of a variable.  With 'keep'
+    // the variable first takes their values.
+    AstNodeStmt* newReleaseBelowStmts(const VarForceInfo& varInfo, AstNodeExpr* exprp, bool keep) {
         FileLine* const flp = exprp->fileline();
         AstNodeStmt* keepsp = nullptr;
         std::vector<int> indices;
@@ -1048,6 +1077,7 @@ public:
                     new AstAssign{flp, below.first->cloneTreePure(false),
                                   createForceReadIndexExpression(varInfo, below.first,
                                                                  makeConst32(flp, below.second))});
+                ++m_statReleaseBelowReadBacks;
             }
             indices.push_back(below.second);
         }
@@ -1063,6 +1093,77 @@ public:
             first = i;
         }
         return AstNode::addNextNull(keepsp, releasesp);
+    }
+
+    // Make the function of the statements.  Each variable they access becomes an argument passed
+    // by reference, so that the call reads and writes what the statements did.
+    void makeReleaseBelowFunc(VarForceInfo& varInfo, AstNodeStmt* stmtsp, ReleaseBelowFunc& func) {
+        AstScope* const scopep = varInfo.m_scopep;
+        AstCFunc* const funcp = new AstCFunc{varInfo.m_varp->fileline(),
+                                             varInfo.m_varp->name() + "__VreleaseBelow"
+                                                 + std::to_string(varInfo.m_nextReleaseBelowFunc++)
+                                                 + "__" + scopep->nameDotless(),
+                                             scopep};
+        funcp->isStatic(false);
+        funcp->isLoose(true);
+        funcp->addStmtsp(stmtsp);
+        scopep->addBlocksp(funcp);
+        func.m_funcp = funcp;
+        ++m_statReleaseBelowFuncs;
+        // Whether the statements read and write each variable, in order of first access
+        std::vector<AstVarRef*> refps;
+        std::vector<AstVarScope*> vscps;
+        std::unordered_map<const AstVarScope*, std::pair<bool, bool>> readWrites;
+        funcp->stmtsp()->foreachAndNext([&](AstVarRef* refp) {
+            refps.push_back(refp);
+            const auto pair = readWrites.emplace(refp->varScopep(), std::make_pair(false, false));
+            if (pair.second) vscps.push_back(refp->varScopep());
+            pair.first->second.first |= refp->access().isReadOrRW();
+            pair.first->second.second |= refp->access().isWriteOrRW();
+        });
+        std::unordered_map<const AstVarScope*, AstVarScope*> argVscps;
+        for (AstVarScope* const vscp : vscps) {
+            const bool read = readWrites[vscp].first;
+            const bool written = readWrites[vscp].second;
+            func.m_args.emplace_back(vscp, !written ? VAccess::READ
+                                           : read   ? VAccess::READWRITE
+                                                    : VAccess::WRITE);
+            argVscps.emplace(vscp, V3Sched::util::newArgument(
+                                       funcp, vscp->varp()->dtypep(), vscp->varp()->name(),
+                                       written ? VDirection::REF : VDirection::CONSTREF));
+        }
+        for (AstVarRef* const refp : refps) {
+            AstVarScope* const argVscp = argVscps.at(refp->varScopep());
+            refp->varp(argVscp->varp());
+            refp->varScopep(argVscp);
+        }
+    }
+
+    // Release the forces of the paths below the path of a variable.  With 'keep' the variable
+    // first takes their values.  With 'share', if that takes more than one statement, it is a
+    // call of the function of the path instead, shared by the statements releasing it.
+    AstNodeStmt* createReleaseBelow(VarForceInfo& varInfo, AstNodeExpr* exprp, bool keep,
+                                    bool share) {
+        // The procedural continuous assignment pass refreshes a right-hand side after each
+        // assignment to a variable it reads, which it does not see in a function.  A class needs
+        // its function to take the symbol table.
+        share = share && !doingAssign() && !v3Global.hasAssignDeassign()
+                && !VN_IS(varInfo.m_scopep->modp(), Class);
+        ReleaseBelowFunc* const sharedp = share ? &varInfo.releaseBelowFunc(exprp, keep) : nullptr;
+        if (!sharedp || !sharedp->m_funcp) {
+            AstNodeStmt* const stmtsp = newReleaseBelowStmts(varInfo, exprp, keep);
+            if (!sharedp || !stmtsp || !stmtsp->nextp()) return stmtsp;
+            makeReleaseBelowFunc(varInfo, stmtsp, *sharedp);
+        }
+        AstCCall* const callp = new AstCCall{exprp->fileline(), sharedp->m_funcp};
+        callp->dtypeSetVoid();
+        for (const auto& arg : sharedp->m_args) {
+            AstVarRef* const refp = new AstVarRef{exprp->fileline(), arg.first, arg.second};
+            // Neither the force nor the assign pass replaces the variable passed
+            markPermanentlyProtected(refp);
+            callp->addArgsp(refp);
+        }
+        return callp->makeStmt();
     }
 
     static AstNodeExpr* rebuildSelPath(AstNodeExpr* pathp, AstNodeExpr* baseExprp) {
@@ -1290,6 +1391,9 @@ public:
 class ForceConvertVisitor final : public VNVisitor {
     ForceState& m_state;  // Force state shared across passes
     VDouble0 m_releaseReadSels;  // Statistic tracking
+    // Under a combinational or hybrid process.  A read through the force vector there does not
+    // trigger the process if it also writes the force vector, which a call of a function hides.
+    bool m_inComboActive = false;
 
     // Report and remove the statement if its target is an unsupported path
     bool removeUnsupportedPath(AstNodeStmt* nodep, AstNodeExpr* lhsp, const char* whatp) {
@@ -1314,8 +1418,7 @@ class ForceConvertVisitor final : public VNVisitor {
         AstVar* const forcedVarp = lhsVarRefp->varp();
 
         const ForceState::ForceInfo& info = m_state.getForceInfo(nodep);
-        const ForceState::VarForceInfo* const varInfop
-            = m_state.getVarInfo(lhsVarRefp->varScopep());
+        ForceState::VarForceInfo* const varInfop = m_state.getVarInfo(lhsVarRefp->varScopep());
         UASSERT_OBJ(varInfop && varInfop->m_forceVecVscp, nodep, "Force info not set up");
 
         FileLine* const flp = nodep->fileline();
@@ -1411,7 +1514,8 @@ class ForceConvertVisitor final : public VNVisitor {
         tailp->addNextHere(stmtp);
         if (!bitwiseForcedVar && !info.m_isArrayElement) {
             // The force replaces the forces of the paths below it
-            if (AstNodeStmt* const belowp = m_state.createReleaseBelow(*varInfop, lhsp, false)) {
+            if (AstNodeStmt* const belowp
+                = m_state.createReleaseBelow(*varInfop, lhsp, false, !m_inComboActive)) {
                 stmtp->addNextHere(belowp);
             }
         }
@@ -1429,8 +1533,7 @@ class ForceConvertVisitor final : public VNVisitor {
         AstVarRef* const lhsVarRefp = m_state.getOneVarRef(lhsp);
         AstVar* const releasedVarp = lhsVarRefp->varp();
 
-        const ForceState::VarForceInfo* const varInfop
-            = m_state.getVarInfo(lhsVarRefp->varScopep());
+        ForceState::VarForceInfo* const varInfop = m_state.getVarInfo(lhsVarRefp->varScopep());
         if (!varInfop) {
             VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
             return;
@@ -1501,7 +1604,8 @@ class ForceConvertVisitor final : public VNVisitor {
         // Forces of the paths below are released too.  As for the released path, if not
         // continuously driven the variable first takes their values.
         stmtListp = AstNode::addNextNull<AstNode, AstNode>(
-            m_state.createReleaseBelow(*varInfop, lhsp, !releasedVarp->isContinuously()),
+            m_state.createReleaseBelow(*varInfop, lhsp, !releasedVarp->isContinuously(),
+                                       !m_inComboActive),
             stmtListp);
 
         // IEEE 1800-2023 10.6.2: When released, if the variable is not continuously driven,
@@ -1556,6 +1660,13 @@ class ForceConvertVisitor final : public VNVisitor {
             nodep->unlinkFrBack();
         }
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+
+    void visit(AstActive* nodep) override {
+        VL_RESTORER(m_inComboActive);
+        const AstSenTree* const senTreep = nodep->sentreep();
+        m_inComboActive = senTreep && (senTreep->hasCombo() || senTreep->hasHybrid());
+        iterateChildren(nodep);
     }
 
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
