@@ -284,6 +284,8 @@ void VlRtmdHierListener::walkRows(const VerilatedModel& model, const VlRtmdHierR
     const VlRtmdHierRow* instanceRowp = nullptr;
     for (;; ++rowIdx) {
         const VlRtmdHierRow* const rowp = &rtmdp->hierRow(rowIdx);
+        m_rowModelp = &model;
+        m_rowp = rowp;
         // The Instance row is attached to the Push following it
         if (rowp->instancep()) {
             assert(!instanceRowp);

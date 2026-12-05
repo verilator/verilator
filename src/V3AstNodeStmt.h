@@ -674,12 +674,16 @@ class AstDumpCtl final : public AstNodeStmt {
     // $dumpon etc
     // Parents: expr
     // @astgen op1 := exprp : Optional[AstNodeExpr] // Expression based on type of statement
+    // @astgen op2 := scopesp : List[AstRtmdRef] // $dumpvars scope and variable arguments
+    // @astgen op3 := argsp : List[AstNodeExpr] // $dumpvars arguments as parsed, until LinkParse
     const VDumpCtlType m_ctlType;  // Type of operation
 public:
-    AstDumpCtl(FileLine* fl, VDumpCtlType ctlType, AstNodeExpr* exprp = nullptr)
+    AstDumpCtl(FileLine* fl, VDumpCtlType ctlType, AstNodeExpr* exprp = nullptr,
+               AstNodeExpr* argsp = nullptr)
         : ASTGEN_SUPER_DumpCtl(fl)
         , m_ctlType{ctlType} {
         this->exprp(exprp);
+        addArgsp(argsp);
     }
     ASTGEN_MEMBERS_AstDumpCtl;
     string verilogKwd() const override { return ctlType().ascii(); }

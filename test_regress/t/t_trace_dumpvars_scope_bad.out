@@ -1,0 +1,34 @@
+%Error: t/t_trace_dumpvars_scope_bad.v:14:18: Can't find scope or traceable variable 'nosuch' in $dumpvars argument
+                                            : ... note: In instance 't'
+   14 |     $dumpvars(1, nosuch);   
+      |                  ^~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_trace_dumpvars_scope_bad.v:15:20: Can't find scope or traceable variable 'nosuch' in $dumpvars argument
+                                            : ... note: In instance 't'
+   15 |     $dumpvars(1, s.nosuch);   
+      |                    ^~~~~~
+%Error: t/t_trace_dumpvars_scope_bad.v:16:18: Can't find scope or traceable variable 'arr[2]' in $dumpvars argument
+                                            : ... note: In instance 't'
+   16 |     $dumpvars(1, arr[2]);   
+      |                  ^~~
+%Error: t/t_trace_dumpvars_scope_bad.v:17:18: Can't find scope or traceable variable 'arr[?]' in $dumpvars argument
+                                            : ... note: In instance 't'
+   17 |     $dumpvars(1, arr[idx]);   
+      |                  ^~~
+%Error: t/t_trace_dumpvars_scope_bad.v:18:22: Can't find scope or traceable variable 'x' in $dumpvars argument
+                                            : ... note: In instance 't'
+   18 |     $dumpvars(1, idx.x);   
+      |                      ^
+%Error: t/t_trace_dumpvars_scope_bad.v:19:18: Can't find scope or traceable variable 'idx[0][0]' in $dumpvars argument
+                                            : ... note: In instance 't'
+   19 |     $dumpvars(1, idx[0][0]);   
+      |                  ^~~
+%Error: t/t_trace_dumpvars_scope_bad.v:20:21: Can't find scope or traceable variable 'nosuch' in $dumpvars argument
+                                            : ... note: In instance 't'
+   20 |     $dumpvars(1, st.nosuch);   
+      |                     ^~~~~~
+%Error: t/t_trace_dumpvars_scope_bad.v:21:18: Can't find scope or traceable variable 'ust[0]' in $dumpvars argument
+                                            : ... note: In instance 't'
+   21 |     $dumpvars(1, ust[0]);   
+      |                  ^~~
+%Error: Exiting due to

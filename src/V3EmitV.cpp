@@ -679,6 +679,27 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
     void visit(AstDisplay* nodep) override {
         visitNodeDisplay(nodep, nodep->filep(), nodep->fmtp()->text(), nodep->fmtp()->exprsp());
     }
+    void visit(AstDumpCtl* nodep) override {
+        putfs(nodep, nodep->verilogKwd());
+        putbs("(");
+        iterateAndNextConstNull(nodep->exprp());
+        iterateAndNextConstNull(nodep->scopesp());
+        puts(");\n");
+    }
+    void visit(AstRtmdRef* nodep) override {
+        putbs(", ");
+        if (nodep->itemp()) puts(nodep->itemp()->prettyName());
+        iterateAndNextConstNull(nodep->namesp());
+    }
+    void visit(AstRtmdRefName* nodep) override {
+        puts(nodep->prettyName());
+        for (AstNodeExpr* const indexp : VNList<AstNodeExpr>{nodep->indicesp()}) {
+            puts("[");
+            iterateConst(indexp);
+            puts("]");
+        }
+        if (nodep->nextp()) puts(".");
+    }
     void visit(AstElabDisplay* nodep) override {
         visitNodeDisplay(nodep, nullptr, nodep->fmtp()->text(), nodep->fmtp()->exprsp());
     }

@@ -11,6 +11,7 @@ module t (  /*AUTOARG*/
 );
   input a;
   sub sub ();
+  initial $dumpvars(1, sub);
 endmodule
 
 module sub;

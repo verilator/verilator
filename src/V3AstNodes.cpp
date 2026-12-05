@@ -4013,6 +4013,22 @@ bool AstRtmdPartition::sameNode(const AstNode* samep) const {
     const AstRtmdPartition* const asamep = VN_DBG_AS(samep, RtmdPartition);
     return name() == asamep->name();
 }
+void AstRtmdRef::dump(std::ostream& str) const {
+    Super::dump(str);
+    str << " [callerLevel=" << callerLevel() << "]";
+    if (itemp()) {
+        str << " -> ";
+        itemp()->dump(str);
+    }
+}
+void AstRtmdRef::dumpJson(std::ostream& str) const {
+    dumpJsonNumFunc(str, callerLevel);
+    dumpJsonGen(str);
+}
+bool AstRtmdRef::sameNode(const AstNode* samep) const {
+    const AstRtmdRef* const asamep = VN_DBG_AS(samep, RtmdRef);
+    return callerLevel() == asamep->callerLevel() && itemp() == asamep->itemp();
+}
 void AstRtmdVar::dump(std::ostream& str) const {
     Super::dump(str);
     str << " [actSet=" << actSetIdx() << "]";

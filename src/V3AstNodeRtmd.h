@@ -66,12 +66,16 @@ public:
 };
 class AstNodeRtmdItem VL_NOT_FINAL : public AstNode {
     // An item describing the hierarchy of the design
+    uint32_t m_hierRow = ~0U;  // Its row in the hierarchy table, the Push of a level, once emitted
 protected:
     AstNodeRtmdItem(VNType t, FileLine* fl)
         : AstNode{t, fl} {}
 
 public:
     ASTGEN_MEMBERS_AstNodeRtmdItem;
+    bool maybePointedTo() const override VL_MT_SAFE { return true; }
+    uint32_t hierRow() const { return m_hierRow; }
+    void hierRow(uint32_t row) { m_hierRow = row; }
 };
 
 // === Concrete node types =====================================================
@@ -121,6 +125,41 @@ public:
     std::string name() const override VL_MT_STABLE { return m_name; }
     uint32_t lsb() const { return m_lsb; }
     AstNodeRtmdDataType* rtmddtp() const { return m_rtmddtp; }
+};
+class AstRtmdRef final : public AstNode {
+    // A $dumpvars argument: a hierarchy level or variable, by its name in the source until
+    // V3Rtmd::scopedAll, then by the descriptor of the level or variable in each instance
+    // @astgen op1 := namesp : List[AstRtmdRefName]  // Components of the name, until resolved
+    // @astgen op2 := selsp : List[AstNodeExpr]  // The element of the variable, once resolved: the
+    //                                           // index in each array, and number of each member
+    // @astgen ptr := m_itemp : Optional[AstNodeRtmdItem]  // The described item, once resolved
+    // Preorder index of the level of the call within its module's descriptor, from buildAll
+    uint32_t m_callerLevel = 0;
+
+public:
+    explicit AstRtmdRef(FileLine* fl)
+        : ASTGEN_SUPER_RtmdRef(fl) {}
+    ASTGEN_MEMBERS_AstRtmdRef;
+    void dump(std::ostream& str) const override;
+    void dumpJson(std::ostream& str) const override;
+    bool sameNode(const AstNode* samep) const override;
+    uint32_t callerLevel() const { return m_callerLevel; }
+    void callerLevel(uint32_t index) { m_callerLevel = index; }
+    AstNodeRtmdItem* itemp() const { return m_itemp; }
+    void itemp(AstNodeRtmdItem* nodep) { m_itemp = nodep; }
+};
+class AstRtmdRefName final : public AstNode {
+    // One component of the hierarchical name of an AstRtmdRef, e.g. 'gen[i]' of 'gen[i].sub'
+    // @astgen op1 := indicesp : List[AstNodeExpr]  // Indices of an array, outermost first
+    const std::string m_name;  // Name, without the indices
+
+public:
+    AstRtmdRefName(FileLine* fl, const std::string& name)
+        : ASTGEN_SUPER_RtmdRefName(fl)
+        , m_name{name} {}
+    ASTGEN_MEMBERS_AstRtmdRefName;
+    bool sameNode(const AstNode* samep) const override { return name() == samep->name(); }
+    std::string name() const override VL_MT_STABLE { return m_name; }
 };
 class AstRtmdVarType final : public AstNode {
     // How a variable is declared: its data type, kind and direction. Not an AstNodeRtmdDataType,
@@ -313,7 +352,6 @@ public:
         , m_kind{kind}
         , m_name{name} {}
     ASTGEN_MEMBERS_AstRtmdHier;
-    bool maybePointedTo() const override VL_MT_SAFE { return true; }
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     bool sameNode(const AstNode* samep) const override;
