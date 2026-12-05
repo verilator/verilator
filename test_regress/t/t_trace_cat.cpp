@@ -7,7 +7,8 @@
 // SPDX-License-Identifier: CC0-1.0
 
 #include <verilated.h>
-#include VL_STRINGIFY(TRACE_HEADER_C)
+
+#include "TestTrace.h"
 
 #include <memory>
 

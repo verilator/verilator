@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: CC0-1.0
 
 #include <verilated.h>
+// TODO when multiple --trace work:  #include "TestTrace.h"
 #include <verilated_fst_c.h>
 #include <verilated_saif_c.h>
 #include <verilated_vcd_c.h>

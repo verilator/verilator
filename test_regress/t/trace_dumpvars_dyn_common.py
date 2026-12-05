@@ -26,8 +26,6 @@ def run(test, *, verilator_flags2=()):
         "-CFLAGS",
         f"-DTRACE_FMT={fmt}",
         "-CFLAGS",
-        f"-DTRACE_HEADER_C=verilated_{fmt}_c.h",
-        "-CFLAGS",
         f"-DVERILATED_TRACE_C=Verilated{fmt.capitalize()}C",
     ]
     match variant:

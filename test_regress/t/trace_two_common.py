@@ -33,14 +33,10 @@ def run(test, *, verilator_flags2=()):
         case "cc":
             common_flags.extend([
                 "-CFLAGS",
-                f"-DTRACE_HEADER_C=verilated_{fmt}_c.h",
-                "-CFLAGS",
                 f"-DVERILATED_TRACE_C=Verilated{fmt.capitalize()}C",
             ])
         case "sc":
             common_flags.extend([
-                "-CFLAGS",
-                f"-DTRACE_HEADER_SC=verilated_{fmt}_sc.h",
                 "-CFLAGS",
                 f"-DVERILATED_TRACE_SC=Verilated{fmt.capitalize()}Sc",
             ])

@@ -6,15 +6,12 @@
 // SPDX-FileCopyrightText: 2003-2020 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
-// clang-format off
 #include "verilatedos.h"
 #include VM_PREFIX_INCLUDE
-#include "Vt_trace_two_b.h"
 #include "verilated.h"
-#ifdef TEST_HDR_TRACE
-#  include VL_STRINGIFY(TRACE_HEADER_C)
-#endif
-// clang-format on
+
+#include "TestTrace.h"
+#include "Vt_trace_two_b.h"
 
 // Compile in place
 #include "Vt_trace_two_b__ALL.cpp"
