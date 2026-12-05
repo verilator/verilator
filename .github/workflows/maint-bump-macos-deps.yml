@@ -56,13 +56,9 @@ jobs:
           perl -pi -e "s/^HOMEBREW_CORE_SHA=.*/HOMEBREW_CORE_SHA=$sha/; s/^XCODE_VERSION=.*/XCODE_VERSION=$xcode/" ci/macos-deps.conf
 
       - name: Configure git identity
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APP_SLUG: ${{ steps.generate-token.outputs.app-slug }}
-        run: |
-          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
-          git config --global user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
-          git config --global user.name "${APP_SLUG}[bot]"
+        uses: ./.github/actions/git-identity
+        with:
+          app-slug: ${{ steps.generate-token.outputs.app-slug }}
 
       - name: Push and open pull request
         env:
