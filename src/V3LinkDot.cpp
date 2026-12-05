@@ -3555,6 +3555,12 @@ class LinkDotResolveVisitor final : public VNVisitor {
         return m_genBlockp && m_curSymp == m_statep->getNodeSym(m_genBlockp);
     }
 
+    static bool isBuiltinClassMethod(const string& name) {
+        return name == "randomize" || name == "srandom" || name == "get_randstate"
+               || name == "set_randstate" || name == "rand_mode" || name == "constraint_mode"
+               || name == "pre_randomize" || name == "post_randomize";
+    }
+
     // METHODS - Variables
     AstVar* createImplicitVar(VSymEnt* /*lookupSymp*/, AstParseRef* nodep, AstNodeModule* modp,
                               VSymEnt* moduleSymp, bool noWarn) {
@@ -6120,9 +6126,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     nodep->classOrPackagep(classp);
                     UINFO(9, indent() << " Auto-made " << funcp);
                     return;
-                } else if (nodep->name() == "randomize" || nodep->name() == "srandom"
-                           || nodep->name() == "get_randstate" || nodep->name() == "set_randstate"
-                           || nodep->name() == "rand_mode" || nodep->name() == "constraint_mode") {
+                } else if (isBuiltinClassMethod(nodep->name())) {
                     if (AstClass* const classp = VN_CAST(m_modp, Class)) {
                         // Don't overwrite if already resolved to a package (e.g. std::randomize)
                         if (!VN_IS(nodep->classOrPackagep(), Package))
