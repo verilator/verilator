@@ -228,6 +228,12 @@ class AssertDeFutureVisitor final : public VNVisitor {
                                  "__Vnotfuture" + cvtToStr(m_pastNum) + "_" + nodep->name(),
                                  nodep->dtypep()};
             m_modp->addStmtsp(outvarp);
+            // Until the first tick writes it, the delayed copy holds the variable's initial value
+            m_modp->addStmtsp(new AstInitialStatic{
+                nodep->fileline(),
+                new AstAssign{nodep->fileline(),
+                              new AstVarRef{nodep->fileline(), outvarp, VAccess::WRITE},
+                              nodep->cloneTree(false)}});
             AstVarRef* varRefAWritep = new AstVarRef{nodep->fileline(), outvarp, VAccess::WRITE};
             varRefAWritep->user1(true);
             AstNodeVarRef* varRefAReadp = nodep->cloneTree(false);
