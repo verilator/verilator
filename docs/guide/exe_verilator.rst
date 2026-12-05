@@ -872,6 +872,12 @@ Summary:
    Rarely needed. Disable combining identical C++ functions into single
    copies.
 
+.. option:: -fno-combine-indirect
+
+   Rarely needed. Disable combining C++ functions of different instances
+   that differ only in the variables they reference outside their
+   instance.
+
 .. option:: -fno-const
 
    Rarely needed. Disable replacing references to constant nets with their
