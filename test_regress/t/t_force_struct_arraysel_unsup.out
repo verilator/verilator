@@ -1,0 +1,70 @@
+%Warning-SIDEEFFECT: t/t_force_struct_arraysel_unsup.v:111:16: Expression side effect may be mishandled
+                                                             : ... Suggest use a temporary variable in place of this expression
+  111 |     force sd.ar[3] = sd.f;
+      |                ^
+                     ... For warning description see https://verilator.org/warn/SIDEEFFECT?v=latest
+                     ... Use "/* verilator lint_off SIDEEFFECT */" and lint_on around source to disable this message.
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:108:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.sd'
+  108 |     force sd.ar[3][2] = 7'h71;
+      |     ^~~~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:110:5: Unsupported: release of a path through a selector other than a struct member or a fixed-size array element: 't.sd'
+  110 |     release sd.ar[3][2];
+      |     ^~~~~~~
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:111:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.sd'
+  111 |     force sd.ar[3] = sd.f;
+      |     ^~~~~
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:112:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.w'
+  112 |     force w[3][2] = 7'h73;
+      |     ^~~~~
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:113:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.c'
+  113 |     force c.pa[2] = 7'h74;
+      |     ^~~~~
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:114:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.c'
+  114 |     force c.pa = sd.f;
+      |     ^~~~~
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:115:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.vi'
+  115 |     force vi.f[2] = 7'h75;
+      |     ^~~~~
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:37:19: Unsupported: non-constant array index reading a struct with a forced array element: 't.s'
+   37 |     qr = get(s.arr[i].value);
+      |                   ^
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:92:24: Unsupported: reading a forced path through a read-write reference: 't.sx'
+   92 |     qx = get(sx.arr[3].value);
+      |                        ^~~~~
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:34:19: Unsupported: non-constant array index reading a struct with a forced array element: 't.s'
+   34 |   assign q = s.arr[i].value;
+      |                   ^
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:44:20: Unsupported: non-constant array index reading a struct with a forced array element: 't.sm'
+   44 |   assign q2 = sm.m2[i][j];
+      |                    ^
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:61:23: Unsupported: non-constant array index reading a struct with a forced array element: 't.su'
+   61 |   assign qu = su.u.b.y[i];
+      |                       ^
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:68:24: Unsupported: non-constant array index reading a struct with a forced array element: 't.se'
+   68 |   assign qe = se.e[2].x[i];
+      |                        ^
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:75:19: Unsupported: non-constant array index reading a struct with a forced array element: 't.sw'
+   75 |   assign qw = sw.m[i];
+      |                   ^
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:86:25: Unsupported: reading an array element below a forced path of: 't.sc'
+   86 |   assign qc = sc.arr[3].value;
+      |                         ^~~~~
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:87:25: Unsupported: reading an array element below a forced path of: 't.sf'
+   87 |   assign qf = sf.arr[2].value;
+      |                         ^~~~~
+%Warning-SIDEEFFECT: t/t_force_struct_arraysel_unsup.v:119:22: Expression side effect may be mishandled
+                                                             : ... Suggest use a temporary variable in place of this expression
+  119 |     deassign sd.ar[3][2];
+      |                      ^
+%Warning-SIDEEFFECT: t/t_force_struct_arraysel_unsup.v:119:19: Expression side effect may be mishandled
+                                                             : ... Suggest use a temporary variable in place of this expression
+  119 |     deassign sd.ar[3][2];
+      |                   ^
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:117:5: Unsupported: procedural continuous assignment of a path through a selector other than a struct member or a fixed-size array element: 't.vi'
+  117 |     assign vi.f[3] = 7'h76;
+      |     ^~~~~~
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:119:5: Unsupported: deassign of a path through a selector other than a struct member or a fixed-size array element: 't.sd'
+  119 |     deassign sd.ar[3][2];
+      |     ^~~~~~~~
+%Error: Exiting due to
