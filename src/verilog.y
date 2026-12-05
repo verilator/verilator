@@ -8619,6 +8619,8 @@ vltItem:
                           } else {
                               V3Control::addScopeTraceOn(false, *$2, $3->toUInt());
                           }}
+        |       yVLT_TRACING_OFF vltDModule yVLT_D_VAR str
+                        { V3Control::addVarTracingOff(*$2, *$4); }
         |       vltOnFront
                         { V3Control::addIgnore($1, true, "*", 0, 0); }
         |       vltOnFront vltDFile
