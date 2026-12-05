@@ -52,7 +52,7 @@ private:
                                                         // has an update statement in m_preUpdates
     std::unordered_set<VNRef<AstNode>> m_hasPostUpdate;  // Likewise for m_postUpdates
 
-    V3UniqueNames m_prevNames{"__Vtrigprevexpr"};  // For generating unique temporary names
+    V3UniqueNames m_prevNames;  // For generating unique temporary names
 
     static bool isSupportedDType(AstNodeDType* dtypep) {
         dtypep = dtypep->skipRefp();
@@ -364,8 +364,10 @@ public:
     }
 
     // CONSTRUCTOR
-    explicit SenExprBuilder(AstScope* scopep)
-        : m_scopep{scopep} {}
+    // The prefix must differ between builders that add temporaries to the same module
+    SenExprBuilder(AstScope* scopep, const std::string& prevNamePrefix)
+        : m_scopep{scopep}
+        , m_prevNames{prevNamePrefix} {}
 };
 
 #endif  // Guard
