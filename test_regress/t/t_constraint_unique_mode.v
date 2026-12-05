@@ -21,6 +21,14 @@ class C;
   constraint uniq {unique {arr};}
 endclass
 
+// A frozen array's values take part in the unique
+class Frozen;
+  rand bit [1:0] v[2];
+  rand bit [3:0] x;
+  constraint uniq {unique {v};}
+  constraint cx {x < 4'd9;}
+endclass
+
 module t;
   initial begin
     automatic C c = new;
@@ -48,6 +56,25 @@ module t;
       ok = c.randomize();
       `checkd(ok, 1);
       foreach (c.arr[j]) foreach (c.arr[k]) if (j != k) `checkh(c.arr[j] == c.arr[k], 1'b0);
+    end
+
+    begin
+      automatic Frozen f = new;
+      f.v = '{2'd1, 2'd1};
+      f.v.rand_mode(0);
+      ok = f.randomize();
+      `checkd(ok, 0);
+      f.v = '{2'd1, 2'd2};
+      ok = f.randomize();
+      `checkd(ok, 1);
+      `checkd(f.v[1], 2'd2);
+      f.v.rand_mode(1);
+      f.v = '{2'd3, 2'd3};
+      ok = f.randomize(x);
+      `checkd(ok, 0);
+      ok = f.randomize();
+      `checkd(ok, 1);
+      `checkh(f.v[0] == f.v[1], 1'b0);
     end
 
     $write("*-* All Finished *-*\n");

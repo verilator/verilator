@@ -134,6 +134,39 @@ class StaticArrayElem;
   }
 endclass
 
+typedef struct {rand bit [6:0] f;} static_field_t;
+
+// Variables randomize() with arguments leaves out keep their values, static ones too
+class StaticArgs;
+  static rand bit [6:0] sx;
+  static rand bit [6:0] sa[3:1];
+  static rand static_field_t sf;
+  rand bit [6:0] y;
+  constraint c {y == sx + sa[2] + sf.f;}
+endclass
+
+// A static struct declared in a base class two levels up, listed in randomize() arguments
+class StaticStructBase;
+  static rand static_field_t ss;
+endclass
+
+class StaticStructMid extends StaticStructBase;
+  rand bit [6:0] w;
+endclass
+
+class StaticStructArgs extends StaticStructMid;
+  rand bit [6:0] y;
+  constraint c {
+    y == ss.f;
+    ss.f inside {[1 : 100]};
+  }
+endclass
+
+class StaticArgsDerived extends StaticArgs;
+  rand bit [6:0] z;
+  constraint d {z == y;}
+endclass
+
 module t;
   Simple s1, s2;
   Derived d1, d2;
@@ -431,6 +464,56 @@ module t;
       `checkd(rok, 1);
       `checkd(sa.y, StaticArrayElem::a[2]);
       `checkd(sa.z, StaticArrayElem::q[1]);
+    end
+
+    begin
+      automatic StaticArgsDerived sd = new;
+      StaticArgs::sx = 7'd1;
+      StaticArgs::sa[2] = 7'd2;
+      StaticArgs::sf.f = 7'd3;
+      repeat (3) begin
+        rok = sd.randomize(y, z);
+        `checkd(rok, 1);
+        `checkd(sd.y, 7'd6);
+        `checkd(sd.z, 7'd6);
+        `checkd(StaticArgs::sx, 7'd1);
+        `checkd(StaticArgs::sa[2], 7'd2);
+        `checkd(StaticArgs::sf.f, 7'd3);
+      end
+      sd.y = 7'd9;
+      sd.z = 7'd9;
+      rok = sd.randomize(sx);
+      `checkd(rok, 1);
+      `checkd(sd.y, 7'd9);
+      `checkd(sd.z, 7'd9);
+      `checkd(StaticArgs::sx, 7'd4);
+      `checkd(StaticArgs::sa[2], 7'd2);
+    end
+
+    begin
+      automatic StaticStructArgs sa = new;
+      automatic StaticStructBase sb = sa;
+      automatic bit varied = 0;
+      automatic bit [6:0] first = 0;
+      for (int i = 0; i < 10; ++i) begin
+        rok = sa.randomize(y, ss);
+        `checkd(rok, 1);
+        `checkd(sa.y, StaticStructBase::ss.f);
+        if (i == 0) first = sa.y;
+        else if (sa.y != first) varied = 1;
+      end
+      `checkd(varied, 1);
+      StaticStructBase::ss.f = 7'd40;
+      rok = sa.randomize(y);
+      `checkd(rok, 1);
+      `checkd(sa.y, 7'd40);
+      `checkd(StaticStructBase::ss.f, 7'd40);
+      rok = sa.randomize(ss);
+      `checkd(rok, 1);
+      `checkd(StaticStructBase::ss.f, 7'd40);
+      rok = sb.randomize();
+      `checkd(rok, 1);
+      `checkd(sa.y, StaticStructBase::ss.f);
     end
 
     $write("*-* All Finished *-*\n");

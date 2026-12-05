@@ -230,6 +230,18 @@ class StructWide95KeyTest;
   endfunction
 endclass
 
+// Keys added and deleted after construction
+class LateKeys;
+  rand bit [14:0] m[int];
+  rand bit [14:0] s[string];
+  rand bit [6:0] x;
+  constraint c {
+    foreach (m[k]) m[k] == 15'(k) + 15'(x);
+    foreach (s[k]) s[k] == 15'(x) + 15'd3;
+    x inside {[1 : 100]};
+  }
+endclass
+
 module t_constraint_assoc_arr_basic;
 
   constrained_associative_array_basic my_array;
@@ -301,6 +313,28 @@ module t_constraint_assoc_arr_basic;
 
     // my_1d_array.debug_display();
     // my_2d_array.debug_display();
+
+    begin
+      automatic LateKeys lk = new;
+      automatic int ok;
+      lk.m[-5] = 0;
+      lk.m[7] = 0;
+      lk.s["a"] = 0;
+      ok = lk.randomize();
+      `checkd(ok, 1);
+      lk.m.delete(7);
+      lk.m[-9] = 1;
+      lk.m[100] = 2;
+      lk.s["late_key_name"] = 0;
+      repeat (3) begin
+        ok = lk.randomize();
+        `checkd(ok, 1);
+        `checkd(lk.m.num(), 3);
+        `checkd(lk.s.num(), 2);
+        foreach (lk.m[k]) `checkd(lk.m[k], 15'(k) + 15'(lk.x))
+        foreach (lk.s[k]) `checkd(lk.s[k], 15'(lk.x) + 15'd3)
+      end
+    end
 
     $write("*-* All Finished *-*\n");
     $finish;

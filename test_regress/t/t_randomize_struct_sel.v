@@ -54,6 +54,15 @@ class GatedField;
   constraint c {s.tag == 7'h5;}
 endclass
 
+// A ternary on a dynamic array element next to a gated member
+class GatedCondField;
+  rand tag_t s;
+  rand bit [6:0] y;
+  bit flags[];
+  bit nested[][];
+  constraint c {y == (flags[0] ? s.tag : (nested[0][0] ? 7'd5 : 7'd6));}
+endclass
+
 class GatedNestedField;
   rand mid_t m;
   rand int n;
@@ -240,6 +249,26 @@ module t;
       `checkd(g.y, 15'h0b33);
       `checkd(g.s.f, 15'h0b33);
     end
+  end
+
+  initial begin
+    automatic GatedCondField gc = new;
+    automatic int ok;
+    gc.flags = new[1];
+    gc.nested = new[1];
+    gc.nested[0] = new[1];
+    gc.s.tag = 7'd9;
+    gc.s.rand_mode(0);
+    gc.flags[0] = 1'b1;
+    ok = gc.randomize();
+    `checkd(ok, 1);
+    `checkd(gc.y, 7'd9);
+    gc.flags[0] = 1'b0;
+    gc.nested[0][0] = 1'b1;
+    ok = gc.randomize();
+    `checkd(ok, 1);
+    `checkd(gc.y, 7'd5);
+    `checkd(gc.s.tag, 7'd9);
   end
 
   ConstrClass o;

@@ -40,6 +40,20 @@ class Sole;
   constraint uniq {unique {arr};}
 endclass
 
+// Elements allocated after construction are constrained too
+class Late;
+  rand bit [4:0] values[];
+  rand bit [3:0] q[$];
+  constraint legal {
+    unique {values};
+    foreach (values[i]) values[i] != 0;
+    unique {q};
+  }
+  function void pre_randomize();
+    values = new[10];
+  endfunction
+endclass
+
 module t;
   initial begin
     automatic Sized sized = new;
@@ -65,6 +79,29 @@ module t;
       `checkd(ok, 1);
       foreach (sole.arr[i])
       foreach (sole.arr[j]) if (i != j) `checkh(sole.arr[i] == sole.arr[j], 1'b0);
+    end
+
+    begin
+      automatic Late l = new;
+      automatic int ok;
+      repeat (4) begin
+        ok = l.randomize();
+        `checkd(ok, 1);
+        `checkd(l.values.size(), 10);
+        foreach (l.values[i]) begin
+          `checkh(l.values[i] != 0, 1'b1);
+          foreach (l.values[j]) if (i != j) `checkh(l.values[i] == l.values[j], 1'b0);
+        end
+        foreach (l.q[i]) foreach (l.q[j]) if (i != j) `checkh(l.q[i] == l.q[j], 1'b0);
+        l.q.push_back(4'd0);
+        l.q.push_back(4'd0);
+        l.q.push_back(4'd0);
+      end
+      l.q.delete(0);
+      ok = l.randomize();
+      `checkd(ok, 1);
+      `checkd(l.q.size(), 11);
+      foreach (l.q[i]) foreach (l.q[j]) if (i != j) `checkh(l.q[i] == l.q[j], 1'b0);
     end
 
     $write("*-* All Finished *-*\n");

@@ -304,7 +304,8 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
                         AstCFunc* const updatep
                             = VN_AS(m_memberMap.findMember(classp, updateName), CFunc);
                         UASSERT_OBJ(updatep, classp, "Missing updateRandVars method");
-                        puts("clonep->" + updatep->nameProtect() + "();\n");
+                        puts("clonep->" + updatep->nameProtect() + "(const_cast<" + className
+                             + "*>(this));\n");
                     }
                     for (const EmbeddedCovergroupVar& item : embeddedCovergroupVars) {
                         puts("clonep->" + EmitCUtil::prefixNameProtect(item.first)

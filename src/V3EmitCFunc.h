@@ -1750,6 +1750,18 @@ public:
             // MemberRef name which matches the cell's C++ member (e.g. "tx").
             puts(nodep->nameProtect());
         } else {
+            const AstNodeModule* const varModp = EmitCParentModule::get(varp);
+            const AstClassRefDType* const fromDTypep
+                = VN_CAST(nodep->fromp()->dtypep()->skipRefp(), ClassRefDType);
+            // Name the declaring class when a derived class member of the same name hides it
+            for (const AstClass* classp = fromDTypep ? fromDTypep->classp() : nullptr;
+                 classp && classp != varModp; classp = classp->extendsp()->classp()) {
+                if (VN_IS(m_memberMap.findMember(classp, varp->name()), Var)) {
+                    puts(EmitCUtil::prefixNameProtect(varModp) + "::");
+                    break;
+                }
+                UASSERT_OBJ(classp->extendsp(), nodep, "Member of another class");
+            }
             puts(varName(varp));
         }
         if (dereferenceCovergroupRef) puts(")");
