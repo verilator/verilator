@@ -51,6 +51,20 @@ AstVarScope* newLocal(AstCFunc* funcp, AstNodeDType* dtypep, const std::string& 
 
 }  // namespace
 
+AstNodeExpr* TriggerKit::newAnyTriggeredp(AstVarScope* const trigVscp,
+                                          const std::map<uint32_t, uint64_t>& wordMasks) {
+    FileLine* const flp = v3Global.rootp()->topScopep()->fileline();
+    AstNodeExpr* resultp = nullptr;
+    for (const auto& pair : wordMasks) {
+        AstNodeExpr* const wordp = new AstArraySel{
+            flp, new AstVarRef{flp, trigVscp, VAccess::READ}, static_cast<int>(pair.first)};
+        AstNodeExpr* const maskedp
+            = new AstAnd{flp, wordp, new AstConst{flp, AstConst::Unsized64{}, pair.second}};
+        resultp = resultp ? new AstOr{flp, resultp, maskedp} : maskedp;
+    }
+    return new AstRedOr{flp, resultp};
+}
+
 AstCFunc* TriggerKit::createDumpExtFunc() const {
     UASSERT(m_nPreWords, "Just call the regular dumping function if there are no pre triggers");
 
@@ -565,7 +579,7 @@ TriggerKit TriggerKit::create(AstNetlist* netlistp,  //
     // be duplicate SenItems, we map all of them to the same index.
     std::unordered_map<VNRef<const AstSenItem>, size_t> senItem2TrigIdx;
 
-    // Process the 'pre' trees first, so they are at the begining of the vector
+    // Collect sensitivity items used by the 'pre' trees.
     for (const AstSenTree* const senTreep : preTreeps) {
         for (const AstSenItem* const itemp : senTreep->sensespList()) {
             UASSERT_OBJ(itemp->isClocked() || itemp->isHybrid(), itemp,
@@ -740,19 +754,9 @@ TriggerKit TriggerKit::create(AstNetlist* netlistp,  //
             for (const uint32_t index : kit.triggerIndices(treep, false)) {
                 wordMasks[index / WORD_SIZE] |= uint64_t{1} << (index % WORD_SIZE);
             }
-            const auto anyTriggered = [&](AstVarScope* vscp) -> AstNodeExpr* {
-                AstNodeExpr* resultp = nullptr;
-                for (const auto& pair : wordMasks) {
-                    AstNodeExpr* const wordp
-                        = new AstArraySel{flp, rd(vscp), static_cast<int>(pair.first)};
-                    AstNodeExpr* const maskedp = new AstAnd{
-                        flp, wordp, new AstConst{flp, AstConst::Unsized64{}, pair.second}};
-                    resultp = resultp ? new AstOr{flp, resultp, maskedp} : maskedp;
-                }
-                return new AstRedOr{flp, resultp};
-            };
-            preTrigps.push_back(new AstAnd{flp, anyTriggered(kit.m_vscp),
-                                           new AstLogNot{flp, anyTriggered(latchedp)}});
+            preTrigps.push_back(
+                new AstAnd{flp, newAnyTriggeredp(kit.m_vscp, wordMasks),
+                           new AstLogNot{flp, newAnyTriggeredp(latchedp, wordMasks)}});
         }
         while (preTrigps.size() < nPreTriggers) {
             preTrigps.push_back(new AstConst{flp, AstConst::BitFalse{}});

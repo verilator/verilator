@@ -57,13 +57,12 @@ module sub #(
   always @(posedge clk) early_late[4:0] <= early_late[4:0] + 5'd1;
   always @(second) early_late[10:5] <= early_late[10:5] + 6'd1;
 
-  // A new NBA iteration in the same time slot must initialize again.
+  // Both slices increment across successive NBA iterations in the same time slot.
   always @(posedge clk) cascade[6:0] <= cascade[6:0] + 7'd1;
   always @(cascade[6:0]) cascade[14:7] <= cascade[14:7] + 8'd1;
   always @(posedge clk) single <= single + 7'd1;
 
-  // These writes occur in successive Active iterations before one NBA commit.
-  // Initializing their shared NBA state again would discard earlier writes.
+  // Writes from successive Active iterations must all be visible after the NBA commit.
   always @(posedge clk) begin
     value[6:0] <= value[6:0] + 7'd1;
     array_value[0] <= array_value[0] + 7'd1;

@@ -273,6 +273,9 @@ private:
     // The AstCFunc setting a trigger vector to all zeroes - create lazily
     mutable AstCFunc* m_clearp = nullptr;
 
+    static AstNodeExpr* newAnyTriggeredp(AstVarScope* trigVscp,
+                                         const std::map<uint32_t, uint64_t>& wordMasks);
+
     // Methods to lazy construct functions processing trigger vectors
     AstCFunc* createDumpExtFunc() const;
     AstCFunc* createAnySetFunc(AstUnpackArrayDType* const dtypep) const;
