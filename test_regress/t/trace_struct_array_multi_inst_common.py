@@ -70,11 +70,11 @@ def run(test):
 
     test.execute()
 
-    test.trace_identical(test.trace_filename, test.golden_filename)
+    test.trace_identical(test.trace_expand_filename(fmt), test.golden_filename)
 
     if fmt in ("fst", "vcd"):
         _check_empty_scopes_vcd(test, test.golden_filename)
     elif fmt == "saif":
-        _check_empty_scopes_saif(test, test.trace_filename)
+        _check_empty_scopes_saif(test, test.trace_expand_filename(fmt))
 
     test.passes()

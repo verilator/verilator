@@ -25,8 +25,8 @@ test.execute()
 
 if test.vlt and test.trace:
     # We can see the ports of the secret module
-    test.file_grep(test.trace_filename, r'accum_in')
+    test.file_grep(test.trace_vcd_filename, r'accum_in')
     # and we can see what's inside (because we didn't use --protect-lib)
-    test.file_grep(test.trace_filename, r'secret_')
+    test.file_grep(test.trace_vcd_filename, r'secret_')
 
 test.passes()

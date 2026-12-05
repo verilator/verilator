@@ -84,15 +84,15 @@ def run(test, *, verilator_flags2=()):
                  verilator_flags2=verilator_common_flags +
                  ["+define+TOP", "+define+SUB0", "+define+SUB1"])
 
-    trace_libs = test.trace_filename.replace("simx", "libs")
-    trace_nonl = test.trace_filename.replace("simx", "nonl")
+    trace_libs = test.trace_expand_filename(fmt).replace("simx", "libs")
+    trace_nonl = test.trace_expand_filename(fmt).replace("simx", "nonl")
 
     # Run the --lib-create model
     test.execute(executable=test.obj_dir + "/Vlibs")
-    test.run(cmd=["mv", test.trace_filename, trace_libs])
+    test.run(cmd=["mv", test.trace_expand_filename(fmt), trace_libs])
     # Run the simple model without libraries
     test.execute(executable=test.obj_dir + "/Vnonl")
-    test.run(cmd=["mv", test.trace_filename, trace_nonl])
+    test.run(cmd=["mv", test.trace_expand_filename(fmt), trace_nonl])
 
     # Scope structure must match exactly, check only in vcd
     if fmt == "vcd":

@@ -16,6 +16,6 @@ test.compile(verilator_flags2=['--trace-saif'])
 
 test.execute()
 
-test.saif_identical(test.trace_filename, test.golden_filename)
+test.saif_identical(test.trace_saif_filename, test.golden_filename)
 
 test.passes()
