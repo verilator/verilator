@@ -634,6 +634,53 @@ module t;
     `checkh(fa.arr[ifa], 7'h33);
   end
 
+  // Forceable struct forced as a whole, beside a force of an element that is not executed
+  fa_t fn  /*verilator forceable*/;
+  fa_t fnv;
+  bit fnNever;
+  initial begin
+    fn.arr[3] = 7'h11;
+    fnv.arr[3] = 7'h22;
+    force fn = fnv;
+    #1;
+    `checkh(fn.arr[3], 7'h22);
+    if (fnNever) force fn.arr[3] = 7'h33;
+  end
+
+  // Forceable struct forced as a whole and at an element, the newer force is read and kept
+  fa_t fo  /*verilator forceable*/;
+  fa_t fov;
+  initial begin
+    fo.arr[2] = 7'h10;
+    fo.arr[3] = 7'h11;
+    fov.arr[2] = 7'h20;
+    fov.arr[3] = 7'h22;
+    force fo = fov;
+    #1;
+    `checkh(fo.arr[3], 7'h22);
+    force fo.arr[3] = 7'h33;
+    #1;
+    `checkh(fo.arr[3], 7'h33);
+    `checkh(fo.arr[2], 7'h20);
+    force fo = fov;
+    #1;
+    `checkh(fo.arr[3], 7'h22);
+    release fo;
+    #1;
+    `checkh(fo.arr[3], 7'h22);
+    `checkh(fo.arr[2], 7'h20);
+    fo.arr[3] = 7'h44;
+    #1;
+    `checkh(fo.arr[3], 7'h44);
+    force fo.arr[3] = 7'h55;
+    force fo = fov;
+    #1;
+    `checkh(fo.arr[3], 7'h22);
+    release fo;
+    #1;
+    `checkh(fo.arr[3], 7'h22);
+  end
+
   // Forced member written through a write-only reference
   typedef struct {
     logic [6:0] a;

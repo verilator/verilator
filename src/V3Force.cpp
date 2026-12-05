@@ -1010,9 +1010,17 @@ public:
         FileLine* const flp = originalExprp->fileline();
         AstNodeExpr* const exprp = originalExprp->cloneTreePure(false);
         // Must be an LValue to a static variable
-        VN_AS(exprp->getVAccessTargetRecurse(), VarRef)->access(VAccess::READ);
-        return createForceReadCall(varInfo, flp, VCMethod::FORCE_READ_INDEX, exprp, originalExprp,
-                                   indexExprp);
+        AstVarRef* const refp = VN_AS(exprp->getVAccessTargetRecurse(), VarRef);
+        refp->access(VAccess::READ);
+        AstNodeExpr* const readp = createForceReadCall(varInfo, flp, VCMethod::FORCE_READ_INDEX,
+                                                       exprp, originalExprp, indexExprp);
+        // Without a force of its own, a path of a forceable struct has the value of the public
+        // force, which also holds a force of the whole variable
+        if (varInfo.m_forceRdVscp && !isUnpackedArrayDType(varInfo.m_varp->dtypep())) {
+            refp->replaceWith(createForceRdExpression(varInfo, flp));
+            VL_DO_DANGLING(refp->deleteTree(), refp);
+        }
+        return readp;
     }
 
     // forceVec.release(lsb, msb)
