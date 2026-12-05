@@ -1,0 +1,30 @@
+%Error-UNSUPPORTED: t/t_clocking_partial_unsup.v:37:11: Unsupported: partial drive to an unpacked clockvar.
+                                                      : ... note: In instance 't'
+   37 |     cb.arr[1] <= 7'h12;
+      |           ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_clocking_partial_unsup.v:38:18: Unsupported: partial drive to an unpacked clockvar.
+                                                      : ... note: In instance 't'
+   38 |     cb.arr[index][2:0] <= 3'h2;
+      |                  ^
+%Error-UNSUPPORTED: t/t_clocking_partial_unsup.v:39:11: Unsupported: partial drive to an unpacked clockvar.
+                                                      : ... note: In instance 't'
+   39 |     cb.arr[3:2] <= '{7'h12, 7'h34};
+      |           ^
+%Error-UNSUPPORTED: t/t_clocking_partial_unsup.v:40:13: Unsupported: partial drive to an unpacked clockvar.
+                                                      : ... note: In instance 't'
+   40 |     cb.pair.lo <= 7'h12;
+      |             ^~
+%Error-UNSUPPORTED: t/t_clocking_partial_unsup.v:41:19: Unsupported: partial drive to an unpacked clockvar.
+                                                      : ... note: In instance 't'
+   41 |     cb.pair.nested[index] <= 7'h12;
+      |                   ^
+%Error-UNSUPPORTED: t/t_clocking_partial_unsup.v:42:13: Unsupported: partial drive to an unpacked clockvar.
+                                                      : ... note: In instance 't'
+   42 |     i.cb.arr[index] <= 7'h12;
+      |             ^
+%Error-UNSUPPORTED: t/t_clocking_partial_unsup.v:43:14: Unsupported: partial drive to an unpacked clockvar.
+                                                      : ... note: In instance 't'
+   43 |     vi.cb.arr[index] <= 7'h12;
+      |              ^
+%Error: Exiting due to

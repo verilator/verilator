@@ -592,9 +592,10 @@ class TimingControlVisitor final : public VNVisitor {
                                  const std::string& name, bool pending) {
         FileLine* const flp = nodep->fileline();
         AstVarScope* const newvscp = createTemp(flp, name, valuep->dtypep());
-        if (!m_underProcedure) {
-            // The new vars are locals if we're in a function.
-            // These intra-assignment vars will later be passed to forked processes by value.
+        if (!m_underProcedure || (!pending && VN_IS(m_procp, ForkItem))) {
+            // Functions and blocking assignments inside forks need private RHS snapshots,
+            // including when localization optimizations are disabled. A pending update in
+            // a procedure instead passes its snapshot to the new subprocess by value.
             localizeVars(m_procp, {newvscp->varp()});
         } else if (pending) {
             newvscp->forkByValue(true);
