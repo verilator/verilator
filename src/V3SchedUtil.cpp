@@ -24,7 +24,6 @@
 #include "V3EmitV.h"
 #include "V3Order.h"
 #include "V3Sched.h"
-#include "V3SenExprBuilder.h"
 #include "V3StaticPrefix.h"
 #include "V3Stats.h"
 
