@@ -12,13 +12,23 @@
 // Test: Soft cross-object constraints should respect IEEE 1800-2023 18.5.13
 // outer-scope soft has higher priority than inner-scope soft.
 
-class sub_cfg_c;
+class base_cfg_c;
+  rand int unsigned period;
+  rand bit burst_mode;
+  constraint soft_defaults {soft period == 10;}
+  constraint startup_range {soft period inside {[10 : 20]};}
+  constraint burst_mode_c {burst_mode == 0;}
+endclass
+
+class sub_cfg_c extends base_cfg_c;
   rand int unsigned timeout;
   rand bit enabled;
   constraint soft_defaults {
+    soft period == 30;
     soft timeout == 1000;
     soft enabled == 0;
   }
+  constraint burst_mode_c {burst_mode == 1;}
 endclass
 
 class parent_cfg_c;
@@ -57,6 +67,9 @@ module t;
     repeat (10) begin
       randomize_result = obj.randomize();
       `checkd(randomize_result, 1);
+      `checkd(obj.cfg.sub_a.burst_mode, 1'b1);
+      `checkd(obj.cfg.sub_a.period, 30);
+      `checkd(obj.extra_cfg.period, 30);
       // Two-level cross-object soft: parent's soft overrides child's
       `checkd(obj.cfg.sub_a.timeout, 32'd5000);
       // One-level cross-object soft: parent's soft overrides child's
