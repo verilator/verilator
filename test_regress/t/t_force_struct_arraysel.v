@@ -502,6 +502,68 @@ module t;
     `checkh(rw.flag, 1'b1);
   end
 
+  // A member forced over a force of a part of it, and the other way, the member released
+  typedef struct packed {
+    logic [3:0] hi;
+    logic [2:0] lo;
+  } ov_pk_t;
+  typedef struct {
+    ov_pk_t p;
+    logic [4:0] b;
+    logic [6:0] a[2:1];
+  } ov_t;
+  ov_t ovm;
+  ov_t ovs;
+  ov_t ovl;
+  initial begin
+    ovm.p = 7'h11;
+    force ovm.p.lo = 3'h5;
+    force ovm.p = 7'h2a;
+    #1;
+    `checkh(ovm.p, 7'h2a);
+    release ovm.p;
+    #1;
+    `checkh(ovm.p, 7'h2a);
+    ovs.p = 7'h11;
+    force ovs.p = 7'h2a;
+    force ovs.p.lo = 3'h5;
+    #1;
+    release ovs.p;
+    #1;
+    `checkh(ovs.p, 7'h2d);
+    ovl.p = 7'h11;
+    for (int i = 0; i < 2; ++i) begin
+      force ovl.p.lo = 3'h5;
+      force ovl.p = 7'h2a;
+    end
+    #1;
+    release ovl.p;
+    #1;
+    `checkh(ovl.p, 7'h2a);
+  end
+
+  // Whole variable forced over forces of members and of an element, the whole variable released
+  ov_t ovw;
+  ov_t ovv;
+  initial begin
+    ovv.p = 7'h33;
+    ovv.b = 5'h16;
+    ovv.a[2] = 7'h62;
+    ovw.p = 7'h11;
+    ovw.b = 5'h02;
+    ovw.a[2] = 7'h02;
+    force ovw.p.lo = 3'h5;
+    force ovw.b = 5'h1f;
+    force ovw.a[2] = 7'h44;
+    force ovw = ovv;
+    #1;
+    release ovw;
+    #1;
+    `checkh(ovw.p, 7'h33);
+    `checkh(ovw.b, 5'h16);
+    `checkh(ovw.a[2], 7'h62);
+  end
+
   // Continuously driven element returns to the driven value
   rel_t rc;
   logic [6:0] drv;

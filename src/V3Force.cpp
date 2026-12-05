@@ -1391,6 +1391,12 @@ class ForceConvertVisitor final : public VNVisitor {
             tailp = enAssignp;
         }
         tailp->addNextHere(stmtp);
+        if (!bitwiseForcedVar && !info.m_isArrayElement) {
+            // The force replaces the forces of the paths below it
+            if (AstNodeStmt* const belowp = m_state.createReleaseBelow(*varInfop, lhsp, false)) {
+                stmtp->addNextHere(belowp);
+            }
+        }
         if (varInfop->m_forceRdVscp && !info.m_skipRdRefresh) {
             stmtp->addNextHere(m_state.createForceRdUpdateStmt(*varInfop));
         }
