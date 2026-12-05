@@ -1210,7 +1210,8 @@ class VlTest:
         self.timing = (  # pylint: disable=attribute-defined-outside-init
             bool(re.search(r'( -?-timing\b| -?-binary\b)', checkflags)))
         self.trace = (  # pylint: disable=attribute-defined-outside-init
-            bool(Args.trace or re.search(r'-trace\b|-trace-fst\b', checkflags)))
+            bool(Args.trace
+                 or re.search(r'-trace\b|-trace-fst\b|-trace-saif\b|-trace-vcd\b', checkflags)))
 
         self.trace_formats = []  # pylint: disable=attribute-defined-outside-init
         self.trace_format_includes = []  # pylint: disable=attribute-defined-outside-init
@@ -1226,7 +1227,7 @@ class VlTest:
                 self.trace_format_includes.append('saif-sc')
             else:
                 self.trace_format_includes.append('saif-c')
-        if re.search(r'(-trace-vcd|-trace?\b(?!-))', checkflags):
+        if re.search(r'(-trace-vcd|-trace\b(?!-))', checkflags):
             self.trace_formats.append('vcd')
             if self.sc:
                 self.trace_format_includes.append('vcd-sc')
@@ -1246,8 +1247,6 @@ class VlTest:
             verilator_flags += ["--gdbbt"]
         if Args.rr:
             verilator_flags += ["--rr"]
-        if Args.trace:
-            verilator_flags += ["--trace-vcd"]
         if Args.gdbsim or Args.rrsim:
             verilator_flags += ["-CFLAGS -ggdb -LDFLAGS -ggdb"]
         if self.tsan:
