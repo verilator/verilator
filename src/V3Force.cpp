@@ -54,7 +54,7 @@ public:
     struct ForceInfo final : ForceRange {
         // MEMBERS
         int m_forceId = 0;  // Unique (per signal) variable of this force assignment
-        bool m_hasArraySel = false;  // If this has an array select on LHS
+        bool m_isArrayElement = false;  // Element of an unpacked-array variable, by flat index
         bool m_isExternal = false;  // Synthetic force for the public force controls
         bool m_skipRdRefresh = false;  // finalizeRhsVars's force-rd-update block refreshes forceRd
         AstVarScope* m_rhsVarVscp = nullptr;  // Scope of the var containing RHSID
@@ -62,9 +62,9 @@ public:
 
         ForceInfo() = default;
         ForceInfo(int rangeLsb, int rangeMsb, int padLsb, int padMsb, int forceId,
-                  bool hasArraySel, AstVarScope* rhsVarVscp, AstNodeExpr* rhsExprp)
+                  bool isArrayElement, AstVarScope* rhsVarVscp, AstNodeExpr* rhsExprp)
             : m_forceId{forceId}
-            , m_hasArraySel{hasArraySel}
+            , m_isArrayElement{isArrayElement}
             , m_rhsVarVscp{rhsVarVscp}
             , m_rhsExprp{rhsExprp} {
             m_rangeLsb = rangeLsb;
@@ -238,7 +238,7 @@ public:
     };
 
     struct ForceRangeInfo final : ForceRange {
-        bool m_hasArraySel = false;  // LHS has an array select
+        bool m_isArrayElement = false;  // Element of an unpacked-array variable, by flat index
         ArraySelInfo m_arrayInfo;  // Array-select information collected for the LHS
     };
 
@@ -432,8 +432,8 @@ public:
             UASSERT_OBJ(VN_IS(selp->bitp(), Const), selp,
                         "Unsupported: force on non-constant array select");
         }
-        // An array select below a struct variable is instead part of an opaque path
-        info.m_hasArraySel
+        // An array select of a struct variable is instead part of the path of the target
+        info.m_isArrayElement
             = !info.m_arrayInfo.m_sels.empty() && isUnpackedArrayDType(varp->dtypep());
 
         info.m_padMsb = isBitwiseDType(varp) ? (varp->width() - 1) : 0;
@@ -454,7 +454,7 @@ public:
 
         info.m_rangeLsb = info.m_padLsb;
         info.m_rangeMsb = info.m_padMsb;
-        if (info.m_hasArraySel) {
+        if (info.m_isArrayElement) {
             // Unpacked array selections are tracked as a single flattened element index
             // inside VlForceVec, regardless of how many unpacked dimensions the source uses.
             std::vector<int> indices;
@@ -469,7 +469,7 @@ public:
             lhsp->v3fatalSrc("Whole unpacked-array force/release should have been lowered via "
                              "element selections");
         }
-        if (!isBitwiseDType(varp) && !info.m_hasArraySel && !VN_IS(lhsp, VarRef)) {
+        if (!isBitwiseDType(varp) && !info.m_isArrayElement && !VN_IS(lhsp, VarRef)) {
             // Non-bitwise member/struct paths cannot use a real bit range, so map each distinct
             // source path onto a synthetic index in VlForceVec and use that index consistently
             // for force, release, and readback.
@@ -676,7 +676,7 @@ public:
     }
     void addForceAssignment(AstVar* varp, AstVarScope* vscp, AstNodeExpr* rhsExprp,
                             AstAssignForce* forceStmtp, int rangeLsb, int rangeMsb, int padLsb,
-                            int padMsb, bool hasArraySel, bool skipRdRefresh = false) {
+                            int padMsb, bool isArrayElement, bool skipRdRefresh = false) {
         v3Global.setUsesForce();
         varp->setForcedByCode();
 
@@ -704,12 +704,12 @@ public:
 
         auto pair = info.m_forces.emplace(forceStmtp,
                                           ForceInfo{rangeLsb, rangeMsb, padLsb, padMsb, forceId,
-                                                    hasArraySel, nullptr, rhsExprp});
+                                                    isArrayElement, nullptr, rhsExprp});
         ForceInfo& finfo = pair.first->second;
         finfo.m_isExternal = forceStmtp->user2();
         finfo.m_skipRdRefresh = skipRdRefresh;
         // Other than an unpacked array, a non-bitwise variable is forced by path
-        if (!isBitwiseDType(varp) && !hasArraySel) {
+        if (!isBitwiseDType(varp) && !isArrayElement) {
             info.addForcedPath(forceStmtp->lhsp(), rangeLsb);
         }
         if (doingAssign()) {
@@ -1136,7 +1136,7 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
                 m_state.addForceAssignment(varp, nodep, rhsClonep, forceAssignp,
                                            /*rangeLsb=*/flat, /*rangeMsb=*/flat,
                                            /*padLsb=*/0, /*padMsb=*/innerWidth - 1,
-                                           /*hasArraySel=*/true, /*skipRdRefresh=*/true);
+                                           /*isArrayElement=*/true, /*skipRdRefresh=*/true);
                 return forceAssignp;
             });
         activep->addProcsp(new AstAlways{flp, VAlwaysKwd::ALWAYS, nullptr, alwaysBodyHeadp});
@@ -1162,7 +1162,7 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
 
         m_state.addForceAssignment(forcedVarp, lhsVarRefp->varScopep(), rhsExprp, nodep,
                                    rangeInfo.m_rangeLsb, rangeInfo.m_rangeMsb, rangeInfo.m_padLsb,
-                                   rangeInfo.m_padMsb, rangeInfo.m_hasArraySel);
+                                   rangeInfo.m_padMsb, rangeInfo.m_isArrayElement);
     }
 
     void visit(AstAssign* nodep) override {
@@ -1358,7 +1358,7 @@ class ForceConvertVisitor final : public VNVisitor {
         //   forceVec.addForce(range_lsb, range_msb, &forceRHS[id], rhs_lsb);
         const AstSel* const selLhsp = VN_CAST(lhsp, Sel);
         const bool arrayBitSel
-            = info.m_hasArraySel && selLhsp && ForceState::getArraySelInfo(lhsp).m_hasBitSel
+            = info.m_isArrayElement && selLhsp && ForceState::getArraySelInfo(lhsp).m_hasBitSel
               && ForceState::isBitwiseDType(selLhsp->fromp())
               && (info.m_padMsb - info.m_padLsb + 1) < selLhsp->fromp()->width();
         AstNodeExpr* const rhsDatap = ForceState::buildRhsDataExpr(flp, info);
@@ -1422,7 +1422,7 @@ class ForceConvertVisitor final : public VNVisitor {
 
         const AstSel* const selLhsp = VN_CAST(lhsp, Sel);
         const bool arrayBitSel
-            = rangeInfo.m_hasArraySel && selLhsp && rangeInfo.m_arrayInfo.m_hasBitSel
+            = rangeInfo.m_isArrayElement && selLhsp && rangeInfo.m_arrayInfo.m_hasBitSel
               && ForceState::isBitwiseDType(selLhsp->fromp())
               && (rangeInfo.m_padMsb - rangeInfo.m_padLsb + 1) < selLhsp->fromp()->width();
         AstCMethodHard* const releaseCallp = ForceState::newReleaseCall(
@@ -1479,7 +1479,7 @@ class ForceConvertVisitor final : public VNVisitor {
         // IEEE 1800-2023 10.6.2: When released, if the variable is not continuously driven,
         // it maintains its current value until the next procedural assignment.
         const bool fullBitwiseRelease
-            = ForceState::isBitwiseDType(releasedVarp) && !rangeInfo.m_hasArraySel && !selp
+            = ForceState::isBitwiseDType(releasedVarp) && !rangeInfo.m_isArrayElement && !selp
               && rangeInfo.m_rangeLsb == 0 && rangeInfo.m_rangeMsb == releasedVarp->width() - 1;
         if (!releasedVarp->isContinuously()
             && !(m_state.doingAssign() && m_state.hasClockedWrite(releasedVarp)
@@ -1490,12 +1490,12 @@ class ForceConvertVisitor final : public VNVisitor {
             // if (!continuously_driven) lhs = force_read_current(lhs_path);
             // forceVec.release(range);
             const bool hasOpaquePath
-                = !ForceState::isBitwiseDType(releasedVarp) && !rangeInfo.m_hasArraySel;
+                = !ForceState::isBitwiseDType(releasedVarp) && !rangeInfo.m_isArrayElement;
             AstNodeExpr* forceReadp = nullptr;
             if (hasOpaquePath) {
                 forceReadp = m_state.createForceReadIndexExpression(
                     *varInfop, lhsp, ForceState::makeConst32(flp, rangeInfo.m_rangeLsb));
-            } else if (rangeInfo.m_hasArraySel) {
+            } else if (rangeInfo.m_isArrayElement) {
                 forceReadp = m_state.createForceReadIndexExpression(
                     *varInfop, basep,
                     ForceState::buildFlattenIndexExpr(flp, rangeInfo.m_arrayInfo));
