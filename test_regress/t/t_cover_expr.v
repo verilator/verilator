@@ -221,6 +221,12 @@ module t (
     if (records[cyc % 2].payload.flag && 32'(cyc[2:0]) <= coverage_pkg::LIMIT) $write("");
     if ((record.payload.flag && t1) || (record.payload.flag && t2)) $write("");
     if (`COVER_PAIR(record.payload.flag, record.payload.value == 3'b001)) $write("");
+    // verilog_format: off
+    if ((record.payload.value ==
+         3'b010) && t1) $write("");
+    if ($test$plusargs("a string continued onto the following line \
+with an expression after it")) $write(""); if ($unsigned(t2) && t4) $write("");
+    // verilog_format: on
   end
 
   expr_params #(.LIMIT(3)) params_3 (clk, cyc);
@@ -233,7 +239,7 @@ module t (
   //
   // Branches which are statically impossible to reach are still reported.
   // E.g.
-  // -000000  point: type=expr comment=(t1=1 && t2=1 && 1'h0=1) => 1 hier=top.t
+  // -000000  point: type=expr comment=(t1=1 && t2=1 && 1'h0=1) result=1 hier=top.t
   // These could potentially be pruned, but they currently follow suit for
   // what branch coverage does.  Perhaps a switch should be added to not
   // count statically impossible things.
@@ -275,5 +281,9 @@ module expr_params #(
     if (value < LIMIT && value < ALIAS) $write("");
     if (LABEL == "active" && value < LIMIT) $write("");
     if (SCALE < real'(value) && value < LIMIT) $write("");
+  end
+  let low_bits = value[0] && value[1];
+  always @(posedge clk) begin
+    if (low_bits && value[2]) $write("");
   end
 endmodule

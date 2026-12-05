@@ -1652,6 +1652,10 @@ class AstNetlist final : public AstNode {
     // AstConst itself, as AstConst is a very common node and only a small fraction carry this
     // name.
     std::unordered_map<const AstConst*, string> m_constOrigParamNames;
+    // Parser source ranges, with index zero meaning absent, and the range each expression was
+    // parsed from. Kept off AstNodeExpr itself, as these exist only with --coverage-expr.
+    std::vector<VSourceRange> m_sourceRanges{{}};
+    std::unordered_map<const AstNodeExpr*, uint32_t> m_exprSourceIds;
     // Module each node is in, only good while the tree holds still
     std::unordered_map<const AstNode*, const AstNodeModule*> m_containingModules;
     // The model's evaluation entry point functions
@@ -1680,6 +1684,22 @@ public:
     string astConstOrigParamName(const AstConst* nodep) const;
     void astConstOrigParamName(const AstConst* nodep, const string& name);
     void astConstOrigParamNameErase(const AstConst* nodep);
+    // Register a parser expression range, shared by all elaborated copies.
+    uint32_t addSourceRange(const VSourceRange& range) {
+        m_sourceRanges.push_back(range);
+        return m_sourceRanges.size() - 1;
+    }
+    // Look up the original source for an expression or coverage declaration.
+    const VSourceRange& sourceRange(uint32_t id) const { return m_sourceRanges.at(id); }
+    // Source range an expression was parsed from, zero if none; see AstNodeExpr::sourceId().
+    uint32_t exprSourceId(const AstNodeExpr* nodep) const {
+        const auto it = m_exprSourceIds.find(nodep);
+        return it == m_exprSourceIds.end() ? 0 : it->second;
+    }
+    void exprSourceId(const AstNodeExpr* nodep, uint32_t id) { m_exprSourceIds[nodep] = id; }
+    void exprSourceIdErase(const AstNodeExpr* nodep) { m_exprSourceIds.erase(nodep); }
+    // Forget the source of all expressions, once nothing later needs them.
+    void exprSourceIdsClear() { m_exprSourceIds.clear(); }
     // Find the module a node is in, remembering what it passed on the way.
     const AstNodeModule* containingModule(const AstNode* nodep);
     // Forget remembered modules, as the tree has moved.
@@ -3141,10 +3161,13 @@ class AstCoverOtherDecl final : public AstNodeCoverDecl {
     // Coverage analysis point declaration
     // Used for other than toggle types of coverage
     string m_linescov;
+    int8_t m_exprResult = -1;  // Expression bucket result, or -1 for other point types
     string m_fsmVar;  // FSM state variable name
     string m_fsmFrom;  // FSM source state label
     string m_fsmTo;  // FSM destination state label
     string m_fsmTag;  // FSM arc kind tag (e.g. reset, reset_include, default)
+    uint32_t m_exprSourceId = 0;  // Complete expression in the shared source-range table
+    string m_exprTerms;  // Version, result, and operand byte ranges with required values
     int m_offset;  // Offset column numbers to uniq-ify IFs
 public:
     AstCoverOtherDecl(FileLine* fl, const string& page, const string& comment,
@@ -3159,18 +3182,27 @@ public:
         , m_fsmTag{fsmTag}
         , m_offset{offset} {}
     ASTGEN_MEMBERS_AstCoverOtherDecl;
+    static void selfTest();  // Check coverage bucket identity
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     int offset() const { return m_offset; }
     int size() const override { return 1; }
+    int exprResult() const { return m_exprResult; }
+    void exprResult(bool result) { m_exprResult = result; }
     const string& linescov() const { return m_linescov; }
     const string& fsmVar() const { return m_fsmVar; }
     const string& fsmFrom() const { return m_fsmFrom; }
     const string& fsmTo() const { return m_fsmTo; }
     const string& fsmTag() const { return m_fsmTag; }
+    uint32_t exprSourceId() const { return m_exprSourceId; }
+    void exprSourceId(uint32_t id) { m_exprSourceId = id; }
+    const string& exprTerms() const { return m_exprTerms; }
+    void exprTerms(const string& terms) { m_exprTerms = terms; }
     bool sameNode(const AstNode* samep) const override {
         const AstCoverOtherDecl* const asamep = VN_DBG_AS(samep, CoverOtherDecl);
-        return Super::sameNode(samep) && linescov() == asamep->linescov();
+        return Super::sameNode(samep) && linescov() == asamep->linescov()
+               && exprResult() == asamep->exprResult() && exprSourceId() == asamep->exprSourceId()
+               && exprTerms() == asamep->exprTerms();
     }
 };
 class AstCoverToggleDecl final : public AstNodeCoverDecl {

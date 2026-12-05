@@ -138,6 +138,7 @@ AstNode::AstNode(VNType t, FileLine* fl)
     m_flags.didWidth = false;
     m_flags.doingWidth = false;
     m_flags.protect = true;
+    m_flags.hasSourceId = false;
     m_flags.unused = 0;  // Initializing this avoids a read-modify-write on construction
     editCountInc();
 }
@@ -680,6 +681,7 @@ AstNode* AstNode::unlinkFrBackWithNext(VNRelinker* linkerp) {
     AstNode* const backp = oldp->m_backp;
     if (linkerp) {
         linkerp->m_oldp = oldp;
+        linkerp->m_sourceId = oldp->hasSourceId() ? VN_AS(oldp, NodeExpr)->sourceId() : 0;
         linkerp->m_backp = backp;
         linkerp->m_iterpp = oldp->m_iterpp;
         if (backp->m_nextp == oldp) {
@@ -746,6 +748,7 @@ AstNode* AstNode::unlinkFrBack(VNRelinker* linkerp) {
     AstNode* const backp = oldp->m_backp;
     if (linkerp) {
         linkerp->m_oldp = oldp;
+        linkerp->m_sourceId = oldp->hasSourceId() ? VN_AS(oldp, NodeExpr)->sourceId() : 0;
         linkerp->m_backp = backp;
         if (oldp->m_iterpp) {  // Assumes we will always relink() if want to keep iterating
             linkerp->m_iterpp = oldp->m_iterpp;
@@ -818,6 +821,13 @@ void AstNode::relink(VNRelinker* linkerp) {
     UASSERT(linkerp && linkerp->m_backp, "Need non-empty linker");
     UASSERT_OBJ(!newp->m_backp, newp, "New node already linked?");
     newp->editCountInc();
+
+    if (linkerp->m_sourceId) {
+        // Keep the written operand, including a cast lowered to its child.
+        if (AstNodeExpr* const exprp = VN_CAST(newp, NodeExpr)) {
+            exprp->sourceId(linkerp->m_sourceId);
+        }
+    }
 
     if (debug() > 8) {
         linkerp->dump(cout);

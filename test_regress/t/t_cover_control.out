@@ -110,11 +110,11 @@
 -000004  point: type=branch comment=else hier=top.t
 -000004  point: type=line comment=else hier=top.t
 %000005     if (cyc >= 1 && cyc <= 5 && cyc != 3 && status != `EXPECTED) `stop;
--000000  point: type=expr comment=((cyc != 32'sh3)==0) => 0 hier=top.t
--000004  point: type=expr comment=((cyc <= 32'sh5)==0) => 0 hier=top.t
--000000  point: type=expr comment=((cyc >= 32'sh1)==0) => 0 hier=top.t
--000000  point: type=expr comment=((cyc >= 32'sh1)==1 && (cyc <= 32'sh5)==1 && (cyc != 32'sh3)==1 && (status != 32'sh1)==1) => 1 hier=top.t
--000005  point: type=expr comment=((status != 32'sh1)==0) => 0 hier=top.t
+-000000  point: type=expr comment=((cyc != 3)==0) result=0 hier=top.t
+-000004  point: type=expr comment=((cyc <= 5)==0) result=0 hier=top.t
+-000000  point: type=expr comment=((cyc >= 1)==0) result=0 hier=top.t
+-000000  point: type=expr comment=((cyc >= 1)==1 && (cyc <= 5)==1 && (cyc != 3)==1 && (status != 1)==1) result=1 hier=top.t
+-000005  point: type=expr comment=((status != 1)==0) result=0 hier=top.t
 -000005  point: type=line comment=else hier=top.t
 %000004     if (cyc == 9) begin
 -000001  point: type=branch comment=if hier=top.t
