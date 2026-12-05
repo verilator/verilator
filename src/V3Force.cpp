@@ -1433,20 +1433,28 @@ class ForceConvertVisitor final : public VNVisitor {
 
         const ForceState::ForceRangeInfo rangeInfo
             = m_state.getForceRangeInfo(lhsp, releasedVarp, false);
+        // A path of a struct variable that no force targets has no force of its own to read back
+        // and release, only the forces of the paths below it
+        const bool hasOpaquePath
+            = !ForceState::isBitwiseDType(releasedVarp) && !rangeInfo.m_isArrayElement;
+        const bool hasOwnForce = !hasOpaquePath || varInfop->findForcePathIndex(lhsp) >= 0;
 
-        const AstSel* const selLhsp = VN_CAST(lhsp, Sel);
-        const bool arrayBitSel
-            = rangeInfo.m_isArrayElement && selLhsp && rangeInfo.m_arrayInfo.m_hasBitSel
-              && ForceState::isBitwiseDType(selLhsp->fromp())
-              && (rangeInfo.m_padMsb - rangeInfo.m_padLsb + 1) < selLhsp->fromp()->width();
-        AstCMethodHard* const releaseCallp = ForceState::newReleaseCall(
-            *varInfop, flp, rangeInfo.m_rangeLsb, rangeInfo.m_rangeMsb);
-        if (arrayBitSel) {
-            releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_padLsb));
-            releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_padMsb));
+        AstNode* stmtListp = nullptr;
+        if (hasOwnForce) {
+            const AstSel* const selLhsp = VN_CAST(lhsp, Sel);
+            const bool arrayBitSel
+                = rangeInfo.m_isArrayElement && selLhsp && rangeInfo.m_arrayInfo.m_hasBitSel
+                  && ForceState::isBitwiseDType(selLhsp->fromp())
+                  && (rangeInfo.m_padMsb - rangeInfo.m_padLsb + 1) < selLhsp->fromp()->width();
+            AstCMethodHard* const releaseCallp = ForceState::newReleaseCall(
+                *varInfop, flp, rangeInfo.m_rangeLsb, rangeInfo.m_rangeMsb);
+            if (arrayBitSel) {
+                releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_padLsb));
+                releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_padMsb));
+            }
+            // forceVec.release(range_lsb, range_msb [, bit_lsb, bit_msb]);
+            stmtListp = releaseCallp->makeStmt();
         }
-        // forceVec.release(range_lsb, range_msb [, bit_lsb, bit_msb]);
-        AstNodeStmt* const releasep = releaseCallp->makeStmt();
 
         AstAssign* clearEnp = nullptr;
         // Releases must also clear the external/public force-enable, but only for
@@ -1479,11 +1487,7 @@ class ForceConvertVisitor final : public VNVisitor {
         const AstSel* const selp = VN_CAST(lhsp, Sel);
         AstNodeExpr* const basep = selp ? selp->fromp() : lhsp;
 
-        AstNode* stmtListp = releasep;
-        if (clearEnp) {
-            clearEnp->addNextHere(stmtListp);
-            stmtListp = clearEnp;
-        }
+        stmtListp = AstNode::addNextNull<AstNode, AstNode>(clearEnp, stmtListp);
         // Forces of the paths below are released too.  As for the released path, if not
         // continuously driven the variable first takes their values.
         stmtListp = AstNode::addNextNull<AstNode, AstNode>(
@@ -1495,7 +1499,7 @@ class ForceConvertVisitor final : public VNVisitor {
         const bool fullBitwiseRelease
             = ForceState::isBitwiseDType(releasedVarp) && !rangeInfo.m_isArrayElement && !selp
               && rangeInfo.m_rangeLsb == 0 && rangeInfo.m_rangeMsb == releasedVarp->width() - 1;
-        if (!releasedVarp->isContinuously()
+        if (hasOwnForce && !releasedVarp->isContinuously()
             && !(m_state.doingAssign() && m_state.hasClockedWrite(releasedVarp)
                  && fullBitwiseRelease)) {
             // Member/struct paths on non-bitwise types do not lower to a plain VarRef/bit range,
@@ -1503,8 +1507,6 @@ class ForceConvertVisitor final : public VNVisitor {
             // The whole variable is path 0, and is not read through the forces of other paths.
             // if (!continuously_driven) lhs = force_read_current(lhs_path);
             // forceVec.release(range);
-            const bool hasOpaquePath
-                = !ForceState::isBitwiseDType(releasedVarp) && !rangeInfo.m_isArrayElement;
             AstNodeExpr* forceReadp = nullptr;
             if (hasOpaquePath) {
                 forceReadp = m_state.createForceReadIndexExpression(
@@ -1530,14 +1532,19 @@ class ForceConvertVisitor final : public VNVisitor {
                            : m_state.createForceReadExpression(*varInfop, lhsVarRefp);
             }
             AstAssign* const assignp = new AstAssign{flp, lhsp->cloneTreePure(false), forceReadp};
-            assignp->addNextHere(stmtListp);
-            stmtListp = assignp;
+            stmtListp = AstNode::addNextNull<AstNode, AstNode>(assignp, stmtListp);
         }
 
-        if (varInfop->m_forceRdVscp)
-            stmtListp->addNext(m_state.createForceRdUpdateStmt(*varInfop));
+        if (varInfop->m_forceRdVscp) {
+            stmtListp = AstNode::addNextNull<AstNode, AstNode>(
+                stmtListp, m_state.createForceRdUpdateStmt(*varInfop));
+        }
 
-        nodep->replaceWith(stmtListp);
+        if (stmtListp) {
+            nodep->replaceWith(stmtListp);
+        } else {
+            nodep->unlinkFrBack();
+        }
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
 
