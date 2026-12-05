@@ -305,6 +305,85 @@ class NonRandMember;
   endfunction
 endclass
 
+class NonRandLocal;
+  rand uint d;
+  bit [6:0] lnf;
+  constraint c {
+    lnf dist {
+      [10 : 20] :/ 1,
+      33 := 2
+    };
+  }
+endclass
+
+class NonRandElems;
+  rand bit [3:0] r;
+  int fa[3];
+  int dq[$];
+  int dd[];
+  int aa[int];
+  typedef struct packed {bit [2:0] k; byte v;} kv_t;
+  kv_t s;
+  constraint c {
+    foreach (fa[i]) fa[i] dist {[1 : 3] :/ 1, 9 := 1};
+    foreach (dq[i]) dq[i] dist {40 := 1, [50 : 60] :/ 3};
+    foreach (dd[i]) dd[i] dist {[1 : 3] :/ 1, 9 := 1};
+    foreach (aa[i]) aa[i] dist {[1 : 3] :/ 1, 9 := 1};
+    s.v dist {8'sd7 := 1, -8'sd17 := 1};
+  }
+endclass
+
+class ArrHolder;
+  rand bit [3:0] q;
+  int arr[3];
+endclass
+
+class HandleArr;
+  rand ArrHolder m;
+  constraint c {foreach (m.arr[i]) m.arr[i] dist {[1 : 3] :/ 1, 9 := 1};}
+  function new();
+    m = new;
+  endfunction
+endclass
+
+class RandFunc;
+  rand bit [7:0] x;
+  function bit [7:0] f();
+    return x;
+  endfunction
+  constraint c {f() dist {8'd5 := 1, 8'd10 := 1};}
+endclass
+
+typedef struct {
+  bit [6:0] f;
+  int g;
+} us_t;
+
+class UnpackedMember;
+  rand us_t rs;
+  us_t ns;
+  constraint c {
+    rs.f dist {7'd3 := 1, 7'd99 := 3};
+    ns.f dist {7'd3 := 1, 7'd99 := 3};
+  }
+endclass
+
+class SoftDist;
+  rand bit [5:0] x;
+  constraint c {soft x dist {6'd7 := 1, 6'd40 := 1};}
+endclass
+
+class CompIdx;
+  rand bit [4:0] ra[4];
+  rand bit [4:0] rg[3][2];
+  int k;
+  bit [7:0] idx = 8'b1110_0100;
+  int j = 2;
+  constraint c {ra[k + 1] dist {5'd2 := 1, 5'd30 := 1};}
+  constraint c_row {rg[k + 1][0] dist {5'd2 := 1, 5'd30 := 1};}
+  constraint c_part {ra[idx[j+:2]] dist {5'd2 := 1, 5'd30 := 1};}
+endclass
+
 class QSel;
   rand Sub q[$];
   int pick;
@@ -928,14 +1007,182 @@ module t;
       end
     end
 
-    // Dist on a non-rand member of a rand object: in-set value succeeds.
+    // Dist on a non-rand member of a rand object: value kept, out-of-set fails.
     begin
       NonRandMember nr;
       nr = new;
       nr.m.nf = 5;
+      for (int i = 0; i < 20; ++i) begin
+        ok = nr.randomize();
+        `checkd(ok, 1);
+        `checkd(nr.m.nf, 5);
+      end
+      nr.m.nf = 6;
       ok = nr.randomize();
-      `checkd(ok, 1);
-      `checkd(nr.m.nf, 5);
+      `checkd(ok, 0);
+      `checkd(nr.m.nf, 6);
+    end
+
+    // Same, for a non-rand member of this object.
+    begin
+      NonRandLocal nl;
+      int seen_d[uint];
+      nl = new;
+      nl.lnf = 15;
+      for (int i = 0; i < 20; ++i) begin
+        ok = nl.randomize();
+        `checkd(ok, 1);
+        `checkd(nl.lnf, 15);
+        seen_d[nl.d] = 1;
+      end
+      `checkd(seen_d.size() > 1, 1'b1);
+      nl.lnf = 21;
+      ok = nl.randomize();
+      `checkd(ok, 0);
+      `checkd(nl.lnf, 21);
+    end
+
+    // Same, for elements of non-rand fixed, queue, dynamic and associative arrays and a
+    // packed struct member.
+    begin
+      NonRandElems ne;
+      ne = new;
+      ne.fa = '{2, 9, 1};
+      ne.dq = '{40, 55};
+      ne.dd = '{3, 9};
+      ne.aa[-5] = 9;
+      ne.aa[7] = 1;
+      ne.s = '{k: 3'd5, v: -8'sd17};
+      for (int i = 0; i < 20; ++i) begin
+        ok = ne.randomize();
+        `checkd(ok, 1);
+        `checkd(ne.fa[1], 9);
+        `checkd(ne.dq[1], 55);
+        `checkd(ne.dd[0], 3);
+        `checkd(ne.aa[-5], 9);
+        `checkd(ne.aa[7], 1);
+        `checkd(ne.s.v, -17);
+        `checkd(ne.s.k, 5);
+      end
+      ne.fa[2] = 4;
+      ok = ne.randomize();
+      `checkd(ok, 0);
+      `checkd(ne.fa[2], 4);
+      ne.fa[2] = 3;
+      ne.dq.push_back(61);
+      ok = ne.randomize();
+      `checkd(ok, 0);
+      `checkd(ne.dq[2], 61);
+      void'(ne.dq.pop_back());
+      ne.dd[1] = 5;
+      ok = ne.randomize();
+      `checkd(ok, 0);
+      `checkd(ne.dd[1], 5);
+      ne.dd[1] = 9;
+      ne.aa[7] = 6;
+      ok = ne.randomize();
+      `checkd(ok, 0);
+      `checkd(ne.aa[7], 6);
+      ne.aa[7] = 1;
+      ne.s.v = 8'sd8;
+      ok = ne.randomize();
+      `checkd(ok, 0);
+      `checkd(ne.s.v, 8);
+    end
+
+    // Same, for elements of a non-rand array of an object behind a rand handle.
+    begin
+      HandleArr ha;
+      int changed;
+      bit [3:0] q;
+      ha = new;
+      ha.m.arr = '{2, 9, 1};
+      changed = 0;
+      for (int i = 0; i < 20; ++i) begin
+        q = ha.m.q;
+        ok = ha.randomize();
+        `checkd(ok, 1);
+        `checkd(ha.m.arr[0], 2);
+        `checkd(ha.m.arr[1], 9);
+        `checkd(ha.m.arr[2], 1);
+        if (ha.m.q != q) ++changed;
+      end
+      `checkd(changed > 0, 1'b1);
+      ha.m.arr[0] = 4;
+      ok = ha.randomize();
+      `checkd(ok, 0);
+      `checkd(ha.m.arr[0], 4);
+    end
+
+    // A dist on a function call keeps its existing meaning.
+    begin
+      RandFunc rf;
+      int seen[int];
+      rf = new;
+      for (int i = 0; i < 20; ++i) begin
+        ok = rf.randomize();
+        `checkd(ok, 1);
+        `checkd(rf.x == 5 || rf.x == 10, 1'b1);
+        seen[int'(rf.x)] = 1;
+      end
+      `checkd(seen.size(), 2);
+    end
+
+    // Unpacked struct members: a rand member draws from the set, a non-rand member is kept
+    // and an out-of-set value fails.
+    begin
+      UnpackedMember um;
+      int seen[int];
+      um = new;
+      um.ns.f = 99;
+      um.ns.g = 12;
+      for (int i = 0; i < 40; ++i) begin
+        ok = um.randomize();
+        `checkd(ok, 1);
+        `checkd(um.rs.f == 3 || um.rs.f == 99, 1'b1);
+        `checkd(um.ns.f, 99);
+        `checkd(um.ns.g, 12);
+        seen[int'(um.rs.f)] = 1;
+      end
+      `checkd(seen.size(), 2);
+      um.ns.f = 4;
+      ok = um.randomize();
+      `checkd(ok, 0);
+      `checkd(um.ns.f, 4);
+    end
+
+    // A soft dist on a rand variable draws from its set.
+    begin
+      SoftDist sd;
+      int seen[int];
+      sd = new;
+      for (int i = 0; i < 40; ++i) begin
+        ok = sd.randomize();
+        `checkd(ok, 1);
+        `checkd(sd.x == 7 || sd.x == 40, 1'b1);
+        seen[int'(sd.x)] = 1;
+      end
+      `checkd(seen.size(), 2);
+    end
+
+    // A rand element at a computed index, or at a constant index of a row at a computed
+    // index, or at a part-select of state, draws from the set.
+    begin
+      CompIdx ci;
+      int seen[int];
+      ci = new;
+      ci.k = 1;
+      for (int i = 0; i < 40; ++i) begin
+        ok = ci.randomize();
+        `checkd(ok, 1);
+        `checkd(ci.ra[2] == 2 || ci.ra[2] == 30, 1'b1);
+        `checkd(ci.rg[2][0] == 2 || ci.rg[2][0] == 30, 1'b1);
+        `checkd(ci.ra[1] == 2 || ci.ra[1] == 30, 1'b1);
+        seen[int'(ci.ra[2])] = 1;
+        seen[100 + int'(ci.rg[2][0])] = 1;
+        seen[200 + int'(ci.ra[1])] = 1;
+      end
+      `checkd(seen.size(), 6);
     end
 
     // Queue element member: draws both values, biased toward the heavy bucket.
