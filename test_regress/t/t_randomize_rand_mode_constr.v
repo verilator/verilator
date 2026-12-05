@@ -100,6 +100,44 @@ class Quux;
   rand int x;
 endclass
 
+typedef struct {rand bit [6:0] f;} field_t;
+
+class FieldArray;
+  rand field_t fa[3:1];
+endclass
+
+class FieldArrayOwner;
+  rand FieldArray h = new;
+  rand bit [6:0] y;
+  constraint c {y == h.fa[2].f;}
+endclass
+
+class SubLeaf;
+  rand bit [6:0] f;
+  function void setmode(bit on);
+    f.rand_mode(on);
+  endfunction
+endclass
+
+class SubMid;
+  rand SubLeaf l = new;
+endclass
+
+// Members of sub-objects that randomize() arguments or a handle's rand_mode leave out
+class SubOwner;
+  static rand SubLeaf sh = new;
+  rand bit [6:0] w;
+  constraint c_static {w == sh.f;}
+  rand SubLeaf h = new;
+  rand SubMid m = new;
+  rand bit [6:0] y;
+  rand bit [6:0] z;
+  constraint c {
+    y == h.f;
+    z == m.l.f;
+  }
+endclass
+
 module t;
   initial begin
     automatic logic ok = 0;
@@ -141,6 +179,55 @@ module t;
     quux.rand_mode(1);
     res = quux.randomize() with {x != 1000;};
     if (quux.x == 1000) $stop;
+
+    begin
+      // A sub-object's struct array with rand_mode off keeps its fields
+      automatic FieldArrayOwner owner = new;
+      owner.h.fa[2].f = 45;
+      owner.h.fa.rand_mode(0);
+      for (int i = 0; i < 5; ++i) begin
+        if (owner.randomize() != 1) $stop;
+        if (owner.y != 45) $stop;
+        if (owner.h.fa[2].f != 45) $stop;
+      end
+      ok = 0;
+      owner.h.fa.rand_mode(1);
+      for (int i = 0; i < 20; ++i) begin
+        if (owner.randomize() != 1) $stop;
+        if (owner.y != owner.h.fa[2].f) $stop;
+        if (owner.h.fa[2].f != 45) ok = 1;
+      end
+      if (!ok) $stop;
+    end
+
+    begin
+      automatic SubOwner so = new;
+      automatic bit changed = 0;
+      so.h.f = 7'd40;
+      so.m.l.f = 7'd50;
+      repeat (3) begin
+        if (so.randomize(y, z) != 1) $stop;
+        if (so.y != 40 || so.h.f != 40 || so.z != 50 || so.m.l.f != 50) $stop;
+      end
+      so.h.rand_mode(0);
+      so.m.rand_mode(0);
+      if (so.randomize() != 1) $stop;
+      if (so.y != 40 || so.h.f != 40 || so.z != 50 || so.m.l.f != 50) $stop;
+      if (so.w != SubOwner::sh.f) $stop;
+      so.m.rand_mode(1);
+      so.m.l.rand_mode(0);
+      if (so.randomize() != 1) $stop;
+      if (so.y != 40 || so.h.f != 40 || so.z != 50 || so.m.l.f != 50) $stop;
+      so.h.rand_mode(1);
+      so.m.l.rand_mode(1);
+      so.h.setmode(1);
+      for (int i = 0; i < 20; ++i) begin
+        if (so.randomize(h, m, y, z) != 1) $stop;
+        if (so.y != so.h.f || so.z != so.m.l.f) $stop;
+        if (so.h.f != 40 && so.m.l.f != 50) changed = 1;
+      end
+      if (!changed) $stop;
+    end
 
     qux.x = 1024;
     qux.y = 512;

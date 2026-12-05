@@ -989,6 +989,7 @@ bool VlRandomizer::nextRandomize(VlRNGReseeds& rngr, bool checkOnly) {
     VlSolverSession& sess = s_solverSession;
     const VerilatedLockGuard lock{sess.m_mutex};
     m_checkOnly = checkOnly;
+    for (const auto& var : m_vars) var.second->recordElements(*this);
     const std::vector<std::string> uniqueExprs = buildUniqueExprs();
 
     // Randc exclusion-based cycling: exclude previously used values per randc var.
@@ -1034,7 +1035,14 @@ std::vector<std::string> VlRandomizer::buildUniqueExprs() const {
             var.setArrayInfo(arrVarsp);
             // 'distinct' needs at least two operands; fewer elements are trivially unique
             matchingElementsCount += var.countMatchingElements(*arrVarsp, baseName);
-            var.emitGetValue(varsString);
+            // A frozen array's values are state, which unique also covers (IEEE 1800-2023 18.5.4)
+            const bool frozen = isFrozenVar(baseName, var);
+            if (!frozen) var.emitGetValue(varsString);
+            const int count = frozen ? var.countMatchingElements(*arrVarsp, baseName) : 0;
+            for (int idx = 0; idx < count; ++idx) {
+                varsString << ' ';
+                VlRandomVar{"", var.width(), var.datap(idx), 0, 0}.emitConcreteValue(varsString);
+            }
         }
 
         if (matchingElementsCount < 2) continue;

@@ -282,7 +282,10 @@ class CastVisitor final : public VNVisitor {
     }
     void visit(AstMemberRef* nodep) override {
         iterateChildren(nodep);
-        ensureNullChecked(nodep->fromp());
+        // A raw class pointer is a back pointer to an existing object, never null
+        const AstClassRefDType* const refDTypep
+            = VN_CAST(nodep->fromp()->dtypep()->skipRefp(), ClassRefDType);
+        if (!refDTypep || !refDTypep->rawPointer()) ensureNullChecked(nodep->fromp());
         nodep->user1(true);
     }
     void visit(AstStructSel* nodep) override {

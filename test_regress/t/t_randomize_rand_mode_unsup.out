@@ -1,18 +1,58 @@
-%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:17:20: Unsupported: 'rand_mode()' on dynamic array element
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:30:20: Unsupported: 'rand_mode()' on dynamic array element
                                                          : ... note: In instance 't'
-   17 |     p.m_dyn_arr[0].rand_mode(0);
+   30 |     p.m_dyn_arr[0].rand_mode(0);
       |                    ^~~~~~~~~
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:18:18: Unsupported: 'rand_mode()' on queue element
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:31:18: Unsupported: 'rand_mode()' on queue element
                                                          : ... note: In instance 't'
-   18 |     p.m_queue[$].rand_mode(0);
+   31 |     p.m_queue[$].rand_mode(0);
       |                  ^~~~~~~~~
-%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:19:20: Unsupported: 'rand_mode()' on unpacked array element
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:32:20: Unsupported: 'rand_mode()' on unpacked array element
                                                          : ... note: In instance 't'
-   19 |     p.m_unp_arr[0].rand_mode(0);
+   32 |     p.m_unp_arr[0].rand_mode(0);
       |                    ^~~~~~~~~
-%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:20:18: Unsupported: 'rand_mode()' on unpacked struct element
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:33:18: Unsupported: 'rand_mode()' on unpacked struct element
                                                          : ... note: In instance 't'
-   20 |     p.m_struct.y.rand_mode(0);
+   33 |     p.m_struct.y.rand_mode(0);
       |                  ^~~~~~~~~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:54:29: Unsupported: random index, random bit select or whole unpacked array in a member of a struct that rand_mode() or randomize() arguments can freeze
+                                                         : ... note: In instance 't'
+   54 |     constraint c {i == 1; y == s.a[i].tag;}
+      |                             ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:55:26: Unsupported: random index, random bit select or whole unpacked array in a member of a struct that rand_mode() or randomize() arguments can freeze
+                                                         : ... note: In instance 't'
+   55 |     constraint c_expr {y == s.a[~i].tag;}
+      |                          ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:56:27: Unsupported: random index, random bit select or whole unpacked array in a member of a struct that rand_mode() or randomize() arguments can freeze
+                                                         : ... note: In instance 't'
+   56 |     constraint c_queue {y == s.qa[i].tag;}
+      |                           ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:57:25: Unsupported: random index, random bit select or whole unpacked array in a member of a struct that rand_mode() or randomize() arguments can freeze
+                                                         : ... note: In instance 't'
+   57 |     constraint c_dyn {y == s.darr[i];}
+      |                         ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:58:27: Unsupported: random index, random bit select or whole unpacked array in a member of a struct that rand_mode() or randomize() arguments can freeze
+                                                         : ... note: In instance 't'
+   58 |     constraint c_assoc {y == s.aarr[i];}
+      |                           ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:59:24: Unsupported: random index, random bit select or whole unpacked array in a member of a struct that rand_mode() or randomize() arguments can freeze
+                                                         : ... note: In instance 't'
+   59 |     constraint c_bit {s.v[b];}
+      |                        ^
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:60:34: Unsupported: random index, random bit select or whole unpacked array in a member of a struct that rand_mode() or randomize() arguments can freeze
+                                                         : ... note: In instance 't'
+   60 |     constraint c_part {s.v[b+:2] == 2'b11;}
+      |                                  ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:66:24: Unsupported: random index, random bit select or whole unpacked array in a member of a struct that rand_mode() or randomize() arguments can freeze
+                                                         : ... note: In instance 't'
+   66 |     constraint c_bit {s.v[b];}
+      |                        ^
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:16:34: Unsupported: random index, random bit select or whole unpacked array in a member of a struct that rand_mode() or randomize() arguments can freeze
+                                                         : ... note: In instance 't'
+   16 |   constraint c_index {idx < 3; y == s.arr[idx];}
+      |                                  ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:17:29: Unsupported: random index, random bit select or whole unpacked array in a member of a struct that rand_mode() or randomize() arguments can freeze
+                                                         : ... note: In instance 't'
+   17 |   constraint c_whole {s.arr == s.brr;}
+      |                             ^~
 %Error: Exiting due to
