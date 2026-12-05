@@ -58,6 +58,11 @@
 //
 // Constraint 3 should always hold with V3Delayed, will check assert it.
 //
+// The references of an AstHidden are taken as any other. These are only ever
+// reasons not to optimize: a write of 'q' fails constraint 2, and a read of
+// 'q' is checked by constraint 4. So writes that may not happen, or be partial,
+// are handled correctly. 'd' is created later, so is never in an AstHidden.
+//
 // If old-value reads prevent elimination, constant partial writes can still narrow both
 // copies to the words containing those writes. Other shadow bits are never read. The
 // assignments keep their original positions, so evaluation order and scheduling are unchanged.
@@ -70,6 +75,7 @@
 
 #include "V3ExecGraph.h"
 #include "V3GraphPathChecker.h"
+#include "V3Scope.h"
 #include "V3Stats.h"
 
 #include <algorithm>
@@ -147,6 +153,8 @@ class LifePostDlyVisitor final : public VNVisitorConst {
     std::vector<std::unique_ptr<GraphPathChecker>> m_checkers;  // Storage for exec graph checkers
     const AstCFunc* const m_nbaFuncp;  // The 'nba' region entry point
     bool m_inEvalNba = false;  // Traversing under the 'nba' region entry point
+    // Interface member AstVar -> shared virtual-interface proxy VarScope
+    const V3Scope::ProxyOfVar m_vifProxies = V3Scope::virtIfaceProxies(v3Global.rootp());
 
     // METHODS
     void narrowCopies(AstNodeAssign* postp, AstVarScope* dVscp,
@@ -196,11 +204,16 @@ class LifePostDlyVisitor final : public VNVisitorConst {
 
             // *** See file header for requirements ***
 
+            // Shared virtual-interface proxy for 'q', if any
+            const auto proxyIt = m_vifProxies.find(qVscp->varp());
+            const AstVarScope* const proxyp
+                = proxyIt != m_vifProxies.end() ? proxyIt->second : nullptr;
+
             // Proof (1) - Only read is on the RHS of this assignment
             if (m_reads[dVscp].size() > 1) continue;
 
             // Proof (2) - Only write is on the LHS of this assignment
-            if (m_writes[qVscp].size() > 1) continue;
+            if (m_writes[qVscp].size() > 1 || (proxyp && !m_writes[proxyp].empty())) continue;
 
             // Proof (3) - Should always hold
             UASSERT_OBJ(VN_IS(dWrites.at(0).nodep()->backp(), NodeAssign), dVscp,
@@ -210,8 +223,8 @@ class LifePostDlyVisitor final : public VNVisitorConst {
             if (dWrites.size() > 1) {
                 // V3Order always serializes writes so they cannot be concurrent
                 UASSERT_OBJ(dWrites[0] < dWrites[1], dVscp, "Concurrent writes");
-                const bool qRdOK = [&]() {
-                    for (const Location<AstVarRef>& qRead : m_reads[qVscp]) {
+                const auto checkReads = [&](const std::vector<Location<AstVarRef>>& reads) {
+                    for (const Location<AstVarRef>& qRead : reads) {
                         if (assign < qRead) continue;
                         // Check from 2nd write of 'd'
                         for (size_t i = 1; i < dWrites.size(); ++i) {
@@ -220,7 +233,9 @@ class LifePostDlyVisitor final : public VNVisitorConst {
                         }
                     }
                     return true;
-                }();
+                };
+                const bool qRdOK
+                    = checkReads(m_reads[qVscp]) && (!proxyp || checkReads(m_reads[proxyp]));
                 if (!qRdOK) {
                     narrowCopies(assign.nodep(), dVscp, dWrites);
                     continue;
@@ -255,6 +270,7 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         // always be the one. It's somewhat expensive to assert so only with debugCheck().
         if (v3Global.opt.debugCheck()) {
             for (auto& pair : m_writes) {
+                if (pair.first->varp()->vifProxyForp()) continue;
                 const std::vector<Location<AstVarRef>>& writes = pair.second;
                 const Location<AstVarRef>& first = writes[0];
                 for (size_t i = 1; i < writes.size(); ++i) {
@@ -281,19 +297,19 @@ class LifePostDlyVisitor final : public VNVisitorConst {
     }
 
     void visit(AstVarRef* nodep) override {
-        // We only try to optimize NBA shadow variables
-        if (!nodep->varScopep()->optimizeLifePost()) return;
+        // We only try to optimize NBA shadow variables (and record virtual-interface proxies)
+        const AstVarScope* const vscp = nodep->varScopep();
+        UASSERT_OBJ(vscp, nodep, "Scope not assigned");
+        const bool isProxy = vscp->varp()->vifProxyForp();
+        if (!vscp->optimizeLifePost() && !isProxy) return;
 
         // Mark variables referenced outside the 'nba' region
         if (!m_inEvalNba) {
-            nodep->varScopep()->user1(true);
+            if (!isProxy) nodep->varScopep()->user1(true);
             return;
         }
 
         // Consumption/generation of a variable,
-        const AstVarScope* const vscp = nodep->varScopep();
-        UASSERT_OBJ(vscp, nodep, "Scope not assigned");
-
         ++m_sequence;
         if (nodep->access().isWriteOrRW()) {
             m_writes[vscp].emplace_back(nodep, m_execGraphp, m_execMTaskp, m_sequence, m_loopId);

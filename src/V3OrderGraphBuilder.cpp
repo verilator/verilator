@@ -24,7 +24,10 @@
 #include "V3OrderGraph.h"
 #include "V3OrderInternal.h"
 #include "V3Sched.h"
+#include "V3Scope.h"
 #include "V3VNUserAllocator.h"
+
+#include <unordered_set>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
@@ -40,24 +43,31 @@ public:
         STD = 0,
         PRE = 1,
         PORD = 2,
-        POST = 3
+        POST = 3,
+        STD_WR = 4,  // Write-side hub for virtual-interface proxies
+        POST_WR = 5  // Post-write hub for virtual-interface proxies
     };
 
 private:
     // Vertex of each type (if non-nullptr)
-    std::array<OrderVarVertex*, static_cast<size_t>(VarVertexType::POST) + 1> m_vertexps;
+    std::array<OrderVarVertex*, static_cast<size_t>(VarVertexType::POST_WR) + 1> m_vertexps;
 
 public:
     // METHODS
+    OrderVarVertex* tryGetVarVertex(VarVertexType type) const {
+        return m_vertexps[static_cast<unsigned>(type)];
+    }
     OrderVarVertex* getVarVertex(OrderGraph* graphp, AstVarScope* varscp, VarVertexType type) {
         const unsigned idx = static_cast<unsigned>(type);
         OrderVarVertex* vertexp = m_vertexps[idx];
         if (!vertexp) {
             switch (type) {
-            case VarVertexType::STD: vertexp = new OrderVarStdVertex{graphp, varscp}; break;
+            case VarVertexType::STD:
+            case VarVertexType::STD_WR: vertexp = new OrderVarStdVertex{graphp, varscp}; break;
             case VarVertexType::PRE: vertexp = new OrderVarPreVertex{graphp, varscp}; break;
             case VarVertexType::PORD: vertexp = new OrderVarPordVertex{graphp, varscp}; break;
-            case VarVertexType::POST: vertexp = new OrderVarPostVertex{graphp, varscp}; break;
+            case VarVertexType::POST:
+            case VarVertexType::POST_WR: vertexp = new OrderVarPostVertex{graphp, varscp}; break;
             }
             m_vertexps[idx] = vertexp;
         }
@@ -82,9 +92,11 @@ class OrderGraphBuilder final : public VNVisitorConst {
     // NODE STATE
     //  AstVarScope::user1    -> OrderUser instance for variable (via m_orderUser)
     //  AstVarScope::user2    -> VarUsage within logic blocks
+    //  AstVarScope::user3    -> bool: explicit hybrid sensitivity of current process
     //  AstVarScope::user4    -> VarAccess within logic blocks
     const VNUser1InUse user1InUse;
     const VNUser2InUse user2InUse;
+    const VNUser3InUse user3InUse;
     const VNUser4InUse user4InUse;
     VNUser1Allocator<AstVarScope, OrderUser> m_orderUser;
 
@@ -92,6 +104,11 @@ class OrderGraphBuilder final : public VNVisitorConst {
     OrderGraph* const m_graphp;  // The ordering graph built by this visitor
     OrderLogicVertex* m_logicVxp = nullptr;  // Current logic block being analyzed
     std::vector<AstVarScope*> m_accessedVscps;  // Variables accessed by the current logic block
+    // Virtual-interface proxy variables seen, for linking hub edges to concrete instances
+    std::vector<AstVarScope*> m_vifProxies;
+    std::unordered_set<AstVarScope*> m_vifProxySet;
+    V3Scope::VarScopesOfVar m_ifaceVscps;  // Lazily populated interface member -> instances
+    bool m_haveIfaceVscps = false;  // Whether m_ifaceVscps has been populated
 
     // The process being analyzed
     const V3Sched::Process* m_processp = nullptr;
@@ -202,34 +219,41 @@ class OrderGraphBuilder final : public VNVisitorConst {
         }
 
         // Note: See V3OrderGraph.h about the roles of the various vertex types
+        const AstVar* const vifMemberp = varscp->varp()->vifProxyForp();
+        if (vifMemberp && (gen || con) && m_vifProxySet.insert(varscp).second) {
+            m_vifProxies.push_back(varscp);
+        }
 
         // Variable is produced
         if (gen) {
             // Update VarUsage
             varscp->user2Or(VU_GEN);
+            const VarVertexType stdType = vifMemberp ? VarVertexType::STD_WR : VarVertexType::STD;
+            const VarVertexType postType
+                = vifMemberp ? VarVertexType::POST_WR : VarVertexType::POST;
             // Add edges for produced variables
             if (m_inPost) {
                 if (!varscp->varp()->ignorePostWrite()) {
                     // Add edge from producing LogicVertex -> produced VarStdVertex
-                    OrderVarVertex* const varVxp = getVarVertex(varscp, VarVertexType::STD);
+                    OrderVarVertex* const varVxp = getVarVertex(varscp, stdType);
                     m_graphp->addHardEdge(m_logicVxp, varVxp, WEIGHT_NORMAL);
                 }
-                OrderVarVertex* const postVxp = getVarVertex(varscp, VarVertexType::POST);
+                OrderVarVertex* const postVxp = getVarVertex(varscp, postType);
                 // Add edge from produced VarPostVertex -> to producing LogicVertex
                 m_graphp->addHardEdge(postVxp, m_logicVxp, WEIGHT_POST);
             } else if (!m_inClocked) {  // Combinational logic
                 // Add edge from producing LogicVertex -> produced VarStdVertex
-                OrderVarVertex* const varVxp = getVarVertex(varscp, VarVertexType::STD);
+                OrderVarVertex* const varVxp = getVarVertex(varscp, stdType);
                 m_graphp->addHardEdge(m_logicVxp, varVxp, WEIGHT_NORMAL);
                 // Add edge from produced VarPostVertex -> to producing LogicVertex
-                OrderVarVertex* const postVxp = getVarVertex(varscp, VarVertexType::POST);
+                OrderVarVertex* const postVxp = getVarVertex(varscp, postType);
                 m_graphp->addHardEdge(postVxp, m_logicVxp, WEIGHT_POST);
             } else if (m_inPre) {  // AstAlwaysPre
                 // Add edge from producing LogicVertex -> produced VarPordVertex
                 OrderVarVertex* const ordVxp = getVarVertex(varscp, VarVertexType::PORD);
                 m_graphp->addHardEdge(m_logicVxp, ordVxp, WEIGHT_NORMAL);
                 // Add edge from producing LogicVertex -> produced VarStdVertex
-                OrderVarVertex* const varVxp = getVarVertex(varscp, VarVertexType::STD);
+                OrderVarVertex* const varVxp = getVarVertex(varscp, stdType);
                 m_graphp->addHardEdge(m_logicVxp, varVxp, WEIGHT_NORMAL);
             } else {
                 // Sequential (clocked) logic
@@ -237,7 +261,7 @@ class OrderGraphBuilder final : public VNVisitorConst {
                 OrderVarVertex* const ordVxp = getVarVertex(varscp, VarVertexType::PORD);
                 m_graphp->addHardEdge(ordVxp, m_logicVxp, WEIGHT_NORMAL);
                 // Add edge from producing LogicVertex-> to produced VarStdVertex
-                OrderVarVertex* const varVxp = getVarVertex(varscp, VarVertexType::STD);
+                OrderVarVertex* const varVxp = getVarVertex(varscp, stdType);
                 m_graphp->addHardEdge(m_logicVxp, varVxp, WEIGHT_NORMAL);
             }
         }
@@ -255,9 +279,36 @@ class OrderGraphBuilder final : public VNVisitorConst {
                     m_graphp->addHardEdge(varVxp, m_logicVxp, WEIGHT_MEDIUM);
                 }
             } else if (!m_inClocked) {  // Combinational logic
-                OrderVarVertex* const varVxp = getVarVertex(varscp, VarVertexType::STD);
-                // Add edge from consumed VarStdVertex -> to consuming LogicVertex
-                m_graphp->addHardEdge(varVxp, m_logicVxp, WEIGHT_MEDIUM);
+                // If this hybrid process was cut on some concrete instances of a virtual-interface
+                // member, connect only the non-cut instances directly so the cut stays broken
+                bool hasCut = false;
+                if (vifMemberp && m_hybridp) {
+                    if (!m_haveIfaceVscps) {
+                        m_ifaceVscps = V3Scope::virtIfaceVscps(v3Global.rootp());
+                        m_haveIfaceVscps = true;
+                    }
+                    const auto it = m_ifaceVscps.find(vifMemberp);
+                    if (it != m_ifaceVscps.end()) {
+                        for (const AstVarScope* const ivscp : it->second) {
+                            if (ivscp->user3()) {
+                                hasCut = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (hasCut) {
+                    for (AstVarScope* const ivscp : m_ifaceVscps.at(vifMemberp)) {
+                        if (!ivscp->user3()) {
+                            OrderVarVertex* const varVxp = getVarVertex(ivscp, VarVertexType::STD);
+                            m_graphp->addHardEdge(varVxp, m_logicVxp, WEIGHT_MEDIUM);
+                        }
+                    }
+                } else {
+                    OrderVarVertex* const varVxp = getVarVertex(varscp, VarVertexType::STD);
+                    // Add edge from consumed VarStdVertex -> to consuming LogicVertex
+                    m_graphp->addHardEdge(varVxp, m_logicVxp, WEIGHT_MEDIUM);
+                }
             } else if (m_inPre) {
                 // AstAlwaysPre logic
                 // Add edge from consumed VarPreVertex -> to consuming LogicVertex
@@ -401,12 +452,57 @@ class OrderGraphBuilder final : public VNVisitorConst {
                 // includes additional sensitivities.
                 if (senTreep->hasHybrid()) {
                     m_hybridp = m_graphp->domainp(procListp->triggers(senTreep));
+                    AstNode::user3ClearTree();
+                    senTreep->foreach([](const AstVarRef* refp) {  //
+                        refp->varScopep()->user3(true);
+                    });
                 } else if (!senTreep->hasCombo()) {
                     m_domainp = m_graphp->domainp(procListp->triggers(senTreep));
                 }
 
                 // Analyze the logic
                 iterateConst(process.m_procp);
+            }
+        }
+
+        // Connect virtual-interface proxy hub vertices to their concrete instance variables in
+        // O(instances) per member, forming a 3-layer DAG (WR -> concrete -> RD) with no cycles
+        if (!m_vifProxies.empty()) {
+            if (!m_haveIfaceVscps) {
+                m_ifaceVscps = V3Scope::virtIfaceVscps(v3Global.rootp());
+                m_haveIfaceVscps = true;
+            }
+            for (AstVarScope* const proxyp : m_vifProxies) {
+                const OrderUser& pUser = m_orderUser(proxyp);
+                const auto it = m_ifaceVscps.find(proxyp->varp()->vifProxyForp());
+                if (it == m_ifaceVscps.end()) continue;
+                OrderVarVertex* const pStdWrp = pUser.tryGetVarVertex(VarVertexType::STD_WR);
+                OrderVarVertex* const pStdRdp = pUser.tryGetVarVertex(VarVertexType::STD);
+                OrderVarVertex* const pPrep = pUser.tryGetVarVertex(VarVertexType::PRE);
+                OrderVarVertex* const pPostp = pUser.tryGetVarVertex(VarVertexType::POST);
+                OrderVarVertex* const pPostWrp = pUser.tryGetVarVertex(VarVertexType::POST_WR);
+                for (AstVarScope* const vscp : it->second) {
+                    if (pStdWrp) {
+                        m_graphp->addHardEdge(pStdWrp, getVarVertex(vscp, VarVertexType::STD),
+                                              WEIGHT_NORMAL);
+                    }
+                    if (pStdRdp) {
+                        m_graphp->addHardEdge(getVarVertex(vscp, VarVertexType::STD), pStdRdp,
+                                              WEIGHT_NORMAL);
+                    }
+                    if (pPrep) {
+                        m_graphp->addHardEdge(pPrep, getVarVertex(vscp, VarVertexType::PRE),
+                                              WEIGHT_NORMAL);
+                    }
+                    if (pPostp) {
+                        m_graphp->addHardEdge(pPostp, getVarVertex(vscp, VarVertexType::POST),
+                                              WEIGHT_POST);
+                    }
+                    if (pPostWrp) {
+                        m_graphp->addHardEdge(getVarVertex(vscp, VarVertexType::POST), pPostWrp,
+                                              WEIGHT_POST);
+                    }
+                }
             }
         }
     }

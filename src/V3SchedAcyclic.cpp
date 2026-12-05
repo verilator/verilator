@@ -39,6 +39,7 @@
 #include "V3File.h"
 #include "V3Graph.h"
 #include "V3Sched.h"
+#include "V3Scope.h"
 #include "V3SenTree.h"
 #include "V3Stats.h"
 
@@ -81,15 +82,18 @@ public:
 class SchedAcyclicVarVertex final : public V3GraphVertex {
     VL_RTTI_IMPL(SchedAcyclicVarVertex, V3GraphVertex)
     AstVarScope* const m_vscp;  // The AstVarScope this vertex represents
+    const bool m_isProxy;  // Hub vertex for virtual-interface accesses (not cuttable)
 
 public:
-    SchedAcyclicVarVertex(V3Graph* graphp, AstVarScope* vscp)
+    SchedAcyclicVarVertex(V3Graph* graphp, AstVarScope* vscp, bool isProxy = false)
         : V3GraphVertex{graphp}
-        , m_vscp{vscp} {}
+        , m_vscp{vscp}
+        , m_isProxy{isProxy} {}
     AstVarScope* vscp() const { return m_vscp; }
     AstVar* varp() const { return m_vscp->varp(); }
+    bool isProxy() const { return m_isProxy; }
     V3GraphVertex* clone(V3Graph* graphp) const override {
-        return new SchedAcyclicVarVertex{graphp, vscp()};
+        return new SchedAcyclicVarVertex{graphp, vscp(), m_isProxy};
     }
 
     // LCOV_EXCL_START // Debug code
@@ -136,6 +140,24 @@ std::unique_ptr<Graph> buildGraph(const ProcessList& procList) {
         new V3GraphEdge{graphp.get(), fromp, top, weight, cuttable};
     };
 
+    // Separate write-side and read-side hub vertices per interface member accessed via virtual
+    // interfaces, forming a 3-layer DAG (ProxyWr -> concrete instances -> ProxyRd) in O(S + N).
+    std::unordered_map<const AstVar*, SchedAcyclicVarVertex*> proxyWr;
+    std::unordered_map<const AstVar*, SchedAcyclicVarVertex*> proxyRd;
+    std::vector<const AstVar*> proxyOrder;  // Deterministic iteration order
+    const auto getProxyVertex
+        = [&](std::unordered_map<const AstVar*, SchedAcyclicVarVertex*>& map,
+              const std::unordered_map<const AstVar*, SchedAcyclicVarVertex*>& otherMap,
+              const AstVar* memberp, AstVarScope* proxyp) -> SchedAcyclicVarVertex* {
+        const auto pair = map.emplace(memberp, nullptr);
+        if (pair.second) {
+            if (!otherMap.count(memberp)) proxyOrder.push_back(memberp);
+            pair.first->second
+                = new SchedAcyclicVarVertex{graphp.get(), proxyp, /*isProxy:*/ true};
+        }
+        return pair.first->second;
+    };
+
     for (const Process& process : procList) {
         AstNodeProcedure* const nodep = process.m_procp;
         UASSERT_OBJ(process.m_senTreep->hasCombo(), nodep, "Not combinational logic");
@@ -148,6 +170,17 @@ std::unique_ptr<Graph> buildGraph(const ProcessList& procList) {
 
         nodep->foreach([&](AstVarRef* refp) {
             AstVarScope* const vscp = refp->varScopep();
+            if (const AstVar* const memberp = vscp->varp()->vifProxyForp()) {
+                // Proxy edges are non-cuttable so cuts always land on concrete signals
+                if (refp->access().isWriteOrRW() && !vscp->user2SetOnce()) {
+                    addEdge(lvtxp, getProxyVertex(proxyWr, proxyRd, memberp, vscp), 1, false);
+                }
+                if (refp->access().isReadOrRW() && !vscp->user3SetOnce()
+                    && process.m_implicitSen.count(vscp)) {
+                    addEdge(getProxyVertex(proxyRd, proxyWr, memberp, vscp), lvtxp, 1, false);
+                }
+                return;
+            }
             SchedAcyclicVarVertex* const vvtxp = getVarVertex(vscp);
             // We want to cut the narrowest signals
             const int weight = vscp->width() / 8 + 1;
@@ -160,6 +193,25 @@ std::unique_ptr<Graph> buildGraph(const ProcessList& procList) {
                 && process.m_implicitSen.count(vscp))
                 addEdge(vvtxp, lvtxp, weight, true);
         });
+    }
+
+    if (!proxyOrder.empty()) {
+        const V3Scope::VarScopesOfVar ifaceVscps = V3Scope::virtIfaceVscps(v3Global.rootp());
+        for (const AstVar* const memberp : proxyOrder) {
+            const auto it = ifaceVscps.find(memberp);
+            if (it == ifaceVscps.end()) continue;
+            const auto wrIt = proxyWr.find(memberp);
+            const auto rdIt = proxyRd.find(memberp);
+            SchedAcyclicVarVertex* const wrp = wrIt != proxyWr.end() ? wrIt->second : nullptr;
+            SchedAcyclicVarVertex* const rdp = rdIt != proxyRd.end() ? rdIt->second : nullptr;
+            for (AstVarScope* const vscp : it->second) {
+                SchedAcyclicVarVertex* const vvtxp = getVarVertex(vscp);
+                const int weight = vscp->width() / 8 + 1;
+                if (wrp) addEdge(wrp, vvtxp, 1, false);
+                // Concrete -> ProxyRd is cuttable so virtual-only cycles can cut the concrete var
+                if (rdp) addEdge(vvtxp, rdp, weight, true);
+            }
+        }
     }
 
     return graphp;
@@ -230,6 +282,7 @@ std::vector<SchedAcyclicVarVertex*> findCutVertices(Graph* graphp) {
         if (!vtx.color()) continue;  // Not part of an SCC (cycle), can ignore
         ++nCyclicVtxs;
         if (SchedAcyclicVarVertex* const vvtxp = vtx.cast<SchedAcyclicVarVertex>()) {
+            if (vvtxp->isProxy()) continue;
             ++nCyclicVars;
             if (!vvtxp->vscp()->user1SetOnce() && isCut(vvtxp)) result.push_back(vvtxp);
         }
@@ -345,8 +398,21 @@ std::string reportLoopVars(FileLine* /*warnFl*/, Graph* graphp, SchedAcyclicVarV
     return ss.str();
 }
 
+bool followNonProxy(const V3GraphEdge* edgep) {
+    const auto isProxy = [](const V3GraphVertex* vtxp) {
+        const SchedAcyclicVarVertex* const vvtxp = vtxp->cast<const SchedAcyclicVarVertex>();
+        return vvtxp && vvtxp->isProxy();
+    };
+    return !isProxy(edgep->fromp()) && !isProxy(edgep->top());
+}
+
 void reportCycles(Graph* graphp, const std::vector<SchedAcyclicVarVertex*>& cutVertices) {
+    // Recompute SCCs ignoring conservative virtual-interface proxy edges so cycles that only
+    // exist due to virtual-interface aliasing are still broken without a fatal UNOPTFLAT warning
+    graphp->stronglyConnected(&followNonProxy);
+
     for (SchedAcyclicVarVertex* vvtxp : cutVertices) {
+        if (!vvtxp->color()) continue;
         AstVarScope* const vscp = vvtxp->vscp();
         FileLine* const flp = vscp->fileline();
 
@@ -356,23 +422,22 @@ void reportCycles(Graph* graphp, const std::vector<SchedAcyclicVarVertex*>& cutV
             vscp->v3warn(UNOPTFLAT, "Signal unoptimizable: Circular combinational logic: "
                                         << vscp->prettyNameQ());
         } else {
-            vscp->v3warn(UNOPTFLAT,
-                         "Signal unoptimizable: Circular combinational logic: "
-                             << vscp->prettyNameQ() << '\n'
-                             << vscp->warnContextPrimary()
-                             << V3Error::warnAdditionalInfo()
-                             // Calls Graph::loopsVertexCb
-                             << graphp->reportLoops(&V3GraphEdge::followAlwaysTrue, vvtxp)
-                             // Report candidate variables for splitting
-                             << (v3Global.opt.reportUnoptflat()
-                                     ? reportLoopVars(vscp->fileline(), graphp, vvtxp)
-                                     : ""));
+            vscp->v3warn(UNOPTFLAT, "Signal unoptimizable: Circular combinational logic: "
+                                        << vscp->prettyNameQ() << '\n'
+                                        << vscp->warnContextPrimary()
+                                        << V3Error::warnAdditionalInfo()
+                                        // Calls Graph::loopsVertexCb
+                                        << graphp->reportLoops(&followNonProxy, vvtxp)
+                                        // Report candidate variables for splitting
+                                        << (v3Global.opt.reportUnoptflat()
+                                                ? reportLoopVars(vscp->fileline(), graphp, vvtxp)
+                                                : ""));
             // Complain just once
             flp->modifyWarnOff(V3ErrorCode::UNOPTFLAT, true);
             // Create a subgraph for the UNOPTFLAT loop
             if (v3Global.opt.reportUnoptflat()) {
                 V3Graph loopGraph;
-                graphp->subtreeLoops(&V3GraphEdge::followAlwaysTrue, vvtxp, &loopGraph);
+                graphp->subtreeLoops(&followNonProxy, vvtxp, &loopGraph);
                 loopGraph.dumpDotFilePrefixedAlways("unoptflat");
             }
         }
@@ -444,10 +509,22 @@ ProcessList fixCuts(AstNetlist* netlistp, ProcessList& combinationalLogic,
     std::vector<SchedAcyclicLogicVertex*> lvtxps;
     for (SchedAcyclicVarVertex* const vvtxp : cutVertices) {
         for (V3GraphEdge& edge : vvtxp->outEdges()) {
-            SchedAcyclicLogicVertex* const lvtxp
-                = static_cast<SchedAcyclicLogicVertex*>(edge.top());
-            if (!lvtxp->procp()->user1SetOnce()) lvtxps.push_back(lvtxp);
-            lvtx2Cuts[lvtxp].push_back(vvtxp->vscp());
+            if (SchedAcyclicLogicVertex* const lvtxp
+                = edge.top()->cast<SchedAcyclicLogicVertex>()) {
+                if (!lvtxp->procp()->user1SetOnce()) lvtxps.push_back(lvtxp);
+                lvtx2Cuts[lvtxp].push_back(vvtxp->vscp());
+            } else {
+                // Propagate the cut through a virtual-interface read proxy to its consumers
+                const SchedAcyclicVarVertex* const proxyp
+                    = edge.top()->as<SchedAcyclicVarVertex>();
+                UASSERT_OBJ(proxyp->isProxy(), proxyp->vscp(), "Expected proxy vertex");
+                for (const V3GraphEdge& pedge : proxyp->outEdges()) {
+                    SchedAcyclicLogicVertex* const lvtxp
+                        = pedge.top()->as<SchedAcyclicLogicVertex>();
+                    if (!lvtxp->procp()->user1SetOnce()) lvtxps.push_back(lvtxp);
+                    lvtx2Cuts[lvtxp].push_back(vvtxp->vscp());
+                }
+            }
         }
     }
 
@@ -455,12 +532,15 @@ ProcessList fixCuts(AstNetlist* netlistp, ProcessList& combinationalLogic,
     // explicit additional triggers on the cut variables)
     ProcessList result;
     SenTreeFinder finder{netlistp};
+    const VNUser2InUse user2InUse;  // AstVarScope::user2() -> bool: already added to senItemsp
     for (SchedAcyclicLogicVertex* const lvtxp : lvtxps) {
         Process process = lvtxp->process();
         FileLine* const flp = process.m_procp->fileline();
         // Build the hybrid sensitivity list. Its explicit sensitivities are no longer implicit.
+        AstNode::user2ClearTree();
         AstSenItem* senItemsp = nullptr;
         for (AstVarScope* const vscp : lvtx2Cuts[lvtxp]) {
+            if (vscp->user2SetOnce()) continue;
             AstVarRef* const refp = new AstVarRef{flp, vscp, VAccess::READ};
             AstSenItem* const nextp = new AstSenItem{flp, VEdgeType::ET_HYBRID, refp};
             senItemsp = AstNode::addNext(senItemsp, nextp);

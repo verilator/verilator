@@ -20,13 +20,26 @@
 #include "config_build.h"
 #include "verilatedos.h"
 
+#include <unordered_map>
+#include <vector>
+
 class AstNetlist;
+class AstVar;
+class AstVarScope;
 
 //============================================================================
 
 class V3Scope final {
 public:
+    using VarScopesOfVar = std::unordered_map<const AstVar*, std::vector<AstVarScope*>>;
+    using ProxyOfVar = std::unordered_map<const AstVar*, AstVarScope*>;
+
     static void scopeAll(AstNetlist* nodep) VL_MT_DISABLED;
+    // For each member that may change of the interfaces that virtual interfaces may select, the
+    // variables of the member in all instances
+    static VarScopesOfVar virtIfaceVscps(AstNetlist* nodep) VL_MT_DISABLED;
+    // For each interface member accessed through a virtual interface, its shared proxy variable
+    static ProxyOfVar virtIfaceProxies(AstNetlist* nodep) VL_MT_DISABLED;
 };
 
 #endif  // Guard

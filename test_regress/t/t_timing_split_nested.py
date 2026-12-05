@@ -15,6 +15,6 @@ test.compile(verilator_flags2=["--binary --output-split-cfuncs 100 --stats"])
 
 test.execute()
 
-test.file_grep(test.stats, r'Outline, functions created\s+(\d+)', 26)
+test.file_grep(test.stats, r'Outline, functions created\s+(\d+)', 28)
 
 test.passes()

@@ -116,6 +116,11 @@ class StaticPrefixVisitor final : public VNVisitorConst {
     void visit(AstSel* nodep) override { record(nodep); }
     void visit(AstArraySel* nodep) override { record(nodep); }
     void visit(AstStructSel* nodep) override { record(nodep); }
+    // The writes listed by AstHidden may not happen, or may be partial, so must not hide reads
+    void visit(AstHidden* nodep) override {
+        iterateAndNextConstNull(nodep->rdsp());
+        iterateAndNextConstNull(nodep->stmtsp());
+    }
     void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
 
     // CONSTRUCTOR

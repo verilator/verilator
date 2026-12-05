@@ -134,6 +134,7 @@ public:
                             int weight) VL_MT_DISABLED;
     inline void addHardEdge(OrderVarVertex* fromp, OrderLogicVertex* top,
                             int weight) VL_MT_DISABLED;
+    inline void addHardEdge(OrderVarVertex* fromp, OrderVarVertex* top, int weight) VL_MT_DISABLED;
     inline void addSoftEdge(OrderLogicVertex* fromp, OrderVarVertex* top,
                             int weight) VL_MT_DISABLED;
     inline void addSoftEdge(OrderVarVertex* fromp, OrderLogicVertex* top,
@@ -344,6 +345,10 @@ void OrderGraph::addHardEdge(OrderLogicVertex* fromp, OrderVarVertex* top,
     new OrderEdge{this, fromp, top, weight, /* cutable: */ false};
 }
 void OrderGraph::addHardEdge(OrderVarVertex* fromp, OrderLogicVertex* top,
+                             int weight) VL_MT_DISABLED {
+    new OrderEdge{this, fromp, top, weight, /* cutable: */ false};
+}
+void OrderGraph::addHardEdge(OrderVarVertex* fromp, OrderVarVertex* top,
                              int weight) VL_MT_DISABLED {
     new OrderEdge{this, fromp, top, weight, /* cutable: */ false};
 }
