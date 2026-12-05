@@ -408,25 +408,41 @@ public:
         m_packageEntp->fallbackp(dunitEntp());
         rootEntp()->insert("$packages ", m_packageEntp);
     }
+    // Check whether the scope's variants can differ by generate loops or parameters
+    static bool variantScope(VSymEnt* symp) {
+        for (; symp; symp = symp->parentp()) {
+            if (const AstGenBlock* const blockp = VN_CAST(symp->nodep(), GenBlock)) {
+                if (blockp->genforp()) return true;
+            } else if (const AstCell* const cellp = VN_CAST(symp->nodep(), Cell)) {
+                return cellp->modp()->hasGParam();
+            } else if (const AstNodeModule* const modp = VN_CAST(symp->nodep(), NodeModule)) {
+                return modp->hasGParam();
+            }
+        }
+        return false;
+    }
     // When an upward reference resolves to different targets from different instances of its
     // module, mark each module it resolves outside of, so V3Param specializes them per context
     void markUpwardEscapes(AstNodeModule* modp, const string& ident, const string& altIdent) {
         std::vector<AstNodeModule*> escapedModps{modp};
         std::set<const AstNode*> targetps;
+        bool variantTarget = false;  // A target that may differ per generate/param scope variant
         for (VSymEnt* const instSymp : m_modInstSyms[modp]) {
             for (VSymEnt* symp = instSymp->parentp(); symp; symp = symp->parentp()) {
                 const AstCell* const cellp = VN_CAST(symp->nodep(), Cell);
                 if (cellp && cellp->modp()->origName() == ident) {
                     targetps.insert(cellp);
+                    variantTarget |= variantScope(symp->parentp());
                     break;
                 } else if (VSymEnt* const foundp = findWithAltFallback(symp, ident, altIdent)) {
                     targetps.insert(foundp->nodep());
+                    variantTarget |= variantScope(symp);
                     break;
                 }
                 if (cellp) escapedModps.push_back(cellp->modp());
             }
         }
-        if (targetps.size() < 2) return;
+        if (targetps.size() < 2 && !variantTarget) return;
         for (AstNodeModule* const escModp : escapedModps) escModp->hasUpwardRef(true);
     }
     VSymEnt* insertTopCell(AstNodeModule* nodep, const string& scopename) {
@@ -3555,6 +3571,12 @@ class LinkDotResolveVisitor final : public VNVisitor {
         return m_genBlockp && m_curSymp == m_statep->getNodeSym(m_genBlockp);
     }
 
+    static bool isBuiltinClassMethod(const string& name) {
+        return name == "randomize" || name == "srandom" || name == "get_randstate"
+               || name == "set_randstate" || name == "rand_mode" || name == "constraint_mode"
+               || name == "pre_randomize" || name == "post_randomize";
+    }
+
     // METHODS - Variables
     AstVar* createImplicitVar(VSymEnt* /*lookupSymp*/, AstParseRef* nodep, AstNodeModule* modp,
                               VSymEnt* moduleSymp, bool noWarn) {
@@ -6037,8 +6059,39 @@ class LinkDotResolveVisitor final : public VNVisitor {
                 // which may find std::randomize and overwrite classOrPackagep
                 return;
             }
-            VSymEnt* const foundp
+            VSymEnt* foundp
                 = m_statep->findSymPrefixed(dotSymp, nodep->name(), baddot, first, !first);
+            // A simple task/function name uses upward
+            // hierarchical name resolution (IEEE 1800-2023 23.8.1).
+            if (!foundp && first && nodep->dotted().empty()
+                && !(VN_IS(m_modp, Class) && isBuiltinClassMethod(nodep->name()))) {
+                // Search enclosing scopes for a generate block and task/function declaration
+                AstNodeModule* refModp = nullptr;  // Parent module of the task/function reference
+                bool insideGenBlock = false;
+                for (VSymEnt* symp = dotSymp; symp && !foundp; symp = symp->parentp()) {
+                    const AstCell* const cellp = VN_CAST(symp->nodep(), Cell);
+                    if (!refModp && cellp) refModp = cellp->modp();
+                    insideGenBlock |= VN_IS(symp->nodep(), GenBlock);
+                    VSymEnt* const findp = symp->findIdFlat(nodep->name());
+                    if (findp) {
+                        if (!VN_IS(findp->nodep(), NodeFTask)) {
+                            nodep->v3error("Found definition of '"
+                                           << nodep->prettyName() << "'" << " as a "
+                                           << findp->nodep()->typeName()
+                                           << " but expected a task/function");
+                        }
+                        foundp = findp;
+                    }
+                }
+                // A generate scope may be pruned, so defer even if lookup has no match
+                if (m_statep->forPrimary() && (foundp || insideGenBlock)) {
+                    m_statep->markUpwardEscapes(refModp, nodep->name(), "");
+                    nodep->upwardReference(true);
+                    UINFO(9, indent() << "deferring until after a V3Param pass: " << nodep);
+                    m_ds.m_unresolvedCell = true;
+                    return;
+                }
+            }
             AstNodeFTask* const taskp = foundp ? VN_CAST(foundp->nodep(), NodeFTask) : nullptr;
             AstNodeModule* const taskModulep = foundp ? foundp->classOrPackagep() : nullptr;
             // Ignore deferring linking of functions inside params of classes extending
@@ -6120,9 +6173,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     nodep->classOrPackagep(classp);
                     UINFO(9, indent() << " Auto-made " << funcp);
                     return;
-                } else if (nodep->name() == "randomize" || nodep->name() == "srandom"
-                           || nodep->name() == "get_randstate" || nodep->name() == "set_randstate"
-                           || nodep->name() == "rand_mode" || nodep->name() == "constraint_mode") {
+                } else if (isBuiltinClassMethod(nodep->name())) {
                     if (AstClass* const classp = VN_CAST(m_modp, Class)) {
                         // Don't overwrite if already resolved to a package (e.g. std::randomize)
                         if (!VN_IS(nodep->classOrPackagep(), Package))
