@@ -2043,9 +2043,8 @@ class SvaNfaLowering final {
         const SvaStateVertex* const fromVtxp = tedger.fromVtxp();
         UASSERT_OBJ(fromVtxp->datap()->stateCountSigp, fromVtxp,  // LCOV_EXCL_LINE
                     "Live-repetition count source missing stateCountSig");  // LCOV_EXCL_LINE
-        AstNodeExpr* countp
-            = andCond(c.flp, fromVtxp->datap()->stateCountSigp->cloneTreePure(false),
-                      tedger.m_condp);
+        AstNodeExpr* countp = andCond(
+            c.flp, fromVtxp->datap()->stateCountSigp->cloneTreePure(false), tedger.m_condp);
         if (c.disableExprp) {
             countp = addCountp(c.flp, nullptr, countp,
                                new AstLogNot{c.flp, c.disableExprp->cloneTreePure(false)});
@@ -2079,9 +2078,8 @@ class SvaNfaLowering final {
             // current-cycle match signal intact, but do not carry the repetition state into
             // later cycles where it could be rejected after the endpoint already matched.
             if (vtxp->m_liveRepClearCondp) {
-                nextStatep
-                    = new AstCond{c.flp, vtxp->m_liveRepClearCondp->cloneTreePure(false),
-                                  new AstConst{c.flp, AstConst::BitFalse{}}, nextStatep};
+                nextStatep = new AstCond{c.flp, vtxp->m_liveRepClearCondp->cloneTreePure(false),
+                                         new AstConst{c.flp, AstConst::BitFalse{}}, nextStatep};
             }
 
             AstAssignDly* const assignp = new AstAssignDly{
