@@ -30,8 +30,10 @@
 
 #include "V3Active.h"
 
+#include "V3Cfg.h"
 #include "V3Const.h"
 #include "V3Graph.h"
+#include "V3StaticPrefix.h"
 #include "V3Stats.h"
 
 #include <unordered_map>
@@ -443,35 +445,14 @@ public:
 };
 
 //######################################################################
-// Whether an always procedure can be turned into a combinational process
+// Whether the contents of an always procedure allow a combinational process
 
 class ActiveCanBeCombVisitor final : public VNVisitorConst {
-    // NODE STATE
-    //  AstVarScope::user1()      bool: This VarScope is referenced in the sensitivity list
-    //  AstVarScope::user2()      bool: This VarScope is written in the process
-    const VNUser1InUse m_user1InUse;
-    const VNUser2InUse m_user2InUse;
-
     // STATE
-    bool m_canBeComb = true;  // Whether the process can be turned into a combinational process
+    bool m_canBeComb = true;  // Whether the contents allow a combinational process
+    bool m_noExtRead = true;  // Whether it reads nothing but refrerenced vars, e.g. no $time
 
     // VISITORS
-    void visit(AstVarRef* nodep) override {
-        if (!m_canBeComb) return;
-        AstVarScope* const vscp = nodep->varScopep();
-        if (nodep->access().isWriteOnly()) {
-            vscp->user2(true);
-        } else {
-            // If the variable is read before it is written (and is not a never-changing value,
-            // including an X randomization temporary set once at initialization), and is not
-            // in the sensitivity list, then this cannot be optimized into a combinational process
-            // TODO: live variable analysis would be more precise
-            const AstVar* const varp = vscp->varp();
-            if (!vscp->user2() && !varp->valuep() && !varp->isXTemp() && !vscp->user1()) {
-                m_canBeComb = false;
-            }
-        }
-    }
     void visit(AstAssignDly*) override { m_canBeComb = false; }
     void visit(AstFireEvent*) override { m_canBeComb = false; }
     void visit(AstAssignForce*) override { m_canBeComb = false; }
@@ -479,38 +460,24 @@ class ActiveCanBeCombVisitor final : public VNVisitorConst {
     void visit(AstAssignCont*) override { m_canBeComb = false; }
     void visit(AstDeassign*) override { m_canBeComb = false; }
     void visit(AstFork*) override { m_canBeComb = false; }
-
-    //--------------------
-    void visit(AstVar*) override {}  // Accelerate
     void visit(AstNode* nodep) override {
         if (!m_canBeComb) return;  // Accelerate, nothing left to find
         if (!nodep->isPure() || nodep->isTimingControl()) {
             m_canBeComb = false;
             return;
         }
+        if (!nodep->isPredictOptimizable()) m_noExtRead = false;
         iterateChildrenConst(nodep);
     }
 
+public:
     // CONSTRUCTORS
-    ActiveCanBeCombVisitor(AstAlways* nodep, AstSenTree* sentreep) {
-        for (const AstSenItem* const senItemp : sentreep->sensespList()) {
-            UASSERT_OBJ(senItemp->sensp(), senItemp, "Sensitivity without an expression");
-            // Only a process sensitive to value changes alone can be combinational
-            if (senItemp->edgeType() != VEdgeType::ET_CHANGED) {
-                m_canBeComb = false;
-                return;
-            }
-            senItemp->sensp()->foreach(
-                [](const AstVarRef* refp) { refp->varScopep()->user1(true); });
-        }
-        iterateAndNextConstNull(nodep->stmtsp());
-    }
+    explicit ActiveCanBeCombVisitor(AstAlways* nodep) { iterateConst(nodep); }
     ~ActiveCanBeCombVisitor() override = default;
 
-public:
-    static bool apply(AstAlways* nodep, AstSenTree* sentreep) {
-        return ActiveCanBeCombVisitor{nodep, sentreep}.m_canBeComb;
-    }
+    // ACCESSORS
+    bool canBeComb() const { return m_canBeComb; }
+    bool noExtRead() const { return m_noExtRead; }
 };
 
 //######################################################################
@@ -518,14 +485,82 @@ public:
 
 class ActiveVisitor final : public VNVisitor {
     // NODE STATE
+    //  Entire netlist:
+    //   AstNode::user2()               bool: Block whose writes are in m_written
+    const VNUser2InUse m_user2InUse;
+    //  Each call to canBeComb
+    //   AstVarScope::user1()           bool: This VarScope is referenced in the sensitivity list
     //  Each call to V3Const::constify
     //   AstNode::user4()               Used by V3Const::constify, called by ActiveNamer
 
     // STATE
     ActiveNamer m_namer;  // Tracking of active names
     VDouble0 m_statComb;  // Number of always procedures made combinational
+    // The blocks writing each variable, until mayChange adds their writes to m_written
+    std::unordered_map<AstVarScope*, std::vector<AstNode*>> m_writerps;
+    // Grains of each variable the analysed blocks might write
+    std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>> m_written;
 
     // METHODS
+    // Whether the given grains of the variable might change during simulation
+    bool mayChange(AstVarScope* vscp, const VIntervalSet<uint64_t>& grains) {
+        const AstVar* const varp = vscp->varp();
+        // Constants, and X randomization temporaries set once at initialization
+        if (varp->valuep() || varp->isXTemp()) return false;
+        // Written from outside the design, or through a virtual interface
+        if ((varp->isPrimaryIO() && varp->isNonOutput()) || varp->isSigUserRWPublic()
+            || varp->isForceable() || VN_IS(vscp->scopep()->modp(), Iface)) {
+            return true;
+        }
+        // Otherwise only if some block might write them. Each block is analysed once, for all
+        // the variables it writes.
+        const auto writersIt = m_writerps.find(vscp);
+        if (writersIt != m_writerps.end()) {
+            for (AstNode* const blockp : writersIt->second) {
+                if (blockp->user2SetOnce()) continue;
+                const V3StaticPrefix prefixes{blockp};
+                for (const auto& pair : prefixes.varRefs()) {
+                    VIntervalSet<uint64_t>& written = m_written[pair.first];
+                    written.add(pair.second.m_mayWr);
+                    written.add(pair.second.m_mayRw);
+                }
+            }
+            m_writerps.erase(writersIt);
+        }
+        return !(grains.minus(m_written[vscp]) == grains);
+    }
+
+    // Whether an 'always' procedure can be turned into a combinational process
+    bool canBeComb(AstAlways* nodep) {
+        const VNUser1InUse user1InUse;
+        size_t nSenVscps = 0;  // Number of distinct variables in the sensitivity list
+        for (const AstSenItem* const senItemp : nodep->sentreep()->sensespList()) {
+            UASSERT_OBJ(senItemp->sensp(), senItemp, "Sensitivity without an expression");
+            // Only a process sensitive to value changes alone can be combinational
+            if (senItemp->edgeType() != VEdgeType::ET_CHANGED) return false;
+            senItemp->sensp()->foreach([&](const AstVarRef* refp) {
+                if (!refp->varScopep()->user1SetOnce()) ++nSenVscps;
+            });
+        }
+        const ActiveCanBeCombVisitor contents{nodep};
+        if (!contents.canBeComb()) return false;
+        // The variables the process might read before writing them must be in its sensitivity
+        // list, unless the grains read never change. Only then does a combinational process run
+        // on every change that matters.
+        const std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(nodep->stmtsp());
+        size_t nLiveSenVscps = 0;
+        for (const auto& pair : V3Cfg::liveVarScopes(*cfgp)) {
+            if (pair.first->user1()) {
+                ++nLiveSenVscps;
+                continue;
+            }
+            if (mayChange(pair.first, pair.second)) return false;
+        }
+        // A change of a variable in the list that the process does not read also runs it. That
+        // only matters if it reads something other than referenced variables, e.g. $time.
+        return nLiveSenVscps == nSenVscps || contents.noExtRead();
+    }
+
     template <typename T>
     void moveUnderSpecial(AstNodeProcedure* nodep) {
         AstActive* const wantactivep = m_namer.getSpecialActive<T>(nodep->fileline());
@@ -583,8 +618,8 @@ class ActiveVisitor final : public VNVisitor {
                 moveUnderSpecial<AstSenItem::Initial>(nodep);
                 break;
             }
-            pushDeletep(sentreep->unlinkFrBack());
             m_namer.getActive(nodep->fileline(), sentreep)->addProcsp(nodep->unlinkFrBack());
+            VL_DO_DANGLING(pushDeletep(sentreep->unlinkFrBack()), sentreep);
             break;
         }
         case VAlwaysKwd::ALWAYS: {
@@ -595,13 +630,13 @@ class ActiveVisitor final : public VNVisitor {
                 break;
             }
             // Turn the process into a comb process if equivalent, e.g.: 'always @(a) b = a;'
-            pushDeletep(sentreep->unlinkFrBack());
-            if (ActiveCanBeCombVisitor::apply(nodep, sentreep)) {
+            if (canBeComb(nodep)) {
                 ++m_statComb;
                 moveUnderSpecial<AstSenItem::Combo>(nodep);
             } else {
                 m_namer.getActive(nodep->fileline(), sentreep)->addProcsp(nodep->unlinkFrBack());
             }
+            VL_DO_DANGLING(pushDeletep(sentreep->unlinkFrBack()), sentreep);
             break;
         }
         case VAlwaysKwd::ASSERT_COVER:  // LCOV_EXCL_START
@@ -638,7 +673,25 @@ class ActiveVisitor final : public VNVisitor {
 
 public:
     // CONSTRUCTORS
-    explicit ActiveVisitor(AstNetlist* nodep) { iterate(nodep); }
+    explicit ActiveVisitor(AstNetlist* nodep) {
+        const auto addWriters = [&](AstScope* scopep) {
+            for (AstNode* const blockp : scopep->blockspList()) {
+                blockp->foreach([&](AstVarRef* refp) {
+                    if (refp->access().isReadOnly()) return;
+                    std::vector<AstNode*>& writerps = m_writerps[refp->varScopep()];
+                    if (writerps.empty() || writerps.back() != blockp) writerps.push_back(blockp);
+                });
+            }
+        };
+        // The top scope is under the AstTopScope, the others are under their modules
+        addWriters(nodep->topScopep()->scopep());
+        for (AstNodeModule* const modp : nodep->modulespList()) {
+            for (AstNode* const stmtp : modp->stmtspList()) {
+                if (AstScope* const scopep = VN_CAST(stmtp, Scope)) addWriters(scopep);
+            }
+        }
+        iterate(nodep);
+    }
     ~ActiveVisitor() override {
         V3Stats::addStat("Optimizations, Active, always made combinational", m_statComb);
     }
