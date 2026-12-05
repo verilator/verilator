@@ -252,6 +252,16 @@ public:
 class VlSolverSession;
 
 //=============================================================================
+// A constraint with constant text, as the arguments of VlRandomizer::hard()
+struct VlHardConstraint final {
+    const char* constraint;
+    std::initializer_list<const char*> varNames;
+    const char* filename = "";
+    uint32_t linenum = 0;
+    const char* source = "";
+};
+
+//=============================================================================
 // Object holding constraints and variable references.
 class VlRandomizer VL_NOT_FINAL {
     // MEMBERS
@@ -503,6 +513,15 @@ public:
         // TODO: make_unique once VlRandomizer is per-instance not per-ref
         m_vars[name]
             = std::make_shared<const VlRandomVar>(name, width, &var, dimension, randmodeIdx);
+    }
+
+    // As above, with a constant name, so callers do not each build a std::string
+    template <typename T>
+    typename std::enable_if<!VlContainsCustomStruct<T>::value && !IsVlUnpacked<T>::value,
+                            void>::type
+    write_var(T& var, int width, const char* name, int dimension,
+              std::uint32_t randmodeIdx = std::numeric_limits<std::uint32_t>::max()) {
+        write_var(var, width, std::string{name}, dimension, randmodeIdx);
     }
 
     // Register user-defined struct variable by recursively writing members
@@ -951,12 +970,11 @@ public:
     // clearConstraints(), so they must live that long (the generated code passes literals)
     void hard(std::string constraint, std::initializer_list<const char*> varNames = {},
               const char* filename = "", uint32_t linenum = 0, const char* source = "");
-    // For a constant constraint; out of line, so callers do not each build a std::string
-    void hard(const char* constraint, std::initializer_list<const char*> varNames = {},
-              const char* filename = "", uint32_t linenum = 0, const char* source = "");
+    // For a constant constraint
+    void hard(const VlHardConstraint& row);
     void soft(std::string constraint, const char* filename = "", uint32_t linenum = 0,
               const char* source = "");
-    // For a constant constraint, as hard(const char*, ...)
+    // For a constant constraint; out of line, so callers do not each build a std::string
     void soft(const char* constraint, const char* filename = "", uint32_t linenum = 0,
               const char* source = "");
     // name is kept without copying until clearConstraints(), like hard()'s varNames, so it

@@ -945,37 +945,13 @@ public:
         putCommaIterateNext(nodep->argsp(), true);
         puts(")");
     }
-    void visit(AstCMethodHard* nodep) override {
-        iterateConst(nodep->fromp());
-        putns(nodep, nodep->usePtr() ? "->" : ".");
-        putns(nodep, nodep->name());
-        if (nodep->method() == VCMethod::FORCE_READ_SEL) {
-            emitIQW(nodep);
-            if (nodep->isWide()) puts("<" + cvtToStr(nodep->dtypep()->widthWords()) + ">");
-        } else if (nodep->method() == VCMethod::ARRAY_SLICE
-                   || nodep->method() == VCMethod::ARRAY_SLICE_REF) {
-            // VlUnpacked::slice<N_Out>(loIdx) - N_Out is the (fixed) result array size
-            const AstUnpackArrayDType* const adtypep
-                = VN_AS(nodep->dtypep()->skipRefp(), UnpackArrayDType);
-            puts("<" + cvtToStr(adtypep->elementsConst()) + ">");
-        } else if (nodep->method() == VCMethod::COVERGROUP_ADD_COVERPOINT) {
-            // The hit-list bound is a template argument of the returned VlCoverpointT<>, and the
-            // node's own dtype is that type, so it is the one source of truth for both.
-            const AstCoverpointDType* const cpdtypep
-                = VN_AS(nodep->dtypep()->skipRefp(), CoverpointDType);
-            puts("<" + cvtToStr(cpdtypep->hitBound()) + ">");
-        } else if (nodep->method() == VCMethod::COVERGROUP_ADD_CROSS) {
-            const AstCoverCrossDType* const cxdtypep
-                = VN_AS(nodep->dtypep()->skipRefp(), CoverCrossDType);
-            puts("<" + cxdtypep->cppTemplateArgs() + ">");
-        }
+    void emitMethodPins(const AstCMethodHard* nodep) {
         if (nodep->method() == VCMethod::RANDOMIZER_HARD) {
             // Pins are (constraint, variables) or (constraint, variables, filename, line,
             // source); the filename is located by position below
             const size_t npins = nodep->pinspList().size();
             UASSERT_OBJ(npins == 2 || npins == 5, nodep, "Unexpected hard() pin layout");
         }
-        puts("(");
         bool comma = false;
         int argNum = 0;
         for (AstNode* const subnodep : nodep->pinspList()) {
@@ -1015,8 +991,42 @@ public:
             comma = true;
             argNum++;
         }
+    }
+    // The call, if the statement adds a constraint with constant text
+    static const AstCMethodHard* constHardp(const AstNode* nodep) {
+        const AstStmtExpr* const stmtp = VN_CAST(nodep, StmtExpr);
+        const AstCMethodHard* const callp = stmtp ? VN_CAST(stmtp->exprp(), CMethodHard) : nullptr;
+        if (!callp || callp->method() != VCMethod::RANDOMIZER_HARD) return nullptr;
+        return VN_IS(callp->pinsp(), Const) ? callp : nullptr;
+    }
+    void visit(AstCMethodHard* nodep) override {
+        iterateConst(nodep->fromp());
+        putns(nodep, nodep->usePtr() ? "->" : ".");
+        putns(nodep, nodep->name());
+        if (nodep->method() == VCMethod::FORCE_READ_SEL) {
+            emitIQW(nodep);
+            if (nodep->isWide()) puts("<" + cvtToStr(nodep->dtypep()->widthWords()) + ">");
+        } else if (nodep->method() == VCMethod::ARRAY_SLICE
+                   || nodep->method() == VCMethod::ARRAY_SLICE_REF) {
+            // VlUnpacked::slice<N_Out>(loIdx) - N_Out is the (fixed) result array size
+            const AstUnpackArrayDType* const adtypep
+                = VN_AS(nodep->dtypep()->skipRefp(), UnpackArrayDType);
+            puts("<" + cvtToStr(adtypep->elementsConst()) + ">");
+        } else if (nodep->method() == VCMethod::COVERGROUP_ADD_COVERPOINT) {
+            // The hit-list bound is a template argument of the returned VlCoverpointT<>, and the
+            // node's own dtype is that type, so it is the one source of truth for both.
+            const AstCoverpointDType* const cpdtypep
+                = VN_AS(nodep->dtypep()->skipRefp(), CoverpointDType);
+            puts("<" + cvtToStr(cpdtypep->hitBound()) + ">");
+        } else if (nodep->method() == VCMethod::COVERGROUP_ADD_CROSS) {
+            const AstCoverCrossDType* const cxdtypep
+                = VN_AS(nodep->dtypep()->skipRefp(), CoverCrossDType);
+            puts("<" + cxdtypep->cppTemplateArgs() + ">");
+        }
+        puts("(");
+        emitMethodPins(nodep);
         if (nodep->withp()) {
-            if (comma) puts(", ");
+            if (nodep->pinsp()) puts(", ");
             iterateConst(nodep->withp());
         }
         puts(")");
@@ -1382,6 +1392,29 @@ public:
         puts(")");
     }
     void visit(AstStmtExpr* nodep) override {
+        if (const AstCMethodHard* const hardp = constHardp(nodep)) {
+            // The first of consecutive constant constraints emits them all as a table, which the
+            // C++ compiler handles many times faster than as many calls
+            const auto inTable = [hardp](const AstNode* stmtp) {
+                const AstCMethodHard* const callp = constHardp(stmtp);
+                return callp && callp->fromp()->sameTree(hardp->fromp());
+            };
+            if (nodep->backp()->nextp() == nodep && inTable(nodep->backp())) return;
+            putns(nodep, "{\n");
+            puts("static constexpr VlHardConstraint __Vrows[] = {\n");
+            for (const AstNode* stmtp = nodep; inTable(stmtp); stmtp = stmtp->nextp()) {
+                puts("{");
+                emitMethodPins(constHardp(stmtp));
+                puts("},\n");
+            }
+            puts("};\n");
+            puts("for (const VlHardConstraint& __Vrow : __Vrows) ");
+            iterateConst(hardp->fromp());
+            puts(hardp->usePtr() ? "->" : ".");
+            puts("hard(__Vrow);\n");
+            puts("}\n");
+            return;
+        }
         if (VN_IS(nodep->exprp()->dtypep()->skipRefp(), VoidDType)) {
             putns(nodep, "");
         } else {
