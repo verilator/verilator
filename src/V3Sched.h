@@ -209,52 +209,19 @@ struct LogicReplicas final {
 // There are 3 different kinds of triggers
 // 1. "Sense" triggers, which correspond to a unique SenItem in the design
 // 2. "Extra" triggers, which represent non-SenItem based conditions
-// 3. "Pre" triggers, which are only used in the 'act' region. These are a copy
-//    of some of the "Sense" triggers but only ever fire during one evaluation
-//    of the 'act' loop. They are used for executing AlwaysPre block that
-//    reside in the 'act' region. (AlwaysPre in 'nba' use the "Sense" triggers.)
+// 3. "Pre" triggers, one per sensitivity tree of AlwaysPre logic in 'act'.
+//    They fire when any item in the tree fires, but only if none has fired
+//    since the last NBA evaluation. AlwaysPre in 'nba' uses "Sense" triggers.
 //
-// All trigger bits are stored in an unpacked array of fixed sized words, which
-// is informally referred to in various places as the "trigger vector".
-// There is only one trigger vector for each eval loop (~scheduling region).
+// Triggers are stored in an unpacked array of fixed sized words. The "Sense",
+// "Extra", and "Pre" sections are each padded to a whole word (padding is zero).
+// "Sense" + "Extra" is the regular trigger vector ('vec'); appending "Pre"
+// produces the extended trigger vector ('ext'), used only in the 'act' region.
 //
-// The organization of the trigger vector (array) is shown here, LSB on the
-// right, MSB on the left. There are 4 main sections:
-//
-// | <- bit N-1                                                                         bit 0 -> |
-// +--------------------+----------------+----------------------------------+--------------------+
-// | Pre triggers       | Extra triggers | Sense triggers                   | Pre Sense triggers |
-// +--------------------+----------------+----------------------------------+--------------------+
-// |        'pre'       |                                 'vec'                                  |
-//
-// The section labelled "Pre Sense triggers" contains regular "Sense" triggers
-// that are also duplicated in the "Pre triggers" section the first time they
-// fire.
-//
-// The "Sense triggers" section contains the rest of the "Sense" triggers that
-// do not need a copy in "Pre triggers".
-//
-// The "Sense triggers" and "Pre Sense triggers" together contain all "Sense"
-// triggers described in point 1 above. "Extra triggers" contains the
-// non-SenItem based additional conditions described in point 2, and the
-// "Per triggers" section contains the "Pre" triggers described in point 3.
-//
-// All 4 sections in the trigger vector are padded to contain a whole word
-// worth of bits (padding bits are always zero). Any one of the 4 sections
-// can be empty, but "Pre triggers" and "Pre Sense triggers" are always the
-// same size.
-//
-// The portion holding the Sense triggers and Extra triggers is referred to
-// in various places as the 'vec' part, and is also informally referred to as
-// the trigger vector.
-//
-// The portion holding the Pre trigger is named 'pre'
-//
-// The combination of 'pre' + 'vec' is the "extended trigger vector" referred
-// to as 'ext' in various places.
-//
-// In realistic designs there are often no "Pre" triggers, and only a few
-// "Extra" triggers, with "Sense" triggers taking up the bulk of the bits.
+// +--------------------+--------------------+--------------------+
+// | Pre triggers       | Extra triggers     | Sense triggers     |
+// +--------------------+--------------------+--------------------+
+// |        'pre'       |                 'vec'                   |
 //
 class TriggerKit final {
 public:
@@ -272,14 +239,17 @@ private:
 
     // SenItems to corresponding bit indexes
     std::unordered_map<VNRef<const AstSenItem>, size_t> m_senItem2TrigIdx;
-    // Bit index to corresponding SenItem, nullptr for padding and Extra triggers
+    // Bit index to corresponding SenItem, nullptr if the trigger has no single item
     std::vector<const AstSenItem*> m_trigIdx2SenItem;
+    // Sensitivity trees to corresponding 'pre' bit indexes
+    std::unordered_map<const AstSenTree*, size_t> m_preTree2TrigIdx;
+    std::vector<const AstSenTree*> m_preTreeps;
     // Data type of a single trigger word
     AstNodeDType* m_wordDTypep = nullptr;
     // Data type of a trigger vector holding one copy of all triggers
     AstUnpackArrayDType* m_trigVecDTypep = nullptr;
     // Data type of an extended trigger vector holding one copy of all triggers
-    // + additional copy of 'pre' triggers
+    // + 'pre' triggers
     AstUnpackArrayDType* m_trigExtDTypep = nullptr;
     // The AstVarScope representing the extended trigger vector
     AstVarScope* m_vscp = nullptr;
@@ -313,7 +283,8 @@ private:
     TriggerKit(const std::string& name, bool slow, uint32_t nSenseWords, uint32_t nExtraWords,
                uint32_t nPreWords,
                std::unordered_map<VNRef<const AstSenItem>, size_t> senItem2TrigIdx,
-               const std::vector<const AstSenItem*>& senItemps, bool useAcc);
+               const std::vector<const AstSenItem*>& senItemps,
+               const std::vector<const AstSenTree*>& preTreeps, bool useAcc);
     VL_UNCOPYABLE(TriggerKit);
 
 public:
@@ -339,7 +310,8 @@ public:
     };
     // Generates list of assignments that fills
     static AstAssign* createSenTrigVecAssignment(AstVarScope* const targetp,
-                                                 std::vector<AstNodeExpr*>& trigps);
+                                                 std::vector<AstNodeExpr*>& trigps,
+                                                 uint32_t wordOffset = 0);
 
     // Create a TriggerKit for the given AstSenTree vector
     static TriggerKit create(AstNetlist* netlistp,  //
@@ -378,8 +350,7 @@ public:
     // Index in the trigger vector of the given Extra trigger
     uint32_t extraTriggerIndex(uint32_t index) const;
 
-    // Indices in the trigger vector of the items of the given SenTree, either of the 'pre' copy,
-    // or of the regular triggers
+    // The 'pre' trigger of the given SenTree, or its regular item triggers
     std::set<uint32_t> triggerIndices(const AstSenTree* senTreep, bool pre) const;
 
     // Statement setting the extra trigger bit at 'index' to the value of 'vscp'
