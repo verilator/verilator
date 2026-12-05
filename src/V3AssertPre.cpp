@@ -24,6 +24,7 @@
 
 #include "V3Assert.h"
 #include "V3Const.h"
+#include "V3LinkLValue.h"
 #include "V3Timing.h"
 #include "V3UniqueNames.h"
 
@@ -70,11 +71,12 @@ private:
     struct SynchDrive final {
         AstClockingItem* itemp;  // Clocking item of the driven clockvar
         AstNodeExpr* refp;  // Reference to the driven clockvar
+        AstSel* selp;  // Outermost packed selection of the clockvar, if any
     };
 
     // NODE STATE
     // AstClockingItem::user1p()         // AstVar*.      varp() of ClockingItem after unlink
-    // AstClockingItem::user2p()         // AstVar*.      Flag set by drives of output clockvar
+    // AstClockingItem::user2p()         // AstVar*.      Driven bits, or flag for non-packed data
     // AstClockingItem::user3p()         // AstClocking*. Clocking block of the item, captured
     //                                   //               by AssertPreClockingVisitor
     // AstPExpr::user1()                 // bool.         Created from AstUntil
@@ -107,7 +109,9 @@ private:
     V3UniqueNames m_disableCntNames{"__VdisableCnt"};  // Disable condition counter name generator
     V3UniqueNames m_blockNames{"__VassertBlock"};  // Names of blocks with temporaries
     V3UniqueNames m_activeNames{"__VassertsActive"};  // Active asserts map name generator
-    V3UniqueNames m_drivenNames{"__VclockingDriven"};  // Clockvar drive flag name generator
+    V3UniqueNames m_drivenNames{"__VclockingDriven"};  // Clockvar drive mask name generator
+    V3UniqueNames m_driveIndexNames{"__VclockingIndex"};  // Captured drive index names
+    AstSel* m_driveSelp = nullptr;  // Outermost packed selection on an assignment LHS
     bool m_inAssign = false;  // True if in an AssignNode
     bool m_inAssignDlyLhs = false;  // True if in AssignDly's LHS
     bool m_inSynchDrive = false;  // True if in synchronous drive
@@ -119,11 +123,17 @@ private:
 
     // METHODS
 
-    // Flag set by each drive of an output clockvar, added to the module with its clocking item
+    // Packed clockvars track each driven bit; other types track whole-value drives.
     AstVar* getCreateDrivenVarp(AstClockingItem* itemp) {
         if (!itemp->user2p()) {
-            AstVar* const varp = new AstVar{itemp->fileline(), VVarType::MODULETEMP,
-                                            m_drivenNames.get(itemp), itemp->findBitDType()};
+            AstNodeDType* const dtypep = itemp->varp()->dtypep();
+            FileLine* const flp = new FileLine{itemp->fileline()};
+            // Drives with cycle delays use NBAs; clearing in Re-NBA/Postponed is ordered
+            // after them. This internal mask therefore has no mixed-assignment race.
+            flp->warnOff(V3ErrorCode::BLKANDNBLK, true);
+            AstVar* const varp = new AstVar{
+                flp, VVarType::MODULETEMP, m_drivenNames.get(itemp),
+                dtypep->skipRefp()->isIntegralOrPacked() ? dtypep : itemp->findBitDType()};
             varp->lifetime(VLifetime::STATIC_EXPLICIT);
             itemp->user2p(varp);
         }
@@ -151,6 +161,47 @@ private:
                                               new AstConst{flp, AstConst::BitTrue{}}};
         setp->user1(true);
         return setp;
+    }
+    // Preserve bits not driven by this clocking event, including procedural updates made
+    // during an output skew. The caller supplies the value and mask of this event.
+    static AstAssign* newMaskedDrivep(FileLine* flp, AstNodeExpr* targetp, AstNodeExpr* valuep,
+                                      AstNodeExpr* maskp) {
+        AstNodeExpr* const readp = targetp->cloneTreePure(false);
+        V3LinkLValue::linkLValueSet(readp, VAccess::READ);
+        return new AstAssign{flp, targetp,
+                             new AstOr{flp, new AstAnd{flp, valuep, maskp->cloneTree(false)},
+                                       new AstAnd{flp, readp, new AstNot{flp, maskp}}}};
+    }
+    // Use the same evaluated indices for the clockvar and its mask. In particular, calling
+    // a function in an index must not call it again when recording the driven bits.
+    AstNodeExpr* newDriveMaskLhsp(FileLine* flp, const SynchDrive& drive, AstBegin* beginp) {
+        AstVar* const maskp = getCreateDrivenVarp(drive.itemp);
+        if (!drive.selp) return newDriveRefp(flp, drive, maskp, VAccess::WRITE);
+        std::vector<AstSel*> selps;
+        for (AstNodeExpr* exprp = drive.selp; exprp != drive.refp;) {
+            AstSel* const selp = VN_AS(exprp, Sel);
+            selps.push_back(selp);
+            exprp = selp->fromp();
+        }
+        // Evaluate from the variable outwards, as for an ordinary NBA target.
+        for (auto it = selps.rbegin(); it != selps.rend(); ++it) {
+            AstSel* const selp = *it;
+            if (!VN_IS(selp->lsbp(), Const)) {
+                AstNodeExpr* const indexp = selp->lsbp()->unlinkFrBack();
+                AstVar* const tmpp = new AstVar{flp, VVarType::BLOCKTEMP,
+                                                m_driveIndexNames.get(selp), indexp->dtypep()};
+                tmpp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
+                beginp->addDeclsp(tmpp);
+                beginp->addStmtsp(
+                    new AstAssign{flp, new AstVarRef{flp, tmpp, VAccess::WRITE}, indexp});
+                selp->lsbp(new AstVarRef{flp, tmpp, VAccess::READ});
+            }
+        }
+        AstNodeExpr* const lhsp = drive.selp->cloneTree(false);
+        AstNodeExpr* const refp = drive.refp->clonep();
+        refp->replaceWith(newDriveRefp(flp, drive, maskp, VAccess::WRITE));
+        VL_DO_DANGLING(pushDeletep(refp), refp);
+        return lhsp;
     }
     // Clocking block of a clocking item
     static AstClocking* clockingOf(const AstClockingItem* itemp) {
@@ -357,20 +408,23 @@ private:
             AstInitialStatic* const initClockvarp = new AstInitialStatic{
                 flp, new AstAssign{flp, skewedWriteRefp, exprp->cloneTreePure(false)}};
             m_modp->addStmtsp(initClockvarp);
-            // Each drive sets a flag, so the signal is also assigned when driven with the same
-            // value again, e.g. after another assignment to the signal (IEEE 1800-2023 14.16.2)
+            // Record drives even when the value is unchanged, e.g. after another assignment
+            // to the signal (IEEE 1800-2023 14.16.2).
             AstVar* const drivenVarp = getCreateDrivenVarp(nodep);
             m_modp->addStmtsp(new AstInitialStatic{
                 flp, new AstAssign{flp, new AstVarRef{flp, drivenVarp, VAccess::WRITE},
-                                   new AstConst{flp, AstConst::BitFalse{}}}});
-            // Assign the clockvar to the actual var if it was driven
+                                   new AstConst{flp, AstConst::DTyped{}, drivenVarp->dtypep()}}});
+            const bool packed = varp->dtypep()->skipRefp()->isIntegralOrPacked();
             AstAssign* const assignp
-                = new AstAssign{flp, exprp->cloneTreePure(false), skewedReadRefp};
-            AstIf* const ifp
-                = new AstIf{flp, new AstVarRef{flp, drivenVarp, VAccess::READ},
-                            new AstAssign{flp, new AstVarRef{flp, drivenVarp, VAccess::WRITE},
-                                          new AstConst{flp, AstConst::BitFalse{}}}};
-            ifp->addThensp(assignp);
+                = packed ? newMaskedDrivep(flp, exprp->cloneTreePure(false), skewedReadRefp,
+                                           new AstVarRef{flp, drivenVarp, VAccess::READ})
+                         : new AstAssign{flp, exprp->cloneTreePure(false), skewedReadRefp};
+            AstAssign* const clearp
+                = new AstAssign{flp, new AstVarRef{flp, drivenVarp, VAccess::WRITE},
+                                new AstConst{flp, AstConst::DTyped{}, drivenVarp->dtypep()}};
+            AstIf* const ifp = new AstIf{
+                flp, new AstRedOr{flp, new AstVarRef{flp, drivenVarp, VAccess::READ}}, assignp};
+            ifp->addThensp(clearp);
             // Only in the time step of the clocking event
             AstCMethodHard* const trigp = new AstCMethodHard{
                 nodep->fileline(), new AstVarRef{flp, m_clockingp->ensureEventp(), VAccess::READ},
@@ -394,15 +448,42 @@ private:
                 // before the assignment happens
                 AstFork* const forkp = new AstFork{flp, VJoinType::JOIN_NONE};
                 forkp->immediateStart(true);
-                forkp->addForksp(new AstForkItem{flp, assignp->unlinkFrBack()});
-                ifp->addThensp(forkp);
+                AstForkItem* const forkItemp = new AstForkItem{flp, assignp->unlinkFrBack()};
+                forkp->addForksp(forkItemp);
+                clearp->addHereThisAsNext(forkp);
                 // Read the clockvar in Postponed, so a drive late in the time step is applied
                 // at this event plus the skew (IEEE 1800-2023 14.16)
                 m_clockingp->addNextHere(new AstAlwaysPostponed{flp, ifp});
                 if (v3Global.opt.timing().isSetTrue()) {
                     AstDelay* const delayp = new AstDelay{flp, skewp->unlinkFrBack(), false};
                     delayp->timeunit(m_modp->timeunit());
-                    assignp->timingControlp(delayp);
+                    if (packed) {
+                        // Snapshot only the driven value and mask before waiting. Read the
+                        // other bits from the actual signal when the drive takes effect.
+                        AstNodeExpr* const pairp
+                            = new AstConcat{flp, skewedReadRefp->cloneTree(false),
+                                            new AstVarRef{flp, drivenVarp, VAccess::READ}};
+                        AstVar* const snapshotp
+                            = new AstVar{flp, VVarType::MODULETEMP,
+                                         drivenVarp->name() + "__snapshot", pairp->dtypep()};
+                        snapshotp->lifetime(VLifetime::STATIC_EXPLICIT);
+                        m_modp->addStmtsp(snapshotp);
+                        // The intra-assignment delay keeps a private RHS for each fork.
+                        // This temporary is written and consumed without suspending.
+                        AstAssign* const capturep = new AstAssign{
+                            flp, new AstVarRef{flp, snapshotp, VAccess::WRITE}, pairp};
+                        capturep->timingControlp(delayp);
+                        assignp->replaceWith(capturep);
+                        forkItemp->addStmtsp(newMaskedDrivep(
+                            flp, assignp->lhsp()->unlinkFrBack(),
+                            new AstSel{flp, new AstVarRef{flp, snapshotp, VAccess::READ},
+                                       varp->width(), varp->width()},
+                            new AstSel{flp, new AstVarRef{flp, snapshotp, VAccess::READ}, 0,
+                                       varp->width()}));
+                        VL_DO_DANGLING(pushDeletep(assignp), assignp);
+                    } else {
+                        assignp->timingControlp(delayp);
+                    }
                 } else if (v3Global.opt.timing().isSetFalse()) {
                     nodep->v3warn(E_NOTIMING,
                                   "Clocking output skew greater than #0 requires --timing");
@@ -659,6 +740,18 @@ private:
             sampledp->v3warn(E_UNSUPPORTED, "Unsupported: $sampled inside sensitivity list");
         }
     }
+    void visit(AstSel* nodep) override {
+        {
+            VL_RESTORER(m_driveSelp);
+            if (m_inAssignDlyLhs && !m_driveSelp) m_driveSelp = nodep;
+            iterate(nodep->fromp());
+        }
+        {
+            VL_RESTORER(m_inAssignDlyLhs);
+            m_inAssignDlyLhs = false;
+            iterate(nodep->lsbp());
+        }
+    }
     void visit(AstNodeVarRef* nodep) override {
         UINFO(8, " -varref:  " << nodep);
         UINFO(8, " -varref-var-back:  " << nodep->varp()->backp());
@@ -690,7 +783,7 @@ private:
                     }
                     if (m_inAssign) {
                         m_inSynchDrive = true;
-                        m_drives.push_back({itemp, nodep});
+                        m_drives.push_back({itemp, nodep, m_driveSelp});
                     }
                 } else if (itemp->direction() == VDirection::INPUT) {
                     nodep->v3error("Cannot write to input clockvar (IEEE 1800-2023 14.3)");
@@ -714,7 +807,7 @@ private:
                     }
                     if (m_inAssign) {
                         m_inSynchDrive = true;
-                        m_drives.push_back({itemp, nodep});
+                        m_drives.push_back({itemp, nodep, m_driveSelp});
                     }
                 } else if (itemp->direction() == VDirection::INPUT) {
                     nodep->v3error("Cannot write to input clockvar (IEEE 1800-2023 14.3)");
@@ -727,9 +820,11 @@ private:
         VL_RESTORER(m_inAssign);
         VL_RESTORER(m_inSynchDrive);
         VL_RESTORER(m_inConcatAssign);
+        VL_RESTORER(m_driveSelp);
         VL_RESTORER_CLEAR(m_drives);
         m_inAssign = true;
         m_inSynchDrive = false;
+        m_driveSelp = nullptr;
         {
             // The braces of a concatenation are a replication, by one
             const AstNodeExpr* lhsp = nodep->lhsp();
@@ -743,6 +838,26 @@ private:
         }
         iterate(nodep->rhsp());
         if (nodep->timingControlp()) iterate(nodep->timingControlp());
+        if (m_drives.empty()) return;
+        // Update the value and its selected mask bits in the same assignment. A cycle delay
+        // then captures both targets together, before waiting, using the normal NBA lowering.
+        AstBegin* const beginp
+            = new AstBegin{nodep->fileline(), m_blockNames.get(nodep), nullptr, true};
+        for (const SynchDrive& drive : m_drives) {
+            if (!drive.refp->dtypep()->skipRefp()->isIntegralOrPacked()) continue;
+            FileLine* const flp = nodep->fileline();
+            AstNodeExpr* const maskLhsp = newDriveMaskLhsp(flp, drive, beginp);
+            AstConst* const onesp = new AstConst{flp, AstConst::DTyped{}, maskLhsp->dtypep()};
+            onesp->num().setAllBits1();
+            nodep->lhsp(new AstConcat{flp, nodep->lhsp()->unlinkFrBack(), maskLhsp});
+            nodep->rhsp(new AstConcat{flp, nodep->rhsp()->unlinkFrBack(), onesp});
+        }
+        if (beginp->stmtsp()) {
+            nodep->replaceWith(beginp);
+            beginp->addStmtsp(nodep);
+        } else {
+            VL_DO_DANGLING(beginp->deleteTree(), beginp);
+        }
         // A drive without a cycle delay, also after removing '##0', updates the clockvar now
         if (m_inSynchDrive && !nodep->timingControlp()) {
             AstAssign* const assignp = new AstAssign{
@@ -757,6 +872,7 @@ private:
         // IEEE 1800-2023 14.16 does not allow it
         AstNodeStmt* setsp = nullptr;
         for (const SynchDrive& drive : m_drives) {
+            if (drive.refp->dtypep()->skipRefp()->isIntegralOrPacked()) continue;
             setsp = AstNode::addNext(setsp, newDrivenSetp(nodep->fileline(), drive));
         }
         if (!setsp) return;
