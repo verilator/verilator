@@ -160,8 +160,8 @@ private:
         return new AstAssign{flp, sigp->cloneTreePure(false), valuep};
     }
     // Variable of a forked process, set to valuep when the process starts
-    static AstVar* newForkLocalp(AstForkItem* itemp, const std::string& name,
-                                 AstNodeExpr* valuep) {
+    static AstVar* makeForkLocalp(AstForkItem* itemp, const std::string& name,
+                                  AstNodeExpr* valuep) {
         FileLine* const flp = itemp->fileline();
         AstVar* const varp = new AstVar{flp, VVarType::BLOCKTEMP, name, valuep->dtypep()};
         varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
@@ -438,10 +438,11 @@ private:
                 // before the assignment happens. The process takes the clockvar and the driven
                 // bits now, the other bits of the var when it applies the drive after the skew
                 AstForkItem* const itemp = new AstForkItem{flp, nullptr};
-                AstVar* const valueVarp = newForkLocalp(itemp, "__VclockingValue", skewedReadRefp);
+                AstVar* const valueVarp
+                    = makeForkLocalp(itemp, "__VclockingValue", skewedReadRefp);
                 AstVar* const takenBitsVarp
-                    = bitsVarp ? newForkLocalp(itemp, "__VclockingBits",
-                                               new AstVarRef{flp, bitsVarp, VAccess::READ})
+                    = bitsVarp ? makeForkLocalp(itemp, "__VclockingBits",
+                                                new AstVarRef{flp, bitsVarp, VAccess::READ})
                                : nullptr;
                 AstNodeStmt* applyp = newDrivenAssignp(
                     flp, exprp, new AstVarRef{flp, valueVarp, VAccess::READ}, takenBitsVarp);
@@ -801,11 +802,27 @@ private:
         }
         iterate(nodep->rhsp());
         if (nodep->timingControlp()) iterate(nodep->timingControlp());
-        // A drive of a packed clockvar also sets its driven bits, in the same assignment, so
-        // after a cycle delay they are updated together: {clockvar[sel], driven[sel]} = {v, '1}
+        // A drive without a cycle delay, also after removing '##0', updates the clockvar now
+        if (m_inSynchDrive && !nodep->timingControlp()) {
+            AstAssign* const assignp = new AstAssign{
+                nodep->fileline(), nodep->lhsp()->unlinkFrBack(), nodep->rhsp()->unlinkFrBack()};
+            assignp->user1(true);
+            nodep->replaceWith(assignp);
+            VL_DO_DANGLING(nodep->deleteTree(), nodep);
+            nodep = assignp;
+        }
+        // Record each clockvar of the LHS as driven, e.g. in a concatenation which other
+        // simulators accept, although IEEE 1800-2023 14.16 does not allow it. A packed clockvar
+        // sets its driven bits in the same assignment, so after a cycle delay they are the bits
+        // selected when the drive was issued: {clockvar[sel], driven[sel]} = {v, '1}. Other
+        // clockvars cannot be concatenated, and set their flag when the drive takes effect.
+        AstNodeStmt* setsp = nullptr;
         for (const SynchDrive& drive : m_drives) {
-            if (!drivesBits(drive.itemp)) continue;
             FileLine* const flp = nodep->fileline();
+            if (!drivesBits(drive.itemp)) {
+                setsp = AstNode::addNext(setsp, newDrivenSetp(flp, drive));
+                continue;
+            }
             AstNodeExpr* const targetp = driveTargetp(drive.refp);
             AstNodeExpr* const newRefp
                 = newDriveRefp(flp, drive, getCreateDrivenVarp(drive.itemp), VAccess::WRITE);
@@ -821,23 +838,6 @@ private:
             onesp->num().setAllBits1();
             nodep->lhsp(new AstConcat{flp, nodep->lhsp()->unlinkFrBack(), bitsp});
             nodep->rhsp(new AstConcat{flp, nodep->rhsp()->unlinkFrBack(), onesp});
-        }
-        // A drive without a cycle delay, also after removing '##0', updates the clockvar now
-        if (m_inSynchDrive && !nodep->timingControlp()) {
-            AstAssign* const assignp = new AstAssign{
-                nodep->fileline(), nodep->lhsp()->unlinkFrBack(), nodep->rhsp()->unlinkFrBack()};
-            assignp->user1(true);
-            nodep->replaceWith(assignp);
-            VL_DO_DANGLING(nodep->deleteTree(), nodep);
-            nodep = assignp;
-        }
-        // Note the drives when they take effect, after the cycle delay if any. Each clockvar
-        // of the LHS is driven, e.g. in a concatenation which other simulators accept, although
-        // IEEE 1800-2023 14.16 does not allow it
-        AstNodeStmt* setsp = nullptr;
-        for (const SynchDrive& drive : m_drives) {
-            if (drivesBits(drive.itemp)) continue;
-            setsp = AstNode::addNext(setsp, newDrivenSetp(nodep->fileline(), drive));
         }
         if (!setsp) return;
         if (AstEventControl* const controlp = VN_CAST(nodep->timingControlp(), EventControl)) {
