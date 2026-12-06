@@ -73,8 +73,12 @@ jobs:
 
         First read AGENTS.md in all directories.
 
-        Review for correctness bugs, missing tests, departures from the
-        guidelines in those files, and any other real issue. Check
+        Review the overall technique, algorithms and data structures
+        employed.  Expecially look for exponential-growth algorithms,
+        e.g. `nodep->foreach` under a `nodep->foreach`.
+
+        Then review for correctness bugs, missing tests, departures from
+        the guidelines in those files, and any other real issue. Check
         specifically that the patch matches the rules described in
         AGENTS.md in all directories.
 
