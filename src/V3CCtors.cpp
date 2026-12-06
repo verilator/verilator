@@ -29,6 +29,7 @@
 #include "V3CCtors.h"
 
 #include "V3EmitCBase.h"
+#include "V3MemberMap.h"
 
 #include <list>
 
@@ -139,6 +140,7 @@ class CCtorsVisitor final : public VNVisitor {
     AstCFunc* m_cfuncp = nullptr;  // Current function
     V3CCtorsBuilder* m_varResetp = nullptr;  // Builder of _ctor_var_reset
     std::map<AstCStmt*, const AstNodeModule*> m_ctorCalls;  // Calls to _ctor_var_reset
+    VMemberMap m_memberMap;  // Finds members of classes
 
     // METHODS
     static void insertSc(AstCFunc* cfuncp, const AstNodeModule* modp, VSystemCSectionType type) {
@@ -149,6 +151,64 @@ class CCtorsVisitor final : public VNVisitor {
         cstmtp->add(txtAndFlp.first);
         cfuncp->addStmtsp(cstmtp);
     }
+
+    void makeClone(AstClass* classp) {
+        if (classp->isVirtual()) return;
+        using EmbeddedCovergroupVar = std::pair<const AstClass*, const AstVar*>;
+        std::vector<EmbeddedCovergroupVar> embeddedCovergroupVars;
+        const auto hasEnclosingBackPointer = [](const AstClass* covergroupp) {
+            return covergroupp->existsMember([](const AstClass*, const AstVar* const varp) {
+                const AstClassRefDType* const refp
+                    = VN_CAST(varp->dtypep()->skipRefp(), ClassRefDType);
+                return refp && refp->rawPointer();
+            });
+        };
+        classp->foreachMember([&](AstClass* const memberClassp, AstVar* const varp) {
+            const AstClassRefDType* const refp
+                = VN_CAST(varp->dtypep()->skipRefp(), ClassRefDType);
+            if (refp && refp->classp()->isCovergroup()
+                && hasEnclosingBackPointer(refp->classp())) {
+                embeddedCovergroupVars.emplace_back(memberClassp, varp);
+            }
+        });
+        FileLine* const flp = classp->fileline();
+        AstCFunc* const funcp = new AstCFunc{flp, "clone", nullptr, "VlClass*"};
+        funcp->isConst(true);
+        funcp->isStatic(false);
+        funcp->protect(false);
+        funcp->slow(false);
+        AstClassRefDType* const classPointerDtypep = new AstClassRefDType{flp, classp, nullptr};
+        classPointerDtypep->rawPointer(true);
+        v3Global.rootp()->typeTablep()->addTypesp(classPointerDtypep);
+        AstVar* const cloneVarp
+            = new AstVar{flp, VVarType::STMTTEMP, "__Vclonep", classPointerDtypep};
+        funcp->addVarsp(cloneVarp);
+        AstCExpr* const copyCtorp
+            = new AstCExpr{flp, "new " + EmitCUtil::prefixNameProtect(classp) + "(*this)"};
+        copyCtorp->dtypep(classPointerDtypep);
+        funcp->addStmtsp(
+            new AstAssign{flp, new AstVarRef{flp, cloneVarp, VAccess::WRITE}, copyCtorp});
+        if (classp->hasRandVarsUpdate()) {
+            const string updateName = "__VnoInFunc___VupdateRandVars";
+            AstCFunc* const updatep = VN_AS(m_memberMap.findMember(classp, updateName), CFunc);
+            UASSERT_OBJ(updatep, classp, "Missing updateRandVars method");
+            AstCMethodCall* const callp
+                = new AstCMethodCall{flp, new AstVarRef{flp, cloneVarp, VAccess::READ}, updatep};
+            callp->dtypeSetVoid();
+            funcp->addStmtsp(callp->makeStmt());
+        }
+        for (const EmbeddedCovergroupVar& item : embeddedCovergroupVars) {
+            AstCExpr* const memberp = new AstCExpr{flp};
+            memberp->add(new AstVarRef{flp, cloneVarp, VAccess::WRITE});
+            memberp->add("->" + EmitCUtil::prefixNameProtect(item.first)
+                         + "::" + item.second->nameProtect());
+            memberp->dtypep(item.second->dtypep());
+            funcp->addStmtsp(new AstAssign{flp, memberp, new AstConst{flp, AstConst::Null{}}});
+        }
+        funcp->addStmtsp(new AstCReturn{flp, new AstVarRef{flp, cloneVarp, VAccess::READ}});
+        classp->addMembersp(funcp);
+    }
+
     static AstAssign* newResetp(AstVar* varp) {
         FileLine* const flp = varp->fileline();
         return new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE},
@@ -191,6 +251,7 @@ class CCtorsVisitor final : public VNVisitor {
             funcp->slow(false);
             insertSc(funcp, classp, VSystemCSectionType::DTOR);
             classp->addMembersp(funcp);
+            makeClone(classp);
         }
     }
 
