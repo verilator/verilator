@@ -3089,6 +3089,8 @@ class ConstVisitor final : public VNVisitor {
         bool result = false;
         if (VN_IS(nodep, MemberRef) || VN_IS(nodep, MethodCall) || VN_IS(nodep, CMethodCall)) {
             result = true;
+        } else if (const AstCMethodHard* const cmhp = VN_CAST(nodep, CMethodHard)) {
+            result = cmhp->usePtr();
         } else if (const AstNodeFTaskRef* const funcRefp = VN_CAST(nodep, NodeFTaskRef)) {
             if (containsMemberAccessRecurse(funcRefp->taskp())) result = true;
         } else if (const AstNodeCCall* const funcRefp = VN_CAST(nodep, NodeCCall)) {
