@@ -298,6 +298,8 @@ private:
         if (nodep->dpiImport()) m_curVxp->noInline(true);
         if (nodep->classMethod()) m_curVxp->noInline(true);  // Until V3Task supports it
         if (nodep->recursive()) m_curVxp->noInline(true);
+        // Each concurrent branch needs its own locals, independently of V3Localize.
+        if (nodep->forkTask()) m_curVxp->noInline(true);
         if (nodep->isConstructor()) {
             m_curVxp->noInline(true);
             m_ctorp = nodep;
@@ -2237,11 +2239,11 @@ class TaskVisitor final : public VNVisitor {
 
             const bool noInline = m_statep->ftaskNoInline(nodep);
             const bool needsNonInlineCFunc = m_statep->ftaskNeedsNonInlineCFunc(nodep);
-            // Warn if not inlining an impure ftask (unless method, recursive,
+            // Warn if not inlining an impure ftask (unless method, recursive, fork branch,
             // or interface-local member access, which is not truly external).
             // Will likely not schedule correctly.
             // TODO: Why not if recursive? It will not work ...
-            if (noInline && !nodep->classMethod() && !nodep->recursive()) {
+            if (noInline && !nodep->classMethod() && !nodep->recursive() && !nodep->forkTask()) {
                 if (AstNode* const impurep = m_statep->checkImpure(nodep)) {
                     if (!isIfaceLocalImpure(nodep, impurep)) {
                         nodep->v3warn(IMPURE, "Unsupported: External variable referenced by "
