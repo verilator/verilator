@@ -12,6 +12,8 @@ module t;
 
   int rand_result, v1, v2;
   string s;
+  Cls n;
+  int cond;
 
   initial begin
     Cls c;
@@ -32,6 +34,17 @@ module t;
 `ifdef VERILATOR  // About half of the other simulators fail at this
     if (v1 != v2) $stop;
 `endif
+
+    // Short-circuiting must prevent dereferencing a null handle in get_randstate()
+    cond = 0;
+`ifdef VERILATOR
+    cond = $c32("0");
+`endif
+    if (cond != 0) n = new;
+    if (!(n == null || n.get_randstate() != "")) $stop;
+    if (n != null && n.get_randstate() != "") $stop;
+    if (c == null || c.get_randstate() == "") $stop;
+    if (!(c != null && c.get_randstate() != "")) $stop;
 
     $write("*-* All Finished *-*\n");
     $finish;
