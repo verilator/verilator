@@ -843,6 +843,42 @@ module t;
     `checkh(fr.flag, 1'b1);
   end
 
+  // Forceable struct forced as a whole and then at an element in one time step: the newer
+  // element force is read and kept on release.  Then released and an element forced in one
+  // time step: the element force stays
+  fa_t fs  /*verilator forceable*/;
+  fa_t fsv;
+  initial begin
+    fs.arr[2] = 7'h01;
+    fs.arr[3] = 7'h02;
+    fs.flag = 1'b0;
+    fsv.arr[2] = 7'h21;
+    fsv.arr[3] = 7'h22;
+    fsv.flag = 1'b1;
+    force fs = fsv;
+    force fs.arr[3] = 7'h14;
+    #1;
+    `checkh(fs.arr[3], 7'h14);
+    `checkh(fs.arr[2], 7'h21);
+    release fs;
+    #1;
+    `checkh(fs.arr[3], 7'h14);
+    `checkh(fs.arr[2], 7'h21);
+    `checkh(fs.flag, 1'b1);
+    force fs = fsv;
+    #1;
+    release fs;
+    force fs.arr[2] = 7'h15;
+    #1;
+    `checkh(fs.arr[2], 7'h15);
+    `checkh(fs.arr[3], 7'h22);
+    fs.arr[2] = 7'h0f;
+    fs.arr[3] = 7'h0e;
+    #1;
+    `checkh(fs.arr[2], 7'h15);
+    `checkh(fs.arr[3], 7'h0e);
+  end
+
   // Continuously driven struct, members forced with an index between them, released
   rel_t cd;
   logic [6:0] cdm1;

@@ -36,6 +36,9 @@
 //  one function per path, <name>__VreleaseBelow<N>, called by each such force or release.  It
 //  takes the variables by reference, so later passes see what each call reads and writes.
 //
+//  The public force of such a variable releases them only if its <name>__VforceEn was written
+//  from outside the model: <name>__VforceEnSync holds the value the model last wrote or saw.
+//
 //*************************************************************************
 
 #include "V3PchAstNoMT.h"  // VL_MT_DISABLED_CODE_UNIT
@@ -99,6 +102,8 @@ public:
         AstVarScope* m_forceRdVscp = nullptr;  // Scope of the __VforceRd (read-back) variable
         AstVarScope* m_forceEnVscp = nullptr;  // Scope of the __VforceEn (force enable) variable
         AstVarScope* m_forceValVscp = nullptr;  // Scope of the __VforceVal (force value) variable
+        AstVarScope* m_forceEnSyncVscp = nullptr;  // Scope of the __VforceEnSync variable, if any
+        bool m_forceEnSyncChecked = false;  // m_forceEnSyncVscp is set if needed
         AstVarScope* m_varVscp = nullptr;  // Scope of the forced (original) variable
         AstVar* m_varp = nullptr;  // The forced (original) variable
         AstScope* m_scopep = nullptr;  // Scope containing the forced variable
@@ -173,6 +178,14 @@ public:
             do {
                 key.erase(key.rfind('|'));
             } while (m_aboveForcedArrays.emplace(key).second && !key.empty());
+        }
+
+        // True if a force targets a path below the variable
+        bool hasForcedPathBelowVar() const {
+            for (const auto& pair : m_forcedPaths) {
+                if (!pair.first.empty() && pair.second.m_targetp) return true;
+            }
+            return false;
         }
 
         // True if a force targets the path of the key
@@ -251,6 +264,7 @@ public:
         AstVar* m_rdVarp = nullptr;  // The __VforceRd (read-back) variable
         AstVar* m_enVarp = nullptr;  // The __VforceEn (force enable) variable
         AstVar* m_valVarp = nullptr;  // The __VforceVal (force value) variable
+        AstVar* m_enSyncVarp = nullptr;  // The __VforceEnSync variable, see getForceEnSyncVscp
     };
 
     struct ArraySelInfo final {
@@ -679,6 +693,38 @@ public:
             info.m_scopep->addVarsp(info.m_forceValVscp);
         }
         return info;
+    }
+
+    // The __VforceEnSync variable of a forceable struct, or nullptr.  It holds the value of its
+    // __VforceEn as the model last wrote or saw it.  A procedural force or release writes
+    // __VforceEn and so also runs the update of the public force later in the time step, which
+    // must then not release the forces of the paths below: the procedural statement did, maybe
+    // before newer forces of them.  Only a struct whose public force releases such paths has one.
+    AstVarScope* getForceEnSyncVscp(VarForceInfo& info) {
+        if (info.m_forceEnSyncChecked) return info.m_forceEnSyncVscp;
+        info.m_forceEnSyncChecked = true;
+        AstVar* const varp = info.m_varp;
+        if (!info.m_forceEnVscp || isBitwiseDType(varp) || isUnpackedArrayDType(varp->dtypep())) {
+            return nullptr;
+        }
+        ForceHelperVars& helperVars = m_forceHelperVarsByVar(varp);
+        if (doingAssign()) {
+            // The force pass made it, if the public force needs it
+            if (helperVars.m_enSyncVarp) {
+                info.m_forceEnSyncVscp = findScopeVar(info.m_scopep, helperVars.m_enSyncVarp);
+            }
+            return info.m_forceEnSyncVscp;
+        }
+        if (!info.hasForcedPathBelowVar()) return nullptr;
+        FileLine* const flp = varp->fileline();
+        if (!helperVars.m_enSyncVarp) {
+            helperVars.m_enSyncVarp = new AstVar{
+                flp, VVarType::VAR, varp->name() + "__VforceEnSync", varp->findBitDType()};
+            varp->addNextHere(helperVars.m_enSyncVarp);
+        }
+        info.m_forceEnSyncVscp = new AstVarScope{flp, info.m_scopep, helperVars.m_enSyncVarp};
+        info.m_scopep->addVarsp(info.m_forceEnSyncVscp);
+        return info.m_forceEnSyncVscp;
     }
 
     void markClockedWrite(AstVar* varp) { m_clockedWrites.insert(varp); }
@@ -1407,6 +1453,22 @@ class ForceConvertVisitor final : public VNVisitor {
         return true;
     }
 
+    // if (__VforceEn != __VforceEnSync) <stmtsp>; __VforceEnSync = __VforceEn;
+    AstNodeStmt* newIfForceEnWrittenOutside(ForceState::VarForceInfo& varInfo,
+                                            AstNodeStmt* stmtsp) {
+        AstVarScope* const syncVscp = m_state.getForceEnSyncVscp(varInfo);
+        UASSERT_OBJ(syncVscp, stmtsp, "No __VforceEnSync for public force releasing paths below");
+        FileLine* const flp = stmtsp->fileline();
+        AstIf* const ifp
+            = new AstIf{flp,
+                        new AstNeq{flp, new AstVarRef{flp, varInfo.m_forceEnVscp, VAccess::READ},
+                                   new AstVarRef{flp, syncVscp, VAccess::READ}},
+                        stmtsp};
+        return AstNode::addNext<AstNodeStmt, AstNodeStmt>(
+            ifp, new AstAssign{flp, new AstVarRef{flp, syncVscp, VAccess::WRITE},
+                               new AstVarRef{flp, varInfo.m_forceEnVscp, VAccess::READ}});
+    }
+
     void visit(AstAssignForce* nodep) override {
         UINFO(2, "Converting force statement: " << nodep << "\n");
         const char* const whatp
@@ -1431,6 +1493,7 @@ class ForceConvertVisitor final : public VNVisitor {
 
         AstAssign* valAssignp = nullptr;
         AstAssign* enAssignp = nullptr;
+        AstAssign* enSyncAssignp = nullptr;
         const bool bitwiseForcedVar = ForceState::isBitwiseDType(forcedVarp);
         // When an externally forceable signal is also forced in (System)Verilog code
         // keep the public __VforceEn/__VforceVal signals in sync with the procedural force too.
@@ -1472,6 +1535,11 @@ class ForceConvertVisitor final : public VNVisitor {
                     flp, new AstVarRef{flp, varInfop->m_forceValVscp, VAccess::WRITE}, rhsValp};
                 enAssignp = new AstAssign{
                     flp, new AstVarRef{flp, varInfop->m_forceEnVscp, VAccess::WRITE}, oneConstp};
+                if (AstVarScope* const syncVscp = m_state.getForceEnSyncVscp(*varInfop)) {
+                    enSyncAssignp
+                        = new AstAssign{flp, new AstVarRef{flp, syncVscp, VAccess::WRITE},
+                                        oneConstp->cloneTreePure(false)};
+                }
             }
         }
 
@@ -1511,11 +1579,18 @@ class ForceConvertVisitor final : public VNVisitor {
             tailp->addNextHere(enAssignp);
             tailp = enAssignp;
         }
+        if (enSyncAssignp) {
+            tailp->addNextHere(enSyncAssignp);
+            tailp = enSyncAssignp;
+        }
         tailp->addNextHere(stmtp);
         if (!bitwiseForcedVar && !info.m_isArrayElement) {
             // The force replaces the forces of the paths below it
-            if (AstNodeStmt* const belowp
+            if (AstNodeStmt* belowp
                 = m_state.createReleaseBelow(*varInfop, lhsp, false, !m_inComboActive)) {
+                // The public force only if __VforceEn was written from outside the model, see
+                // getForceEnSyncVscp
+                if (nodep->user2()) belowp = newIfForceEnWrittenOutside(*varInfop, belowp);
                 stmtp->addNextHere(belowp);
             }
         }
@@ -1594,6 +1669,11 @@ class ForceConvertVisitor final : public VNVisitor {
                 }
             } else {
                 clearEnp = new AstAssign{flp, enWritep, ForceState::makeZeroConst(nodep, 1)};
+                if (AstVarScope* const syncVscp = m_state.getForceEnSyncVscp(*varInfop)) {
+                    clearEnp->addNext(new AstAssign{flp,
+                                                    new AstVarRef{flp, syncVscp, VAccess::WRITE},
+                                                    ForceState::makeZeroConst(nodep, 1)});
+                }
             }
         }
 

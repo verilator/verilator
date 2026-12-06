@@ -18,6 +18,8 @@ int main(int argc, char** argv) {
     const std::unique_ptr<VM_PREFIX> topp{new VM_PREFIX{"top"}};
     auto& en = topp->rootp->t__DOT__s__VforceEn;
     auto& val = topp->rootp->t__DOT__s__VforceVal;
+    auto& pEn = topp->rootp->t__DOT__p__VforceEn;
+    auto& pVal = topp->rootp->t__DOT__p__VforceVal;
     topp->clk = false;
     while (contextp->time() < 1000 && !contextp->gotFinish()) {
         topp->clk = !topp->clk;
@@ -28,9 +30,21 @@ int main(int argc, char** argv) {
                 val.__PVT__arr[1] = 0x44;
                 val.__PVT__flag = 0;
                 en = 1;
+                pVal = val;
+                pEn = 1;
                 topp->eval();
             } else if (topp->cyc == 8) {
                 en = 0;
+                pEn = 0;
+                topp->eval();
+            } else if (topp->cyc == 14) {
+                pEn = 0;
+                topp->eval();
+            } else if (topp->cyc == 16) {
+                pVal.__PVT__arr[0] = 0x65;
+                pVal.__PVT__arr[1] = 0x66;
+                pVal.__PVT__flag = 1;
+                pEn = 1;
                 topp->eval();
             }
         }
