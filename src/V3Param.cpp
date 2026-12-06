@@ -4162,8 +4162,8 @@ class ParamTop final : VNDeleter {
     // interface instance of the calling module.  The call no longer carries the cell path.
     static void relinkNestedClassCall(AstNetlist* rootp, AstNodeFTaskRef* refp) {
         AstClass* const classp = VN_CAST(refp->classOrPackagep(), Class);
-        if (!classp || !classp->backp()) return;
-        const AstNodeModule* const ifacep = rootp->containingModule(classp->backp());
+        if (!classp) return;
+        const AstNodeModule* const ifacep = rootp->containingModule(classp->aboveLoopp());
         if (!VN_IS(ifacep, Iface) || !ifacep->dead()) return;
         const AstNodeModule* const refModp = rootp->containingModule(refp);
         if (!refModp || refModp->dead()) return;
@@ -4175,18 +4175,21 @@ class ParamTop final : VNDeleter {
             if (targetIfacep && targetIfacep != modp) ambiguous = true;
             targetIfacep = modp;
         });
-        if (!targetIfacep || ambiguous) return;
+        UASSERT_OBJ(targetIfacep && !ambiguous, refp,
+                    "Can't find the interface instance for a call to a class in an interface");
         for (AstNode* const stmtp : targetIfacep->stmtspList()) {
             AstClass* const newClassp = VN_CAST(stmtp, Class);
             if (!newClassp || newClassp->name() != classp->name()) continue;
             refp->classOrPackagep(newClassp);
-            newClassp->exists([&](AstNodeFTask* ftaskp) {
+            const bool found = newClassp->exists([&](AstNodeFTask* ftaskp) {
                 if (ftaskp->name() != refp->name()) return false;
                 refp->taskp(ftaskp);
                 return true;
             });
+            UASSERT_OBJ(found, refp, "Interface instance's class lacks the called method");
             return;
         }
+        refp->v3fatalSrc("Interface instance lacks the class of the called method");
     }
 
     void fixLevel(AstNodeModule* modp) {
