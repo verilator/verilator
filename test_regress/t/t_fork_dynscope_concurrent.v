@@ -6,7 +6,9 @@
 
 // verilog_format: off
 `define stop $stop
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define checks(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
 class Cls;
@@ -78,6 +80,7 @@ endclass
 
 module t;
   Cls c = new;
+  int branch_done = 0;  // Cases below that completed
 
   initial begin
     c.launch(0);  // Both forks are still waiting on #1 ...
@@ -107,7 +110,55 @@ module t;
     `checkd(c.seen_member[1], 1);
     `checkd(Cls::static_seen[0], 1);
     `checkd(Cls::static_seen[1], 1);
+    wait (branch_done == 2);
     $write("*-* All Finished *-*\n");
     $finish;
+  end
+
+  // Concurrent branches keep their own large array and string
+  int big_index = 1;
+  logic [30:0] big_out[2];
+  string str_out[2];
+  initial begin
+    for (int i = 0; i < 2; i++) begin
+      fork
+        begin
+          automatic int k = i;
+          automatic logic [30:0] big[1:300];
+          automatic string s;
+          big[big_index] = 31'ha0 + 31'(k);
+          s = $sformatf("s%0d", k);
+          #5;
+          big_out[k] = big[big_index];
+          str_out[k] = s;
+        end
+        #1;
+      join_any
+    end
+    #10;
+    `checkh(big_out[0], 31'ha0);
+    `checkh(big_out[1], 31'ha1);
+    `checks(str_out[0], "s0");
+    `checks(str_out[1], "s1");
+    ++branch_done;
+  end
+
+  // Concurrent branches keep their own value of a conditional intra-assignment delay
+  logic dly_en = 1'b1;
+  logic [6:0] dly_out[3:2];
+  initial begin
+    for (int i = 2; i <= 3; i++) begin
+      fork
+        begin
+          automatic int k = i;
+          if (dly_en) dly_out[k] = #5 7'h10 + 7'(k);
+        end
+        #1;
+      join_any
+    end
+    #10;
+    `checkh(dly_out[2], 7'h12);
+    `checkh(dly_out[3], 7'h13);
+    ++branch_done;
   end
 endmodule
