@@ -1719,6 +1719,11 @@ List Of Warnings
    vector wider than 32 bits, which IEEE 1800-2023 35.5.5 does not allow.
    See :option:`import&32;"DPI-C"&32;function`.
 
+   Also warns when the expression of a ``dist`` constraint has no random
+   variable, which IEEE 1800-2023 18.5.3 does not allow. Such a ``dist``
+   simulates as ``inside`` over the values with a nonzero weight, and a
+   ``soft`` one is dropped when the value is not one of them.
+
    Ignoring this warning will only suppress the lint check; it will
    simulate correctly.
 

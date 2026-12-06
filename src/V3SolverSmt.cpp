@@ -3383,41 +3383,12 @@ class SolverSmtLowering final : public V3SolverLowering {
         });
     }
 
-    // A dist operand whose solver status the path decides: a variable, a member of a struct or
-    // of a rand handle, or an element at a variable or constant index of such an operand
-    static bool isPathOperand(const AstNodeExpr* nodep) {
-        if (VN_IS(nodep, NodeVarRef)) return true;
-        if (const AstMemberRef* const refp = VN_CAST(nodep, MemberRef)) {
-            return refp->fromp()->user1() && isPathOperand(refp->fromp());
-        }
-        if (const AstStructSel* const selp = VN_CAST(nodep, StructSel)) {
-            return isPathOperand(selp->fromp());
-        }
-        if (const AstNodeSel* const selp = VN_CAST(nodep, NodeSel)) {
-            return isPathIndex(selp->bitp()) && isPathOperand(selp->fromp());
-        }
-        return false;
-    }
-    // A variable or constant, possibly narrowed to an index width
-    static bool isPathIndex(const AstNodeExpr* nodep) {
-        if (const AstSel* const selp = VN_CAST(nodep, Sel)) {
-            return VN_IS(selp->lsbp(), Const) && isPathIndex(selp->fromp());
-        }
-        return VN_IS(nodep, NodeVarRef) || VN_IS(nodep, Const);
-    }
-    static AstNodeExpr* newDistOperandp(const AstDist* distp, bool solved) {
-        AstNodeExpr* const exprp = distp->exprp()->cloneTreePure(false);
-        if (solved) exprp->user1(true);
-        return exprp;
-    }
-
     // (distExpr >= lo) && (distExpr <= hi); signed comparisons for signed vars
-    static AstNodeExpr* newDistRangeMembership(AstDist* distp, const AstInsideRange* irp,
-                                               bool solved) {
+    static AstNodeExpr* newDistRangeMembership(AstDist* distp, const AstInsideRange* irp) {
         FileLine* const fl = distp->fileline();
         const bool isSigned = distp->exprp()->isSigned();
-        AstNodeExpr* const distExprGtep = newDistOperandp(distp, solved);
-        AstNodeExpr* const distExprLtep = newDistOperandp(distp, solved);
+        AstNodeExpr* const distExprGtep = distp->exprp()->cloneTreePure(false);
+        AstNodeExpr* const distExprLtep = distp->exprp()->cloneTreePure(false);
         AstNodeExpr* const gep
             = isSigned ? static_cast<AstNodeExpr*>(
                              new AstGteS{fl, distExprGtep, irp->lhsp()->cloneTreePure(false)})
@@ -3428,10 +3399,11 @@ class SolverSmtLowering final : public V3SolverLowering {
                              new AstLteS{fl, distExprLtep, irp->rhsp()->cloneTreePure(false)})
                        : static_cast<AstNodeExpr*>(
                              new AstLte{fl, distExprLtep, irp->rhsp()->cloneTreePure(false)});
-        gep->user1(true);
-        lep->user1(true);
+        // Each new node depends on a random variable as its operands do
+        gep->user1(distExprGtep->user1() || irp->lhsp()->user1());
+        lep->user1(distExprLtep->user1() || irp->rhsp()->user1());
         AstNodeExpr* const andp = new AstLogAnd{fl, gep, lep};
-        andp->user1(true);
+        andp->user1(gep->user1() || lep->user1());
         return andp;
     }
 
@@ -3475,25 +3447,25 @@ class SolverSmtLowering final : public V3SolverLowering {
     }
 
     // Membership test for one bucket: a range comparison or an equality.
-    static AstNodeExpr* newDistMembershipTerm(AstDist* distp, AstNodeExpr* rangep, bool solved) {
+    static AstNodeExpr* newDistMembershipTerm(AstDist* distp, AstNodeExpr* rangep) {
         if (const AstInsideRange* const irp = VN_CAST(rangep, InsideRange)) {
-            return newDistRangeMembership(distp, irp, solved);
+            return newDistRangeMembership(distp, irp);
         }
         FileLine* const fl = distp->fileline();
-        AstNodeExpr* const eqExprp = newDistOperandp(distp, solved);
+        AstNodeExpr* const eqExprp = distp->exprp()->cloneTreePure(false);
         AstNodeExpr* const eqp = new AstEq{fl, eqExprp, rangep->cloneTreePure(false)};
-        eqp->user1(true);
+        eqp->user1(eqExprp->user1() || rangep->user1());
         return eqp;
     }
 
     // Hard constraint that the dist value stays inside the union of its ranges
     // (IEEE 1800-2023 18.5.3: values outside the set must never appear).
-    AstConstraintExpr* buildDistMembership(AstDist* distp, const std::vector<DistBucket>& buckets,
-                                           bool solved) {
+    AstConstraintExpr* buildDistMembership(AstDist* distp,
+                                           const std::vector<DistBucket>& buckets) {
         FileLine* const fl = distp->fileline();
         AstNodeExpr* unionExprp = nullptr;
         for (const auto& bucket : buckets) {
-            AstNodeExpr* const memberp = newDistMembershipTerm(distp, bucket.rangep, solved);
+            AstNodeExpr* const memberp = newDistMembershipTerm(distp, bucket.rangep);
             if (!unionExprp) {
                 unionExprp = memberp;
             } else {
@@ -3636,24 +3608,24 @@ class SolverSmtLowering final : public V3SolverLowering {
 
     // Membership union of the dist set, with runtime-zero weights excluded.
     AstConstraintExpr* buildFrozenMembership(AstDist* distp,
-                                             const std::vector<DistBucket>& buckets, bool solved) {
+                                             const std::vector<DistBucket>& buckets) {
         FileLine* const fl = distp->fileline();
         AstNodeExpr* unionExprp = nullptr;
         for (const auto& bucket : buckets) {
-            AstNodeExpr* termp = newDistMembershipTerm(distp, bucket.rangep, solved);
+            AstNodeExpr* termp = newDistMembershipTerm(distp, bucket.rangep);
             // A weight that is zero only at runtime excludes the bucket's values too.
             const bool runtimeWeight
                 = bucket.weightExprp->exists([](const AstNodeVarRef*) { return true; });
             if (runtimeWeight) {
                 AstNeq* const nzp = new AstNeq{fl, bucket.weightExprp->cloneTreePure(false),
                                                new AstConst{fl, AstConst::Unsized64{}, 0}};
-                nzp->user1(true);
+                nzp->user1(termp->user1());
                 termp = new AstLogAnd{fl, termp, nzp};
-                termp->user1(true);
+                termp->user1(nzp->user1());
             }
             if (unionExprp) {
                 unionExprp = new AstLogOr{fl, unionExprp, termp};
-                unionExprp->user1(true);
+                unionExprp->user1(VN_AS(unionExprp, LogOr)->lhsp()->user1() || termp->user1());
             } else {
                 unionExprp = termp;
             }
@@ -3665,7 +3637,7 @@ class SolverSmtLowering final : public V3SolverLowering {
     // once it is frozen; membership only when it can never be re-drawn.
     AstNodeConstraintItem* gateFrozenDist(AstNodeConstraintItem* chainp, AstDist* distp,
                                           const std::vector<DistBucket>& buckets,
-                                          AstVar* randModeVarp, bool solved) {
+                                          AstVar* randModeVarp) {
         FileLine* const fl = distp->fileline();
         AstNodeExpr* gatep = newDistGate(distp->exprp(), randModeVarp, fl);
         if (VN_IS(gatep, Const)) {
@@ -3673,15 +3645,14 @@ class SolverSmtLowering final : public V3SolverLowering {
             VL_DO_DANGLING(pushDeletep(gatep), gatep);
             if (drawable) return chainp;
             VL_DO_DANGLING(pushDeletep(chainp), chainp);
-            return buildFrozenMembership(distp, buckets, solved);
+            return buildFrozenMembership(distp, buckets);
         }
-        return new AstConstraintIf{fl, gatep, chainp,
-                                   buildFrozenMembership(distp, buckets, solved)};
+        return new AstConstraintIf{fl, gatep, chainp, buildFrozenMembership(distp, buckets)};
     }
 
-    AstNodeExpr* newUniformRangePick(AstDist* distp, const AstInsideRange* irp, bool solved) {
+    AstNodeExpr* newUniformRangePick(AstDist* distp, const AstInsideRange* irp) {
         FileLine* const fl = distp->fileline();
-        AstNodeExpr* const distExprCopyp = newDistOperandp(distp, solved);
+        AstNodeExpr* const distExprCopyp = distp->exprp()->cloneTreePure(false);
         const int distWidth = distp->exprp()->width();
         const AstConst* const lopCp = VN_CAST(irp->lhsp(), Const);
         const AstConst* const hipCp = VN_CAST(irp->rhsp(), Const);
@@ -3718,19 +3689,18 @@ class SolverSmtLowering final : public V3SolverLowering {
     AstConstraintExpr* buildWeightedBucketChain(AstDist* distp,
                                                 const std::vector<DistBucket>& buckets,
                                                 AstVar* bucketVarp,
-                                                const std::vector<AstNodeExpr*>& cumSums,
-                                                bool solved) {
+                                                const std::vector<AstNodeExpr*>& cumSums) {
         FileLine* const fl = distp->fileline();
         AstNodeExpr* chainp = nullptr;
         for (int i = static_cast<int>(buckets.size()) - 1; i >= 0; --i) {
             AstNodeExpr* constraintExprp;
             const AstInsideRange* const irp = VN_CAST(buckets[i].rangep, InsideRange);
             if (irp && (distBoundRefsRandVar(irp->lhsp()) || distBoundRefsRandVar(irp->rhsp()))) {
-                constraintExprp = newDistRangeMembership(distp, irp, solved);
+                constraintExprp = newDistRangeMembership(distp, irp);
             } else if (irp) {
-                constraintExprp = newUniformRangePick(distp, irp, solved);
+                constraintExprp = newUniformRangePick(distp, irp);
             } else {
-                AstNodeExpr* const distExprCopyp = newDistOperandp(distp, solved);
+                AstNodeExpr* const distExprCopyp = distp->exprp()->cloneTreePure(false);
                 constraintExprp
                     = new AstEq{fl, distExprCopyp, buckets[i].rangep->cloneTreePure(false)};
                 constraintExprp->user1(true);
@@ -3810,8 +3780,12 @@ class SolverSmtLowering final : public V3SolverLowering {
 
             AstDist* const distp = VN_CAST(constrExprp->exprp(), Dist);
             if (!distp) continue;
-            // A soft dist keeps a solved operand, as its membership is a hard constraint (#8026)
-            const bool solved = constrExprp->isSoft() || !isPathOperand(distp->exprp());
+            // Without a random variable only the value can be checked
+            const bool stateOperand = !distp->exprp()->user1();
+            if (stateOperand) {
+                distp->v3warn(NONSTD, "Non-standard 'dist' on an expression without a random "
+                                      "variable, treating as 'inside' (IEEE 1800-2023 18.5.3)");
+            }
 
             FileLine* const fl = distp->fileline();
 
@@ -3826,7 +3800,22 @@ class SolverSmtLowering final : public V3SolverLowering {
                 continue;
             }
 
-            AstConstraintExpr* const membershipp = buildDistMembership(distp, buckets, solved);
+            if (stateOperand) {
+                // As for inside, a bound at the limit of the type makes a comparison constant
+                fl->modifyWarnOff(V3ErrorCode::UNSIGNED, true);
+                fl->modifyWarnOff(V3ErrorCode::CMPCONST, true);
+                // A soft check that fails is dropped (IEEE 1800-2023 18.5.13)
+                AstConstraintExpr* const checkp = buildFrozenMembership(distp, buckets);
+                checkp->isSoft(constrExprp->isSoft());
+                constrExprp->replaceWith(checkp);
+                VL_DO_DANGLING(pushDeletep(constrExprp), constrExprp);
+                for (auto& bucket : buckets) {
+                    VL_DO_DANGLING(pushDeletep(bucket.weightExprp), bucket.weightExprp);
+                }
+                continue;
+            }
+
+            AstConstraintExpr* const membershipp = buildDistMembership(distp, buckets);
 
             // Build totalWeight expression: w[0] + w[1] + ... + w[N-1]
             AstNodeExpr* totalWeightExprp = nullptr;
@@ -3886,9 +3875,9 @@ class SolverSmtLowering final : public V3SolverLowering {
             }
 
             AstNodeConstraintItem* chainp
-                = buildWeightedBucketChain(distp, buckets, bucketVarp, cumSums, solved);
+                = buildWeightedBucketChain(distp, buckets, bucketVarp, cumSums);
 
-            chainp = gateFrozenDist(chainp, distp, buckets, randModeVarp, solved);
+            chainp = gateFrozenDist(chainp, distp, buckets, randModeVarp);
 
             constrExprp->replaceWith(chainp);
             VL_DO_DANGLING(pushDeletep(constrExprp), constrExprp);
