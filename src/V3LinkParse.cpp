@@ -989,9 +989,20 @@ class LinkParseVisitor final : public VNVisitor {
         const bool nestedIf = nestedIfBegin(nodep);
         // It's not FOR(BEGIN(...)) but we earlier changed it to BEGIN(FOR(...))
         int assignGenBlkNum = -1;
-        if (nodep->genforp()) {
+        if (AstGenFor* const forp = nodep->genforp()) {
             ++m_genblkNum;
             if (nodep->name() == "") assignGenBlkNum = m_genblkNum;
+            // Each generate block of the loop has an implicit localparam with the name and type
+            // of the loop index (IEEE 1800-2023 27.4), V3UnrollGen gives it the index value
+            const AstNode* const indexp = VN_AS(forp->initsp(), Assign)->lhsp();
+            FileLine* const flp = new FileLine{indexp->fileline()};
+            flp->warnOff(V3ErrorCode::NEWERSTD, true);  // No value until unrolled
+            flp->warnOff(V3ErrorCode::UNUSEDPARAM, true);
+            AstVar* const paramp
+                = new AstVar{flp, VVarType::LPARAM, indexp->name(), VFlagChildDType{},
+                             new AstBasicDType{flp, VBasicDTypeKwd::INTEGER}};
+            paramp->declTyped(true);
+            forp->prependItemsp(paramp);
         } else if (nodep->name() == "" && (VN_IS(backp, GenCaseItem) || VN_IS(backp, GenIf))
                    && !nestedIf) {
             assignGenBlkNum = m_genblkAbove;

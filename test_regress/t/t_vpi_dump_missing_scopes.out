@@ -8,7 +8,9 @@ t (vpiModule) t  vpiDefName=t
         vpiInternalScope:
         gen_loop[0] (vpiGenScope) t.top_wrap_1.gen_loop[0] 
             vpiReg:
+            i (vpiParameter) t.top_wrap_1.gen_loop[0].i  vpiConstType=vpiDecConst
             vpiParameter:
+            i (vpiParameter) t.top_wrap_1.gen_loop[0].i  vpiConstType=vpiDecConst
             vpiInternalScope:
             after_gen_loop (vpiModule) t.top_wrap_1.gen_loop[0].after_gen_loop  vpiDefName=sub
                 vpiReg:
@@ -20,7 +22,9 @@ t (vpiModule) t  vpiDefName=t
         vpiInternalScope:
         gen_loop[0] (vpiGenScope) t.top_wrap_2.gen_loop[0] 
             vpiReg:
+            i (vpiParameter) t.top_wrap_2.gen_loop[0].i  vpiConstType=vpiDecConst
             vpiParameter:
+            i (vpiParameter) t.top_wrap_2.gen_loop[0].i  vpiConstType=vpiDecConst
             vpiInternalScope:
             after_gen_loop (vpiModule) t.top_wrap_2.gen_loop[0].after_gen_loop  vpiDefName=sub
                 vpiReg:
