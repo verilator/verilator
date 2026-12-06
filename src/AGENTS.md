@@ -64,8 +64,7 @@ ______________________________________________________________________
   "I"/"we"/"our"; remove commented-out code -- version control preserves history.
 - Never mention old behavior or how the code used to work.
 - No `using namespace`; prefix non-namespaced symbols with `VL`/`Vl`.
-- In new code write `std::string`, not the `string` alias from `config_build.h`,
-  and convert integers with `std::to_string`, not `cvtToStr`. Do not convert
+- In new code convert integers with `std::to_string`, not `cvtToStr`. Do not convert
   untouched lines.
 - Prefer semantic predicates over enum comparisons: `varp->isClassMember()`, not
   `varp->varType() == VVarType::MEMBER`.
