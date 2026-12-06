@@ -95,17 +95,22 @@ public:
 // List of attributes for variables
 class V3ControlVar final {
     std::vector<VAttrType> m_attrs;  // The list of attributes
+    bool m_tracingOff = false;  // Whether to disable tracing
+
 public:
     // Add new attribugte
     void add(VAttrType attr) { m_attrs.emplace_back(attr); }
+    void tracingOff() { m_tracingOff = true; }
     // Update from other by copying all attributes
     void update(const V3ControlVar& other) {
         m_attrs.reserve(m_attrs.size() + other.m_attrs.size());
         m_attrs.insert(m_attrs.end(), other.m_attrs.begin(), other.m_attrs.end());
+        m_tracingOff |= other.m_tracingOff;
     }
     void updateFinalize() {}
     // Apply all attributes to the variable
     void apply(AstVar* varp) const {
+        if (m_tracingOff) varp->trace(false);
         for (const VAttrType attr : m_attrs) {
             varp->addAttrsp(new AstAttrOf{varp->fileline(), attr});
         }
@@ -1047,6 +1052,10 @@ void V3Control::addProfileData(FileLine* fl, const string& model, const string& 
 
 void V3Control::addScopeTraceOn(bool on, const string& scope, int levels) {
     V3ControlResolver::s().scopeTraces().addScopeTraceOn(on, scope, levels);
+}
+
+void V3Control::addVarTracingOff(const string& module, const string& pattern) {
+    V3ControlResolver::s().modules().at(module).vars().at(pattern).tracingOff();
 }
 
 void V3Control::addVarAttr(FileLine* fl, const string& module, const string& ftask,
