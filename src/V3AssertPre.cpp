@@ -424,7 +424,12 @@ private:
                 AstAssign* const assignp = new AstAssign{flp, refp, sampledp};
                 m_clockingp->addNextHere(new AstAlways{
                     flp, VAlwaysKwd::ALWAYS, m_clockingp->sentreep()->cloneTree(false), assignp});
-            } else if (skewp->isZero()) {
+                return;
+            }
+            AstNodeExpr* const ticksp
+                = V3Timing::delayToTicks(skewp->unlinkFrBack(), m_modp->timeunit());
+            if (ticksp->isZero()) {
+                VL_DO_DANGLING(ticksp->deleteTree(), ticksp);
                 // #0 means the var has to be sampled in Observed (IEEE 1800-2023 14.13)
                 AstAssign* const assignp = new AstAssign{flp, refp, exprp->cloneTreePure(false)};
                 m_clockingp->addNextHere(new AstAlwaysObserved{
@@ -438,21 +443,23 @@ private:
                     = new AstVar{flp, VVarType::MODULETEMP, "__Vqueue__" + varp->name(), queueDtp};
                 queueVarp->lifetime(VLifetime::STATIC_EXPLICIT);
                 m_clockingp->addNextHere(queueVarp);
+                // The queue's timestamps and skew are in simulation time precision ticks.
+                const VTimescale timeprecision = m_netlistp->timeprecision();
                 // Create a process like this:
                 //     always_comb queue.push(<sampled var>);
-                AstCMethodHard* const pushp = new AstCMethodHard{
-                    flp, new AstVarRef{flp, queueVarp, VAccess::WRITE}, VCMethod::DYN_PUSH,
-                    new AstTime{nodep->fileline(), m_modp->timeunit()}};
+                AstCMethodHard* const pushp
+                    = new AstCMethodHard{flp, new AstVarRef{flp, queueVarp, VAccess::WRITE},
+                                         VCMethod::DYN_PUSH, new AstTime{flp, timeprecision}};
                 pushp->addPinsp(exprp->cloneTreePure(false));
                 pushp->dtypeSetVoid();
                 m_clockingp->addNextHere(
                     new AstAlways{flp, VAlwaysKwd::ALWAYS_COMB, nullptr, pushp->makeStmt()});
                 // Create a process like this:
                 //     always @<clocking event> queue.pop(<skew>, /*out*/<skewed var>);
-                AstCMethodHard* const popp = new AstCMethodHard{
-                    flp, new AstVarRef{flp, queueVarp, VAccess::READWRITE}, VCMethod::DYN_POP,
-                    new AstTime{nodep->fileline(), m_modp->timeunit()}};
-                popp->addPinsp(skewp->unlinkFrBack());
+                AstCMethodHard* const popp
+                    = new AstCMethodHard{flp, new AstVarRef{flp, queueVarp, VAccess::READWRITE},
+                                         VCMethod::DYN_POP, new AstTime{flp, timeprecision}};
+                popp->addPinsp(ticksp);
                 refp->access(VAccess::READWRITE);  // Only conditionally assigned
                 popp->addPinsp(refp);
                 popp->dtypeSetVoid();
