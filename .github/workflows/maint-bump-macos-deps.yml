@@ -1,0 +1,68 @@
+---
+# DESCRIPTION: Github actions config
+# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
+
+name: "Maintenance - Bump macOS deps"
+
+on:
+  schedule:
+    - cron: '0 0 1,15 * *'  # Twice a month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+
+  bump:
+    name: Bump
+    if: ${{ github.repository == 'verilator/verilator' }}
+    runs-on: macos-26
+    steps:
+      # Push as the Verilator CI app, so that the push and pull request start CI
+      - name: Generate access token
+        id: generate-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.VERILATOR_CI_ID }}
+          private-key: ${{ secrets.VERILATOR_CI_KEY }}
+          owner: verilator
+          repositories: verilator
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: master
+          token: ${{ steps.generate-token.outputs.token }}
+
+      - name: Update ci/macos-deps.conf
+        run: |
+          set -euo pipefail
+          sha=$(git ls-remote https://github.com/Homebrew/homebrew-core refs/heads/main | cut -f1)
+          # The runner image's default Xcode
+          path=$(cd "$(xcode-select -p)/../.." && pwd -P)
+          if [[ ! "$path" =~ ^/Applications/Xcode_([0-9.]+)\.app$ ]]; then
+            echo "::error::Cannot get the Xcode version from $path"
+            exit 1
+          fi
+          xcode=${BASH_REMATCH[1]}
+          perl -pi -e "s/^HOMEBREW_CORE_SHA=.*/HOMEBREW_CORE_SHA=$sha/; s/^XCODE_VERSION=.*/XCODE_VERSION=$xcode/" ci/macos-deps.conf
+
+      - name: Configure git identity
+        uses: ./.github/actions/git-identity
+        with:
+          app-slug: ${{ steps.generate-token.outputs.app-slug }}
+
+      - name: Push and open pull request
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          git commit -m "CI: Update macOS Homebrew and Xcode pins" ci/macos-deps.conf
+          git push --force origin HEAD:refs/heads/bump-macos-deps
+          if [ -z "$(gh pr list --head bump-macos-deps --state open --json number --jq '.[]')" ]; then
+            gh pr create --head bump-macos-deps --title "CI: Update macOS Homebrew and Xcode pins" \
+              --body "Scheduled update of 'ci/macos-deps.conf' by 'maint-bump-macos-deps.yml'."
+          fi
