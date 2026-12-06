@@ -144,16 +144,30 @@ private:
         }
         return VN_AS(itemp->user2p(), Var);
     }
-    // A signal after a drive of the bits set in bitsVarp to valuep:
-    // (signal & ~bits) | (value & bits)
-    static AstNodeExpr* newDrivenBitsp(FileLine* flp, AstNodeExpr* sigp, AstNodeExpr* valuep,
+    // Assignment of a drive's value to the signal, only of the bits set in bitsVarp if any:
+    // signal = (signal & ~bits) | (value & bits)
+    static AstAssign* newDrivenAssignp(FileLine* flp, AstNodeExpr* sigp, AstNodeExpr* valuep,
                                        AstVar* bitsVarp) {
-        AstNodeExpr* const oldp = sigp->cloneTreePure(false);
-        V3LinkLValue::linkLValueSet(oldp, VAccess::READ);
-        return new AstOr{
-            flp,
-            new AstAnd{flp, oldp, new AstNot{flp, new AstVarRef{flp, bitsVarp, VAccess::READ}}},
-            new AstAnd{flp, valuep, new AstVarRef{flp, bitsVarp, VAccess::READ}}};
+        if (bitsVarp) {
+            AstNodeExpr* const oldp = sigp->cloneTreePure(false);
+            V3LinkLValue::linkLValueSet(oldp, VAccess::READ);
+            valuep = new AstOr{
+                flp,
+                new AstAnd{flp, oldp,
+                           new AstNot{flp, new AstVarRef{flp, bitsVarp, VAccess::READ}}},
+                new AstAnd{flp, valuep, new AstVarRef{flp, bitsVarp, VAccess::READ}}};
+        }
+        return new AstAssign{flp, sigp->cloneTreePure(false), valuep};
+    }
+    // Variable of a forked process, set to valuep when the process starts
+    static AstVar* newForkLocalp(AstForkItem* itemp, const std::string& name,
+                                 AstNodeExpr* valuep) {
+        FileLine* const flp = itemp->fileline();
+        AstVar* const varp = new AstVar{flp, VVarType::BLOCKTEMP, name, valuep->dtypep()};
+        varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
+        itemp->addDeclsp(varp);
+        itemp->addStmtsp(new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, valuep});
+        return varp;
     }
     // Outermost selection of a driven clockvar on an assignment's LHS, or the clockvar itself
     static AstNodeExpr* driveTargetp(AstNodeExpr* refp) {
@@ -397,15 +411,9 @@ private:
                                    new AstConst{flp, AstConst::DTyped{}, drivenVarp->dtypep()}}});
             // Assign the clockvar to the actual var if it was driven, only its driven bits if
             // recorded per bit
-            AstAssign* const assignp = new AstAssign{
-                flp, exprp->cloneTreePure(false),
-                drivesBits(nodep) ? newDrivenBitsp(flp, exprp, skewedReadRefp, drivenVarp)
-                                  : skewedReadRefp};
-            AstIf* const ifp = new AstIf{
-                flp, new AstRedOr{flp, new AstVarRef{flp, drivenVarp, VAccess::READ}}, assignp};
-            ifp->addThensp(
-                new AstAssign{flp, new AstVarRef{flp, drivenVarp, VAccess::WRITE},
-                              new AstConst{flp, AstConst::DTyped{}, drivenVarp->dtypep()}});
+            AstVar* const bitsVarp = drivesBits(nodep) ? drivenVarp : nullptr;
+            AstIf* const ifp
+                = new AstIf{flp, new AstRedOr{flp, new AstVarRef{flp, drivenVarp, VAccess::READ}}};
             // Only in the time step of the clocking event
             AstCMethodHard* const trigp = new AstCMethodHard{
                 nodep->fileline(), new AstVarRef{flp, m_clockingp->ensureEventp(), VAccess::READ},
@@ -420,55 +428,35 @@ private:
             if (zeroSkew || !skewp->fileline()->timingOn()) {
                 // Drive the var in Re-NBA (IEEE 1800-2023 14.16), ignoring skews where timing is
                 // turned off
+                ifp->addThensp(newDrivenAssignp(flp, exprp, skewedReadRefp, bitsVarp));
                 AstSenTree* senTreep = m_clockingp->sentreep()->cloneTree(false);
                 senTreep->addSensesp(new AstSenItem{
                     flp, VEdgeType::ET_CHANGED, new AstVarRef{flp, drivenVarp, VAccess::READ}});
                 m_clockingp->addNextHere(new AstAlwaysReactive{flp, senTreep, ifp});
             } else {
                 // Fork only the assignment, so this AlwaysPostponed can be retriggered
-                // before the assignment happens
+                // before the assignment happens. The process takes the clockvar and the driven
+                // bits now, the other bits of the var when it applies the drive after the skew
+                AstForkItem* const itemp = new AstForkItem{flp, nullptr};
+                AstVar* const valueVarp = newForkLocalp(itemp, "__VclockingValue", skewedReadRefp);
+                AstVar* const takenBitsVarp
+                    = bitsVarp ? newForkLocalp(itemp, "__VclockingBits",
+                                               new AstVarRef{flp, bitsVarp, VAccess::READ})
+                               : nullptr;
+                AstNodeStmt* applyp = newDrivenAssignp(
+                    flp, exprp, new AstVarRef{flp, valueVarp, VAccess::READ}, takenBitsVarp);
                 AstFork* const forkp = new AstFork{flp, VJoinType::JOIN_NONE};
                 forkp->immediateStart(true);
-                assignp->replaceWith(forkp);
-                forkp->addForksp(new AstForkItem{flp, assignp});
+                forkp->addForksp(itemp);
+                ifp->addThensp(forkp);
                 // Read the clockvar in Postponed, so a drive late in the time step is applied
                 // at this event plus the skew (IEEE 1800-2023 14.16)
                 m_clockingp->addNextHere(new AstAlwaysPostponed{flp, ifp});
                 if (v3Global.opt.timing().isSetTrue()) {
                     AstDelay* const delayp = new AstDelay{flp, skewp->unlinkFrBack(), false};
                     delayp->timeunit(m_modp->timeunit());
-                    if (drivesBits(nodep)) {
-                        // Take the driven bits and their values now, the other bits when the
-                        // drive is applied, e.g. after a procedural assignment during the skew:
-                        //   value = clockvar; bits = driven; #skew var = (var & ~bits) | ...
-                        AstVar* const valueVarp
-                            = new AstVar{flp, VVarType::MODULETEMP, drivenVarp->name() + "__value",
-                                         drivenVarp->dtypep()};
-                        AstVar* const bitsVarp
-                            = new AstVar{flp, VVarType::MODULETEMP, drivenVarp->name() + "__bits",
-                                         drivenVarp->dtypep()};
-                        valueVarp->lifetime(VLifetime::STATIC_EXPLICIT);
-                        bitsVarp->lifetime(VLifetime::STATIC_EXPLICIT);
-                        m_modp->addStmtsp(valueVarp);
-                        m_modp->addStmtsp(bitsVarp);
-                        AstVarRef* const clockvarReadp = new AstVarRef{flp, varp, VAccess::READ};
-                        clockvarReadp->user1(true);
-                        assignp->replaceWith(new AstAssign{
-                            flp, new AstVarRef{flp, valueVarp, VAccess::WRITE}, clockvarReadp});
-                        VL_DO_DANGLING(pushDeletep(assignp), assignp);
-                        AstForkItem* const forkItemp = forkp->forksp();
-                        forkItemp->addStmtsp(
-                            new AstAssign{flp, new AstVarRef{flp, bitsVarp, VAccess::WRITE},
-                                          new AstVarRef{flp, drivenVarp, VAccess::READ}});
-                        delayp->addStmtsp(new AstAssign{
-                            flp, exprp->cloneTreePure(false),
-                            newDrivenBitsp(flp, exprp,
-                                           new AstVarRef{flp, valueVarp, VAccess::READ},
-                                           bitsVarp)});
-                        forkItemp->addStmtsp(delayp);
-                    } else {
-                        assignp->timingControlp(delayp);
-                    }
+                    delayp->addStmtsp(applyp);
+                    applyp = delayp;
                 } else if (v3Global.opt.timing().isSetFalse()) {
                     nodep->v3warn(E_NOTIMING,
                                   "Clocking output skew greater than #0 requires --timing");
@@ -477,7 +465,11 @@ private:
                                   "Use --timing or --no-timing to specify how "
                                   "clocking output skew greater than #0 should be handled");
                 }
+                itemp->addStmtsp(applyp);
             }
+            ifp->addThensp(
+                new AstAssign{flp, new AstVarRef{flp, drivenVarp, VAccess::WRITE},
+                              new AstConst{flp, AstConst::DTyped{}, drivenVarp->dtypep()}});
         } else if (nodep->direction() == VDirection::INPUT) {
             // Ref to the clockvar
             AstVarRef* const refp = new AstVarRef{flp, varp, VAccess::WRITE};
