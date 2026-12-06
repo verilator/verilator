@@ -71,6 +71,7 @@ private:
     struct SynchDrive final {
         AstClockingItem* itemp;  // Clocking item of the driven clockvar
         AstNodeExpr* refp;  // Reference to the driven clockvar
+        AstNodeExpr* targetp;  // Outermost selection of the clockvar on the LHS, or refp
     };
 
     // NODE STATE
@@ -110,8 +111,10 @@ private:
     V3UniqueNames m_blockNames{"__VassertBlock"};  // Names of blocks with temporaries
     V3UniqueNames m_activeNames{"__VassertsActive"};  // Active asserts map name generator
     V3UniqueNames m_drivenNames{"__VclockingDriven"};  // Clockvar drive flag name generator
+    V3UniqueNames m_indexNames{"__VclockingIndex"};  // Drive selection index name generator
     bool m_inAssign = false;  // True if in an AssignNode
     bool m_inAssignDlyLhs = false;  // True if in AssignDly's LHS
+    AstNodeExpr* m_lhsSelp = nullptr;  // Outermost selection above this node in AssignDly's LHS
     bool m_inSynchDrive = false;  // True if in synchronous drive
     bool m_inConcatAssign = false;  // True if in assignment to a concatenation
     std::vector<SynchDrive> m_drives;  // Clockvars written by the synchronous drive
@@ -168,12 +171,6 @@ private:
         itemp->addDeclsp(varp);
         itemp->addStmtsp(new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, valuep});
         return varp;
-    }
-    // Outermost selection of a driven clockvar on an assignment's LHS, or the clockvar itself
-    static AstNodeExpr* driveTargetp(AstNodeExpr* refp) {
-        AstNodeExpr* targetp = refp;
-        while (AstSel* const selp = VN_CAST(targetp->backp(), Sel)) targetp = selp;
-        return targetp;
     }
     // Reference to a variable in the scope of a driven clockvar, made like the clockvar's
     static AstNodeExpr* newDriveRefp(FileLine* flp, const SynchDrive& drive, AstVar* varp,
@@ -749,7 +746,7 @@ private:
                     }
                     if (m_inAssign) {
                         m_inSynchDrive = true;
-                        m_drives.push_back({itemp, nodep});
+                        m_drives.push_back({itemp, nodep, m_lhsSelp ? m_lhsSelp : nodep});
                     }
                 } else if (itemp->direction() == VDirection::INPUT) {
                     nodep->v3error("Cannot write to input clockvar (IEEE 1800-2023 14.3)");
@@ -773,13 +770,27 @@ private:
                     }
                     if (m_inAssign) {
                         m_inSynchDrive = true;
-                        m_drives.push_back({itemp, nodep});
+                        m_drives.push_back({itemp, nodep, m_lhsSelp ? m_lhsSelp : nodep});
                     }
                 } else if (itemp->direction() == VDirection::INPUT) {
                     nodep->v3error("Cannot write to input clockvar (IEEE 1800-2023 14.3)");
                 }
             }
         }
+    }
+    void visit(AstSel* nodep) override {
+        if (!m_inAssignDlyLhs) {
+            iterateChildren(nodep);
+            return;
+        }
+        {
+            VL_RESTORER(m_lhsSelp);
+            if (!m_lhsSelp) m_lhsSelp = nodep;
+            iterateAndNextNull(nodep->fromp());
+        }
+        VL_RESTORER(m_lhsSelp);
+        m_lhsSelp = nullptr;
+        iterateAndNextNull(nodep->lsbp());
     }
     void visit(AstNodeAssign* nodep) override {
         if (nodep->user1()) return;
@@ -797,7 +808,9 @@ private:
         }
         {
             VL_RESTORER(m_inAssignDlyLhs);
+            VL_RESTORER(m_lhsSelp);
             m_inAssignDlyLhs = VN_IS(nodep, AssignDly);
+            m_lhsSelp = nullptr;
             iterate(nodep->lhsp());
         }
         iterate(nodep->rhsp());
@@ -817,19 +830,35 @@ private:
         // selected when the drive was issued: {clockvar[sel], driven[sel]} = {v, '1}. Other
         // clockvars cannot be concatenated, and set their flag when the drive takes effect.
         AstNodeStmt* setsp = nullptr;
+        AstBegin* indexBlockp = nullptr;  // Evaluates impure selection indices before the drive
         for (const SynchDrive& drive : m_drives) {
             FileLine* const flp = nodep->fileline();
             if (!drivesBits(drive.itemp)) {
                 setsp = AstNode::addNext(setsp, newDrivenSetp(flp, drive));
                 continue;
             }
-            AstNodeExpr* const targetp = driveTargetp(drive.refp);
             AstNodeExpr* const newRefp
                 = newDriveRefp(flp, drive, getCreateDrivenVarp(drive.itemp), VAccess::WRITE);
             AstNodeExpr* bitsp = newRefp;
-            if (targetp != drive.refp) {
-                // The selection is evaluated again, so it must not have side effects
-                bitsp = targetp->cloneTreePure(false);
+            if (drive.targetp != drive.refp) {
+                // The selection is evaluated again for the driven bits, so an impure index is
+                // evaluated once into a temporary
+                for (AstSel* selp = VN_CAST(drive.targetp, Sel); selp;
+                     selp = VN_CAST(selp->fromp(), Sel)) {
+                    if (selp->lsbp()->isPure()) continue;
+                    if (!indexBlockp) {
+                        indexBlockp = new AstBegin{flp, m_blockNames.get(""), nullptr, true};
+                    }
+                    AstNodeExpr* const indexp = selp->lsbp()->unlinkFrBack();
+                    AstVar* const indexVarp = new AstVar{flp, VVarType::BLOCKTEMP,
+                                                         m_indexNames.get(""), indexp->dtypep()};
+                    indexVarp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
+                    indexBlockp->addDeclsp(indexVarp);
+                    indexBlockp->addStmtsp(
+                        new AstAssign{flp, new AstVarRef{flp, indexVarp, VAccess::WRITE}, indexp});
+                    selp->lsbp(new AstVarRef{flp, indexVarp, VAccess::READ});
+                }
+                bitsp = drive.targetp->cloneTreePure(false);
                 AstNode* const clonedRefp = drive.refp->clonep();
                 clonedRefp->replaceWith(newRefp);
                 VL_DO_DANGLING(pushDeletep(clonedRefp), clonedRefp);
@@ -838,6 +867,12 @@ private:
             onesp->num().setAllBits1();
             nodep->lhsp(new AstConcat{flp, nodep->lhsp()->unlinkFrBack(), bitsp});
             nodep->rhsp(new AstConcat{flp, nodep->rhsp()->unlinkFrBack(), onesp});
+        }
+        if (indexBlockp) {
+            // Not processed again when visiting the block
+            nodep->user1(true);
+            nodep->replaceWith(indexBlockp);
+            indexBlockp->addStmtsp(nodep);
         }
         if (!setsp) return;
         if (AstEventControl* const controlp = VN_CAST(nodep->timingControlp(), EventControl)) {
