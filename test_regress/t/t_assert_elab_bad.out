@@ -1,0 +1,19 @@
+-Info: t/t_assert_elab.v:10:5: For %m, x is   5.
+                             : ... note: In instance 't'
+   10 |     $info("For %m, x is %d.", N);
+      |     ^~~~~
+%Warning-USERFATAL: t/t_assert_elab.v:12:5: Parameter   5 is invalid...string and constant both work
+                                          : ... note: In instance 't'
+   12 |     $fatal(1, "Parameter %d is invalid...%s and %s", N, STR, "constant both work");
+      |     ^~~~~~
+                    ... For warning description see https://verilator.org/warn/USERFATAL?v=latest
+                    ... Use "/* verilator lint_off USERFATAL */" and lint_on around source to disable this message.
+%Error: t/t_assert_elab.v:16:18: Expecting expression to be constant, but can't determine constant for FUNCREF 'checkParameter'
+                               : ... note: In instance 't'
+        t/t_assert_elab.v:12:5: ... Location of non-constant STOP: $stop executed during function constification; maybe indicates assertion firing
+        t/t_assert_elab.v:16:18: ... Called from 'checkParameter()' with parameters:
+           N = 9'h5
+   16 |   localparam X = checkParameter(5);
+      |                  ^~~~~~~~~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to
