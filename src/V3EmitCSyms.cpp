@@ -1085,6 +1085,7 @@ void EmitCSyms::emitSymHdr() {
         }
     }
     if (v3Global.hasEvents()) {
+        puts("uint64_t __Vm_eventFireSeq = 0;\n");
         if (v3Global.assignsEvents()) {
             puts("std::vector<VlAssignableEvent> __Vm_triggeredEvents;\n");
         } else {
@@ -1167,7 +1168,7 @@ void EmitCSyms::emitSymHdr() {
             puts("__Vm_triggeredEvents.push_back(&event);\n");
         }
         puts("}\n");
-        puts("event.fire();\n");
+        puts("event.fire(++__Vm_eventFireSeq);\n");
         puts("}\n");
         puts("void clearTriggeredEvents() {\n");
         if (v3Global.assignsEvents()) {

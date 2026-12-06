@@ -86,6 +86,18 @@ AstNodeExpr* SenExprBuilder::makeNullGuard(FileLine* flp,
     return guardp;
 }
 
+AstVarScope* SenExprBuilder::createTemp(const std::string& name, AstNodeDType* dtypep) {
+    // Not shared between instances, as the users might move the variables into processes
+    FileLine* const flp = m_scopep->fileline();
+    AstVar* const varp = new AstVar{flp, VVarType::MODULETEMP, name, dtypep};
+    varp->isInternal(true);
+    m_scopep->modp()->addStmtsp(varp);
+    AstVarScope* const vscp = new AstVarScope{flp, m_scopep, varp};
+    m_scopep->addVarsp(vscp);
+    m_results.m_vars.push_back(varp);
+    return vscp;
+}
+
 AstVarScope* SenExprBuilder::createTemp(AstNodeExpr* exprp) {
     // For readability, use the scoped signal name if the trigger is a simple AstVarRef
     string name;
@@ -96,15 +108,7 @@ AstVarScope* SenExprBuilder::createTemp(AstNodeExpr* exprp) {
     } else {
         name = m_prevNames.get(exprp);
     }
-    // Not shared between instances, as the users might move the variables into processes
-    FileLine* const flp = m_scopep->fileline();
-    AstVar* const varp = new AstVar{flp, VVarType::MODULETEMP, name, exprp->dtypep()};
-    varp->isInternal(true);
-    m_scopep->modp()->addStmtsp(varp);
-    AstVarScope* const vscp = new AstVarScope{flp, m_scopep, varp};
-    m_scopep->addVarsp(vscp);
-    m_results.m_vars.push_back(varp);
-    return vscp;
+    return createTemp(name, exprp->dtypep());
 }
 
 AstNodeStmt* SenExprBuilder::wrapStmtWithNullChecks(FileLine* flp, AstNodeStmt* stmtp,
@@ -243,27 +247,50 @@ std::pair<AstNodeExpr*, bool> SenExprBuilder::createTerm(const AstSenItem* senIt
     case VEdgeType::ET_EVENT: {
         UASSERT_OBJ(v3Global.hasEvents(), senItemp, "Inconsistent");
 
-        // Clear 'fired' state when done (guarded if through a nullable reference)
-        // The event is modified, so the select (e.g. assoc array) must be an lvalue
-        AstNodeExpr* const clearFromp = currp();
-        AstNodeExpr* const targetp = clearFromp->getVAccessTargetRecurse();
-        if (AstNodeVarRef* const refp = VN_CAST(targetp, NodeVarRef)) {
-            refp->access(VAccess::WRITE);
-        } else if (AstMemberRef* const refp = VN_CAST(targetp, MemberRef)) {
-            // An event member itself is not written, only the container selected from
-            if (refp != clearFromp) refp->access(VAccess::WRITE);
-        }
-        AstCMethodHard* const clearp
-            = new AstCMethodHard{flp, clearFromp, VCMethod::EVENT_CLEAR_FIRED};
-        clearp->dtypeSetVoid();
-        AstNodeStmt* const clearStmtp = wrapStmtWithNullChecks(flp, clearp->makeStmt(), bases);
-        m_results.m_postUpdates.push_back(clearStmtp);
-        m_results.m_destructivePostUpdates.push_back(clearStmtp);
+        AstNodeExpr* firedp;
+        if (m_dynamic) {
+            // Snapshot the global event fire sequence per waiter instead of calling clearFired()
+            // so entering a dynamic wait cannot clear events for other listeners.
+            if (!m_eventFireSeqVscp) {
+                AstNodeExpr* const symSeqp = new AstCExpr{flp, "vlSymsp->__Vm_eventFireSeq", 64};
+                symSeqp->dtypeSetUInt64();
+                m_eventFireSeqVscp = createTemp(m_prevNames.get("eventFireSeq"),
+                                                senItemp->findUInt64DType());
+                m_results.m_inits.push_back(new AstAssign{
+                    flp, new AstVarRef{flp, m_eventFireSeqVscp, VAccess::WRITE}, symSeqp});
+                m_results.m_postUpdates.push_back(new AstAssign{
+                    flp, new AstVarRef{flp, m_eventFireSeqVscp, VAccess::WRITE},
+                    symSeqp->cloneTree(false)});
+            }
+            AstCMethodHard* const callp
+                = new AstCMethodHard{flp, currp(), VCMethod::EVENT_FIRE_SEQ};
+            callp->dtypeSetUInt64();
+            AstNodeExpr* const gtSeqp
+                = new AstGt{flp, callp, new AstVarRef{flp, m_eventFireSeqVscp, VAccess::READ}};
+            firedp = wrapExprWithNullChecks(flp, gtSeqp, bases);
+        } else {
+            // Clear 'fired' state when done (guarded if through a nullable reference)
+            // The event is modified, so the select (e.g. assoc array) must be an lvalue
+            AstNodeExpr* const clearFromp = currp();
+            AstNodeExpr* const targetp = clearFromp->getVAccessTargetRecurse();
+            if (AstNodeVarRef* const refp = VN_CAST(targetp, NodeVarRef)) {
+                refp->access(VAccess::WRITE);
+            } else if (AstMemberRef* const refp = VN_CAST(targetp, MemberRef)) {
+                // An event member itself is not written, only the container selected from
+                if (refp != clearFromp) refp->access(VAccess::WRITE);
+            }
+            AstCMethodHard* const clearp
+                = new AstCMethodHard{flp, clearFromp, VCMethod::EVENT_CLEAR_FIRED};
+            clearp->dtypeSetVoid();
+            m_results.m_postUpdates.push_back(
+                wrapStmtWithNullChecks(flp, clearp->makeStmt(), bases));
 
-        // Get 'fired' state
-        AstCMethodHard* const callp = new AstCMethodHard{flp, currp(), VCMethod::EVENT_IS_FIRED};
-        callp->dtypeSetBit();
-        AstNodeExpr* const firedp = wrapExprWithNullChecks(flp, callp, bases);
+            // Get 'fired' state
+            AstCMethodHard* const callp
+                = new AstCMethodHard{flp, currp(), VCMethod::EVENT_IS_FIRED};
+            callp->dtypeSetBit();
+            firedp = wrapExprWithNullChecks(flp, callp, bases);
+        }
         // Do not trigger user named-event processes after $finish.
         AstNodeExpr* const notFinishp
             = new AstCExpr{flp,
@@ -309,6 +336,7 @@ AstNodeExpr* SenExprBuilder::guardExpr(AstNodeExpr* exprp) {
 SenExprBuilder::Results SenExprBuilder::getResultsAndClearUpdates() {
     m_hasPreUpdate.clear();
     m_hasPostUpdate.clear();
+    m_eventFireSeqVscp = nullptr;
     Results ans = std::move(m_results);
     m_results = {};
     return ans;
@@ -319,5 +347,6 @@ SenExprBuilder::Results SenExprBuilder::getAndClearResults() {
     m_prev.clear();
     m_hasPreUpdate.clear();
     m_hasPostUpdate.clear();
+    m_eventFireSeqVscp = nullptr;
     return std::move(m_results);
 }

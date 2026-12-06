@@ -34,15 +34,13 @@ public:
         std::vector<AstNodeStmt*> m_inits;  // Initialization statements for previous values
         std::vector<AstNodeStmt*> m_preUpdates;  // Pre update assignments
         std::vector<AstNodeStmt*> m_postUpdates;  // Post update assignments
-        // Aliases of destructive post updates (for example event clearFired) that may need
-        // to run once before entering a fresh dynamic wait loop.
-        std::vector<AstNodeStmt*> m_destructivePostUpdates;
         std::vector<AstVar*> m_vars;  // Created temporary variables
     };
 
 private:
     // STATE
     AstScope* const m_scopep;  // The scope
+    const bool m_dynamic;  // Whether building dynamic trigger expressions for coroutines
 
     Results m_results;  // The builder result
 
@@ -51,6 +49,7 @@ private:
     std::unordered_set<VNRef<AstNode>> m_hasPreUpdate;  // Whether the given sen expression already
                                                         // has an update statement in m_preUpdates
     std::unordered_set<VNRef<AstNode>> m_hasPostUpdate;  // Likewise for m_postUpdates
+    AstVarScope* m_eventFireSeqVscp = nullptr;  // Snapshot of global event fire sequence
 
     V3UniqueNames m_prevNames;  // For generating unique temporary names
 
@@ -73,6 +72,7 @@ private:
     wrapExprWithNullChecks(FileLine* flp, AstNodeExpr* exprp,
                            const std::vector<const AstNodeExpr*>& bases) VL_MT_DISABLED;
 
+    AstVarScope* createTemp(const std::string& name, AstNodeDType* dtypep) VL_MT_DISABLED;
     AstVarScope* createTemp(AstNodeExpr* exprp) VL_MT_DISABLED;
     AstNodeExpr* getCurr(AstNodeExpr* exprp) VL_MT_DISABLED;
     AstVarScope* getPrev(AstNodeExpr* exprp) VL_MT_DISABLED;
@@ -95,8 +95,9 @@ public:
 
     // CONSTRUCTOR
     // The prefix must differ between builders that add temporaries to the same module
-    SenExprBuilder(AstScope* scopep, const std::string& prevNamePrefix)
+    SenExprBuilder(AstScope* scopep, const std::string& prevNamePrefix, bool dynamic = false)
         : m_scopep{scopep}
+        , m_dynamic{dynamic}
         , m_prevNames{prevNamePrefix} {}
 };
 

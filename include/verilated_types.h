@@ -438,9 +438,10 @@ class VlEventBase VL_NOT_FINAL {
 public:
     virtual ~VlEventBase() = default;
 
-    virtual void fire() = 0;
+    virtual void fire(uint64_t seq = 0) = 0;
     virtual bool isFired() const = 0;
     virtual bool isTriggered() const = 0;
+    virtual uint64_t fireSeq() const = 0;
     virtual void clearFired() = 0;
     virtual void clearTriggered() = 0;
 };
@@ -449,6 +450,7 @@ class VlEvent final : public VlEventBase {
     // MEMBERS
     bool m_fired = false;  // Fired on this scheduling iteration
     bool m_triggered = false;  // Triggered state of event persisting until next time step
+    uint64_t m_fireSeq = 0;  // Monotonic fire sequence number
 
 public:
     // CONSTRUCTOR
@@ -458,9 +460,13 @@ public:
     friend std::string VL_TO_STRING(const VlEvent& e);
     friend class VlAssignableEvent;
     // METHODS
-    void fire() override { m_fired = m_triggered = true; }
+    void fire(uint64_t seq = 0) override {
+        m_fired = m_triggered = true;
+        m_fireSeq = seq;
+    }
     bool isFired() const override { return m_fired; }
     bool isTriggered() const override { return m_triggered; }
+    uint64_t fireSeq() const override { return m_fireSeq; }
     void clearFired() override { m_fired = false; }
     void clearTriggered() override { m_triggered = false; }
 };
@@ -473,9 +479,13 @@ public:
     ~VlAssignableEvent() override = default;
 
     // METHODS
-    void fire() override { (*this)->m_fired = (*this)->m_triggered = true; }
+    void fire(uint64_t seq = 0) override {
+        (*this)->m_fired = (*this)->m_triggered = true;
+        (*this)->m_fireSeq = seq;
+    }
     bool isFired() const override { return (*this)->m_fired; }
     bool isTriggered() const override { return (*this)->m_triggered; }
+    uint64_t fireSeq() const override { return (*this)->m_fireSeq; }
     void clearFired() override { (*this)->m_fired = false; }
     void clearTriggered() override { (*this)->m_triggered = false; }
 };
