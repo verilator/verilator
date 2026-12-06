@@ -48,6 +48,54 @@
                       t/t_lint_always_comb_multidriven_bad.v:40:15: ... Location of other write
    40 |   always_comb out6 = d;
       |               ^~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:129:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'str_same'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:129:15: 
+  129 |   always_comb str_same.val1 = 1'b0;   
+      |               ^~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:128:15: ... Location of other write
+  128 |   always_comb str_same.val1 = d;
+      |               ^~~~~~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:133:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'str_whole'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:133:15: 
+  133 |   always_comb str_whole.val2 = 1'b0;   
+      |               ^~~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:132:15: ... Location of other write
+  132 |   always_comb str_whole = '{d, d};
+      |               ^~~~~~~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:137:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'str_member'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:137:15: 
+  137 |   always_comb str_member = '{d, d};   
+      |               ^~~~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:136:15: ... Location of other write
+  136 |   always_comb str_member.val2 = 1'b0;
+      |               ^~~~~~~~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:141:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'nest_sub'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:141:15: 
+  141 |   always_comb nest_sub.sub2 = '{d, d};   
+      |               ^~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:140:15: ... Location of other write
+  140 |   always_comb nest_sub.sub2.val1 = d;
+      |               ^~~~~~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:149:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'nest_whole'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:149:15: 
+  149 |   always_comb nest_whole = nest_ok;   
+      |               ^~~~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:146:5: ... Location of other write
+  146 |     nest_whole.sub1 = '{d, d};
+      |     ^~~~~~~~~~
+%Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:153:15: Variable written to in always_comb also written by other process (IEEE 1800-2023 9.2.2.2): 'nest_union'
+                                                                   : ... note: In instance 't'
+                      t/t_lint_always_comb_multidriven_bad.v:153:15: 
+  153 |   always_comb nest_union.un.val2 = d;   
+      |               ^~~~~~~~~~
+                      t/t_lint_always_comb_multidriven_bad.v:152:15: ... Location of other write
+  152 |   always_comb nest_union.un.val1 = d;
+      |               ^~~~~~~~~~
 %Warning-MULTIDRIVEN: t/t_lint_always_comb_multidriven_bad.v:21:14: Bit [0] of signal 't.out6' have multiple combinational drivers. This can cause performance degradation.
                       t/t_lint_always_comb_multidriven_bad.v:40:20: ... Location of offending driver
    40 |   always_comb out6 = d;
