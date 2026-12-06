@@ -1496,7 +1496,11 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
     }
     void visit(AstWith* nodep) override {
         putfs(nodep, " with (");
-        iterateConstNull(nodep->exprp());
+        if (const AstCReturn* const retp = VN_CAST(nodep->exprp(), CReturn)) {
+            iterateConstNull(retp->lhsp());
+        } else {
+            iterateConstNull(nodep->exprp());
+        }
         puts(") ");
     }
     void visit(AstLambdaArgRef* nodep) override { putfs(nodep, nodep->verilogIdent()); }
