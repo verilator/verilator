@@ -24,23 +24,37 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<VM_PREFIX> top{new VM_PREFIX{"top"}};
 
-    std::unique_ptr<VERILATED_TRACE_C> tfp{new VERILATED_TRACE_C};
+    std::unique_ptr<VerilatedFstC> tfFstp{new VerilatedFstC};
+    std::unique_ptr<VerilatedSaifC> tfSaifp{new VerilatedSaifC};
+    std::unique_ptr<VerilatedVcdC> tfVcdp{new VerilatedVcdC};
 
-    tfp->dumpvars(1, "top.t.cyc");
+    tfFstp->dumpvars(1, "top.t.cyc");
+    tfSaifp->dumpvars(1, "top.t.cyc");
+    tfVcdp->dumpvars(1, "top.t.cyc");
+    top->trace(tfFstp.get(), 99);
+    top->trace(tfSaifp.get(), 99);
+    top->trace(tfVcdp.get(), 99);
+    tfFstp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
+    tfSaifp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
+    tfVcdp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
 
-    top->trace(tfp.get(), 99);
-    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
     top->clk = 0;
 
     while (main_time <= 20) {
         top->eval();
-        tfp->dump((unsigned int)(main_time));
+        tfFstp->dump((unsigned int)(main_time));
+        tfSaifp->dump((unsigned int)(main_time));
+        tfVcdp->dump((unsigned int)(main_time));
         ++main_time;
         top->clk = !top->clk;
     }
-    tfp->close();
+    tfFstp->close();
+    tfSaifp->close();
+    tfVcdp->close();
     top->final();
-    tfp.reset();
+    tfFstp.reset();
+    tfSaifp.reset();
+    tfVcdp.reset();
     top.reset();
     printf("*-* All Finished *-*\n");
     return 0;

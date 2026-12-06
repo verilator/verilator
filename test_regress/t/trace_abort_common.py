@@ -8,19 +8,21 @@
 
 
 def run(test, *, verilator_flags2=()):
-    mode, fmt = test.parse_name(r"t_trace_abort_(cc|sc)_([a-z]+)")
+    mode = test.parse_name(r"t_trace_abort_(cc|sc)")[0]
 
     if mode == "sc" and not test.have_sc:
         test.skip("No SystemC installed")
 
     # All test use the same SV file
     test.top_filename = "t/t_trace_abort.v"
-    # Any variations after the format name must yield the exact same trace
-    test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
+    # Any variations after the mode must yield the exact same trace
+    test.golden_filename = test.py_filename.rpartition(mode)[0] + mode + ".$VERILATOR_FORMAT.out"
 
     flags = [
         f"--{mode}",
-        f"--trace-{fmt}",
+        "--trace-fst",
+        "--trace-saif",
+        "--trace-vcd",
     ]
     flags.extend(verilator_flags2)
 
@@ -29,6 +31,6 @@ def run(test, *, verilator_flags2=()):
 
     test.execute(fails=True)
 
-    test.trace_identical(test.trace_expand_filename(fmt), test.golden_filename)
+    test.trace_identical(test.trace_filename, test.golden_filename)
 
     test.passes()
