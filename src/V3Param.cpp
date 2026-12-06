@@ -76,6 +76,10 @@
 #include <unordered_map>
 #include <vector>
 
+#ifdef VL_ASAN
+#include <sanitizer/asan_interface.h>
+#endif
+
 VL_DEFINE_DEBUG_FUNCTIONS;
 
 static void cleanTwoStateParamValue(AstVar* varp) {
@@ -3014,9 +3018,46 @@ public:
 //######################################################################
 // Process parameter top state
 
+//######################################################################
+// With --debug-template-protect in an address sanitizer build, trap on any write to a
+// template while its clones are elaborated
+
+class ParamTemplateLock final {
+    // STATE
+    std::vector<std::pair<const AstNode*, size_t>> m_nodes;  // Locked nodes and their sizes
+
+public:
+    // Lock every node of every template
+    void lock(AstNetlist* netlistp) {
+        if (!v3Global.opt.debugTemplateProtect()) return;
+#ifdef VL_ASAN
+        netlistp->foreach([this](const AstNodeModule* modp) {
+            if (!elaboratesOnClones(modp) || modp->dead()) return;
+            modp->foreach([this](const AstNode* nodep) {
+                m_nodes.emplace_back(nodep, VNType::typeInfo(nodep->type()).m_sizeof);
+            });
+        });
+        for (const auto& it : m_nodes) ASAN_POISON_MEMORY_REGION(it.first, it.second);
+#else
+        netlistp->v3fatal("--debug-template-protect requires a --enable-dev-asan build");
+#endif
+    }
+    // Unlock, as retiring the templates comes next
+    void unlock() {
+#ifdef VL_ASAN
+        for (const auto& it : m_nodes) ASAN_UNPOISON_MEMORY_REGION(it.first, it.second);
+#endif
+        m_nodes.clear();
+    }
+    ~ParamTemplateLock() { unlock(); }
+    VL_UNCOPYABLE(ParamTemplateLock);
+    ParamTemplateLock() = default;
+};
+
 class ParamState final {
 public:
     // STATE - across all visitors
+    ParamTemplateLock m_templateLock;  // Traps writes to templates
     std::vector<AstClass*> m_paramClasses;  // Parameterized classes
     std::vector<AstDot*> m_dots;  // Dot references to process
     // Work queue keyed by (!isIface, level) so interfaces are always processed
@@ -4107,6 +4148,7 @@ public:
     explicit ParamVisitor(ParamState& state, AstNetlist* netlistp)
         : m_state{state}
         , m_processor{netlistp} {
+        m_state.m_templateLock.lock(netlistp);
 
         // Roots become specializations before their bodies are elaborated.
         m_processor.cloneRoots(netlistp);
@@ -4258,6 +4300,7 @@ public:
 
         relinkDots();
 
+        m_state.m_templateLock.unlock();
         // Retire every definition; only specializations reach later passes.
         paramVisitor.processor().retireSourceModules(netlistp);
 

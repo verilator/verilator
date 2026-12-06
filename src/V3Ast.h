@@ -583,9 +583,15 @@ protected:
     void prependNOp2p(AstNode* newp) { if (newp) prependOp2p(newp); }
     void prependNOp3p(AstNode* newp) { if (newp) prependOp3p(newp); }
     void prependNOp4p(AstNode* newp) { if (newp) prependOp4p(newp); }
+#if defined(VL_ASAN)
+# define VL_ATTR_NO_SANITIZE_ADDRESS __attribute__((no_sanitize("address")))
+#else
+# define VL_ATTR_NO_SANITIZE_ADDRESS
+#endif
     // clang-format on
 
-    void clonep(AstNode* nodep) {
+    // Cloning records the clone in its source, also when the source is a locked template
+    VL_ATTR_NO_SANITIZE_ADDRESS void clonep(AstNode* nodep) {
         m_clonep = nodep;
         m_cloneCnt = s_cloneCntGbl;
     }
