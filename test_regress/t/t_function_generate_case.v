@@ -285,6 +285,23 @@ module mid #(
   end
 endmodule
 
+module var_sub #(parameter int W = 1);
+  logic [W-1:0] x;
+endmodule
+
+module var_gen_probe;
+  int x_bits = $bits(s.x);
+endmodule
+
+module var_param_probe;
+  int x_bits = $bits(s.x);
+endmodule
+
+module var_parent #(parameter int W = 1);
+  var_sub #(.W(W)) s ();
+  var_param_probe p ();
+endmodule
+
 module t;
   int o1;
   int o2;
@@ -296,6 +313,13 @@ module t;
   sub #(.P(4)) u4 (.o(o4));
   sub #(.P(7)) u7 (.o(o7));
 
+  for (genvar i = 1; i <= 2; i++) begin : var_g
+    var_sub #(.W(i * 8)) s ();
+    var_gen_probe p ();
+  end
+  var_parent #(8) var_a ();
+  var_parent #(16) var_b ();
+
   initial begin
     #1;
     `checkd(o1, 11);
@@ -306,6 +330,10 @@ module t;
     `checkd(u2.blk.w, 2);
     `checkd(u4.blk.w, 4);
     `checkd(u7.blk.w, 7);
+    `checkd(var_g[1].p.x_bits, 8);
+    `checkd(var_g[2].p.x_bits, 16);
+    `checkd(var_a.p.x_bits, 8);
+    `checkd(var_b.p.x_bits, 16);
   end
 
   localparam int R1 = 1;

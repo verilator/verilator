@@ -1,0 +1,6 @@
+%Error: t/t_func_upward_ref_param_bad.v:8:22: Parameter values cannot call hierarchical functions (IEEE 1800-2023 6.20.2)
+                                            : ... note: In instance 't.c'
+    8 |   localparam int W = get_value();
+      |                      ^~~~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to
