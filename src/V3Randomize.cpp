@@ -261,6 +261,10 @@ class RandomizeMarkVisitor final : public VNVisitor {
     bool m_inDisableSoft = false;  // Inside a disable soft constraint
     std::unordered_set<const AstVar*> m_softDisabledVars;  // Variables a disable soft names
     std::unordered_set<const AstVar*> m_randIndexedVars;  // Arrays read at a rand index
+    AstNodeFTaskRef* m_randCallp = nullptr;  // Current randomize() call of a class
+    std::unordered_set<const AstVar*>* m_withReadsp = nullptr;  // Reads of its with clause
+    // Variables each randomize() with clause reads
+    std::unordered_map<const AstWith*, std::unordered_set<const AstVar*>> m_withReads;
 
     // METHODS
     // Mark all rand variables in IS_RANDOMIZED_GLOBAL classes as globalConstrained
@@ -595,6 +599,8 @@ class RandomizeMarkVisitor final : public VNVisitor {
     void visit(AstNodeFTaskRef* nodep) override {
         if (nodep->classOrPackagep() && nodep->classOrPackagep()->name() == "std")
             m_stdRandCallp = nodep;
+        VL_RESTORER(m_randCallp);
+        if (nodep->name() == "randomize" && nodep != m_stdRandCallp) m_randCallp = nodep;
         iterateChildrenConst(nodep);
         if (nodep->name() == "rand_mode") {
             AstMethodCall* const methodCallp = VN_CAST(nodep, MethodCall);
@@ -832,6 +838,7 @@ class RandomizeMarkVisitor final : public VNVisitor {
         iterateAndNextConstNull(nodep->elsesp());
     }
     void visit(AstNodeVarRef* nodep) override {
+        if (m_withReadsp) m_withReadsp->emplace(nodep->varp());
         if (!m_constraintExprGenp) return;
         if (m_inDisableSoft) m_softDisabledVars.emplace(nodep->varp());
 
@@ -846,7 +853,11 @@ class RandomizeMarkVisitor final : public VNVisitor {
         }
     }
     void visit(AstMemberRef* nodep) override {
-        if (!m_constraintExprGenp) return;
+        if (m_withReadsp) m_withReadsp->emplace(nodep->varp());
+        if (!m_constraintExprGenp) {
+            if (m_withReadsp) iterateChildrenConst(nodep);
+            return;
+        }
         if (m_inDisableSoft) m_softDisabledVars.emplace(nodep->varp());
         iterateChildrenConst(nodep);
         const bool randObject = nodep->fromp()->user1() || VN_IS(nodep->fromp(), LambdaArgRef);
@@ -893,7 +904,9 @@ class RandomizeMarkVisitor final : public VNVisitor {
     }
     void visit(AstWith* nodep) override {
         VL_RESTORER(m_withp);
+        VL_RESTORER(m_withReadsp);
         m_withp = nodep;
+        if (m_randCallp && nodep == m_randCallp->withp()) m_withReadsp = &m_withReads[nodep];
         if (m_stdRandCallp && nodep == m_stdRandCallp->withp()) m_inStdWith = true;
         iterateChildrenConst(nodep);
         m_inStdWith = false;
@@ -944,6 +957,10 @@ public:
         return m_softDisabledVars;
     }
     const std::unordered_set<const AstVar*>& randIndexedVars() const { return m_randIndexedVars; }
+    std::unordered_set<const AstVar*> withReads(const AstWith* withp) const {
+        const auto it = m_withReads.find(withp);
+        return it == m_withReads.end() ? std::unordered_set<const AstVar*>{} : it->second;
+    }
     const BaseToDerivedMap& derivedMap() const { return m_allDerivedMap; }
 };
 
@@ -2295,9 +2312,8 @@ class RandomizeVisitor final : public VNVisitor {
         relinker.relink(new AstCond{fl, checkp, callp, new AstConst{fl, 0}});
     }
 
-    // Whether randomize() with arguments holds a variable as state when no argument names its
-    // mode array: an integral or packed value, an unpacked struct, a class handle, or an instance
-    // unpacked array no constraint reads at a rand index, that no disable soft names
+    // Whether randomize() with arguments holds an unlisted variable as state: a value, struct or
+    // handle, or an instance array no constraint reads at a rand index, not named by disable soft
     bool isHeldState(const AstVar* varp, const AstVar* modeVarp) const {
         const RandomizeMode randMode = {.asUQuad = varp->user1()};
         const bool isStatic = modeVarp->lifetime().isStatic();
@@ -2323,9 +2339,8 @@ class RandomizeVisitor final : public VNVisitor {
         selp->dtypeSetUInt32();
         return new AstAssign{fl, selp, valuep};
     }
-    // Virtual task clearing the mode bits of the variables held as state in the class and its
-    // bases, so a call through a base class handle clears those of the object's class: classes
-    // deriving from one base share mode bits
+    // Virtual task clearing the mode bits of the held variables of the class and its bases, so a
+    // call through a base class handle clears those of the object's class
     AstTask* getCreateHoldTask(AstClass* classp, AstVar* modeVarp) {
         const string name = modeVarp->lifetime().isStatic() ? "__Vholdstatic" : "__Vhold";
         if (AstTask* const taskp = VN_CAST(m_memberMap.findMember(classp, name), Task)) {
@@ -2355,26 +2370,20 @@ class RandomizeVisitor final : public VNVisitor {
     }
     // Call of the virtual task clearing the mode bits of the variables of the object's class
     // chain held as state, if there are any besides those the call's with clause reads
-    AstNodeStmt* newStateModeClearsp(AstClass* classp, AstMethodCall* callp, AstNodeExpr* objp,
-                                     AstVar* modeVarp,
-                                     const std::unordered_set<const AstVar*>& withVars) {
+    AstNodeStmt* makeStateModeClearsp(AstClass* classp, AstMethodCall* callp, AstNodeExpr* objp,
+                                      AstVar* modeVarp,
+                                      const std::unordered_set<const AstVar*>& withVars) {
         FileLine* const fl = objp->fileline();
         const auto& derivedMap = m_marks.derivedMap();
         bool held = false;
         classp->foreachMember([&](AstClass*, const AstVar* varp) {
             held |= isHeldState(varp, modeVarp) && !withVars.count(varp);
         });
-        // The class and the classes derived from it, in source order
+        // The class and the classes derived from it
         std::vector<AstClass*> familyps{classp};
         for (size_t i = 0; i < familyps.size(); ++i) {
-            const auto it = derivedMap.find(familyps[i]);
-            if (it == derivedMap.end()) continue;
-            std::vector<AstClass*> subps{it->second.begin(), it->second.end()};
-            std::sort(subps.begin(), subps.end(), [](const AstClass* ap, const AstClass* bp) {
-                const int cmp = ap->fileline()->operatorCompare(*bp->fileline());
-                return cmp ? cmp < 0 : ap->name() < bp->name();
-            });
-            for (AstClass* const subp : subps) {
+            if (!derivedMap.count(familyps[i])) continue;
+            for (AstClass* const subp : derivedMap.at(familyps[i])) {
                 familyps.push_back(subp);
                 for (const AstNode* const itemp : subp->memberspList()) {
                     const AstVar* const varp = VN_CAST(itemp, Var);
@@ -2438,11 +2447,7 @@ class RandomizeVisitor final : public VNVisitor {
         AstClass* const objClassp
             = callp ? VN_AS(callp->fromp()->dtypep()->skipRefp(), ClassRefDType)->classp()
                     : VN_AS(m_modp, Class);
-        std::unordered_set<const AstVar*> withVars;  // Variables the with clause reads
-        if (AstWith* const withp = nodep->withp()) {
-            withp->foreach([&](const AstNodeVarRef* refp) { withVars.emplace(refp->varp()); });
-            withp->foreach([&](const AstMemberRef* refp) { withVars.emplace(refp->varp()); });
-        }
+        const std::unordered_set<const AstVar*> withVars = m_marks.withReads(nodep->withp());
         // Construct temp vars, and store and restore statements
         std::set<AstVar*> savedRandModeVarps;
         AstVar* tmpVarps = nullptr;
@@ -2488,7 +2493,7 @@ class RandomizeVisitor final : public VNVisitor {
                 if (argp->nextp() || !modeVarp || savedRandModeVarps.count(modeVarp)) continue;
                 AstNodeExpr* const objp = callp ? callp : memberp;
                 AstNodeStmt* const clearsp
-                    = newStateModeClearsp(objClassp, callp, objp, modeVarp, withVars);
+                    = makeStateModeClearsp(objClassp, callp, objp, modeVarp, withVars);
                 if (!clearsp) continue;
                 AstNode* storep = nullptr;
                 AstNodeStmt* restorep = nullptr;

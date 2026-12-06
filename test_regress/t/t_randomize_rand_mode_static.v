@@ -158,6 +158,8 @@ class ArgsKinds;
   rand ArgsPart inst_h = new;
   rand bit [6:0] fixed_a[3];
   rand bit [6:0] dyn_a[];
+  rand bit [6:0] q_a[$];
+  rand bit [6:0] assoc_a[int];
   rand args_field_t struct_a[2];
   rand bit [6:0] kinds_y;
   constraint c {
@@ -206,8 +208,7 @@ class ArgsLeaf extends ArgsRoot;
   rand bit [6:0] leaf_z;
 endclass
 
-// A sibling class's array read at a rand index stays random (twin: listed or rand_mode(0), the
-// read fails on master)
+// A sibling class's array read at a rand index stays random
 class ArgsRidx extends ArgsRoot;
   rand bit ridx_i;
   rand bit [6:0] ridx_a[2];
@@ -220,8 +221,7 @@ class ArgsSibStatic extends ArgsRoot;
   constraint c {sib_a[1] < 7'd100;}
 endclass
 
-// These stay random, as held by rand_mode(0) they show other master bugs: a static unpacked
-// array fails, and the soft constraint of a variable a disable soft names is kept
+// A static unpacked array and a variable a disable soft names stay random
 class ArgsFenced;
   static rand bit [6:0] sa_a[2];
   static rand bit [6:0] sd_x;
@@ -234,8 +234,7 @@ class ArgsFenced;
   constraint d {disable soft sd_x;}
 endclass
 
-// A variable the with clause reads stays random (twin: held by rand_mode(0), the call fails or
-// the with constraint is not applied on master)
+// A variable the with clause reads stays random
 class ArgsWithRead;
   static rand bit [6:0] wr_x;
   rand bit [6:0] wr_e;
@@ -613,6 +612,8 @@ module t;
       ak.inst_h.part_y = 7'd51;
       ak.fixed_a = '{7'd52, 7'd53, 7'd54};
       ak.dyn_a = '{7'd55, 7'd56};
+      ak.q_a = '{7'd64, 7'd65};
+      ak.assoc_a[-3] = 7'd66;
       ak.struct_a[1].f = 7'd57;
       ArgsKinds::static_s.f = 7'd62;
       ak.inst_s.f = 7'd63;
@@ -624,6 +625,8 @@ module t;
         `checkd(ak.inst_h.part_y, 7'd51);
         `checkd(ak.fixed_a[1], 7'd53);
         `checkd(ak.dyn_a[1], 7'd56);
+        `checkd(ak.q_a[1], 7'd65);
+        `checkd(ak.assoc_a[-3], 7'd66);
         `checkd(ak.struct_a[1].f, 7'd57);
         `checkd(ak.inst_s.f, 7'd63);
         rok = ak.randomize(kinds_y);
@@ -677,7 +680,7 @@ module t;
       `checkd(ari.ridx_a[ari.ridx_i] < 7'd100, 1);
     end
 
-    // ---- Test: these forms stay random, as other master bugs show with them held
+    // ---- Test: these forms stay random
     begin
       automatic ArgsFenced af = new;
       automatic ArgsWithRead awr = new;
