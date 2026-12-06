@@ -185,6 +185,18 @@ class SharedOwner;
   endfunction
 endclass
 
+class WideElem;
+  rand bit [64:0] x[2];
+endclass
+
+class WideOwner;
+  rand bit [6:0] c;
+  rand WideElem h[2];
+  function new();
+    foreach (h[i]) h[i] = new;
+  endfunction
+endclass
+
 module t;
   initial begin
     // randomize(): the solver fails, so the member it does not own is not filled
@@ -460,6 +472,26 @@ module t;
       `checkd(sw.c, 73);
       `checkd(sw.shared.x, 74);
       `checkd(sw.shareds[1].x, 75);
+    end
+
+    // An unpacked array of wide values in the objects of a rand array of class handles
+    begin
+      WideOwner wo;
+      int randomize_result;
+      wo = new;
+      wo.c = 81;
+      wo.h[1].x[0] = 65'h1_0000_0000_0000_0082;
+      wo.h[1].x[1] = 65'h1_0000_0000_0000_0083;
+      randomize_result = wo.randomize() with {
+        c > 100;
+        c < 50;
+      };
+      `checkd(randomize_result, 0);
+      `checkd(wo.c, 81);
+      `checkd(wo.h[1].x[0], 65'h1_0000_0000_0000_0082);
+      `checkd(wo.h[1].x[1], 65'h1_0000_0000_0000_0083);
+      randomize_result = wo.randomize() with {c < 50;};
+      `checkd(randomize_result, 1);
     end
 
     $write("*-* All Finished *-*\n");
