@@ -30,6 +30,6 @@ def run(test, *, verilator_flags2=()):
 
     test.execute()
 
-    test.trace_identical(test.trace_filename, test.golden_filename)
+    test.trace_identical(test.trace_expand_filename(fmt), test.golden_filename)
 
     test.passes()

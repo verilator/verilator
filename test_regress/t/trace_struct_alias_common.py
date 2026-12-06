@@ -69,7 +69,7 @@ def run(test):
     test.execute()
 
     if fmt == "vcd":
-        codes = _vcd_extract_codes(test.trace_filename)
+        codes = _vcd_extract_codes(test.trace_expand_filename(fmt))
 
         _check_not_aliased(test, codes, "top.t.s1.a", "top.t.s2.a")
 
@@ -84,6 +84,6 @@ def run(test):
         # traces. Will come back in a later patch.
         # _check_aliased(test, codes, "top.t.s6.a", "top.t.source_val")
 
-    test.trace_identical(test.trace_filename, test.golden_filename)
+    test.trace_identical(test.trace_expand_filename(fmt), test.golden_filename)
 
     test.passes()

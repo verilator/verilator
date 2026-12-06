@@ -25,8 +25,8 @@ module t (
   int cyc;
   reg rstn;
 
-  parameter real fst_gparam_real = 1.23;
-  localparam real fst_lparam_real = 4.56;
+  parameter real FST_GPARAM_REAL = 1.23;
+  localparam real FST_LPARAM_REAL = 4.56;
   real fst_real = 1.23;
   integer fst_integer;
   bit fst_bit;
@@ -37,8 +37,8 @@ module t (
   byte fst_byte;
   time fst_time;
 
-  parameter fst_parameter = 123;
-  localparam fst_lparam = 456;
+  parameter FST_PARAMETER = 123;
+  localparam FST_LPARAM = 456;
   supply0 fst_supply0;
   supply1 fst_supply1;
   tri0 fst_tri0;
@@ -51,6 +51,11 @@ module t (
   wor fst_wor;
   wire fst_wire;
   uwire fst_uwire;
+
+  specify
+    specparam SPECPARAM_INT = -2;
+    specparam SPECPARAM_REAL = 3e8;
+  endspecify
 
   Test test (  /*AUTOINST*/
       // Outputs

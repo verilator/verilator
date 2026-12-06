@@ -69,15 +69,15 @@ def run(test, *, verilator_flags2=()):
     test.main_filename = test.obj_dir + "/Vnonh__main.cpp"
     test.compile(verilator_flags2=verilator_common_flags, main_top_name=main_top_name)
 
-    trace_hier = test.trace_filename.replace("simx", "hier")
-    trace_nonh = test.trace_filename.replace("simx", "nonh")
+    trace_hier = test.trace_expand_filename(fmt).replace("simx", "hier")
+    trace_nonh = test.trace_expand_filename(fmt).replace("simx", "nonh")
 
     # Run the hierarchical model
     test.execute(executable=test.obj_dir + "/Vhier")
-    test.run(cmd=["mv", test.trace_filename, trace_hier])
+    test.run(cmd=["mv", test.trace_expand_filename(fmt), trace_hier])
     # Run the non hierarchical model
     test.execute(executable=test.obj_dir + "/Vnonh")
-    test.run(cmd=["mv", test.trace_filename, trace_nonh])
+    test.run(cmd=["mv", test.trace_expand_filename(fmt), trace_nonh])
 
     if variant != "statefulpkg":
         # Scope structure must match exactly, check only in vcd

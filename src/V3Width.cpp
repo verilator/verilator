@@ -6533,14 +6533,14 @@ class WidthVisitor final : public VNVisitor {
             iterateCheckSigned8(nodep, "argument 1", methodArg(nodep, 1), BOTH);
             AstArg* const arg0p = nodep->argsp();
             AstArg* const arg1p = VN_AS(arg0p->nextp(), Arg);
-            AstNodeVarRef* const fromp = VN_AS(nodep->fromp()->unlinkFrBack(), VarRef);
+            // Clone before marking fromp as written, so the clone remains a read
+            AstNodeExpr* const readp = nodep->fromp()->cloneTreePure(false);
+            methodCallLValueRecurse(nodep, nodep->fromp(), VAccess::WRITE);
+            AstNodeExpr* const fromp = nodep->fromp()->unlinkFrBack();
             AstNodeExpr* const rhsp = arg0p->exprp()->unlinkFrBack();
             AstNodeExpr* const thsp = arg1p->exprp()->unlinkFrBack();
-            AstVarRef* const varrefp
-                = new AstVarRef{nodep->fileline(), fromp->varp(), VAccess::READ};
             AstNode* const newp = new AstAssign{
-                nodep->fileline(), fromp, new AstPutcN{nodep->fileline(), varrefp, rhsp, thsp}};
-            fromp->access(VAccess::WRITE);
+                nodep->fileline(), fromp, new AstPutcN{nodep->fileline(), readp, rhsp, thsp}};
             pushDeletep(nodep->backp());
             VL_DO_DANGLING(nodep->backp()->replaceWith(newp), nodep);
         } else if (nodep->name() == "getc") {
@@ -9392,6 +9392,13 @@ class WidthVisitor final : public VNVisitor {
                 if (sensDtp->isDouble()) {
                     nodep->sensp()->v3error(
                         "Edge event control not legal on real type (IEEE 1800-2023 6.12.1)");
+                } else if (VN_IS(sensDtp, ClassRefDType)) {
+                    // A handle has no bit to take an edge of, so detect any change instead
+                    if (nodep->edgeType() != VEdgeType::ET_BOTHEDGE) {
+                        nodep->v3warn(NONSTD, "Non-standard edge event control on class handle, "
+                                              "treating as 'edge' (IEEE 1800-2023 9.4.2)");
+                    }
+                    nodep->edgeType(VEdgeType::ET_CHANGED);
                 } else if (sensDtp->basicp() && !sensDtp->basicp()->keyword().isIntNumeric()) {
                     nodep->sensp()->v3error("Edge event control not legal on non-integral type "
                                             "(IEEE 1800-2023 9.4.2)");
@@ -11625,11 +11632,11 @@ class WidthVisitor final : public VNVisitor {
         AstArg* const argp = nodep->argsp();
         UASSERT_OBJ(argp, nodep,
                     "Argument needed for string method, call methodOkArguments before here");
-        AstNodeVarRef* const fromp = VN_AS(nodep->fromp()->unlinkFrBack(), VarRef);
+        methodCallLValueRecurse(nodep, nodep->fromp(), VAccess::WRITE);
+        AstNodeExpr* const fromp = nodep->fromp()->unlinkFrBack();
         AstNode* const newp = new AstAssign{
             nodep->fileline(), fromp,
             new AstSFormatF{nodep->fileline(), format, false, argp->exprp()->unlinkFrBack()}};
-        fromp->access(VAccess::WRITE);
         pushDeletep(nodep->backp());
         VL_DO_DANGLING(nodep->backp()->replaceWith(newp), newp);
     }

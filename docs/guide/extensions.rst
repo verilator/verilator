@@ -238,6 +238,16 @@ or "`ifdef`"'s may break other tools.
    Returns the timeunit of the current module as an integer. This extension
    is experimental and may be removed without deprecation.
 
+.. option:: $VERILATOR_FORMAT
+
+   Within a trace filename, such as the argument to ``$dumpfile`` or to the
+   C++ trace ``open()`` method, each ``$VERILATOR_FORMAT`` is replaced with
+   ``fst``, ``saif`` or ``vcd``, matching the typical filename extension
+   for the trace format in use. For example,
+   ``$dumpfile("dump.$VERILATOR_FORMAT")`` creates the correct file
+   extension when the trace option changes between :vlopt:`--trace-fst` and
+   :vlopt:`--trace-vcd`.
+
 .. option:: //&32;coverage&32;off
 
    Same as :option:`/*verilator&32;coverage_off*/`, as other tools accept.

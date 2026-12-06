@@ -22,10 +22,6 @@ def run(test, *, verilator_flags2=()):
         f"--trace-{fmt}",
         "t/t_trace_cat.cpp",
         "-CFLAGS",
-        f"-DTRACE_FMT={fmt}",
-        "-CFLAGS",
-        f"-DTRACE_HEADER_C=verilated_{fmt}_c.h",
-        "-CFLAGS",
         f"-DVERILATED_TRACE_C=Verilated{fmt.capitalize()}C",
     ]
     match variant:
@@ -49,9 +45,11 @@ def run(test, *, verilator_flags2=()):
                   " > " + test.obj_dir + "/simall.vcd")
         test.vcd_identical(test.obj_dir + "/simall.vcd", test.golden_filename)
     else:
-        test.trace_identical(test.trace_filename.replace(f".{fmt}", f"_part_0000.{fmt}"),
-                             test.golden_filename.replace(".out", "_part_0000.out"))
-        test.trace_identical(test.trace_filename.replace(f".{fmt}", f"_part_0100.{fmt}"),
-                             test.golden_filename.replace(".out", "_part_0100.out"))
+        test.trace_identical(
+            test.trace_expand_filename(fmt).replace(f".{fmt}", f"_part_0000.{fmt}"),
+            test.golden_filename.replace(".out", "_part_0000.out"))
+        test.trace_identical(
+            test.trace_expand_filename(fmt).replace(f".{fmt}", f"_part_0100.{fmt}"),
+            test.golden_filename.replace(".out", "_part_0100.out"))
 
     test.passes()

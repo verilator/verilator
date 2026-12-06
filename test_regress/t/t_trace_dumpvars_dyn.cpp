@@ -7,7 +7,8 @@
 // SPDX-License-Identifier: CC0-1.0
 
 #include <verilated.h>
-#include VL_STRINGIFY(TRACE_HEADER_C)
+
+#include "TestTrace.h"
 
 #include <memory>
 
@@ -39,7 +40,7 @@ int main(int argc, char** argv) {
 #endif
 
     top->trace(tfp.get(), 99);
-    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx." VL_STRINGIFY(TRACE_FMT));
+    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
     top->clk = 0;
 
     while (main_time <= 20) {

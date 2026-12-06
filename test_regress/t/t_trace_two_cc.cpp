@@ -6,15 +6,12 @@
 // SPDX-FileCopyrightText: 2003-2020 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
-// clang-format off
 #include "verilatedos.h"
 #include VM_PREFIX_INCLUDE
-#include "Vt_trace_two_b.h"
 #include "verilated.h"
-#ifdef TEST_HDR_TRACE
-#  include VL_STRINGIFY(TRACE_HEADER_C)
-#endif
-// clang-format on
+
+#include "TestTrace.h"
+#include "Vt_trace_two_b.h"
 
 // Compile in place
 #include "Vt_trace_two_b__ALL.cpp"
@@ -37,7 +34,7 @@ int main(int argc, char** argv) {
     VERILATED_TRACE_C* tfp = new VERILATED_TRACE_C;
     ap->trace(tfp, 99);
     bp->trace(tfp, 99);
-    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx." VL_STRINGIFY(TRACE_FMT));
+    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
 
     ap->eval_step();
     bp->eval_step();

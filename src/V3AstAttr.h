@@ -2476,7 +2476,7 @@ public:
                "STMTTEMP", "XTEMP",   "IFACEREF", "MEMBER"};
         return names[m_e];
     }
-    bool isParam() const { return m_e == GPARAM || m_e == LPARAM; }
+    bool isParam() const { return m_e == GPARAM || m_e == LPARAM || m_e == SPECPARAM; }
     bool isSignal() const {
         return (m_e == WIRE || m_e == WREAL || m_e == TRIWIRE || m_e == TRI0 || m_e == TRI1
                 || m_e == PORT || m_e == SUPPLY0 || m_e == SUPPLY1 || m_e == VAR || m_e == TRIOR

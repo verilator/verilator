@@ -20,10 +20,6 @@ def run(test):
             f"--trace-{fmt}",
             "t/t_trace_dumpvars_sparse.cpp",
             "-CFLAGS",
-            f"-DTRACE_FMT={fmt}",
-            "-CFLAGS",
-            f"-DTRACE_HEADER_C=verilated_{fmt}_c.h",
-            "-CFLAGS",
             f"-DVERILATED_TRACE_C=Verilated{fmt.capitalize()}C",
             # Bounds-check std::vector<bool> indexing in the trace runtime
             "-CFLAGS",
@@ -32,6 +28,6 @@ def run(test):
 
     test.execute()
 
-    test.trace_identical(test.trace_filename, test.golden_filename)
+    test.trace_identical(test.trace_expand_filename(fmt), test.golden_filename)
 
     test.passes()

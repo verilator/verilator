@@ -1511,6 +1511,7 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-fcase-tree", FOnOff, &m_fCaseTree);
     DECL_OPTION("-fcoalesce", FOnOff, &m_fCoalesce);
     DECL_OPTION("-fcombine", FOnOff, &m_fCombine);
+    DECL_OPTION("-fcombine-indirect", FOnOff, &m_fCombineIndirect);
     DECL_OPTION("-fconst", FOnOff, &m_fConst);
     DECL_OPTION("-fconst-before-dfg", FOnOff, &m_fConstBeforeDfg);
     DECL_OPTION("-fconst-bit-op-tree", FOnOff, &m_fConstBitOpTree);
@@ -2461,6 +2462,7 @@ void V3Options::optimize(int level) {
     m_fCaseTree = flag;
     m_fCoalesce = flag;
     m_fCombine = flag;
+    m_fCombineIndirect = flag;
     m_fConst = flag;
     m_fConstBitOpTree = flag;
     m_fDedupe = flag;

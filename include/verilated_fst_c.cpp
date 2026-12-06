@@ -70,7 +70,7 @@ VerilatedFst::~VerilatedFst() {
 
 void VerilatedFst::open(const char* filename) VL_MT_SAFE_EXCLUDES(m_mutex) {
     const VerilatedLockGuard lock{m_mutex};
-    m_fst = new fst::Writer{filename};  // LCOV_EXCL_BR_LINE
+    m_fst = new fst::Writer{expandFilename(filename, "fst")};  // LCOV_EXCL_BR_LINE
     m_fst->setWriterPackType(fst::WriterPackType::LZ4);
     m_fst->setTimecale(int8_t(round(log10(timeRes()))));
     // if (m_useFstWriterThread) fstWriterSetParallelMode(m_fst, 1);

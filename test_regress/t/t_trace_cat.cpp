@@ -7,7 +7,8 @@
 // SPDX-License-Identifier: CC0-1.0
 
 #include <verilated.h>
-#include VL_STRINGIFY(TRACE_HEADER_C)
+
+#include "TestTrace.h"
 
 #include <memory>
 
@@ -22,7 +23,7 @@ double sc_time_stamp() { return (double)main_time; }
 
 const char* trace_name() {
     static char name[1000];
-    VL_SNPRINTF(name, 1000, VL_STRINGIFY(TEST_OBJ_DIR) "/simx_part_%04d." VL_STRINGIFY(TRACE_FMT),
+    VL_SNPRINTF(name, 1000, VL_STRINGIFY(TEST_OBJ_DIR) "/simx_part_%04d.$VERILATOR_FORMAT",
                 (int)main_time);
     return name;
 }

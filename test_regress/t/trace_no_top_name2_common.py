@@ -20,10 +20,6 @@ def run(test, *, verilator_flags2=()):
         f"--trace-{fmt}",
         "t/t_trace_no_top_name2.cpp",
         "-CFLAGS",
-        f"-DTRACE_FMT={fmt}",
-        "-CFLAGS",
-        f"-DTRACE_HEADER_C=verilated_{fmt}_c.h",
-        "-CFLAGS",
         f"-DVERILATED_TRACE_C=Verilated{fmt.capitalize()}C",
     ]
     flags.extend(verilator_flags2)
@@ -33,6 +29,6 @@ def run(test, *, verilator_flags2=()):
 
     test.execute()
 
-    test.trace_identical(test.trace_filename, test.golden_filename)
+    test.trace_identical(test.trace_expand_filename(fmt), test.golden_filename)
 
     test.passes()

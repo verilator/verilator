@@ -1333,8 +1333,10 @@ class VlTest:
 
         self.compile_vlt_cmd(**param)
 
-        if not re.search(r'TEST_DUMPFILE', ' '.join(self.v_flags)):
-            self.v_flags += [self._define_opt_calc() + "TEST_DUMPFILE=" + self.trace_filename]
+        if not re.search(r'TEST_DUMPFILE', ' '.join(self.v_flags + param['verilator_flags2'])):
+            self.v_flags += [
+                "'" + self._define_opt_calc() + "TEST_DUMPFILE=" + self.trace_filename + "'"
+            ]
 
         if not param['make_top_shell']:
             self.top_shell_filename = ""
@@ -1857,11 +1859,22 @@ class VlTest:
 
     @property
     def trace_filename(self) -> str:
-        if re.match(r'^fst', self.trace_format):
-            return self.obj_dir + "/simx.fst"
-        if re.match(r'^saif', self.trace_format):
-            return self.obj_dir + "/simx.saif"
-        return self.obj_dir + "/simx.vcd"
+        return self.obj_dir + "/simx.$VERILATOR_FORMAT"
+
+    def trace_expand_filename(self, fmt: str) -> str:
+        return re.sub(r'\$VERILATOR_FORMAT\b', fmt, self.trace_filename)
+
+    @property
+    def trace_fst_filename(self) -> str:
+        return self.trace_expand_filename('fst')
+
+    @property
+    def trace_saif_filename(self) -> str:
+        return self.trace_expand_filename('saif')
+
+    @property
+    def trace_vcd_filename(self) -> str:
+        return self.trace_expand_filename('vcd')
 
     def skip_if_too_few_cores(self) -> None:
         if self.too_few_cores:

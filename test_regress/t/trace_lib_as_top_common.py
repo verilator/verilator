@@ -38,7 +38,7 @@ def run(test, *, verilator_flags2=(), golden_filename=None):
                  ["--exe", "--build", "-CFLAGS", f'"{cflags}"'])
     test.execute()
 
-    test.trace_identical(test.trace_filename, test.golden_filename)
+    test.trace_identical(test.trace_expand_filename(fmt), test.golden_filename)
 
     # Compile and run with lib-create
     test.compile(verilator_flags2=[test.pli_filename] + flags +
@@ -53,6 +53,6 @@ def run(test, *, verilator_flags2=(), golden_filename=None):
               "lib.sim_main(0, None)")
     test.run(cmd=[sys.executable, "-c", f'"{pycode}"'], logfile=test.run_log_filename)
 
-    test.trace_identical(test.trace_filename, test.golden_filename)
+    test.trace_identical(test.trace_expand_filename(fmt), test.golden_filename)
 
     test.passes()

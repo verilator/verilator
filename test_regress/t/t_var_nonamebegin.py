@@ -16,6 +16,6 @@ test.compile(verilator_flags2=['-trace'])
 test.execute(expect_filename="t/" + test.name + "__log.out")
 
 if test.vlt_all:
-    test.vcd_identical(test.trace_filename, test.golden_filename)
+    test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
 
 test.passes()

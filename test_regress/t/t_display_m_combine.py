@@ -17,6 +17,6 @@ test.compile(verilator_flags2=["--binary", "--stats", test.pli_filename])
 test.execute(expect_filename=test.golden_filename)
 
 # The code of the two 'leaf' instances is combined despite their %m
-test.file_grep(test.stats, r'Optimizations, Combined CFuncs\s+(\d+)', 1)
+test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined\s+(\d+)', 1)
 
 test.passes()
