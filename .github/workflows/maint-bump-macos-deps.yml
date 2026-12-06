@@ -58,7 +58,7 @@ jobs:
       - name: Push and open pull request
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-        run: |
+        run: |-
           set -euo pipefail
           git commit -m "CI: Update macOS Homebrew and Xcode pins" ci/macos-deps.conf
           git push --force origin HEAD:refs/heads/bump-macos-deps
