@@ -447,9 +447,7 @@ public:
     // CONSTRUCTORS
     explicit TimingSuspendableVisitor(AstNetlist* nodep) {
         iterate(nodep);
-        m_suspGraph.removeTransitiveEdges();
-        m_procGraph.removeTransitiveEdges();
-        // Opaque DPI calls may introduce cycles, so add them after transitive pruning.
+        // Opaque DPI calls may introduce cycles; flag propagation visits each vertex once.
         for (AstCFunc* const dpiExportp : m_dpiExports) {
             new V3GraphEdge{&m_suspGraph, getSuspendDepVtx(dpiExportp), getSuspendDepVtx(nodep),
                             P_CALL};
@@ -951,7 +949,7 @@ class TimingControlVisitor final : public VNVisitor {
     void visit(AstScope* nodep) override {
         VL_RESTORER(m_scopep);
         m_scopep = nodep;
-        SenExprBuilder senExprBuilder{m_scopep};
+        SenExprBuilder senExprBuilder{m_scopep, "__VdynTrigprevexpr"};
         {  // Restore m_senExprBuilderp before destroying senExprBuilder
             VL_RESTORER(m_senExprBuilderp);
             m_senExprBuilderp = &senExprBuilder;

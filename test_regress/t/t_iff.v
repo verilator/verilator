@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2019 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
+// verilog_format: on
+
 module t (
     input clk
 );
@@ -29,6 +34,18 @@ module t (
   always @(posedge clk iff wide_off) off_cnt <= off_cnt + 1;
   // verilator lint_on WIDTHTRUNC
 
+  // Function call in iff condition of a delayed process, beside a plain edge on the same signal
+  function automatic logic [1:0] f(input logic [1:0] x);
+    return x;
+  endfunction
+
+  int negedge_cnt = 0;
+  int negedge_iff_cnt = 0;
+  always @(negedge clk) negedge_cnt <= negedge_cnt + 1;
+  // verilator lint_off SIDEEFFECT
+  always @(negedge clk iff (|f(wide_en))) negedge_iff_cnt <= #1 negedge_iff_cnt + 1;
+  // verilator lint_on SIDEEFFECT
+
   // Test loop
   always @(posedge clk) begin
 `ifdef TEST_VERBOSE
@@ -52,6 +69,10 @@ module t (
       if (crc !== 64'hc77bb9b3784ea091) $stop;
       if (wide_cnt != cyc) $stop;
       if (off_cnt != 0) $stop;
+      // The delayed NBA from the latest negedge updates after this posedge's active region
+      // (IEEE 1800-2023 4.4.2.4)
+      `checkd(negedge_cnt, cyc);
+      `checkd(negedge_iff_cnt, cyc - 1);
       // What checksum will we end up with (above print should match)
       `define EXPECTED_SUM 64'hd55eb7da9ba3354a
       if (sum !== `EXPECTED_SUM) $stop;

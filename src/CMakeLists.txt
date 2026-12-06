@@ -374,6 +374,7 @@ set(COMMON_SOURCES
     V3SchedUtil.cpp
     V3SchedVirtIface.cpp
     V3Scope.cpp
+    V3SenExprBuilder.cpp
     V3Slice.cpp
     V3SolverBackend.cpp
     V3SolverSmt.cpp

@@ -478,6 +478,19 @@ class RandomizeMarkVisitor final : public VNVisitor {
     void cloneNestedConstraintsRecurse(AstVarRef* rootVarRefp, AstClass* classp,
                                        const std::vector<AstVar*>& pathToClass,
                                        AstClass* targetClassp, ActiveSet& activeClasses) {
+        // Keep the most-derived constraint of each name, in declaration order for soft priority.
+        std::vector<AstConstraint*> constraints;
+        std::unordered_map<std::string, AstConstraint*> effective;
+        classp->foreachMember([&](AstClass*, AstConstraint* const constrp) {
+            constraints.push_back(constrp);
+            effective[constrp->name()] = constrp;
+        });
+        for (AstConstraint* const constrp : constraints) {
+            if (effective.at(constrp->name()) == constrp) {
+                processNestedConstraint(constrp, rootVarRefp, pathToClass, targetClassp);
+            }
+        }
+
         for (AstNode* const memberNodep : classp->memberspList()) {
             AstVar* const memberVarp = VN_CAST(memberNodep, Var);
             if (!memberVarp) continue;
@@ -491,12 +504,6 @@ class RandomizeMarkVisitor final : public VNVisitor {
 
             std::vector<AstVar*> newPath = pathToClass;
             newPath.push_back(memberVarp);
-            // Replace all variable references inside the cloned constraint with proper
-            // member selections
-            nestedClassp->foreachMember(
-                [&](AstClass* const containingClassp, AstConstraint* const constrp) {
-                    processNestedConstraint(constrp, rootVarRefp, newPath, targetClassp);
-                });
             cloneNestedConstraintsRecurse(rootVarRefp, nestedClassp, newPath, targetClassp,
                                           activeClasses);
             activeClasses.erase(nestedClassp);
@@ -749,9 +756,6 @@ class RandomizeMarkVisitor final : public VNVisitor {
                 AstVarRef* rootVarRefp = new AstVarRef{nodep->fileline(), containingClassp,
                                                        memberVarp, VAccess::READ};
                 std::vector<AstVar*> emptyPath;
-                memberClassp->foreachMember([&](AstClass* const, AstConstraint* const constrp) {
-                    processNestedConstraint(constrp, rootVarRefp, emptyPath, classp);
-                });
                 // The owning class is seeded so a cycle back to it is not cloned again
                 ActiveSet activeClasses{classp, memberClassp};
                 cloneNestedConstraintsRecurse(rootVarRefp, memberClassp, emptyPath, classp,

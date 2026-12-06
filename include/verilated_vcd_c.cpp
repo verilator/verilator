@@ -109,7 +109,7 @@ void VerilatedVcd::open(const char* filename) VL_MT_SAFE_EXCLUDES(m_mutex) {
     if (isOpen()) return;
 
     // Set member variables
-    m_filename = filename;  // "" is ok, as someone may overload open
+    m_filename = expandFilename(filename, "vcd");  // "" is ok, as someone may overload open
 
     openNextImp(m_rolloverSize != 0);
     if (!isOpen()) return;

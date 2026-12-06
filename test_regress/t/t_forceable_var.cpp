@@ -8,10 +8,9 @@
 
 #include "verilated.h"
 
+#include "TestTrace.h"
+
 #include <memory>
-#if VM_TRACE
-#include "verilated_vcd_c.h"
-#endif
 
 #include VM_PREFIX_INCLUDE
 #include VM_PREFIX_ROOT_INCLUDE

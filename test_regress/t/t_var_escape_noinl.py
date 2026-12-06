@@ -15,16 +15,16 @@ test.golden_filename = "t/t_var_escape.out"
 
 test.compile(
     # Access is so we can dump waves
-    v_flags2=['-trace' if test.vlt_all else ' +access+rwc', '-fno-inline'])
+    v_flags2=['-trace-vcd' if test.vlt_all else ' +access+rwc', '-fno-inline'])
 
 test.execute()
 
 if test.vlt_all:
-    test.file_grep(test.trace_filename, r'\$enddefinitions')
+    test.file_grep(test.trace_vcd_filename, r'\$enddefinitions')
     sigre = re.escape("bra[ket]slash/dash-colon:9")
-    test.file_grep(test.trace_filename, sigre)
-    test.file_grep(test.trace_filename, r' other\.cyc ')
-    test.file_grep(test.trace_filename, r' module mod\.with_dot ')
-    test.vcd_identical(test.trace_filename, test.golden_filename)
+    test.file_grep(test.trace_vcd_filename, sigre)
+    test.file_grep(test.trace_vcd_filename, r' other\.cyc ')
+    test.file_grep(test.trace_vcd_filename, r' module mod\.with_dot ')
+    test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
 
 test.passes()

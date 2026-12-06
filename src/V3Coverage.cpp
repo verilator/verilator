@@ -211,7 +211,7 @@ class CoverageVisitor final : public VNVisitor {
             AstVar* const varp = new AstVar{fl_nowarn, VVarType::MODULETEMP, trace_var_name,
                                             incp->findUInt32DType()};
             varp->setIgnoreSchedWrite();  // Ignore the increment output, so no UNOPTFLAT
-            varp->lifetime(VLifetime::STATIC_IMPLICIT);
+            varp->lifetime(VLifetime::STATIC_EXPLICIT);
             varp->trace(true);
             m_modp->addStmtsp(varp);
             UINFO(5, "New coverage trace: " << varp);
@@ -898,12 +898,13 @@ class CoverageVisitor final : public VNVisitor {
                     if (pair.second) {
                         varp = new AstVar{fl, VVarType::MODULETEMP, m_exprTempNames.get(frefp),
                                           dtypep};
-                        varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
                         pair.first->second = varp;
                         if (m_ftaskp) {
+                            varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
                             varp->funcLocal(true);
                             m_ftaskp->prependDeclsp(varp);
                         } else {
+                            varp->lifetime(VLifetime::STATIC_EXPLICIT);
                             m_modp->prependStmtsp(varp);
                         }
                         VNRelinker relinkHandle;

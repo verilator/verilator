@@ -451,6 +451,7 @@ private:
     bool m_fCaseTree;    // main switch: -fno-case-tree: case tree conversion
     bool m_fCoalesce;    // main switch: -fno-coalesce: coalesce copied variables
     bool m_fCombine;     // main switch: -fno-combine: common icode packing
+    bool m_fCombineIndirect;  // main switch: -fno-combine-indirect: combine via indirect variables
     bool m_fConst;       // main switch: -fno-const: constant folding
     bool m_fConstBeforeDfg = true;  // main switch: -fno-const-before-dfg for testing only!
     bool m_fConstBitOpTree;  // main switch: -fno-const-bit-op-tree constant bit op tree
@@ -806,6 +807,7 @@ public:
     bool fCaseTree() const { return m_fCaseTree; }
     bool fCoalesce() const { return m_fCoalesce; }
     bool fCombine() const { return m_fCombine; }
+    bool fCombineIndirect() const { return m_fCombineIndirect; }
     bool fConst() const { return m_fConst; }
     bool fConstBeforeDfg() const { return m_fConstBeforeDfg; }
     bool fConstBitOpTree() const { return m_fConstBitOpTree; }
@@ -851,6 +853,7 @@ public:
     bool fTable() const { return m_fTable; }
     bool fTaskifyAll() const { return m_fTaskifyAll; }
 
+    std::vector<std::string> traceFormatsU() const VL_MT_SAFE;
     std::vector<std::string> traceSourceBases() const VL_MT_SAFE;
 
     bool hierarchical() const { return m_hierarchical; }

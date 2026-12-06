@@ -42,8 +42,8 @@ def check_relative_refs(mod, expect_relative):
 if test.vlt_all:
     # We expect to combine sequent functions across multiple instances of
     # l2, l3, l4, l5. If this number drops, please confirm this has not broken.
-    test.file_grep(test.stats, r'Optimizations, Combined CFuncs\s+(\d+)',
-                   (90 if test.vltmt else 72))
+    test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined\s+(\d+)',
+                   (112 if test.vltmt else 94))
 
     # Everything should use relative references
     check_relative_refs("t", True)
