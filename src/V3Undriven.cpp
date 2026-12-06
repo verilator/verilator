@@ -33,7 +33,10 @@
 // s.x.a is leaf 0, s.x.b is leaf 1 and s.y is leaf 2.  A write covers a
 // contiguous range of leaves: s.x covers 0..1, and s covers 0..2.  A union or
 // an unpacked array member is one leaf, as its members or elements are not
-// tracked separately.  Two writes conflict only if they share a leaf.
+// tracked separately.  Two writes conflict only if they share a leaf.  A write
+// to only some bits or elements of a leaf is not tracked as a driver of it.
+// A write in a task or function, or through a call of one, is tracked against
+// every leaf, as the summary of what a call writes has no member detail.
 //
 //*************************************************************************
 
@@ -282,6 +285,24 @@ public:
         const string prettyName = nodep->prettyName();
         return VString::wildmatch(prettyName.c_str(), regexp.c_str());
     }
+    // Return true if reported
+    bool reportContAssInit(const UndrivenDriver& driver) const {
+        const AstVar* const nodep = m_varp;
+        const AstNode* const initp
+            = nodep->hasUserInit() ? driver.initStaticp() : driver.initialp();
+        if (initp && driver.contAssignp() && !nodep->isClassMember() && !nodep->isFuncLocal()) {
+            initp->v3warn(E_CONTASSINIT, "Continuous assignment to variable with initial value: "
+                                             << nodep->prettyNameQ() << '\n'
+                                             << initp->warnMore()
+                                             << "... Location of variable initialization\n"
+                                             << initp->warnContextPrimary() << '\n'
+                                             << driver.contAssignp()->warnOther()
+                                             << "... Location of continuous assignment\n"
+                                             << driver.contAssignp()->warnContextSecondary());
+            return true;
+        }
+        return false;
+    }
     void reportViolations() {
         // Combine bits into overall state
         AstVar* const nodep = m_varp;
@@ -301,17 +322,10 @@ public:
                     << "... Perhaps should initialize instead using a reset in this process\n"
                     << m_driver.procWritep()->warnContextSecondary());
         }
-        const AstNode* const initp
-            = nodep->hasUserInit() ? m_driver.initStaticp() : m_driver.initialp();
-        if (initp && m_driver.contAssignp() && !nodep->isClassMember() && !nodep->isFuncLocal()) {
-            initp->v3warn(E_CONTASSINIT, "Continuous assignment to variable with initial value: "
-                                             << nodep->prettyNameQ() << '\n'
-                                             << initp->warnMore()
-                                             << "... Location of variable initialization\n"
-                                             << initp->warnContextPrimary() << '\n'
-                                             << m_driver.contAssignp()->warnOther()
-                                             << "... Location of continuous assignment\n"
-                                             << m_driver.contAssignp()->warnContextSecondary());
+        // A leaf may be assigned continuously and another procedurally (IEEE 1800-2023 6.5)
+        if (m_leafDrivers.empty()) reportContAssInit(m_driver);
+        for (const UndrivenDriver& leaf : m_leafDrivers) {
+            if (reportContAssInit(leaf)) break;
         }
         // Drivers no other check sees: the lowered initial value and output
         // port connections, which the DFG driver check does not lower into
@@ -503,10 +517,6 @@ class UndrivenVisitor final : public VNVisitorConst {
     const AstPin* m_drivingPinp = nullptr;  // In a pin of an output port, which drives its net
     bool m_contAssignZExempt = false;  // Current continuous assign RHS may be all-Z (open-drain)
     bool m_inSelLhs = false;  // Iterating the fromp of a select (a partial write target)
-    // Leaves selected by the StructSels above the variable reference being iterated.
-    // Reset where iteration leaves that chain for an expression that may hold a write.
-    int m_leafFirst = 0;  // First leaf selected
-    int m_leafCount = 0;  // Number of leaves selected, or zero for the whole variable
     int m_memberSelLsb = 0;  // Bit offset through nested packed selections of a member
     int m_memberSelWidth = 0;  // Selected member width, or zero for a whole-member access
     const AstNodeFTask* m_taskp = nullptr;  // Current task
@@ -789,6 +799,10 @@ class UndrivenVisitor final : public VNVisitorConst {
         if (m_alwaysFFp) driver.drivenAlwaysFFWhole(m_alwaysFFp);
         if (m_alwaysPlainp) driver.drivenAlwaysPlainWhole(m_alwaysPlainp);
         if (m_clockingp) driver.drivenClockingWhole(m_clockingp);
+        recordAssigned(nodep, driver);
+    }
+    // Track the kind of assignment that nodep is written by
+    void recordAssigned(const AstNodeVarRef* const nodep, UndrivenDriver& driver) {
         if (nodep->access().isWriteOrRW() && !VN_IS(nodep, VarXRef)) {
             // Ignoring xrefs as the initial and assignment to track might refer to two
             // different instances.  Ideally all of V3Undriven would move after V3Scope,
@@ -798,6 +812,12 @@ class UndrivenVisitor final : public VNVisitorConst {
             if (m_inContAssign && !driver.contAssignp()) driver.contAssignp(nodep);
             if (m_alwaysp && m_inProcAssign && !driver.procWritep()) driver.procWritep(nodep);
         }
+    }
+
+    void drivenViaCall(const AstNodeFTaskRef* const nodep, UndrivenDriver& driver) {
+        driver.drivenViaCall(nodep);
+        if (m_alwaysCombp) driver.drivenAlwaysCombWhole(m_alwaysCombp);
+        if (m_alwaysFFp) driver.drivenAlwaysFFWhole(m_alwaysFFp);
     }
 
     // VISITORS
@@ -829,27 +849,31 @@ class UndrivenVisitor final : public VNVisitorConst {
     void visitArraySel(AstNode* const nodep) {
         // Arrays are rarely constant assigned, so for now we punt and do all entries
         VL_RESTORER(m_inSelLhs);
-        VL_RESTORER(m_leafFirst);
-        VL_RESTORER(m_leafCount);
         m_inSelLhs = true;
-        // Members selected within an element are part of the array, itself one leaf
-        m_leafFirst = 0;
-        m_leafCount = 0;
         iterateChildrenConst(nodep);
     }
     void visit(AstStructSel* nodep) override {
-        VL_RESTORER(m_leafFirst);
-        VL_RESTORER(m_leafCount);
-        if (isUnpackedStruct(nodep->fromp()->dtypep())) {
-            leafCount(nodep->fromp()->dtypep());  // Sets the member's first leaf
-            if (!m_leafCount) m_leafCount = leafCount(nodep->dtypep());
-            m_leafFirst += nodep->memberp()->user1();
-        } else {
-            // Members of a union overlap, so the union is one leaf
-            m_leafFirst = 0;
-            m_leafCount = 0;
+        // Walk the chain of struct selects to find the leaves selected of its variable
+        int first = 0;  // First leaf selected
+        int count = 0;  // Number of leaves selected, or zero for the whole variable
+        AstNodeExpr* basep = nodep;
+        while (const AstStructSel* const selp = VN_CAST(basep, StructSel)) {
+            if (isUnpackedStruct(selp->fromp()->dtypep())) {
+                leafCount(selp->fromp()->dtypep());  // Sets the member's first leaf
+                if (!count) count = leafCount(selp->dtypep());
+                first += selp->memberp()->user1();
+            } else {
+                // Members of a union overlap, so the union is one leaf
+                first = 0;
+                count = 0;
+            }
+            basep = selp->fromp();
         }
-        iterateChildrenConst(nodep);
+        if (AstNodeVarRef* const refp = VN_CAST(basep, NodeVarRef)) {
+            visitVarRef(refp, first, count);
+        } else {
+            iterateConst(basep);
+        }
     }
     void visit(AstMemberRef* nodep) override {
         // The selected field is not a VarRef child; track it separately from the object handle.
@@ -931,8 +955,9 @@ class UndrivenVisitor final : public VNVisitorConst {
             iterateConst(nodep->fromp());
         }
     }
-    void visit(AstNodeVarRef* nodep) override {
-        // Any variable
+    void visit(AstNodeVarRef* nodep) override { visitVarRef(nodep, 0, 0); }
+    // Any variable; leafCount leaves from leafFirst are selected, or the whole if zero
+    void visitVarRef(AstNodeVarRef* const nodep, int leafFirst, int leafCount) {
         if (nodep->access().isWriteOrRW()
             && !VN_IS(nodep, VarXRef)) {  // Ignore interface variables and similar ugly items
             if (m_inProcAssign && !nodep->varp()->varType().isProcAssignable()
@@ -982,13 +1007,19 @@ class UndrivenVisitor final : public VNVisitorConst {
                 }
                 if (usr == 1 && isUnpackedStruct(nodep->dtypep())) {
                     // Check and track each leaf member written, warning only once
-                    const int leaves = leafCount(nodep->dtypep());
-                    const int endLeaf = m_leafCount ? m_leafFirst + m_leafCount : leaves;
+                    const int leaves = this->leafCount(nodep->dtypep());
+                    const bool whole = !leafCount || ftaskDef;
+                    const int beginLeaf = whole ? 0 : leafFirst;
+                    const int endLeaf = whole ? leaves : leafFirst + leafCount;
                     bool warned = false;
-                    for (int leaf = m_leafFirst; leaf < endLeaf; ++leaf) {
+                    for (int leaf = beginLeaf; leaf < endLeaf; ++leaf) {
                         UndrivenDriver& driver = entryp->leafDriver(leaf, leaves);
-                        if (!warned) warned = warnMultidriven(nodep, driver, ftaskDef);
-                        recordDriven(nodep, driver, ftaskDef);
+                        if (m_inSelLhs) {
+                            recordAssigned(nodep, driver);
+                        } else {
+                            if (!warned) warned = warnMultidriven(nodep, driver, ftaskDef);
+                            recordDriven(nodep, driver, ftaskDef);
+                        }
                     }
                 } else {
                     warnMultidriven(nodep, entryp->driver(), ftaskDef);
@@ -1118,11 +1149,6 @@ class UndrivenVisitor final : public VNVisitorConst {
     void visit(AstNodeFTaskRef* nodep) override {
         VL_RESTORER(m_inFTaskRef);
         m_inFTaskRef = true;
-        // An argument may be a write to another variable
-        VL_RESTORER(m_leafFirst);
-        VL_RESTORER(m_leafCount);
-        m_leafFirst = 0;
-        m_leafCount = 0;
 
         iterateChildrenConst(nodep);
 
@@ -1144,10 +1170,14 @@ class UndrivenVisitor final : public VNVisitorConst {
         for (AstVar* const varp : vars) {
             for (int usr = 1; usr < (m_alwaysCombp ? 3 : 2); ++usr) {
                 UndrivenVarEntry* const entryp = getEntryp(varp, usr);
-                UndrivenDriver& driver = entryp->driver();
-                driver.drivenViaCall(nodep);
-                if (m_alwaysCombp) driver.drivenAlwaysCombWhole(m_alwaysCombp);
-                if (m_alwaysFFp) driver.drivenAlwaysFFWhole(m_alwaysFFp);
+                drivenViaCall(nodep, entryp->driver());
+                if (usr == 1 && isUnpackedStruct(varp->dtypep())) {
+                    // A call has no member detail, so it drives every leaf
+                    const int leaves = leafCount(varp->dtypep());
+                    for (int leaf = 0; leaf < leaves; ++leaf) {
+                        drivenViaCall(nodep, entryp->leafDriver(leaf, leaves));
+                    }
+                }
             }
         }
     }

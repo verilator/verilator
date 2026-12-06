@@ -114,6 +114,23 @@ module t (/*AUTOARG*/
   always_comb nest_elem_ok.arr[0] = d;
   always_comb nest_elem_ok.arr[0] = 1'b0;
 
+  // A write to an element is not tracked whichever order it is in
+  nest_t nest_elem_first_ok;
+  always_comb nest_elem_first_ok.arr[0] = d;
+  always_comb nest_elem_first_ok = nest_ok;
+
+  nest_t nest_elem_last_ok;
+  always_comb nest_elem_last_ok = nest_ok;
+  always_comb nest_elem_last_ok.arr[0] = d;
+
+  // A function writing one member, and a process another
+  str_t call_ok;
+  function void func_member();
+    call_ok.val1 = d;
+  endfunction
+  always_comb func_member();
+  always_comb call_ok.val2 = d;
+
   // A struct written through a function output, under a member select of the result
   function automatic nest_t func_out(output str_t o);
     o = '{d, d};
@@ -147,6 +164,23 @@ module t (/*AUTOARG*/
     nest_whole.sub2 = '{d, d};
   end
   always_comb nest_whole = nest_ok;  // <--- Warning
+
+  // A write through a call is a write to every member
+  str_t call_first;
+  always_comb func_first();
+  always_comb call_first.val1 = d;  // <--- Warning
+
+  str_t call_later;
+  always_comb call_later.val1 = d;
+  always_comb func_later();
+  always_comb call_later.val2 = d;  // <--- Warning
+
+  function void func_first();
+    call_first = '{d, d};
+  endfunction
+  function void func_later();
+    call_later = '{d, d};
+  endfunction
 
   nest_t nest_union;
   always_comb nest_union.un.val1 = d;
