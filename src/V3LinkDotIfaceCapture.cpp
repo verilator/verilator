@@ -49,7 +49,7 @@
 VL_DEFINE_DEBUG_FUNCTIONS;
 
 std::deque<VIfaceCaptureTag> V3LinkDotIfaceCapture::s_tags{};
-std::unordered_set<string> V3LinkDotIfaceCapture::s_cellPaths{};
+std::unordered_set<std::string> V3LinkDotIfaceCapture::s_cellPaths{};
 bool V3LinkDotIfaceCapture::s_enabled = true;
 
 // LCOV_EXCL_START

@@ -45,7 +45,7 @@ public:
 
 class V3LinkDotIfaceCapture final {
     static std::deque<VIfaceCaptureTag> s_tags;  // Owns every tag; a deque keeps addresses stable
-    static std::unordered_set<string> s_cellPaths;  // Cell paths of all tags
+    static std::unordered_set<std::string> s_cellPaths;  // Cell paths of all tags
     static bool s_enabled;
 
     // --- Internal-only methods (not called outside V3LinkDotIfaceCapture.cpp) ---
@@ -69,7 +69,7 @@ public:
     // Tag of a reference, or nullptr if untagged or copied into another module
     static const VIfaceCaptureTag* captureTag(AstRefDType* refp);
     // Whether any reference was captured through 'cellPath'
-    static bool hasCellPath(const string& cellPath) { return s_cellPaths.count(cellPath); }
+    static bool hasCellPath(const std::string& cellPath) { return s_cellPaths.count(cellPath); }
     static AstNodeModule* findOwnerModule(AstNode* nodep);
     // Find a Typedef by name in a module's top-level statements
     static AstTypedef* findTypedefInModule(AstNodeModule* modp, const string& name);
