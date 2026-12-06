@@ -8621,6 +8621,17 @@ class WidthVisitor final : public VNVisitor {
                     conDTypep = nodep->exprp()->dtypep()->skipRefp();
                     conwidth = conDTypep->width();
                 }
+                const AstUnpackArrayDType* const inoutArrayp
+                    = pinDirection.isInout() ? VN_CAST(modDTypep, UnpackArrayDType) : nullptr;
+                if (inoutArrayp && inoutArrayp->isReverseOf(conDTypep)) {
+                    nodep->v3warn(E_UNSUPPORTED,
+                                  "Unsupported: Unpacked array inout port connection "
+                                      << nodep->modVarp()->prettyNameQ()
+                                      << " with different unpacked index directions.");
+                    AstNode* const exprp = nodep->exprp()->unlinkFrBack();
+                    VL_DO_DANGLING(pushDeletep(exprp), exprp);
+                    return;
+                }
                 if (nodep->modVarp()->direction() == VDirection::REF) {
                     nodep->v3error("Ref connection "
                                    << nodep->modVarp()->prettyNameQ()
