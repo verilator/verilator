@@ -1846,7 +1846,7 @@ class SvaNfaLowering final {
         VAssertDirectiveType directiveType;  // Directive type for control tasks
         AstVar* killVarp;  // Last observed kill generation
         SvaGraph& graph;  // NFA graph
-        bool oneThreadPerAttempt;
+        bool oneThreadPerAttempt = false;  // At most one live thread per attempt
     };
 
     // Build a match-now expression: stateSig[i] && $sampled(condp)
