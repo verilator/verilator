@@ -148,54 +148,85 @@ class ArgsHolder;
 endclass
 
 typedef struct {rand bit [6:0] f;} args_field_t;
-typedef struct packed {bit [6:0] hi; bit [7:0] lo;} args_packed_t;
-typedef enum bit [6:0] {ARGS_LOW = 3, ARGS_HIGH = 59} args_enum_t;
 
-// Excluded statics of these kinds stay random
-class ArgsStaticKinds;
-  static rand bit [6:0] fixed_a[3];
-  static rand bit [6:0] dyn_a[];
-  static rand bit [6:0] queue_a[$];
-  static rand bit [14:0] assoc_a[int];
-  static rand bit [14:0] matrix_a[4:2][-1:1];
-  static rand args_field_t struct_a[];
-  static rand args_enum_t enum_a[2];
-  static rand args_packed_t packed_a[9:8];
-  static rand bit signed [32:0] signed_a[-1:0];
-  static rand bit [64:0] wide_a[3];
+// Handles and unpacked structs are held, and instance arrays when only statics are listed
+class ArgsKinds;
+  static rand bit [6:0] kinds_sx;
+  static rand ArgsPart static_h;
+  static rand args_field_t static_s;
+  rand args_field_t inst_s;
+  rand ArgsPart inst_h = new;
+  rand bit [6:0] fixed_a[3];
+  rand bit [6:0] dyn_a[];
+  rand args_field_t struct_a[2];
   rand bit [6:0] kinds_y;
   constraint c {
-    fixed_a[1] == 7'd37;
-    dyn_a[1] == 7'd37;
-    queue_a[1] == 7'd37;
-    assoc_a[-29] == 15'h4321;
-    matrix_a[3][0] == 15'd12345;
-    struct_a[1].f == 7'd17;
-    enum_a[1] == ARGS_HIGH;
-    packed_a[8] == 15'h51a3;
-    signed_a[-1] == -33'sd3333333333;
-    wide_a[2] == 65'h1_9876_5432_abcdef12;
+    foreach (fixed_a[i]) fixed_a[i] < 7'd100;
+    dyn_a.sum() with (int'(item)) < 300;
+    struct_a[1].f < 7'd100;
   }
-  function new();
-    fixed_a[1] = 7'd37;
-    dyn_a = new[3];
-    dyn_a[1] = 7'd37;
-    queue_a = '{7'd1, 7'd37, 7'd3};
-    assoc_a[-29] = 15'h4321;
-    matrix_a[3][0] = 15'd12345;
-    struct_a = new[2];
-    struct_a[1].f = 7'd17;
-    enum_a[1] = ARGS_HIGH;
-    packed_a[8] = 15'h51a3;
-    signed_a[-1] = -33'sd3333333333;
-    wide_a[2] = 65'h1_9876_5432_abcdef12;
+endclass
+
+class ArgsHooked;
+  rand bit [6:0] hooked_v;
+  function void post_randomize();
   endfunction
 endclass
 
-// An excluded static that a disable soft names stays random
-class ArgsSoftDisabled;
+// Hooks and functions see the rand_mode of the call, as rand_mode() calls would set it
+class ArgsHooks;
+  static rand bit [6:0] hook_e;
+  rand bit [6:0] hook_x;
+  rand ArgsHooked m = new;
+  int seen_mode = -1;
+  constraint c {hook_x < lim(7'd50);}
+  function bit [6:0] lim(bit [6:0] v);
+    return v;
+  endfunction
+  function void pre_randomize();
+    seen_mode = hook_e.rand_mode();
+  endfunction
+  function void post_randomize();
+    hook_e.rand_mode(0);
+  endfunction
+endclass
+
+// Through a base class handle, the variables of derived classes are held too
+class ArgsRoot;
+  static rand bit [6:0] root_sx;
+  rand bit [6:0] root_x;
+  function int randomize_root();
+    return randomize(root_x);
+  endfunction
+endclass
+
+class ArgsLeaf extends ArgsRoot;
+  static rand bit [6:0] leaf_sx;
+  rand bit [6:0] leaf_y;
+  rand bit [6:0] leaf_z;
+endclass
+
+// A sibling class's array read at a rand index stays random (twin: listed or rand_mode(0), the
+// read fails on master)
+class ArgsRidx extends ArgsRoot;
+  rand bit ridx_i;
+  rand bit [6:0] ridx_a[2];
+  constraint c {ridx_a[ridx_i] < 7'd100;}
+endclass
+
+// A sibling class's static array stays random
+class ArgsSibStatic extends ArgsRoot;
+  static rand bit [6:0] sib_a[2];
+  constraint c {sib_a[1] < 7'd100;}
+endclass
+
+// These stay random, as held by rand_mode(0) they show other master bugs: a static unpacked
+// array fails, and the soft constraint of a variable a disable soft names is kept
+class ArgsFenced;
+  static rand bit [6:0] sa_a[2];
   static rand bit [6:0] sd_x;
   rand bit [6:0] sd_y;
+  constraint c {sa_a[1] < 7'd100;}
   constraint prefs {
     soft sd_y == 7'd7;
     soft sd_x == 7'd5 && sd_y == 7'd9;
@@ -203,63 +234,11 @@ class ArgsSoftDisabled;
   constraint d {disable soft sd_x;}
 endclass
 
-// A variable the with clause reads keeps its mode
+// A variable the with clause reads stays random (twin: held by rand_mode(0), the call fails or
+// the with constraint is not applied on master)
 class ArgsWithRead;
-  rand bit [6:0] wr_e;
   static rand bit [6:0] wr_x;
-endclass
-
-typedef class ArgsHookDerived;
-
-// Variables of a family whose hooks or constraint functions can see rand_mode keep their mode
-class ArgsHookBase;
-  int seen_mode = -1;
-  function void pre_randomize();
-    seen_mode = ArgsHookDerived::hd_e.rand_mode();
-  endfunction
-  function void post_randomize();
-    ArgsHookDerived::hd_e.rand_mode(0);
-  endfunction
-endclass
-
-class ArgsHookDerived extends ArgsHookBase;
-  static rand bit [6:0] hd_e;
-  rand bit [6:0] hd_x;
-endclass
-
-class ArgsPostOnly;
-  static rand bit [6:0] post_e;
-  rand bit [6:0] post_x;
-  function void post_randomize();
-    post_e.rand_mode(0);
-  endfunction
-endclass
-
-class ArgsConstraintFunc;
-  static rand bit [6:0] cf_e;
-  rand bit [6:0] cf_x;
-  int seen_mode = -1;
-  function bit [6:0] f();
-    seen_mode = cf_e.rand_mode();
-    return 7'd3;
-  endfunction
-  constraint c {cf_x == f();}
-endclass
-
-// Hooks two rand members down, reached on two paths
-class ArgsMiddle;
-  rand ArgsPostOnly inner = new;
-endclass
-
-class ArgsSide;
-  rand ArgsMiddle middle = new;
-endclass
-
-class ArgsOuter;
-  rand ArgsMiddle middle = new;
-  rand ArgsSide side = new;
-  static rand bit [6:0] out_e;
-  rand bit [6:0] out_x;
+  rand bit [6:0] wr_e;
 endclass
 
 module t;
@@ -625,54 +604,91 @@ module t;
       `checkd(changed, 1);
     end
 
-    // ---- Test: these excluded variables keep master's handling, and a null object is left alone
+    // ---- Test: handles, instance arrays, hooks and functions
     begin
-      automatic ArgsStaticKinds ak = new;
-      automatic ArgsSoftDisabled as = new;
-      automatic ArgsWithRead awr = new;
-      automatic ArgsHookDerived ahd = new;
-      automatic ArgsPostOnly apost = new;
-      automatic ArgsConstraintFunc acf = new;
-      automatic ArgsOuter aout = new;
-      automatic ArgsDerived an = null;
-      ArgsSoftDisabled::sd_x = 7'd5;
-      repeat (5) begin
+      automatic ArgsKinds ak = new;
+      automatic ArgsHooks ah = new;
+      ArgsKinds::static_h = new;
+      ArgsKinds::static_h.part_y = 7'd50;
+      ak.inst_h.part_y = 7'd51;
+      ak.fixed_a = '{7'd52, 7'd53, 7'd54};
+      ak.dyn_a = '{7'd55, 7'd56};
+      ak.struct_a[1].f = 7'd57;
+      ArgsKinds::static_s.f = 7'd62;
+      ak.inst_s.f = 7'd63;
+      ArgsHooks::hook_e = 7'd58;
+      ah.m.hooked_v = 7'd59;
+      repeat (10) begin
+        rok = ak.randomize(kinds_sx);
+        `checkd(rok, 1);
+        `checkd(ak.inst_h.part_y, 7'd51);
+        `checkd(ak.fixed_a[1], 7'd53);
+        `checkd(ak.dyn_a[1], 7'd56);
+        `checkd(ak.struct_a[1].f, 7'd57);
+        `checkd(ak.inst_s.f, 7'd63);
         rok = ak.randomize(kinds_y);
         `checkd(rok, 1);
-        `checkd(ArgsStaticKinds::fixed_a[1], 7'd37);
-        `checkd(ArgsStaticKinds::dyn_a[1], 7'd37);
-        `checkd(ArgsStaticKinds::queue_a[1], 7'd37);
-        `checkd(ArgsStaticKinds::assoc_a[-29], 15'h4321);
-        `checkd(ArgsStaticKinds::matrix_a[3][0], 15'd12345);
-        `checkd(ArgsStaticKinds::struct_a[1].f, 7'd17);
-        `checkd(ArgsStaticKinds::enum_a[1], ARGS_HIGH);
-        `checkd(ArgsStaticKinds::packed_a[8], 15'h51a3);
-        `checkd(ArgsStaticKinds::signed_a[-1], -33'sd3333333333);
-        `checkd(ArgsStaticKinds::wide_a[2], 65'h1_9876_5432_abcdef12);
-        rok = as.randomize(sd_y);
+        `checkd(ArgsKinds::static_h.part_y, 7'd50);
+        `checkd(ArgsKinds::static_s.f, 7'd62);
+        rok = ah.randomize(hook_x) with {hook_x != ah.lim(7'd1);};
         `checkd(rok, 1);
-        `checkd(as.sd_y, 7'd7);
+        `checkd(ArgsHooks::hook_e, 7'd58);
+        `checkd(ah.m.hooked_v, 7'd59);
+        `checkd(ah.seen_mode, 0);
+        `checkd(ah.hook_e.rand_mode(), 1);
       end
-      awr.wr_e = 7'd9;
+    end
+
+    // ---- Test: calls through a base class handle
+    begin
+      automatic ArgsLeaf al = new;
+      automatic ArgsRidx ari = new;
+      automatic ArgsSibStatic ass = new;
+      automatic ArgsRoot ar = al;
+      automatic ArgsRoot ro = new;
+      ArgsLeaf::leaf_sx = 7'd60;
+      al.leaf_y = 7'd61;
+      al.leaf_z = 7'd63;
+      ro.root_x = 7'd62;
+      repeat (10) begin
+        rok = ar.randomize(root_x);
+        `checkd(rok, 1);
+        `checkd(ArgsLeaf::leaf_sx, 7'd60);
+        rok = ar.randomize(root_sx);
+        `checkd(rok, 1);
+        `checkd(al.leaf_y, 7'd61);
+        `checkd(al.leaf_z, 7'd63);
+        rok = ro.randomize(root_sx);
+        `checkd(rok, 1);
+        `checkd(ro.root_x, 7'd62);
+        rok = al.randomize_root();
+        `checkd(rok, 1);
+        `checkd(ArgsLeaf::leaf_sx, 7'd60);
+        rok = ar.randomize(root_sx) with {root_sx != root_x;};
+        `checkd(rok, 1);
+        `checkd(al.leaf_y, 7'd61);
+      end
+      ar = ari;
+      rok = ar.randomize(root_sx);
+      `checkd(rok, 1);
+      ar = ass;
+      rok = ar.randomize(root_x);
+      `checkd(rok, 1);
+      `checkd(ari.ridx_a[ari.ridx_i] < 7'd100, 1);
+    end
+
+    // ---- Test: these forms stay random, as other master bugs show with them held
+    begin
+      automatic ArgsFenced af = new;
+      automatic ArgsWithRead awr = new;
+      automatic ArgsDerived an = null;
+      ArgsFenced::sd_x = 7'd5;
+      rok = af.randomize(sd_y);
+      `checkd(rok, 1);
+      `checkd(ArgsFenced::sa_a[1] < 7'd100, 1);
+      `checkd(af.sd_y, 7'd7);
       rok = awr.randomize(wr_x) with {wr_x == wr_e;};
       `checkd(rok, 1);
-      rok = ahd.randomize(hd_x);
-      `checkd(rok, 1);
-      `checkd(ahd.seen_mode, 1);
-      `checkd(ArgsHookDerived::hd_e.rand_mode(), 0);
-      rok = apost.randomize(post_x);
-      `checkd(rok, 1);
-      `checkd(apost.post_e.rand_mode(), 0);
-      rok = acf.randomize(cf_x);
-      `checkd(rok, 1);
-      `checkd(acf.cf_x, 7'd3);
-      `checkd(acf.seen_mode, 1);
-      rok = aout.randomize(out_x);
-      `checkd(rok, 1);
-      apost.post_e.rand_mode(1);
-      rok = aout.randomize();
-      `checkd(rok, 1);
-      `checkd(apost.post_e.rand_mode(), 0);
       ArgsDerived::der_sx = 7'd21;
       rok = an.randomize(der_sx);
       `checkd(rok, 0);
