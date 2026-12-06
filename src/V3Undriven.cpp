@@ -576,7 +576,7 @@ class UndrivenVisitor final : public VNVisitorConst {
     // A continuous assignment contending with a clocking block 'output' is an
     // unambiguous driver conflict. Multiple clocking blocks may drive the same
     // signal, the last drive wins (IEEE 1800-2023 14.16.2).
-    void warnClockingDriven(AstNodeVarRef* nodep, const UndrivenDriver& driver,
+    void warnClockingDriven(const AstNodeVarRef* const nodep, const UndrivenDriver& driver,
                             const AstNode* otherWritep, bool otherWriteIsStaticInit) {
         if (clockingDrivesOther(driver, otherWriteIsStaticInit)
             && otherWritep == driver.contAssignp()) {
@@ -604,7 +604,7 @@ class UndrivenVisitor final : public VNVisitorConst {
     }
     // Driving a signal from both a clocking block and a plain process is a deliberate
     // idiom in some testbenches, as with the plain always conflicts above.
-    void warnClockingDrivenProc(AstNodeVarRef* nodep, const UndrivenDriver& driver,
+    void warnClockingDrivenProc(const AstNodeVarRef* const nodep, const UndrivenDriver& driver,
                                 const AstNode* otherWritep, bool otherWriteIsStaticInit) {
         if (clockingDrivesOther(driver, otherWriteIsStaticInit) && !driver.getClockingp()
             && otherWritep != driver.contAssignp()) {
@@ -630,7 +630,8 @@ class UndrivenVisitor final : public VNVisitorConst {
     }
 
     // Warn if the write by nodep conflicts with an earlier write tracked by driver
-    void warnMultidriven(AstNodeVarRef* nodep, const UndrivenDriver& driver, bool ftaskDef) {
+    void warnMultidriven(const AstNodeVarRef* const nodep, const UndrivenDriver& driver,
+                         bool ftaskDef) {
         const AstNodeVarRef* const otherVarRefp = driver.getNodep();
         const AstNode* const otherWritep
             = otherVarRefp ? static_cast<const AstNode*>(otherVarRefp) : driver.callNodep();
@@ -717,7 +718,7 @@ class UndrivenVisitor final : public VNVisitorConst {
         }
     }
     // Track the write by nodep as a driver
-    void recordDriven(AstNodeVarRef* nodep, UndrivenDriver& driver, bool ftaskDef) {
+    void recordDriven(const AstNodeVarRef* const nodep, UndrivenDriver& driver, bool ftaskDef) {
         if (!m_inInitialSetup || nodep->varp()->hasUserInit()) {
             // Else don't count default initialization as a driver to a net/variable
             driver.drivenWhole(nodep, ftaskDef);
