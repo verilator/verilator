@@ -178,6 +178,7 @@ class AstSenTree;
 %}
 
 // Bison 3.0 and newer
+%locations
 BISONPRE_VERSION(3.0,%define parse.error verbose)
 
 // We run bison with the -d argument. This tells it to generate a
@@ -5053,7 +5054,15 @@ exprE<nodeExprp>:               // IEEE: optional expression
         |       expr                                    { $$ = $1; }
         ;
 
-expr<nodeExprp>:                // IEEE: part of expression/constant_expression/primary
+expr<nodeExprp>:                // IEEE: expression/constant_expression
+                ~l~exprBody                             { $$ = $1;
+                          PARSEP->setExprSource($$, @1.first_line, @1.first_column, @1.last_line, @1.last_column); }
+        |       ~noPar__IGNORE~'(' expr ')'             { $$ = $2; }
+        ;
+
+// Keep grouping parentheses out of operand ranges. The variants below reuse
+// the same expression productions in their respective grammar contexts.
+exprBody<nodeExprp>:
         // *SEE BELOW*          // IEEE: primary/constant_primary
         //
         //                      // IEEE: unary_operator primary
@@ -5253,7 +5262,6 @@ expr<nodeExprp>:                // IEEE: part of expression/constant_expression/
         //                      // see funcRef
         //
         //                      // IEEE: '(' mintypmax_expression ')'
-        |       ~noPar__IGNORE~'(' expr ')'             { $$ = $2; }
         |       ~noPar__IGNORE~'(' expr ':' expr ':' expr ')'
                         { $$ = $4; MINTYPMAXDLYUNSUP($4); DEL($2); DEL($6); }
         //                      // PSL rule
@@ -5315,7 +5323,7 @@ expr<nodeExprp>:                // IEEE: part of expression/constant_expression/
         ;
 
 fexpr<nodeExprp>:                   // For use as first part of statement (disambiguates <=)
-                BISONPRE_COPY(expr,{s/~l~/f/g; s/~r~/f/g; s/~f__IGNORE~/__IGNORE/g;})   // {copied}
+                BISONPRE_COPY(expr,{s/~l~/f/g;})   // {copied}
         ;
 
 //UNSUPpev_expr<nodeExprp>:  // IEEE: event_expression
@@ -5348,7 +5356,27 @@ fexpr<nodeExprp>:                   // For use as first part of statement (disam
 //UNSUP ;
 
 exprNoStr<nodeExprp>:               // expression with string removed
-                BISONPRE_COPY(expr,{s/~noStr__IGNORE~/Ignore/g;})       // {copied}
+                BISONPRE_COPY(expr,{s/~l~exprBody/exprNoStrBody/g;})       // {copied}
+        ;
+
+fexprBody<nodeExprp>:
+                BISONPRE_COPY(exprBody,{s/~l~/f/g; s/~r~/f/g; s/~f__IGNORE~/__IGNORE/g;})
+        ;
+
+exprNoStrBody<nodeExprp>:
+                BISONPRE_COPY(exprBody,{s/~noStr__IGNORE~/Ignore/g;})
+        ;
+
+pexprBody<nodeExprp>:
+                BISONPRE_COPY(exprBody,{s/~l~/p/g; s/~p~/p/g; s/~noPar__IGNORE~'.'/yP_PAR__IGNORE /g;})
+        ;
+
+sexprBody<nodeExprp>:
+                BISONPRE_COPY(exprBody,{s/~l~/s/g; s/~p~/s/g; s/~noPar__IGNORE~'.'/yP_PAR__IGNORE /g;})
+        ;
+
+coverexprBody<nodeExprp>:
+                BISONPRE_COPY(exprBody,{s/~l~expr\b/coverExprLhs/g; s/~l~/cover/g; s/~cover~/NoWith/g;})
         ;
 
 exprOkLvalue<nodeExprp>:            // expression that's also OK to use as a variable_lvalue
@@ -7367,7 +7395,7 @@ bins_orBraE<nodeExprp>:  // IEEE: part of bins_or_options: AstUnbounded for '[]'
 set_covergroup_expression<nodeExprp>:  // ==IEEE: set_covergroup_expression
         // Bare braces are value lists; as an operand they are concatenations.
         // Bare id-with is a coverpoint filter, not a function call.
-                BISONPRE_COPY(expr,{s/~l~expr\b/coverExprLhs/g; s/~l~/cover/g; s/~cover~/NoWith/g;})
+                BISONPRE_COPY(expr,{s/~l~/cover/g;})
         ;
 
 coverExprLhs<nodeExprp>:  // IEEE: set_covergroup_expression or concatenation/constant_concatenation
