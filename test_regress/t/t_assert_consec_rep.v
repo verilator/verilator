@@ -52,6 +52,7 @@ module t;
   unbounded_rep_reject_test unboundedRepRejectTest (clk);
   reject_shape_runtime_test rejectShapeRuntimeTest (clk);
   reject_shape_composite_test rejectShapeCompositeTest (clk);
+  sampled_disable_gate_test sampledDisableGateTest (clk);
 
   // Test: a[*3] |-> b
   assert property (@(posedge clk) a [* 3] |-> b)
@@ -299,8 +300,8 @@ module reject_shape_runtime_test (input logic clk);
   end
 endmodule
 
-// Composite property operands must stay on the general path around the live-repetition
-// reject sink. These are executable regressions for nested implications and implies.
+// Nested implications and implies retain their assertion behavior when a repeated sequence
+// appears as an operand.
 module reject_shape_composite_test (input logic clk);
   logic start = 0;
   logic a = 0;
@@ -320,7 +321,7 @@ module reject_shape_composite_test (input logic clk);
   assert property (@(posedge clk) start |-> ((a[*1:$] ##0 b) |-> c))
   else nested_consequent_failures++;
 
-  // Composite implication forms must remain on the general path.
+  // A false first operand makes the implication vacuously true.
   assert property (@(posedge clk) start |-> (c implies (a[*1:$] ##0 b)))
   else implies_failures++;
 
@@ -515,5 +516,33 @@ module unbounded_rep_reject_test (input logic clk);
     `checkh(replay_failure_times[0] == replay_failure_times[1], 1);
     `checkh(replay_failure_times[1] == replay_failure_times[2], 1);
     `checkh(replay_failure_times[3] > replay_failure_times[2], 1);
+  end
+endmodule
+
+module sampled_disable_gate_test (input logic clk);
+  logic dis = 0;
+  logic a = 1;
+  int plainFailures = 0;
+  int sampledFailures = 0;
+
+  // Compare current-value and sampled-value disable conditions on identical attempts.
+  assert property (@(posedge clk) disable iff (dis) a[*1:$] ##0 1'b0)
+  else plainFailures++;
+
+  // $sampled intentionally makes the disable operand use its sampled value, making the
+  // per-cycle count gate observable: the two earlier attempts must not replay while disabled.
+  assert property (@(posedge clk) disable iff ($sampled(dis)) a[*1:$] ##0 1'b0)
+  else sampledFailures++;
+
+  initial begin
+    @(negedge clk);
+    @(negedge clk);
+    dis = 1;
+    a = 0;
+    @(negedge clk);
+    dis = 0;
+    @(negedge clk);
+    `checkh(plainFailures, 1);
+    `checkh(sampledFailures, 1);
   end
 endmodule

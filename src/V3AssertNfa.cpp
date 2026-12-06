@@ -768,10 +768,9 @@ class SvaNfaBuilder final {
         // A failed required repetition cannot be recovered by a later endpoint.
         // Reject the attempt even when the endpoint is false on this tick.
         if (m_allowLiveRepReject) {
-            UASSERT_OBJ(currentp->m_liveRepCondp, currentp,
-                        "Live-repetition condition missing");  // LCOV_EXCL_LINE
+            UASSERT_OBJ(currentp->m_liveRepCondp, currentp, "Live-repetition condition missing");
             AstNodeExpr* const liveRepCondp = currentp->m_liveRepCondp;
-            UASSERT_OBJ(currentp->m_liveRepCheckVtxp, currentp,  // LCOV_EXCL_LINE
+            UASSERT_OBJ(currentp->m_liveRepCheckVtxp, currentp,
                         "Live-repetition check vertex missing");
             SvaStateVertex* const liveRepVtxp = currentp->m_liveRepCheckVtxp;
 
@@ -783,7 +782,7 @@ class SvaNfaBuilder final {
 
             // The endpoint is valid only when the repetition itself matched on this tick.
             // A valid match also retires the live repetition state for later ticks.
-            UASSERT_OBJ(!liveRepVtxp->m_liveRepClearCondp, liveRepVtxp,  // LCOV_EXCL_LINE
+            UASSERT_OBJ(!liveRepVtxp->m_liveRepClearCondp, liveRepVtxp,
                         "Live-repetition clear condition assigned twice");
             liveRepVtxp->m_liveRepClearCondp = new AstLogAnd{
                 flp, liveRepCondp->cloneTreePure(false), sampled(exprp->cloneTreePure(false))};
@@ -860,7 +859,7 @@ class SvaNfaBuilder final {
                 if (m_allowLiveRepReject) {
                     loopBackVtxp->m_liveRepEntryEdgep = entryEdgep;
                     loopBackVtxp->m_replayAbortReject = true;
-                }  // LCOV_EXCL_LINE
+                }
                 SvaStateVertex* const reCheckVtxp = scopedCreateVertex();
                 guardedLink(loopBackVtxp, reCheckVtxp, sampledRefOrClone(hoistVarp, exprp, flp),
                             flp);
@@ -871,9 +870,9 @@ class SvaNfaBuilder final {
             currentp->m_isUnbounded = true;
             if (minN != 0 && m_allowLiveRepReject) {
                 UASSERT_OBJ(!currentp->m_liveRepCondp, currentp,
-                            "Live-repetition condition assigned twice");  // LCOV_EXCL_LINE
+                            "Live-repetition condition assigned twice");
                 currentp->m_liveRepCondp = sampledRefOrClone(hoistVarp, exprp, flp);
-            }  // LCOV_EXCL_LINE
+            }
             m_inUnboundedScope = true;
         } else if (repp->maxCountp()) {
             const unsigned maxN = getConstUInt(repp->maxCountp());
@@ -1665,7 +1664,7 @@ public:
 
     SvaNfaBuilder(SvaGraph& graph, AstNodeModule* modp, V3UniqueNames& propTempNames,
                   bool isCoverSeq = false, bool isSeqEvent = false, bool noEosFailure = false,
-                  bool allowLiveRepReject = false)  // LCOV_EXCL_LINE
+                  bool allowLiveRepReject = false)
         : m_graph{graph}
         , m_modp{modp}
         , m_propTempNames{propTempNames}
@@ -1814,8 +1813,7 @@ public:
             SvaStateVertex* const sinkVtxp = m_graph.createStateVertex();
             sinkVtxp->m_isRejectSink = true;
             m_graph.addLink(antResult.termVertexp, sinkVtxp, antMatchp->cloneTreePure(false))
-                ->m_rejectOnFail
-                = true;
+                ->m_rejectOnFail = true;
         }
         m_graph.addLink(antResult.termVertexp, trigVtxp, antMatchp);
         resetScope();
@@ -2041,8 +2039,8 @@ class SvaNfaLowering final {
     // Count contribution of the same clocked edge used to enter a live repetition.
     static AstNodeExpr* gatedEdgeCountp(LowerCtx& c, const SvaTransEdge& tedger) {
         const SvaStateVertex* const fromVtxp = tedger.fromVtxp();
-        UASSERT_OBJ(fromVtxp->datap()->stateCountSigp, fromVtxp,  // LCOV_EXCL_LINE
-                    "Live-repetition count source missing stateCountSig");  // LCOV_EXCL_LINE
+        UASSERT_OBJ(fromVtxp->datap()->stateCountSigp, fromVtxp,
+                    "Live-repetition count source missing stateCountSig");
         AstNodeExpr* countp = andCond(
             c.flp, fromVtxp->datap()->stateCountSigp->cloneTreePure(false), tedger.m_condp);
         if (c.disableExprp) {
@@ -2086,10 +2084,10 @@ class SvaNfaLowering final {
                 c.flp, new AstVarRef{c.flp, vtxp->datap()->stateVarp, VAccess::WRITE}, nextStatep};
             bodyp = AstNode::addNextNull(bodyp, assignp);
             if (vtxp->datap()->liveRepCountVarp) {
-                UASSERT_OBJ(vtxp->m_liveRepEntryEdgep, vtxp,  // LCOV_EXCL_LINE
+                UASSERT_OBJ(vtxp->m_liveRepEntryEdgep, vtxp,
                             "Live-repetition count missing entry edge");
                 AstNodeExpr* nextCountp = gatedEdgeCountp(c, *vtxp->m_liveRepEntryEdgep);
-                UASSERT_OBJ(vtxp->m_liveRepClearCondp, vtxp,  // LCOV_EXCL_LINE
+                UASSERT_OBJ(vtxp->m_liveRepClearCondp, vtxp,
                             "Live-repetition count clear condition missing");
                 nextCountp
                     = new AstCond{c.flp, vtxp->m_liveRepClearCondp->cloneTreePure(false),
@@ -3111,21 +3109,18 @@ class AssertNfaVisitor final : public VNVisitor {
         if (!sexprp) return false;
 
         const AstDelay* const delayp = VN_CAST(sexprp->delayp(), Delay);
-        UASSERT_OBJ(delayp, sexprp,  // LCOV_EXCL_LINE
-                    "SVA sequence expression is missing its delay");
-        UASSERT_OBJ(delayp->isCycleDelay(), sexprp,  // LCOV_EXCL_LINE
+        UASSERT_OBJ(delayp, sexprp, "SVA sequence expression is missing its delay");
+        UASSERT_OBJ(delayp->isCycleDelay(), sexprp,
                     "SVA sequence expression has a non-cycle delay");
         if (delayp->isRangeDelay()) return false;
         const AstConst* const delayConstp = VN_CAST(delayp->lhsp(), Const);
-        UASSERT_OBJ(delayConstp, sexprp,  // LCOV_EXCL_LINE
-                    "SVA cycle delay is not constant");
+        UASSERT_OBJ(delayConstp, sexprp, "SVA cycle delay is not constant");
 
         AstNodeExpr* const preExprp = sexprp->preExprp();
         const AstSConsRep* const repp = VN_CAST(preExprp, SConsRep);
         if (repp) {
             const AstConst* const countp = VN_CAST(repp->countp(), Const);
-            UASSERT_OBJ(countp, repp,  // LCOV_EXCL_LINE
-                        "SVA repetition count is not constant");
+            UASSERT_OBJ(countp, repp, "SVA repetition count is not constant");
             return repp->unbounded() && countp->toUInt() != 0 && delayConstp->toUInt() == 0
                    && repp->exprp()->isPure() && sexprp->exprp()->isPure()
                    && !hasMultiCycleExpr(sexprp->exprp());
@@ -3155,9 +3150,13 @@ class AssertNfaVisitor final : public VNVisitor {
         return !hasMultiCycleExpr(parts.triggerExprp);
     }
 
-    static void splitImplicationPassActions(AstAssert* assertp, const PropertyParts& parts,
-                                            AstNodeExpr* nonvacuousMatchp) {
+    void splitImplicationPassActions(AstAssert* assertp, const PropertyParts& parts,
+                                     AstNodeExpr* nonvacuousMatchp, bool allowLiveRepReject,
+                                     AstSenTree* senTreep, AstNodeExpr* threadFailCountp) {
         FileLine* const flp = assertp->fileline();
+        AstNodeStmt* threadFailReplayp = allowLiveRepReject && threadFailCountp
+                                             ? assertp->failsp()->cloneTree(true)
+                                             : nullptr;
 
         AstNodeStmt* const passsp = assertp->passsp()->unlinkFrBackWithNext();
         AstNodeStmt* splitsp = nullptr;
@@ -3168,9 +3167,6 @@ class AssertNfaVisitor final : public VNVisitor {
             AstNodeStmt* const vacuousBodyp = passsp->cloneTree(false);
             splitsp = newPassOnIf(flp, vacuousp, vacuousBodyp, assertp->userType(),
                                   assertp->directive(), /*vacuous=*/true);
-            failPasssp = newPassOnIf(flp, new AstLogNot{flp, sampledClone(parts.triggerExprp)},
-                                     passsp->cloneTree(false), assertp->userType(),
-                                     assertp->directive(), /*vacuous=*/true);
         }
 
         AstIf* const nonvacuousp
@@ -3181,12 +3177,23 @@ class AssertNfaVisitor final : public VNVisitor {
 
         // A pending consequent can fail while a new implication attempt passes vacuously or
         // nonvacuously in the same sampling cycle. Preserve both action-block evaluations.
-        if (assertp->failsp()) {
+        if (assertp->failsp() && allowLiveRepReject) {
+            if (!parts.isFollowedBy) {
+                failPasssp = newPassOnIf(flp, new AstLogNot{flp, sampledClone(parts.triggerExprp)},
+                                         passsp->cloneTree(false), assertp->userType(),
+                                         assertp->directive(),
+                                         /*vacuous=*/true);
+            }
             failPasssp = AstNode::addNextNull<AstNodeStmt>(
                 failPasssp,
                 newPassOnIf(flp, nonvacuousMatchp->cloneTreePure(false), passsp->cloneTree(false),
                             assertp->userType(), assertp->directive(), /*vacuous=*/false));
             assertp->prependFailsp(failPasssp);
+        }
+
+        if (threadFailReplayp) {
+            attachThreadFailReplay(assertp, threadFailReplayp, senTreep->cloneTree(false),
+                                   threadFailCountp);
         }
     }
 
@@ -3240,10 +3247,52 @@ class AssertNfaVisitor final : public VNVisitor {
                                              parts.triggerExprp, flp);
     }
 
+    // Replay the failure action for each additional thread rejected on this tick.
+    void attachThreadFailReplay(AstAssert* const assertp, AstNodeStmt* const threadFailReplayp,
+                                AstSenTree* const threadFailReplaySenTreep,
+                                AstNodeExpr* const threadFailCountp) {
+        UASSERT_OBJ(threadFailReplaySenTreep, assertp,
+                    "Thread fail count missing sensitivity tree");
+        UASSERT_OBJ(threadFailCountp, assertp, "Thread fail replay missing count");
+        AstVar* const remainingFailCountVarp
+            = new AstVar{assertp->fileline(), VVarType::MODULETEMP, m_failCountNames.get(""),
+                         m_modp->findBasicDType(VBasicDTypeKwd::UINT32)};
+        remainingFailCountVarp->lifetime(VLifetime::STATIC_EXPLICIT);
+        m_modp->addStmtsp(remainingFailCountVarp);
+        AstNodeStmt* const replayStmtsp = new AstAssign{
+            assertp->fileline(),
+            new AstVarRef{assertp->fileline(), remainingFailCountVarp, VAccess::WRITE},
+            threadFailCountp};
+        AstLoop* const replayLoopp = new AstLoop{assertp->fileline()};
+        replayLoopp->addStmtsp(new AstLoopTest{
+            assertp->fileline(), replayLoopp,
+            new AstGt{assertp->fileline(),
+                      new AstVarRef{assertp->fileline(), remainingFailCountVarp, VAccess::READ},
+                      newTypedConstp(assertp->fileline(), remainingFailCountVarp->dtypep(), 1)}});
+        // The assertion's fail block handles the first thread; replay only the original failure
+        // action for each remaining thread, not any synthetic simultaneous-pass prefix.
+        replayLoopp->addStmtsp(
+            newIfAssertFailOn(threadFailReplayp, assertp->directive(), assertp->userType()));
+        AstSub* const decrementedFailCountp
+            = new AstSub{assertp->fileline(),
+                         new AstVarRef{assertp->fileline(), remainingFailCountVarp, VAccess::READ},
+                         newTypedConstp(assertp->fileline(), remainingFailCountVarp->dtypep(), 1)};
+        replayLoopp->addStmtsp(new AstAssign{
+            assertp->fileline(),
+            new AstVarRef{assertp->fileline(), remainingFailCountVarp, VAccess::WRITE},
+            decrementedFailCountp});
+        replayStmtsp->addNext(replayLoopp);
+        m_modp->addStmtsp(newAssertAlways(assertp->fileline(), VAlwaysKwd::ALWAYS,
+                                          threadFailReplaySenTreep, replayStmtsp));
+    }
+
     // Install pass-action gating and replay simultaneous per-thread failures.
     void attachActionHandlers(AstAssert* const assertp, AstNodeExpr* matchExprp,
-                              AstSenTree* const threadFailReplaySenTreep,
-                              AstNodeExpr* const threadFailCountp) {
+                              AstSenTree* const senTreep, AstNodeExpr* const threadFailCountp,
+                              const bool allowLiveRepReject) {
+        AstNodeStmt* threadFailReplayp = allowLiveRepReject && threadFailCountp
+                                             ? assertp->failsp()->cloneTree(true)
+                                             : nullptr;
         // Gate pass handler on match to prevent vacuous-pass firings.
         if (matchExprp) {
             // needMatch implies passsp() was non-null when evaluated above;
@@ -3260,36 +3309,13 @@ class AssertNfaVisitor final : public VNVisitor {
             if (assertp->failsp()) assertp->prependFailsp(ifp->cloneTree(false));
         }
 
-        if (threadFailCountp) {
-            UASSERT_OBJ(threadFailReplaySenTreep, assertp,
-                        "Thread fail count missing sensitivity tree");
-            AstNodeStmt* const failsp = assertp->failsp();
-            FileLine* const flp = assertp->fileline();
-            // IEEE 1800-2023 16.12 requires one action-block evaluation per failed
-            // thread. AstAssert handles the first, so replay the rest here.
-            AstVar* const remainingFailCountVarp
-                = new AstVar{flp, VVarType::MODULETEMP, m_failCountNames.get(""),
-                             m_modp->findBasicDType(VBasicDTypeKwd::UINT32)};
-            remainingFailCountVarp->lifetime(VLifetime::STATIC_EXPLICIT);
-            m_modp->addStmtsp(remainingFailCountVarp);
-            AstNodeStmt* const replayStmtsp = new AstAssign{
-                flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::WRITE}, threadFailCountp};
-            AstLoop* const replayLoopp = new AstLoop{flp};
-            replayLoopp->addStmtsp(new AstLoopTest{
-                flp, replayLoopp,
-                new AstGt{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::READ},
-                          newTypedConstp(flp, remainingFailCountVarp->dtypep(), 1)}});
-            replayLoopp->addStmtsp(newIfAssertFailOn(failsp->cloneTree(true), assertp->directive(),
-                                                     assertp->userType()));
-            AstSub* const decrementedFailCountp
-                = new AstSub{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::READ},
-                             newTypedConstp(flp, remainingFailCountVarp->dtypep(), 1)};
-            replayLoopp->addStmtsp(
-                new AstAssign{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::WRITE},
-                              decrementedFailCountp});
-            replayStmtsp->addNext(replayLoopp);
-            m_modp->addStmtsp(
-                newAssertAlways(flp, VAlwaysKwd::ALWAYS, threadFailReplaySenTreep, replayStmtsp));
+        if (!allowLiveRepReject && threadFailCountp) {
+            threadFailReplayp = assertp->failsp()->cloneTree(true);
+        }
+
+        if (threadFailReplayp) {
+            attachThreadFailReplay(assertp, threadFailReplayp, senTreep->cloneTree(false),
+                                   threadFailCountp);
         }
     }
 
@@ -3303,7 +3329,8 @@ class AssertNfaVisitor final : public VNVisitor {
     // Takes ownership of outputp, and of matchp, matchCountp and threadFailCountp if non-null
     void finishDirective(AstNodeCoverOrAssert* assertp, const PropertyParts& parts,
                          AstSenTree* senTreep, AstNodeExpr* outputp, AstNodeExpr* matchp,
-                         AstNodeExpr* matchCountp, AstNodeExpr* threadFailCountp) {
+                         AstNodeExpr* matchCountp, AstNodeExpr* threadFailCountp,
+                         bool allowLiveRepReject) {
         AstNodeExpr* outputExprp = outputp;
         FileLine* const flp = assertp->fileline();
         AstPropSpec* const propp = VN_AS(assertp->propp(), PropSpec);
@@ -3317,11 +3344,11 @@ class AssertNfaVisitor final : public VNVisitor {
         }
 
         if (splitsImplicationPasssp(assertp, parts)) {
-            splitImplicationPassActions(assertAssertp, parts, matchp);
+            splitImplicationPassActions(assertAssertp, parts, matchp, allowLiveRepReject, senTreep,
+                                        threadFailCountp);
         } else {
-            attachActionHandlers(assertAssertp, matchp,
-                                 threadFailCountp ? senTreep->cloneTree(false) : nullptr,
-                                 threadFailCountp);
+            attachActionHandlers(assertAssertp, matchp, senTreep, threadFailCountp,
+                                 allowLiveRepReject);
         }
 
         AstNode* const innerPropp = propp->propp();
@@ -3589,7 +3616,7 @@ class AssertNfaVisitor final : public VNVisitor {
             assertp, negated, result.finalCondp, signals, needMatch ? &matchExprp : nullptr);
         if (result.finalCondp && !result.finalCondp->backp()) pushDeletep(result.finalCondp);
         finishDirective(assertp, parts, senTreep, outputExprp, matchExprp, signals.matchCountp,
-                        signals.threadFailCountp);
+                        signals.threadFailCountp, allowLiveRepReject);
         VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
 
         UINFO(4, "NFA converted assertion at " << flp << endl);

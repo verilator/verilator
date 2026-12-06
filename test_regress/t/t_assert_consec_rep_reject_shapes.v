@@ -9,7 +9,7 @@ module t (input logic clk);
   logic a, b, c, d;
   localparam int P = 2;
 
-  // Sequence events are not assertion directives and cannot use a reject sink.
+  // Waiting on this sequence event completes when the unbounded sequence matches.
   sequence seq_event;
     @(posedge clk) a [*1:$] ##0 b;
   endsequence
@@ -34,7 +34,7 @@ module t (input logic clk);
   assert property (@(posedge clk) (a, $display("m")) ##1 (b [*1:$] ##0 c));
   /* verilator lint_on SIDEEFFECT */
 
-  // These legal forms exercise the lowering guards and must lint without an ICE.
+  // Exercise legal zero-minimum, sampled-expression, delayed, disabled, and composite properties.
   assert property (@(posedge clk) a [*0:$] ##0 b);
   assert property (@(posedge clk) 1'b1 [*1:$] ##0 b);
   assert property (@(posedge clk) $past(a) [*1:$] ##0 b);
