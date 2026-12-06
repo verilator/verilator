@@ -252,8 +252,8 @@ class EmitCImp final : public EmitCFunc {
             puts(v3Global.opt.threads() > 1 ? "std::atomic<uint32_t>" : "uint32_t");
             puts("* countp, bool enable, bool localCounter, const char* filenamep, int lineno, "
                  "int column,\n");
-            puts("const char* hierp, const char* pagep, const char* commentp, const char* "
-                 "linescovp,\n");
+            puts("const char* hierp, const char* pagep, const char* commentp, "
+                 "const char* resultp, const char* linescovp,\n");
             puts("const char* fsmVarp, const char* fsmFromp, const char* fsmTop, const char* "
                  "fsmTagp) {\n");
             if (v3Global.opt.threads() > 1) {
@@ -274,11 +274,12 @@ class EmitCImp final : public EmitCFunc {
             puts("*count32p = 0;\n");
             puts("VL_COVER_INSERT(vlSymsp->_vm_contextp__->coveragep(), vlNamep, count32p,");
             puts("  \"filename\",filenamep,");
-            puts("  \"lineno\",lineno,");
-            puts("  \"column\",column,\n");
+            puts("  \"lineno\",std::to_string(lineno).c_str(),");
+            puts("  \"column\",std::to_string(column).c_str(),\n");
             puts("\"hier\",fullhier.c_str(),");
             puts("  \"page\",pagep,");
             puts("  \"comment\",commentp,");
+            puts("  (resultp[0] ? \"result\" : \"\"), resultp,");
             puts("  (linescovp[0] ? \"linescov\" : \"\"), linescovp,");
             puts("  (fsmVarp[0] ? \"fsm_var\" : \"\"), fsmVarp,");
             puts("  (fsmFromp[0] ? \"fsm_from\" : \"\"), fsmFromp,");
