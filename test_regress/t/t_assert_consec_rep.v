@@ -10,9 +10,9 @@
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
-module t (
-    input clk
-);
+module t;
+  logic clk = 0;
+  always #5 clk = ~clk;
 
   localparam int MIN_N = 3;
 
@@ -49,6 +49,10 @@ module t (
   int count_fail22 = 0;
   int count_fail23 = 0;
   int count_fail24 = 0;
+  unbounded_rep_reject_test unboundedRepRejectTest (clk);
+  reject_shape_runtime_test rejectShapeRuntimeTest (clk);
+  reject_shape_composite_test rejectShapeCompositeTest (clk);
+  sampled_disable_gate_test sampledDisableGateTest (clk);
 
   // Test: a[*3] |-> b
   assert property (@(posedge clk) a [* 3] |-> b)
@@ -186,5 +190,359 @@ module t (
       $write("*-* All Finished *-*\n");
       $finish;
     end
+  end
+endmodule
+
+module reject_shape_runtime_test (input logic clk);
+  logic min2_start = 0;
+  logic min2_a = 1;
+  logic min2_b = 0;
+  logic prefix_start = 0;
+  logic prefix_x = 1;
+  logic prefix_a = 1;
+  logic prefix_b = 0;
+  logic nonoverlapped_start = 0;
+  logic nonoverlapped_a = 0;
+  logic nonoverlapped_b = 0;
+  logic mid_start = 0;
+  logic mid_a = 0;
+  logic mid_b = 0;
+  logic overlap_start = 0;
+  logic overlap_a = 0;
+  logic overlap_b = 0;
+  int min2_failures = 0;
+  int prefix_failures = 0;
+  int nonoverlapped_failures = 0;
+  int mid_failures = 0;
+  int overlap_failures = 0;
+
+  assert property (@(posedge clk)
+    min2_start |-> min2_a[*2:$] ##0 min2_b)
+  else min2_failures++;
+
+  assert property (@(posedge clk)
+    prefix_start |-> prefix_x ##2 (prefix_a[*1:$] ##0 prefix_b))
+  else prefix_failures++;
+
+  assert property (@(posedge clk)
+    nonoverlapped_start |=> nonoverlapped_a[*1:$] ##0 nonoverlapped_b)
+  else nonoverlapped_failures++;
+
+  assert property (@(posedge clk)
+    mid_start |-> mid_a[*1:$] ##0 mid_b)
+  else mid_failures++;
+
+  assert property (@(posedge clk)
+    overlap_start |-> overlap_a[*1:$] ##0 overlap_b)
+  else begin
+    overlap_failures++;
+  end
+
+  initial begin
+    repeat (2) @(negedge clk);
+    min2_start = 1;
+    @(negedge clk);
+    min2_start = 0;
+    repeat (2) @(negedge clk);
+    min2_a = 0;
+
+    prefix_start = 1;
+    prefix_x = 1;
+    prefix_a = 1;
+    @(negedge clk);
+    prefix_start = 0;
+    repeat (3) @(negedge clk);
+    prefix_a = 0;
+
+    nonoverlapped_start = 1;
+    nonoverlapped_a = 1;
+    @(negedge clk);
+    nonoverlapped_start = 0;
+    @(negedge clk);
+    nonoverlapped_a = 0;
+
+    // Two overlapping attempts fail together when a drops; two later attempts match together.
+    mid_start = 1;
+    mid_a = 1;
+    @(negedge clk);
+    mid_start = 1;
+    @(negedge clk);
+    mid_start = 0;
+    mid_a = 0;
+    @(negedge clk);
+    mid_start = 1;
+    mid_a = 1;
+    @(negedge clk);
+    mid_start = 1;
+    @(negedge clk);
+    mid_start = 0;
+    mid_b = 1;
+    @(negedge clk);
+    mid_a = 0;
+    mid_b = 0;
+    repeat (2) @(posedge clk);
+
+    `checkh(min2_failures, 1);
+    `checkh(prefix_failures, 1);
+    `checkh(nonoverlapped_failures, 1);
+    `checkh(mid_failures, 2);
+  end
+
+  initial begin
+    repeat (2) @(negedge clk);
+    overlap_start = 1;
+    overlap_a = 1;
+    @(negedge clk);
+    overlap_start = 0;
+    overlap_a = 0;
+    @(negedge clk);
+    `checkh(overlap_failures, 1);
+  end
+endmodule
+
+// Nested implications and implies retain their assertion behavior when a repeated sequence
+// appears as an operand.
+module reject_shape_composite_test (input logic clk);
+  logic start = 0;
+  logic a = 0;
+  logic b = 0;
+  logic c = 0;
+  int nested_true_failures = 0;
+  int nested_consequent_failures = 0;
+  int implies_failures = 0;
+  int general_failures = 0;
+
+  assert property (@(posedge clk) start |-> a)
+  else general_failures++;
+
+  assert property (@(posedge clk) start |-> ((a[*1:$] ##0 b) |-> 1'b1))
+  else nested_true_failures++;
+
+  assert property (@(posedge clk) start |-> ((a[*1:$] ##0 b) |-> c))
+  else nested_consequent_failures++;
+
+  // A false first operand makes the implication vacuously true.
+  assert property (@(posedge clk) start |-> (c implies (a[*1:$] ##0 b)))
+  else implies_failures++;
+
+  initial begin
+    repeat (2) @(negedge clk);
+    a = 0;
+    start = 1;
+    @(negedge clk);
+    start = 0;
+    repeat (2) @(negedge clk);
+    `checkh(general_failures, 1);
+
+    // A pending attempt must not fail when the unbounded repetition drops.
+    start = 1;
+    a = 1;
+    b = 0;
+    c = 0;
+    @(negedge clk);
+    start = 0;
+    a = 0;
+    repeat (2) @(negedge clk);
+
+    // A completed sequence must still fail its nested consequent.
+    start = 1;
+    a = 1;
+    b = 1;
+    c = 0;
+    @(negedge clk);
+    start = 0;
+    a = 0;
+    b = 0;
+    repeat (2) @(negedge clk);
+
+    // A completed sequence with c high must remain a passing composite case.
+    start = 1;
+    c = 1;
+    a = 1;
+    b = 1;
+    @(negedge clk);
+    start = 0;
+    a = 0;
+    b = 0;
+    repeat (2) @(posedge clk);
+    `checkh(nested_true_failures, 0);
+    `checkh(nested_consequent_failures, 1);
+    `checkh(implies_failures, 0);
+
+  end
+endmodule
+
+// Directed checks for failed unbounded repetitions and a later ranged-delay candidate.
+module unbounded_rep_reject_test (input logic clk);
+  logic psel = 0;
+  logic paddr = 0;
+  logic pready = 0;
+  logic psel_no_endpoint = 0;
+  logic paddr_no_endpoint = 0;
+  logic pready_no_endpoint = 0;
+  logic range_start = 0;
+  logic range_x = 0;
+  logic range_a = 0;
+  logic range_b = 0;
+  logic disable_reset = 0;
+  logic disable_start = 0;
+  logic disable_a = 1;
+  logic disable_b = 0;
+  logic direct_disable_reset = 0;
+  logic direct_disable_a = 1;
+  logic direct_disable_b = 1;
+  logic replay_a = 1;
+  int failures = 0;
+  int no_endpoint_failures = 0;
+  int range_passes = 0;
+  int range_failures = 0;
+  int disable_failures = 0;
+  int direct_disable_failures = 0;
+  int replay_failures = 0;
+  time replay_failure_times [0:3];
+  int cycle = 0;
+  int start_cycle = 0;
+  int failure_cycle = 0;
+  int no_endpoint_failure_cycle = 0;
+
+  always @(posedge clk) cycle <= cycle + 1;
+
+  assert property (@(posedge clk)
+    $rose(psel) |->
+    ($rose(psel) ##1 ((!$changed(paddr))[*1:$] ##0 (pready == 1))))
+  else begin
+    failures++;
+    failure_cycle = $sampled(cycle);
+  end
+
+  assert property (@(posedge clk)
+    $rose(psel_no_endpoint) |->
+    ($rose(psel_no_endpoint) ##1 ((!$changed(paddr_no_endpoint))[*1:$]
+                                  ##0 (pready_no_endpoint == 1))))
+  else begin
+    no_endpoint_failures++;
+    no_endpoint_failure_cycle = $sampled(cycle);
+  end
+
+  assert property (@(posedge clk)
+    range_start |-> ##[0:2] (range_x ##0 range_a[*1:$] ##0 range_b))
+  range_passes++;
+  else range_failures++;
+
+  assert property (@(posedge clk) disable iff (disable_reset)
+    disable_start |-> disable_a[*1:$] ##0 disable_b)
+  else disable_failures++;
+
+  assert property (@(posedge clk) disable iff (direct_disable_reset)
+    direct_disable_a[*1:$] ##0 direct_disable_b)
+  else direct_disable_failures++;
+
+  assert property (@(posedge clk) replay_a[*1:$] ##0 1'b0)
+  else begin
+    if (replay_failures < 4) replay_failure_times[replay_failures] = $time;
+    replay_failures++;
+  end
+
+  initial begin
+    repeat (2) @(negedge clk);
+    range_start = 1;
+    range_x = 1;
+    range_a = 1;
+    @(negedge clk);
+    range_start = 0;
+    range_x = 0;
+    range_a = 0;
+    @(negedge clk);
+    range_x = 1;
+    range_a = 1;
+    range_b = 1;
+    @(negedge clk);
+    `checkh(range_passes, 1);
+    `checkh(range_failures, 0);
+  end
+
+  initial begin
+    // Suppress vacuous pass actions for the count-based checks below.
+    $assertvacuousoff(0);
+  end
+
+  initial begin
+    repeat (2) @(negedge clk);
+    psel = 1;
+    psel_no_endpoint = 1;
+    start_cycle = cycle;
+    @(negedge clk);
+    paddr = 1;
+    paddr_no_endpoint = 1;
+    pready = 1;
+    repeat (3) @(posedge clk);
+    `checkh(failures, 1);
+    `checkh(failure_cycle, start_cycle + 1);
+    `checkh(no_endpoint_failures, 1);
+    `checkh(no_endpoint_failure_cycle, start_cycle + 1);
+  end
+
+  initial begin
+    repeat (2) @(negedge clk);
+    disable_start = 1;
+    @(negedge clk);
+    disable_start = 0;
+    disable_reset = 1;
+    disable_a = 0;
+    @(negedge clk);
+    disable_reset = 0;
+    repeat (2) @(posedge clk);
+    `checkh(disable_failures, 0);
+  end
+
+  initial begin
+    repeat (2) @(negedge clk);
+    direct_disable_reset = 1;
+    direct_disable_a = 0;
+    @(negedge clk);
+    direct_disable_reset = 0;
+    direct_disable_a = 1;
+    repeat (2) @(posedge clk);
+    `checkh(direct_disable_failures, 0);
+  end
+
+  initial begin
+    repeat (2) @(posedge clk);
+    @(negedge clk);
+    replay_a = 0;
+    repeat (2) @(posedge clk);
+    @(negedge clk);
+    `checkh(replay_failures, 4);
+    `checkh(replay_failure_times[0] == replay_failure_times[1], 1);
+    `checkh(replay_failure_times[1] == replay_failure_times[2], 1);
+    `checkh(replay_failure_times[3] > replay_failure_times[2], 1);
+  end
+endmodule
+
+module sampled_disable_gate_test (input logic clk);
+  logic dis = 0;
+  logic a = 1;
+  int plainFailures = 0;
+  int sampledFailures = 0;
+
+  // Compare current-value and sampled-value disable conditions on identical attempts.
+  assert property (@(posedge clk) disable iff (dis) a[*1:$] ##0 1'b0)
+  else plainFailures++;
+
+  // $sampled intentionally makes the disable operand use its sampled value, making the
+  // per-cycle count gate observable: the two earlier attempts must not replay while disabled.
+  assert property (@(posedge clk) disable iff ($sampled(dis)) a[*1:$] ##0 1'b0)
+  else sampledFailures++;
+
+  initial begin
+    @(negedge clk);
+    @(negedge clk);
+    dis = 1;
+    a = 0;
+    @(negedge clk);
+    dis = 0;
+    @(negedge clk);
+    `checkh(plainFailures, 1);
+    `checkh(sampledFailures, 1);
   end
 endmodule
