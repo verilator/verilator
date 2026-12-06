@@ -28,20 +28,16 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 //######################################################################
 // Unroll AstGenFor
 
-class UnrollGenVisitor final : public VNVisitor {
-    // STATE - across all visitors
+class UnrollGenVisitor final : public VNDeleter {
+    // STATE
     AstVar* m_forVarp = nullptr;  // Iterator variable
-    const AstNode* m_ignoreIncp = nullptr;  // Increment node to ignore
-    bool m_varModeCheck = false;  // Just checking RHS assignments
-    bool m_varAssignHit = false;  // Assign var hit
-    bool m_forkHit = false;  // Fork hit
     std::string m_beginName;  // What name to give begin iterations
 
     // METHODS
-    void replaceVarRef(AstNode* bodyp, AstNode* varValuep) {
-        // Replace all occurances of loop variable in bodyp and next
-        bodyp->foreachAndNext([this, varValuep](AstVarRef* refp) {
-            if (refp->varp() == m_forVarp && refp->access().isReadOnly()) {
+    void replaceVarRef(AstNode* bodyp, const AstVar* varp, AstNode* varValuep) {
+        // Replace all occurances of varp in bodyp and next
+        bodyp->foreachAndNext([this, varp, varValuep](AstVarRef* refp) {
+            if (refp->varp() == varp && refp->access().isReadOnly()) {
                 AstNode* const newconstp = varValuep->cloneTree(false);
                 refp->replaceWith(newconstp);
                 VL_DO_DANGLING(pushDeletep(refp), refp);
@@ -99,20 +95,6 @@ class UnrollGenVisitor final : public VNVisitor {
         if (!constInitp) return cantUnroll(nodep, "non-constant initializer");
 
         //
-        // Now, make sure there's no assignment to this variable in the loop
-        m_varModeCheck = true;
-        m_varAssignHit = false;
-        m_forkHit = false;
-        m_ignoreIncp = incp;
-        iterateAndNextNull(bodysp);
-        iterateAndNextNull(incp);
-        m_varModeCheck = false;
-        m_ignoreIncp = nullptr;
-        if (m_varAssignHit) return cantUnroll(nodep, "genvar assigned *inside* loop");
-
-        if (m_forkHit) return cantUnroll(nodep, "fork inside loop");
-
-        //
         UINFO(8, "   Loop Variable: " << m_forVarp);
         UINFOTREE(9, nodep, "", "for");
 
@@ -134,7 +116,7 @@ class UnrollGenVisitor final : public VNVisitor {
             // Iteration requires a back, so put under temporary node
             AstBegin* tempp = new AstBegin{nodep->fileline(), "[EditWrapper]", nullptr, false};
             tempp->addDeclsp(clonep);
-            replaceVarRef(tempp->declsp(), varValuep);
+            replaceVarRef(tempp->declsp(), m_forVarp, varValuep);
             clonep = tempp->declsp()->unlinkFrBackWithNext();
             VL_DO_CLEAR(tempp->deleteTree(), tempp = nullptr);
             VL_DO_DANGLING(pushDeletep(varValuep), varValuep);
@@ -192,6 +174,14 @@ class UnrollGenVisitor final : public VNVisitor {
         AstNode* newbodysp = nullptr;
         if (stmtsp) {
             pushDeletep(stmtsp);  // Always cloned below.
+            // V3LinkParse declared the implicit localparam of the loop index in the generate
+            // block, and V3LinkDot linked the references in the block to it
+            AstVar* indexParamp = nullptr;
+            for (AstNode* const itemp : VNList<AstNode>{stmtsp}) {
+                AstVar* const varp = VN_CAST(itemp, Var);
+                if (varp && varp->name() == m_forVarp->name()) indexParamp = varp;
+            }
+            UASSERT_OBJ(indexParamp, nodep, "Generate block without localparam of loop index");
             size_t iterCount = 0;
             const size_t iterLimit = v3Global.opt.unrollLimit();
             while (true) {
@@ -213,20 +203,21 @@ class UnrollGenVisitor final : public VNVisitor {
 
                     // Replace iterator values with constant
                     AstNode* oneloopp = stmtsp->cloneTree(true);
+                    AstVar* const paramp = indexParamp->clonep();
                     AstConst* varValuep = new AstConst{nodep->fileline(), loopValue};
                     if (oneloopp) {
                         // Iteration requires a back, so put under temporary node
                         AstBegin* const tempp
                             = new AstBegin{oneloopp->fileline(), "[EditWrapper]", nullptr, false};
                         tempp->addDeclsp(oneloopp);
-                        replaceVarRef(tempp->declsp(), varValuep);
+                        replaceVarRef(tempp->declsp(), paramp, varValuep);
                         oneloopp = tempp->declsp()->unlinkFrBackWithNext();
                         VL_DO_DANGLING(tempp->deleteTree(), tempp);
                     }
                     const string index = AstNode::encodeNumber(varValuep->toSInt());
                     const string nname = m_beginName + "__BRA__" + index + "__KET__";
                     oneloopp = new AstGenBlock{oneloopp->fileline(), nname, oneloopp, false};
-                    VL_DO_DANGLING(pushDeletep(varValuep), varValuep);
+                    paramp->valuep(varValuep);
                     newbodysp = AstNode::addNextNull(newbodysp, oneloopp);
 
                     // loopValue += valInc
@@ -257,32 +248,12 @@ class UnrollGenVisitor final : public VNVisitor {
         return true;
     }
 
-    // VISITORS
-    void visit(AstVarRef* nodep) override {
-        if (m_varModeCheck && nodep->varp() == m_forVarp && nodep->access().isWriteOrRW()) {
-            UINFO(8, "   Itervar assigned to: " << nodep);
-            m_varAssignHit = true;
-        }
-    }
-
-    void visit(AstNode* nodep) override {
-        if (m_varModeCheck && nodep == m_ignoreIncp) {
-            // Ignore subtree that is the increment
-        } else {
-            iterateChildren(nodep);
-        }
-    }
-
 public:
     // CONSTRUCTORS
     UnrollGenVisitor() = default;
 
     void unroll(AstGenFor* nodep, const std::string& beginName) {
         m_forVarp = nullptr;  // Iterator variable
-        m_ignoreIncp = nullptr;  // Increment node to ignore
-        m_varModeCheck = false;  // Just checking RHS assignments
-        m_varAssignHit = false;  // Assign var hit
-        m_forkHit = false;  // Fork hit
         m_beginName = beginName;
 
         // Constify before unroll call, as it may change what is underneath.

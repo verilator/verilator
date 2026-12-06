@@ -47,6 +47,11 @@ module t (  /*AUTOARG*/
 
   wire _unused_ok;
 
+  // Check the implicit localparam of a loop index is not flagged
+  genvar g;
+  for (g = 0; g < 2; g = g + 1) begin : gen
+  end
+
 endmodule
 
 module class_data;

@@ -38,7 +38,9 @@ t (vpiModule) t  vpiDefName=t
     vpiInternalScope:
     arr[1] (vpiGenScope) t.arr[1] 
         vpiReg:
+        i (vpiParameter) t.arr[1].i  vpiConstType=vpiDecConst
         vpiParameter:
+        i (vpiParameter) t.arr[1].i  vpiConstType=vpiDecConst
         vpiInternalScope:
         arr (vpiModule) t.arr[1].arr  vpiDefName=ModArr
             vpiReg:
@@ -51,7 +53,9 @@ t (vpiModule) t  vpiDefName=t
             LENGTH (vpiParameter) t.arr[1].arr.LENGTH  vpiConstType=vpiDecConst
     arr[2] (vpiGenScope) t.arr[2] 
         vpiReg:
+        i (vpiParameter) t.arr[2].i  vpiConstType=vpiDecConst
         vpiParameter:
+        i (vpiParameter) t.arr[2].i  vpiConstType=vpiDecConst
         vpiInternalScope:
         arr (vpiModule) t.arr[2].arr  vpiDefName=ModArr
             vpiReg:
@@ -90,14 +94,18 @@ t (vpiModule) t  vpiDefName=t
         addr (vpiReg) t.intf_arr[1].addr 
     outer_scope[1] (vpiGenScope) t.outer_scope[1] 
         vpiReg:
+        i (vpiParameter) t.outer_scope[1].i  vpiConstType=vpiDecConst
         scoped_param (vpiParameter) t.outer_scope[1].scoped_param  vpiConstType=vpiDecConst
         vpiParameter:
+        i (vpiParameter) t.outer_scope[1].i  vpiConstType=vpiDecConst
         scoped_param (vpiParameter) t.outer_scope[1].scoped_param  vpiConstType=vpiDecConst
         vpiInternalScope:
         inner_scope[1] (vpiGenScope) t.outer_scope[1].inner_scope[1] 
             vpiReg:
+            j (vpiParameter) t.outer_scope[1].inner_scope[1].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[1].inner_scope[1].scoped_param_inner  vpiConstType=vpiDecConst
             vpiParameter:
+            j (vpiParameter) t.outer_scope[1].inner_scope[1].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[1].inner_scope[1].scoped_param_inner  vpiConstType=vpiDecConst
             vpiInternalScope:
             arr (vpiModule) t.outer_scope[1].inner_scope[1].arr  vpiDefName=ModArr
@@ -111,8 +119,10 @@ t (vpiModule) t  vpiDefName=t
                 LENGTH (vpiParameter) t.outer_scope[1].inner_scope[1].arr.LENGTH  vpiConstType=vpiDecConst
         inner_scope[2] (vpiGenScope) t.outer_scope[1].inner_scope[2] 
             vpiReg:
+            j (vpiParameter) t.outer_scope[1].inner_scope[2].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[1].inner_scope[2].scoped_param_inner  vpiConstType=vpiDecConst
             vpiParameter:
+            j (vpiParameter) t.outer_scope[1].inner_scope[2].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[1].inner_scope[2].scoped_param_inner  vpiConstType=vpiDecConst
             vpiInternalScope:
             arr (vpiModule) t.outer_scope[1].inner_scope[2].arr  vpiDefName=ModArr
@@ -126,8 +136,10 @@ t (vpiModule) t  vpiDefName=t
                 LENGTH (vpiParameter) t.outer_scope[1].inner_scope[2].arr.LENGTH  vpiConstType=vpiDecConst
         inner_scope[3] (vpiGenScope) t.outer_scope[1].inner_scope[3] 
             vpiReg:
+            j (vpiParameter) t.outer_scope[1].inner_scope[3].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[1].inner_scope[3].scoped_param_inner  vpiConstType=vpiDecConst
             vpiParameter:
+            j (vpiParameter) t.outer_scope[1].inner_scope[3].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[1].inner_scope[3].scoped_param_inner  vpiConstType=vpiDecConst
             vpiInternalScope:
             arr (vpiModule) t.outer_scope[1].inner_scope[3].arr  vpiDefName=ModArr
@@ -141,14 +153,18 @@ t (vpiModule) t  vpiDefName=t
                 LENGTH (vpiParameter) t.outer_scope[1].inner_scope[3].arr.LENGTH  vpiConstType=vpiDecConst
     outer_scope[2] (vpiGenScope) t.outer_scope[2] 
         vpiReg:
+        i (vpiParameter) t.outer_scope[2].i  vpiConstType=vpiDecConst
         scoped_param (vpiParameter) t.outer_scope[2].scoped_param  vpiConstType=vpiDecConst
         vpiParameter:
+        i (vpiParameter) t.outer_scope[2].i  vpiConstType=vpiDecConst
         scoped_param (vpiParameter) t.outer_scope[2].scoped_param  vpiConstType=vpiDecConst
         vpiInternalScope:
         inner_scope[1] (vpiGenScope) t.outer_scope[2].inner_scope[1] 
             vpiReg:
+            j (vpiParameter) t.outer_scope[2].inner_scope[1].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[2].inner_scope[1].scoped_param_inner  vpiConstType=vpiDecConst
             vpiParameter:
+            j (vpiParameter) t.outer_scope[2].inner_scope[1].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[2].inner_scope[1].scoped_param_inner  vpiConstType=vpiDecConst
             vpiInternalScope:
             arr (vpiModule) t.outer_scope[2].inner_scope[1].arr  vpiDefName=ModArr
@@ -162,8 +178,10 @@ t (vpiModule) t  vpiDefName=t
                 LENGTH (vpiParameter) t.outer_scope[2].inner_scope[1].arr.LENGTH  vpiConstType=vpiDecConst
         inner_scope[2] (vpiGenScope) t.outer_scope[2].inner_scope[2] 
             vpiReg:
+            j (vpiParameter) t.outer_scope[2].inner_scope[2].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[2].inner_scope[2].scoped_param_inner  vpiConstType=vpiDecConst
             vpiParameter:
+            j (vpiParameter) t.outer_scope[2].inner_scope[2].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[2].inner_scope[2].scoped_param_inner  vpiConstType=vpiDecConst
             vpiInternalScope:
             arr (vpiModule) t.outer_scope[2].inner_scope[2].arr  vpiDefName=ModArr
@@ -177,8 +195,10 @@ t (vpiModule) t  vpiDefName=t
                 LENGTH (vpiParameter) t.outer_scope[2].inner_scope[2].arr.LENGTH  vpiConstType=vpiDecConst
         inner_scope[3] (vpiGenScope) t.outer_scope[2].inner_scope[3] 
             vpiReg:
+            j (vpiParameter) t.outer_scope[2].inner_scope[3].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[2].inner_scope[3].scoped_param_inner  vpiConstType=vpiDecConst
             vpiParameter:
+            j (vpiParameter) t.outer_scope[2].inner_scope[3].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[2].inner_scope[3].scoped_param_inner  vpiConstType=vpiDecConst
             vpiInternalScope:
             arr (vpiModule) t.outer_scope[2].inner_scope[3].arr  vpiDefName=ModArr
@@ -192,14 +212,18 @@ t (vpiModule) t  vpiDefName=t
                 LENGTH (vpiParameter) t.outer_scope[2].inner_scope[3].arr.LENGTH  vpiConstType=vpiDecConst
     outer_scope[3] (vpiGenScope) t.outer_scope[3] 
         vpiReg:
+        i (vpiParameter) t.outer_scope[3].i  vpiConstType=vpiDecConst
         scoped_param (vpiParameter) t.outer_scope[3].scoped_param  vpiConstType=vpiDecConst
         vpiParameter:
+        i (vpiParameter) t.outer_scope[3].i  vpiConstType=vpiDecConst
         scoped_param (vpiParameter) t.outer_scope[3].scoped_param  vpiConstType=vpiDecConst
         vpiInternalScope:
         inner_scope[1] (vpiGenScope) t.outer_scope[3].inner_scope[1] 
             vpiReg:
+            j (vpiParameter) t.outer_scope[3].inner_scope[1].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[3].inner_scope[1].scoped_param_inner  vpiConstType=vpiDecConst
             vpiParameter:
+            j (vpiParameter) t.outer_scope[3].inner_scope[1].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[3].inner_scope[1].scoped_param_inner  vpiConstType=vpiDecConst
             vpiInternalScope:
             arr (vpiModule) t.outer_scope[3].inner_scope[1].arr  vpiDefName=ModArr
@@ -213,8 +237,10 @@ t (vpiModule) t  vpiDefName=t
                 LENGTH (vpiParameter) t.outer_scope[3].inner_scope[1].arr.LENGTH  vpiConstType=vpiDecConst
         inner_scope[2] (vpiGenScope) t.outer_scope[3].inner_scope[2] 
             vpiReg:
+            j (vpiParameter) t.outer_scope[3].inner_scope[2].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[3].inner_scope[2].scoped_param_inner  vpiConstType=vpiDecConst
             vpiParameter:
+            j (vpiParameter) t.outer_scope[3].inner_scope[2].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[3].inner_scope[2].scoped_param_inner  vpiConstType=vpiDecConst
             vpiInternalScope:
             arr (vpiModule) t.outer_scope[3].inner_scope[2].arr  vpiDefName=ModArr
@@ -228,8 +254,10 @@ t (vpiModule) t  vpiDefName=t
                 LENGTH (vpiParameter) t.outer_scope[3].inner_scope[2].arr.LENGTH  vpiConstType=vpiDecConst
         inner_scope[3] (vpiGenScope) t.outer_scope[3].inner_scope[3] 
             vpiReg:
+            j (vpiParameter) t.outer_scope[3].inner_scope[3].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[3].inner_scope[3].scoped_param_inner  vpiConstType=vpiDecConst
             vpiParameter:
+            j (vpiParameter) t.outer_scope[3].inner_scope[3].j  vpiConstType=vpiDecConst
             scoped_param_inner (vpiParameter) t.outer_scope[3].inner_scope[3].scoped_param_inner  vpiConstType=vpiDecConst
             vpiInternalScope:
             arr (vpiModule) t.outer_scope[3].inner_scope[3].arr  vpiDefName=ModArr

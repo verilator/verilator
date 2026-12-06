@@ -2,4 +2,10 @@
    10 |     srandom(1);
       |     ^~~~~~~
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_randomize_method_nclass_bad.v:11:5: Calling implicit class method 'pre_randomize' without being under class
+   11 |     pre_randomize();
+      |     ^~~~~~~~~~~~~
+%Error: t/t_randomize_method_nclass_bad.v:12:5: Calling implicit class method 'post_randomize' without being under class
+   12 |     post_randomize();
+      |     ^~~~~~~~~~~~~~
 %Error: Exiting due to
