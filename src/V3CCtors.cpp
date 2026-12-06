@@ -29,6 +29,8 @@
 #include "V3CCtors.h"
 
 #include "V3EmitCBase.h"
+#include "V3MemberMap.h"
+#include "V3Stats.h"
 
 #include <list>
 
@@ -133,12 +135,17 @@ private:
 
 class CCtorsVisitor final : public VNVisitor {
     // NODE STATE
+    //  AstClass::user1    -> bool: object of that class is instantiated
+    const VNUser1InUse user1InUse;
 
     // STATE - for current visit position (use VL_RESTORER)
     AstNodeModule* m_modp = nullptr;  // Current module
     AstCFunc* m_cfuncp = nullptr;  // Current function
     V3CCtorsBuilder* m_varResetp = nullptr;  // Builder of _ctor_var_reset
     std::map<AstCStmt*, const AstNodeModule*> m_ctorCalls;  // Calls to _ctor_var_reset
+    VMemberMap m_memberMap;  // Finds members of classes
+    VDouble0 m_statUninstCtorsDeleted;  // Statistic, uninstantiated class constructors deleted
+    VDouble0 m_statUninstDtorsNotCreated;  // Statistic, uninstantiated class dtors not created
 
     // METHODS
     static void insertSc(AstCFunc* cfuncp, const AstNodeModule* modp, VSystemCSectionType type) {
@@ -153,6 +160,68 @@ class CCtorsVisitor final : public VNVisitor {
         FileLine* const flp = varp->fileline();
         return new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE},
                              new AstCReset{flp, varp, true}};
+    }
+    // Marks class and all of its parent classes as instantiated
+    static void markInstantiated(AstClass* const classp) {
+        if (classp->user1SetOnce()) return;
+        for (const AstClassExtends* const extp : classp->extendspList()) {
+            markInstantiated(extp->classp());
+        }
+    }
+    void makeClone(AstClass* classp) {
+        if (classp->isVirtual()) return;
+        using EmbeddedCovergroupVar = std::pair<const AstClass*, const AstVar*>;
+        std::vector<EmbeddedCovergroupVar> embeddedCovergroupVars;
+        const auto hasEnclosingBackPointer = [](const AstClass* covergroupp) {
+            return covergroupp->existsMember([](const AstClass*, const AstVar* const varp) {
+                const AstClassRefDType* const refp
+                    = VN_CAST(varp->dtypep()->skipRefp(), ClassRefDType);
+                return refp && refp->rawPointer();
+            });
+        };
+        classp->foreachMember([&](AstClass* const memberClassp, AstVar* const varp) {
+            const AstClassRefDType* const refp
+                = VN_CAST(varp->dtypep()->skipRefp(), ClassRefDType);
+            if (refp && refp->classp()->isCovergroup()
+                && hasEnclosingBackPointer(refp->classp())) {
+                embeddedCovergroupVars.emplace_back(memberClassp, varp);
+            }
+        });
+        FileLine* const flp = classp->fileline();
+        AstCFunc* const funcp = new AstCFunc{flp, "clone", nullptr, "VlClass*"};
+        funcp->isConst(true);
+        funcp->isStatic(false);
+        funcp->protect(false);
+        funcp->slow(false);
+        AstClassRefDType* const classPointerDtypep = new AstClassRefDType{flp, classp, nullptr};
+        classPointerDtypep->rawPointer(true);
+        v3Global.rootp()->typeTablep()->addTypesp(classPointerDtypep);
+        AstVar* const cloneVarp
+            = new AstVar{flp, VVarType::STMTTEMP, "__Vclonep", classPointerDtypep};
+        funcp->addVarsp(cloneVarp);
+        AstCExpr* const copyCtorp
+            = new AstCExpr{flp, "new " + EmitCUtil::prefixNameProtect(classp) + "(*this)"};
+        copyCtorp->dtypep(classPointerDtypep);
+        funcp->addStmtsp(
+            new AstAssign{flp, new AstVarRef{flp, cloneVarp, VAccess::WRITE}, copyCtorp});
+        if (classp->hasRandVarsUpdate()) {
+            const string updateName = "__VnoInFunc___VupdateRandVars";
+            AstCFunc* const updatep = VN_AS(m_memberMap.findMember(classp, updateName), CFunc);
+            UASSERT_OBJ(updatep, classp, "Missing updateRandVars method");
+            AstCMethodCall* const callp
+                = new AstCMethodCall{flp, new AstVarRef{flp, cloneVarp, VAccess::READ}, updatep};
+            callp->dtypeSetVoid();
+            funcp->addStmtsp(callp->makeStmt());
+        }
+        for (const EmbeddedCovergroupVar& item : embeddedCovergroupVars) {
+            AstCStmt* const stmtp = new AstCStmt{flp};
+            stmtp->add(new AstVarRef{flp, cloneVarp, VAccess::READ});
+            stmtp->add("->" + EmitCUtil::prefixNameProtect(item.first)
+                       + "::" + item.second->nameProtect() + " = VlNull{};");
+            funcp->addStmtsp(stmtp);
+        }
+        funcp->addStmtsp(new AstCReturn{flp, new AstVarRef{flp, cloneVarp, VAccess::READ}});
+        classp->addMembersp(funcp);
     }
 
     // VISITORS
@@ -182,7 +251,10 @@ class CCtorsVisitor final : public VNVisitor {
                 }
             }
         }
-        if (AstClass* const classp = VN_CAST(nodep, Class)) {
+
+        // Destructor is not needed if a class object is never instantiated
+        AstClass* const classp = VN_CAST(nodep, Class);
+        if (classp && classp->user1()) {
             AstCFunc* const funcp = new AstCFunc{classp->fileline(), "~", nullptr, ""};
             funcp->isDestructor(true);
             funcp->isStatic(false);
@@ -191,10 +263,19 @@ class CCtorsVisitor final : public VNVisitor {
             funcp->slow(false);
             insertSc(funcp, classp, VSystemCSectionType::DTOR);
             classp->addMembersp(funcp);
+            makeClone(classp);
+        } else if (classp) {
+            ++m_statUninstDtorsNotCreated;
         }
     }
 
     void visit(AstCFunc* nodep) override {
+        // Constructor is not needed if a class object is never instantiated
+        if (VN_IS(m_modp, Class) && nodep->isConstructor() && !m_modp->user1()) {
+            ++m_statUninstCtorsDeleted;
+            VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+            return;
+        }
         VL_RESTORER(m_varResetp);
         VL_RESTORER(m_cfuncp);
         m_varResetp = nullptr;
@@ -225,6 +306,8 @@ class CCtorsVisitor final : public VNVisitor {
         iterateChildren(nodep);
     }
     void visit(AstVar* nodep) override {
+        // Members of never-instantiated classes are never reset
+        if (VN_IS(m_modp, Class) && !m_modp->user1()) return;
         if (nodep->needsCReset()) {
             AstAssign* const crstp = newResetp(nodep);
             if (m_varResetp) {
@@ -241,7 +324,15 @@ class CCtorsVisitor final : public VNVisitor {
 
 public:
     // CONSTRUCTORS
-    explicit CCtorsVisitor(AstNode* nodep) { iterate(nodep); }
+    explicit CCtorsVisitor(AstNode* nodep) {
+        // Mark each used class as instantiated, to not generate unnecessary ctors and dtors
+        nodep->foreach([](const AstCNew* cnewp) {
+            const AstClassRefDType* const refp
+                = VN_CAST(cnewp->dtypep()->skipRefp(), ClassRefDType);
+            if (refp) markInstantiated(refp->classp());
+        });
+        iterate(nodep);
+    }
     ~CCtorsVisitor() override {
         // Remove CStmts to ctor_var_resets that are no longer needed
         for (auto& itr : m_ctorCalls) {
@@ -249,6 +340,10 @@ public:
             const AstNodeModule* const modp = itr.second;
             if (!modp->ctorVarReset()) VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
         }
+        V3Stats::addStat("Optimizations, CCtors, Uninstantiated class constructors deleted",
+                         m_statUninstCtorsDeleted);
+        V3Stats::addStat("Optimizations, CCtors, Uninstantiated class destructors not created",
+                         m_statUninstDtorsNotCreated);
     }
 };
 
