@@ -199,6 +199,7 @@ static void process() {
         // Fix any remaining cross-interface refs created during V3Width::widthParamsEdit
         // that weren't captured earlier. Must run before V3Dead deletes template modules.
         V3LinkDotIfaceCapture::finalizeIfaceCapture();
+        if (v3Global.opt.debugCheck()) V3Param::checkTemplateIsolation(v3Global.rootp());
 
         // Remove any modules that were parameterized and are no longer referenced.
         V3Dead::deadifyModules(v3Global.rootp());
