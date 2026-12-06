@@ -61,13 +61,16 @@ AC_MSG_RESULT($CFG_ENABLE_PARTIAL_STATIC)
 # Flag to enable compiling with AddressSanitizer
 AC_MSG_CHECKING(whether to use AddressSanitizer)
 AC_ARG_ENABLE([dev-asan],
-              [AS_HELP_STRING([--enable-dev-asan],
+              [AS_HELP_STRING([--enable-dev-asan@<:@=writes@:>@],
                               [Enable compiling Verilator with ASAN
                                AddressSanitizer for memory error detection.
                                This disables tcmalloc and jemalloc.  Does not
-                               affect Verilated models using ASAN.])],
+                               affect Verilated models using ASAN.  With
+                               'writes', check only writes, as required by
+                               --debug-template-protect.])],
               [case "${enableval}" in
                 yes) CFG_WITH_DEV_ASAN=yes ;;
+                writes) CFG_WITH_DEV_ASAN=yes; CFG_WITH_DEV_ASAN_WRITES=yes ;;
                 no)  CFG_WITH_DEV_ASAN=no ;;
                 *)   AC_MSG_ERROR([bad value '${enableval}' for --enable-dev-asan]) ;;
                esac],
@@ -610,6 +613,14 @@ if test "$CFG_WITH_DEV_ASAN" = "yes"; then
      CFG_LDFLAGS_SRC="$CFG_LDFLAGS_SRC -fsanitize=address"
      AC_DEFINE([HAVE_DEV_ASAN],[1],[Defined if built with AddresSanitizer])]
   )
+  if test "$CFG_WITH_DEV_ASAN_WRITES" = "yes"; then
+    # Check writes only, and use Verilator's copy routines that check only the destination,
+    # so memory locked against writes can still be read
+    _MY_CXX_CHECK_IFELSE(-mllvm -asan-instrument-reads=0 -mllvm -asan-memory-access-callback-prefix=__vlasan_,
+      [CFG_CXXFLAGS_SRC="$CFG_CXXFLAGS_SRC -DVL_ASAN_WRITES -fsanitize-recover=address -mllvm -asan-instrument-reads=0 -mllvm -asan-memory-access-callback-prefix=__vlasan_"],
+      [AC_MSG_ERROR([--enable-dev-asan=writes requires a clang compiler])]
+    )
+  fi
 fi
 AC_SUBST(HAVE_DEV_ASAN)
 _MY_CXX_CHECK_OPT(CFG_CXXFLAGS_SRC,-Qunused-arguments)

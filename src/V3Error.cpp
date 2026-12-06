@@ -389,12 +389,12 @@ void v3errorEndFatal(std::ostringstream& sstr) VL_RELEASE(V3Error::s().m_mutex) 
 //======================================================================
 // Address sanitizer support
 
-#ifdef VL_ASAN
+#ifdef VL_ASAN_WRITES
 #include <sanitizer/asan_interface.h>
 
-// With -mllvm -asan-memory-access-callback-prefix=__vlasan_ the compiler calls these, not the
-// sanitizer's, for the copies it generates. The sanitizer's also check the source, which
-// reports a copy out of memory locked against writes; these check only the destination.
+// In an --enable-dev-asan=writes build the compiler calls these, not the sanitizer's, for the
+// copies it generates. The sanitizer's also check the source, which reports a copy out of
+// memory locked against writes; these check only the destination.
 #define VL_ASAN_COPY __attribute__((no_sanitize("address"), noinline, optnone))
 VL_ASAN_COPY static void vlAsanCheckWrite(void* destp, size_t n, void* callerp) {
     if (VL_LIKELY(!n || !__asan_region_is_poisoned(destp, n))) return;

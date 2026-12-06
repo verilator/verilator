@@ -3030,7 +3030,7 @@ public:
     // Lock every node of every template
     void lock(AstNetlist* netlistp) {
         if (!v3Global.opt.debugTemplateProtect()) return;
-#ifdef VL_ASAN
+#ifdef VL_ASAN_WRITES
         netlistp->foreach([this](const AstNodeModule* modp) {
             if (!elaboratesOnClones(modp) || modp->dead()) return;
             modp->foreach([this](const AstNode* nodep) {
@@ -3039,12 +3039,13 @@ public:
         });
         for (const auto& it : m_nodes) ASAN_POISON_MEMORY_REGION(it.first, it.second);
 #else
-        netlistp->v3fatal("--debug-template-protect requires a --enable-dev-asan build");
+        netlistp->v3fatal("--debug-template-protect requires a build configured with"
+                          " --enable-dev-asan=writes");
 #endif
     }
     // Unlock, as retiring the templates comes next
     void unlock() {
-#ifdef VL_ASAN
+#ifdef VL_ASAN_WRITES
         for (const auto& it : m_nodes) ASAN_UNPOISON_MEMORY_REGION(it.first, it.second);
 #endif
         m_nodes.clear();
