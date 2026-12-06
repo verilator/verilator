@@ -56,7 +56,8 @@ jobs:
       max-budget-usd: 2
       prompt: |
         Review this pull request. Its description is in .pr/description.md,
-        its diff in .pr/diff.patch, the earlier discussion in
+        its diff in .pr/diff.patch, the files it adds or changes, as they
+        are in it, at their paths under .pr/head, the earlier discussion in
         .pr/comments.json, and the review threads, each on a line of a
         file, in .pr/threads.json, with whether each was resolved, and its
         comments. The line of an 'outdated' thread is in an earlier version
@@ -156,9 +157,9 @@ jobs:
         removed line, the number of that line in that version in 'line',
         which must be in a hunk of the diff, the '@@' header line of that
         hunk in 'hunk', and the text in 'body'. A line number, in 'line'
-        or in 'body', counts the lines of the file, starting from the line
-        number in the '@@' header of its hunk, never the lines of
-        .pr/diff.patch.
+        or in 'body', is that of the line in its file, never its position
+        in .pr/diff.patch: read it from .pr/head for the new version, or
+        from the working directory for the old.
 
         For comments:
 
