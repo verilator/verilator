@@ -91,16 +91,21 @@ class SenExprBuilder::GuardVisitor final : public VNVisitor {
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
 
-    void visitLogical(AstNodeBiop* nodep, bool shortCircuitValue) {
+    // The right operand is evaluated only if the left one is true for '&&', false for '||'
+    void visitLogical(AstNodeBiop* nodep, bool isOr) {
+        iterate(nodep->lhsp());
+        AstNodeStmt* const rhsStmtsp = lift(nodep->rhsp());
+        if (!rhsStmtsp) return;
         FileLine* const flp = nodep->fileline();
-        AstNodeExpr* const rhsp = new AstRedOr{flp, nodep->rhsp()->unlinkFrBack()};
-        AstNodeExpr* const valuep = shortCircuitValue ? new AstConst{flp, AstConst::BitTrue{}}
-                                                      : new AstConst{flp, AstConst::BitFalse{}};
-        AstCond* const condp
-            = new AstCond{flp, nodep->lhsp()->unlinkFrBack(), shortCircuitValue ? valuep : rhsp,
-                          shortCircuitValue ? rhsp : valuep};
-        nodep->replaceWith(condp);
-        visit(condp);
+        AstVarScope* const valuep = m_builder.createTemp(nodep);
+        addStmtsp(new AstAssign{flp, new AstVarRef{flp, valuep, VAccess::WRITE},
+                                nodep->lhsp()->unlinkFrBack()});
+        rhsStmtsp->addNext(new AstAssign{flp, new AstVarRef{flp, valuep, VAccess::WRITE},
+                                         nodep->rhsp()->unlinkFrBack()});
+        AstNodeExpr* const condp = new AstVarRef{flp, valuep, VAccess::READ};
+        addStmtsp(isOr ? new AstIf{flp, condp, nullptr, rhsStmtsp}
+                       : new AstIf{flp, condp, rhsStmtsp});
+        nodep->replaceWith(new AstVarRef{flp, valuep, VAccess::READ});
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
     void visit(AstLogAnd* nodep) override { visitLogical(nodep, false); }

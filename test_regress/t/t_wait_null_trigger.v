@@ -16,16 +16,6 @@ interface bus_if;
   bit ready = 0;
 endinterface
 
-class Driver;
-  virtual bus_if vif;
-  bit done = 0;
-
-  task wait_ready_or_unplugged();
-    wait (vif == null || vif.ready);
-    done = 1;
-  endtask
-endclass
-
 module t;
   class Cls;
     int x = 0;
@@ -162,6 +152,16 @@ module t;
   end
 
   // Both an initially null interface and a later disconnection satisfy the wait.
+  class Driver;
+    virtual bus_if vif;
+    bit done = 0;
+
+    task wait_ready_or_unplugged();
+      wait (vif == null || vif.ready);
+      done = 1;
+    endtask
+  endclass
+
   bus_if bus ();
   initial begin
     Driver init_null;
@@ -210,42 +210,26 @@ module t;
     #2 conditional_handle.x = 1;
   end
 
-  class WaitCases;
-    Driver onebit;
-    Cls selected_handle;
-    bit select_member = 0;
-    Outer nested;
+  // A wait on a member stays suspended while the handle is null.
+  class MemberWaiter;
+    Driver drv;
 
-    task wait_onebit();
-      wait (!(onebit != null && onebit.done));
-      wait (onebit.done);
-      `checkd(onebit.done, 1);
-    endtask
-
-    task wait_selected();
-      wait (select_member ? selected_handle.x == 1 : 1'b1);
-      select_member = 1;
-      wait (select_member ? selected_handle.x == 1 : 1'b1);
-      `checkd(selected_handle.x, 1);
-    endtask
-
-    task wait_nested();
-      wait (nested.inner.x == 2);
-      `checkd(nested.inner.x, 2);
+    task run();
+      wait (!(drv != null && drv.done));
+      wait (drv.done);
+      `checkd(drv.done, 1);
     endtask
   endclass
 
-  WaitCases wait_cases = new;
-
-  // A one-bit dynamic wait stays suspended while its receiver is null.
+  MemberWaiter member_waiter = new;
   initial begin
-    wait_cases.wait_onebit();
+    member_waiter.run();
     checks++;
     finish_if_done();
   end
   initial begin
-    #1 wait_cases.onebit = new;
-    #1 wait_cases.onebit.done = 1;
+    #1 member_waiter.drv = new;
+    #1 member_waiter.drv.done = 1;
   end
 
   int calls = 0;
@@ -264,26 +248,49 @@ module t;
   end
 
   // Only the selected conditional branch is evaluated.
+  class SelectWaiter;
+    Cls handle;
+    bit select_member = 0;
+
+    task run();
+      wait (select_member ? handle.x == 1 : 1'b1);
+      select_member = 1;
+      wait (select_member ? handle.x == 1 : 1'b1);
+      `checkd(handle.x, 1);
+    endtask
+  endclass
+
+  SelectWaiter select_waiter = new;
   initial begin
-    wait_cases.wait_selected();
+    select_waiter.run();
     checks++;
     finish_if_done();
   end
   initial begin
-    #2 wait_cases.selected_handle = new;
-    #1 wait_cases.selected_handle.x = 1;
+    #2 select_waiter.handle = new;
+    #1 select_waiter.handle.x = 1;
   end
 
-  // A nested receiver can become usable after the wait has started.
+  // A nested handle can become non-null after the wait has started.
+  class NestedWaiter;
+    Outer nested;
+
+    task run();
+      wait (nested.inner.x == 2);
+      `checkd(nested.inner.x, 2);
+    endtask
+  endclass
+
+  NestedWaiter nested_waiter = new;
   initial begin
-    wait_cases.wait_nested();
+    nested_waiter.run();
     checks++;
     finish_if_done();
   end
   initial begin
-    #1 wait_cases.nested = new;
-    #1 wait_cases.nested.inner = new;
-    #1 wait_cases.nested.inner.x = 2;
+    #1 nested_waiter.nested = new;
+    #1 nested_waiter.nested.inner = new;
+    #1 nested_waiter.nested.inner.x = 2;
   end
 
   function automatic bit mark(ref int value);
@@ -316,7 +323,7 @@ module t;
     endtask
   endclass
 
-  // Evaluating a receiver must not consume a second object for the same access.
+  // The handle expression is evaluated once per evaluation of the wait condition.
   initial begin
     TakingHolder holder;
     holder = new;

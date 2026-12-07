@@ -207,6 +207,29 @@ module t;
     `checkd(flag_pos_count, 2);
   end
 
+  // A conditional dereferences only the handle of the selected branch, so it sees every change
+  // of its value, also when the handle becomes null
+  class Word;
+    bit [6:0] x = 0;
+  endclass
+  Word word;
+  Word word_sel = new;
+  int word_count = 0;
+  int word_sel_count = 0;
+  always @(word == null ? 7'h05 : word.x) word_count++;
+  always @(word_sel.x == 7'h01 ? 7'h06 : 7'h07) word_sel_count++;
+  initial begin
+    #1 word = new;  // 5 -> 0
+    #1 word.x = 7'h05;  // 0 -> 5
+    #1 word = null;  // 5 -> 5
+    #1 word = new;  // 5 -> 0
+    word_sel.x = 7'h01;  // 7 -> 6
+    #1 word_sel.x = 7'h02;  // 6 -> 7
+    #1;
+    `checkd(word_count, 3);
+    `checkd(word_sel_count, 2);
+  end
+
   initial begin
     #100;
     // Each treated as 'edge', so each fires on construction
