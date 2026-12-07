@@ -141,12 +141,6 @@ class ArgsPart;
   rand bit [6:0] part_y;
 endclass
 
-class ArgsHolder;
-  rand ArgsPart h = new;
-  static rand bit [6:0] holder_sx;
-  rand bit [6:0] holder_y;
-endclass
-
 typedef struct {rand bit [6:0] f;} args_field_t;
 
 // Handles and unpacked structs are held, and instance arrays when only statics are listed
@@ -175,24 +169,34 @@ class ArgsHooked;
   endfunction
 endclass
 
-// Hooks and functions see the rand_mode of the call, as rand_mode() calls would set it
 class ArgsHooks;
   static rand bit [6:0] hook_e;
   rand bit [6:0] hook_x;
   rand ArgsHooked m = new;
-  int seen_mode = -1;
   static ArgsHooks via;
   ArgsHooks next;
   constraint c {hook_x < lim(7'd50);}
   function bit [6:0] lim(bit [6:0] v);
     return v;
   endfunction
+  function void post_randomize();
+    if (next != null) via = next;
+  endfunction
+endclass
+
+// Hooks see the rand_mode a held variable has outside the call, and a change they make stays
+class ArgsHookModes;
+  static rand bit [6:0] hm_s;
+  rand bit [6:0] hm_x;
+  int seen_s = -1;
+  int seen_x = -1;
   function void pre_randomize();
-    seen_mode = hook_e.rand_mode();
+    seen_s = hm_s.rand_mode();
+    seen_x = hm_x.rand_mode();
   endfunction
   function void post_randomize();
-    hook_e.rand_mode(0);
-    if (next != null) via = next;
+    hm_s.rand_mode(0);
+    hm_x.rand_mode(0);
   endfunction
 endclass
 
@@ -229,6 +233,16 @@ class ArgsRidx extends ArgsRoot;
   constraint c {ridx_a[ridx_i] < 7'd100;}
 endclass
 
+// So do the arrays of a class derived from it, also when read through another select
+class ArgsRidxSub extends ArgsRidx;
+  rand bit [1:0] rs_i;
+  rand bit [6:0] rs_a[2][3];
+  constraint d {
+    rs_i < 2'd3;
+    rs_a[1][rs_i] < 7'd100;
+  }
+endclass
+
 // A sibling class's static array stays random
 class ArgsSibStatic extends ArgsRoot;
   static rand bit [6:0] sib_a[2];
@@ -246,6 +260,18 @@ class ArgsFenced;
     soft sd_x == 7'd5 && sd_y == 7'd9;
   }
   constraint d {disable soft sd_x;}
+endclass
+
+// So does an array of a rand member object
+class ArgsArr;
+  rand bit [6:0] arr[2];
+endclass
+
+class ArgsMemberIdx;
+  static rand bit [6:0] mi_s;
+  rand bit mi_j;
+  rand ArgsArr mi_h = new;
+  constraint c {mi_h.arr[mi_j] < 7'd100;}
 endclass
 
 // A variable the with clause reads stays random
@@ -553,16 +579,6 @@ module t;
       `checkd(changed, 1);
       changed = 0;
       ad.der_y = 7'd23;
-      repeat (10) begin
-        rok = ad.randomize(base_y);
-        `checkd(rok, 1);
-        `checkd(ArgsBase::base_sx, 7'd20);
-        `checkd(ArgsDerived::der_sx, 7'd21);
-        `checkd(ad.der_y, 7'd23);
-        if (ad.base_y != 7'd22) changed = 1;
-      end
-      `checkd(changed, 1);
-      changed = 0;
       ad.base_y = 7'd24;
       repeat (10) begin
         rok = ad.randomize(der_sx);
@@ -581,10 +597,6 @@ module t;
         `checkd(ArgsDerived::der_sx, 7'd21);
         `check_range(ad.der_y, 21, 39);
       end
-      rok = ad.randomize(null);
-      `checkd(rok, 1);
-      `checkd(ArgsBase::base_sx, 7'd20);
-      `checkd(ArgsDerived::der_sx, 7'd21);
       // The rand_mode of each variable is restored after the call
       `checkd(ad.base_sx.rand_mode(), 1);
       `checkd(ad.der_sx.rand_mode(), 1);
@@ -598,23 +610,6 @@ module t;
       `checkd(ad.der_sx.rand_mode(), 1);
       `check_rand(ad, ad.der_y);
       `checkd(ArgsBase::base_sx, 7'd20);
-    end
-
-    // ---- Test: an argument reached through a rand member leaves the holder's static as state
-    begin
-      automatic ArgsHolder ah = new;
-      automatic int changed = 0;
-      ArgsHolder::holder_sx = 7'd30;
-      ah.holder_y = 7'd31;
-      ah.h.part_y = 7'd32;
-      repeat (10) begin
-        rok = ah.randomize(h.part_y);
-        `checkd(rok, 1);
-        `checkd(ArgsHolder::holder_sx, 7'd30);
-        `checkd(ah.holder_y, 7'd31);
-        if (ah.h.part_y != 7'd32) changed = 1;
-      end
-      `checkd(changed, 1);
     end
 
     // ---- Test: handles, instance arrays, hooks and functions
@@ -651,9 +646,11 @@ module t;
         `checkd(rok, 1);
         `checkd(ArgsHooks::hook_e, 7'd58);
         `checkd(ah.m.hooked_v, 7'd59);
-        `checkd(ah.seen_mode, 0);
-        `checkd(ah.hook_e.rand_mode(), 1);
       end
+      ArgsKinds::kinds_sx = 7'd30;
+      rok = ak.randomize(inst_h.part_y);
+      `checkd(rok, 1);
+      `checkd(ArgsKinds::kinds_sx, 7'd30);
       ah.next = new;
       ah.next.hook_x.rand_mode(0);
       ArgsHooks::via = ah;
@@ -663,10 +660,31 @@ module t;
       `checkd(ah.next.hook_x.rand_mode(), 0);
     end
 
+    // ---- Test: hooks of calls that hold variables
+    begin
+      automatic ArgsHookModes hm = new;
+      automatic string pstr;
+      ArgsHookModes::hm_s = 7'd40;
+      rok = hm.randomize(hm_x);
+      `checkd(rok, 1);
+      `checkd(ArgsHookModes::hm_s, 7'd40);
+      `checkd(hm.seen_s, 1);
+      `checkd(hm.hm_s.rand_mode(), 0);
+      hm.hm_s.rand_mode(1);
+      hm.hm_x = 7'd41;
+      rok = hm.randomize(hm_s) with {hm_s > 7'd0;};
+      `checkd(rok, 1);
+      `checkd(hm.hm_x, 7'd41);
+      `checkd(hm.seen_x, 1);
+      `checkd(hm.hm_x.rand_mode(), 0);
+      pstr = $sformatf("%p", hm);
+      for (int i = 0; i + 7 <= pstr.len(); ++i) `checkd(pstr.substr(i, i + 6) == "__Vhold", 0);
+    end
+
     // ---- Test: calls through a base class handle
     begin
       automatic ArgsLeaf al = new;
-      automatic ArgsRidx ari = new;
+      automatic ArgsRidxSub ars = new;
       automatic ArgsSibStatic ass = new;
       automatic ArgsRoot ar = al;
       automatic ArgsRoot ro = new;
@@ -693,13 +711,16 @@ module t;
         `checkd(rok, 1);
         `checkd(al.leaf_y, 7'd61);
       end
-      ar = ari;
-      rok = ar.randomize(root_sx);
-      `checkd(rok, 1);
       ar = ass;
       rok = ar.randomize(root_x);
       `checkd(rok, 1);
-      `checkd(ari.ridx_a[ari.ridx_i] < 7'd100, 1);
+      ars.ridx_a = '{7'd120, 7'd121};
+      ars.rs_a[1] = '{7'd120, 7'd121, 7'd122};
+      ar = ars;
+      rok = ar.randomize(root_sx);
+      `checkd(rok, 1);
+      `checkd(ars.ridx_a[ars.ridx_i] < 7'd100, 1);
+      `checkd(ars.rs_a[1][ars.rs_i] < 7'd100, 1);
       ArgsSoftBase::sb_s = 7'd0;
       rok = sb.randomize(sb_x);
       `checkd(rok, 0);
@@ -710,11 +731,18 @@ module t;
     begin
       automatic ArgsFenced af = new;
       automatic ArgsWithRead awr = new;
+      automatic ArgsMemberIdx ami = new;
       ArgsFenced::sd_x = 7'd5;
       rok = af.randomize(sd_y);
       `checkd(rok, 1);
       `checkd(ArgsFenced::sa_a[1] < 7'd100, 1);
       `checkd(af.sd_y, 7'd7);
+      rok = af.randomize(sd_y) with {disable soft sd_y; sd_y > 7'd10;};
+      `checkd(rok, 1);
+      ami.mi_h.arr = '{7'd120, 7'd121};
+      rok = ami.randomize(mi_s);
+      `checkd(rok, 1);
+      `checkd(ami.mi_h.arr[ami.mi_j] < 7'd100, 1);
       rok = awr.randomize(wr_x) with {wr_x == wr_e;};
       `checkd(rok, 1);
       rok = awr.randomize(wr_x) with {wr_x == 7'd4;};

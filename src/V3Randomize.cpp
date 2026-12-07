@@ -26,6 +26,9 @@
 //        put then into randomized classes
 //      * replace calls to randomize() that use inline constraints with calls to __Vrandwith###
 //        functions
+// Each call to randomize() with arguments holds the variables it does not list as state: their
+// rand_mode bits are cleared while the object solves. The call asks the object's randomize() for
+// the hold through a request member, which randomize() takes on entry.
 // The constraints of each randomize() are lowered by the constraint solver
 // back-end (V3SolverBackend.h); this file is the solver-neutral front end.
 //
@@ -265,6 +268,7 @@ class RandomizeMarkVisitor final : public VNVisitor {
     std::unordered_set<const AstVar*>* m_withReadsp = nullptr;  // Reads of its with clause
     // Variables each randomize() with clause reads
     std::unordered_map<const AstWith*, std::unordered_set<const AstVar*>> m_withReads;
+    std::unordered_set<const AstClass*> m_argsClasses;  // Classes randomize() with arguments is on
 
     // METHODS
     // Mark all rand variables in IS_RANDOMIZED_GLOBAL classes as globalConstrained
@@ -600,9 +604,10 @@ class RandomizeMarkVisitor final : public VNVisitor {
         if (nodep->classOrPackagep() && nodep->classOrPackagep()->name() == "std")
             m_stdRandCallp = nodep;
         VL_RESTORER(m_randCallp);
-        if (nodep->name() == "randomize" && nodep != m_stdRandCallp) m_randCallp = nodep;
+        const std::string name = nodep->name();
+        if (name == "randomize" && nodep != m_stdRandCallp) m_randCallp = nodep;
         iterateChildrenConst(nodep);
-        if (nodep->name() == "rand_mode") {
+        if (name == "rand_mode") {
             AstMethodCall* const methodCallp = VN_CAST(nodep, MethodCall);
             AstNodeExpr* const fromp = methodCallp ? methodCallp->fromp() : nullptr;
             bool valid = true;
@@ -673,7 +678,7 @@ class RandomizeMarkVisitor final : public VNVisitor {
             return;
         }
 
-        if (nodep->name() == "constraint_mode") {
+        if (name == "constraint_mode") {
             bool valid = true;
             if (nodep->argsp() && !VN_IS(nodep->backp(), StmtExpr)) {
                 nodep->v3error(
@@ -726,7 +731,7 @@ class RandomizeMarkVisitor final : public VNVisitor {
             return;
         }
 
-        if (nodep->name() != "randomize") {
+        if (name != "randomize") {
             // Propagate user1 from children (same pattern as visit(AstNodeExpr*))
             if (m_constraintExprGenp || m_inStdWith) {
                 // Only the arguments decide whether a call depends on rand variables. The object
@@ -802,6 +807,7 @@ class RandomizeMarkVisitor final : public VNVisitor {
                 continue;
             }
             classp->user1(IS_RANDOMIZED_INLINE);
+            m_argsClasses.emplace(classp);
             AstVar* fromVarp = nullptr;  // If nodep is a method call, this is its receiver
             if (AstMethodCall* methodCallp = VN_CAST(nodep, MethodCall)) {
                 if (AstMemberRef* const memberRefp = VN_CAST(methodCallp->fromp(), MemberRef)) {
@@ -959,11 +965,11 @@ public:
         if (it != m_keepRandom.end() && it->second.count(varp)) return true;
         return classp->extendsp() && keepsRandom(classp->extendsp()->classp(), varp);
     }
-    std::unordered_set<const AstVar*> withReads(const AstWith* withp) const {
-        const auto it = m_withReads.find(withp);
-        return it == m_withReads.end() ? std::unordered_set<const AstVar*>{} : it->second;
+    const std::unordered_set<const AstVar*>& withReads(const AstWith* withp) const {
+        return m_withReads.at(withp);
     }
     const BaseToDerivedMap& derivedMap() const { return m_allDerivedMap; }
+    bool isArgsReceiver(const AstClass* classp) const { return m_argsClasses.count(classp); }
 };
 
 enum class CaptureMode : uint8_t {
@@ -2097,8 +2103,7 @@ class RandomizeVisitor final : public VNVisitor {
         return nullptr;
     }
     AstVar* makeTmpRandModeVar(AstNodeExpr* siblingExprp, AstVar* randModeVarp,
-                               AstNodeStmt*& storeStmtspr, AstNodeStmt*& restoreStmtspr,
-                               AstNodeStmt* clearsp = nullptr) {
+                               AstNodeStmt*& storeStmtspr, AstNodeStmt*& restoreStmtspr) {
         FileLine* const fl = randModeVarp->fileline();
         AstVar* const randModeTmpVarp = new AstVar{
             fl, VVarType::BLOCKTEMP, m_modeUniqueNames.get(randModeVarp), randModeVarp->dtypep()};
@@ -2110,10 +2115,8 @@ class RandomizeVisitor final : public VNVisitor {
                           makeModeVarRef(siblingExprp, randModeVarp, VAccess::READ)});
         storeStmtspr = AstNode::addNext(
             storeStmtspr,
-            clearsp
-                ? clearsp
-                : makeModeSetLoop(fl, makeModeVarRef(siblingExprp, randModeVarp, VAccess::WRITE),
-                                  new AstConst{fl, 0}, m_ftaskp));
+            makeModeSetLoop(fl, makeModeVarRef(siblingExprp, randModeVarp, VAccess::WRITE),
+                            new AstConst{fl, 0}, m_ftaskp));
         restoreStmtspr = AstNode::addNext(
             restoreStmtspr,
             new AstAssign{fl, makeModeVarRef(siblingExprp, randModeVarp, VAccess::WRITE),
@@ -2321,19 +2324,16 @@ class RandomizeVisitor final : public VNVisitor {
         const bool isStatic = modeVarp->lifetime().isStatic();
         if (!randMode.usesMode || varp->lifetime().isStatic() != isStatic) return false;
         const AstNodeDType* const dtypep = varp->dtypep()->skipRefp();
-        return (dtypep->isIntegralOrPacked() || VN_IS(dtypep, ClassRefDType)
-                || VN_IS(dtypep, NodeUOrStructDType) || (!isStatic && dtypep->isNonPackedArray()))
+        return (!isStatic || dtypep->isIntegralOrPacked() || VN_IS(dtypep, ClassRefDType)
+                || VN_IS(dtypep, NodeUOrStructDType))
                && !m_marks.keepsRandom(classp, varp);
     }
-    // Assignment of a variable's mode bit in the object's mode array, or, without an object, in
-    // the class's own
-    AstNodeStmt* newModeBitAssignp(const AstVar* varp, AstNodeExpr* objp, AstVar* modeVarp,
-                                   AstNodeExpr* valuep) {
+    // Assignment of a variable's mode bit in a method of its class
+    AstNodeStmt* newModeBitAssignp(const AstVar* varp, AstVar* modeVarp, AstNodeExpr* valuep) {
         FileLine* const fl = valuep->fileline();
         const RandomizeMode randMode = {.asUQuad = varp->user1()};
-        AstNodeExpr* const arrayp = objp ? makeModeVarRef(objp, modeVarp, VAccess::WRITE)
-                                         : new AstVarRef{fl, VN_AS(modeVarp->user2p(), NodeModule),
-                                                         modeVarp, VAccess::WRITE};
+        AstNodeExpr* const arrayp
+            = new AstVarRef{fl, VN_AS(modeVarp->user2p(), NodeModule), modeVarp, VAccess::WRITE};
         AstDynArraySel* const selp
             = new AstDynArraySel{fl, arrayp, new AstConst{fl, randMode.index}};
         selp->dtypeSetUInt32();
@@ -2352,46 +2352,93 @@ class RandomizeVisitor final : public VNVisitor {
         taskp->isVirtual(true);
         classp->foreachMember([&](AstClass*, const AstVar* varp) {
             if (isHeldState(varp, modeVarp, classp)) {
-                taskp->addStmtsp(newModeBitAssignp(varp, nullptr, modeVarp, new AstConst{fl, 0}));
+                taskp->addStmtsp(newModeBitAssignp(varp, modeVarp, new AstConst{fl, 0}));
             }
         });
         classp->addMembersp(taskp);
         m_memberMap.insert(classp, taskp);
         return taskp;
     }
-    // Call of the virtual task clearing the mode bits of the variables of the object's class
-    // chain held as state, if there are any besides those the call's with clause reads
-    AstNodeStmt* makeStateModeClearsp(AstClass* classp, AstMethodCall* callp, AstNodeExpr* objp,
-                                      AstVar* modeVarp,
-                                      const std::unordered_set<const AstVar*>& withVars) {
-        FileLine* const fl = objp->fileline();
-        bool held = false;
-        classp->foreachMember([&](AstClass*, const AstVar* varp) {
-            held |= isHeldState(varp, modeVarp, classp) && !withVars.count(varp);
-        });
-        // The class and the classes derived from it
-        std::vector<AstClass*> familyps{classp};
-        for (size_t i = 0; i < familyps.size(); ++i) {
-            if (!m_marks.derivedMap().count(familyps[i])) continue;
-            for (AstClass* const subp : m_marks.derivedMap().at(familyps[i])) {
-                familyps.push_back(subp);
-                subp->foreachMember([&](AstClass*, const AstVar* varp) {
-                    held |= isHeldState(varp, modeVarp, subp);
-                });
-            }
-        }
-        if (!held) return nullptr;
-        for (AstClass* const familyp : familyps) getCreateHoldTask(familyp, modeVarp);
-        AstTask* const taskp = getCreateHoldTask(classp, modeVarp);
-        AstNodeFTaskRef* const refp
-            = callp ? static_cast<AstNodeFTaskRef*>(new AstMethodCall{
-                          fl, callp->fromp()->cloneTree(false), taskp->name(), nullptr})
-                    : new AstTaskRef{fl, taskp};
-        refp->taskp(taskp);
-        refp->dtypeSetVoid();
-        return refp->makeStmt();
+    // Member through which randomize() with arguments asks the object's randomize() to hold the
+    // state of its instance (bit 0) or static (bit 1) mode array
+    AstVar* getCreateHoldReqVar(AstClass* classp) {
+        AstClass* const rootp = classp->baseMostClassp();
+        static constexpr const char* const name = "__Vholdreq";
+        if (AstVar* const varp = VN_CAST(m_memberMap.findMember(rootp, name), Var)) return varp;
+        AstVar* const varp = new AstVar{rootp->fileline(), VVarType::MEMBER, name,
+                                        rootp->findBitDType(2, 2, VSigning::UNSIGNED)};
+        varp->isInternal(true);
+        varp->user2p(rootp);
+        rootp->addMembersp(varp);
+        m_memberMap.insert(rootp, varp);
+        return varp;
     }
-
+    // A randomize() of a class that randomize() with arguments is called on, or of one derived
+    // from it, takes the request on entry, so every request is taken and set only until then;
+    // returns the local holding it, or nullptr
+    AstVar* takeHoldRequest(AstClass* classp, AstFunc* funcp) {
+        bool argsClass = false;
+        for (AstClass* cp = classp; cp; cp = cp->extendsp() ? cp->extendsp()->classp() : nullptr) {
+            argsClass |= m_marks.isArgsReceiver(cp);
+        }
+        if (!argsClass) return nullptr;
+        FileLine* const fl = funcp->fileline();
+        AstVar* const reqVarp = getCreateHoldReqVar(classp);
+        AstNodeModule* const reqModp = VN_AS(reqVarp->user2p(), NodeModule);
+        AstVar* const heldVarp = new AstVar{fl, VVarType::BLOCKTEMP, "__Vheld", reqVarp->dtypep()};
+        heldVarp->funcLocal(true);
+        heldVarp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
+        funcp->addDeclsp(heldVarp);
+        funcp->addStmtsp(new AstAssign{fl, new AstVarRef{fl, heldVarp, VAccess::WRITE},
+                                       new AstVarRef{fl, reqModp, reqVarp, VAccess::READ}});
+        funcp->addStmtsp(new AstAssign{fl, new AstVarRef{fl, reqModp, reqVarp, VAccess::WRITE},
+                                       new AstConst{fl, AstConst::WidthedValue{}, 2, 0}});
+        return heldVarp;
+    }
+    // Once the pre_randomize callbacks ran, hold the requested state; returns the statements
+    // restoring the modes, which run before the post_randomize callbacks
+    AstNodeStmt* applyHold(AstClass* classp, AstFunc* funcp, AstVar* heldVarp,
+                           const std::unordered_set<const AstVar*>& withVars) {
+        FileLine* const fl = funcp->fileline();
+        AstNodeStmt* restoresp = nullptr;
+        int reqBit = 0;
+        for (AstVar* const modeVarp :
+             {RandModeVars::randModeVarp(classp), getStaticRandModeVar(classp)}) {
+            const int bit = reqBit++;
+            if (!modeVarp) continue;
+            AstVar* const savedVarp = new AstVar{
+                fl, VVarType::BLOCKTEMP, m_modeUniqueNames.get(modeVarp), modeVarp->dtypep()};
+            savedVarp->funcLocal(true);
+            savedVarp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
+            funcp->addDeclsp(savedVarp);
+            AstNodeModule* const modp = VN_AS(modeVarp->user2p(), NodeModule);
+            AstNodeStmt* const holdp
+                = new AstAssign{fl, new AstVarRef{fl, savedVarp, VAccess::WRITE},
+                                new AstVarRef{fl, modp, modeVarp, VAccess::READ}};
+            AstTaskRef* const refp = new AstTaskRef{fl, getCreateHoldTask(classp, modeVarp)};
+            refp->dtypeSetVoid();
+            holdp->addNext(refp->makeStmt());
+            // The variables the with clause reads keep their modes
+            classp->foreachMember([&](AstClass*, const AstVar* varp) {
+                if (!withVars.count(varp) || !isHeldState(varp, modeVarp, classp)) return;
+                const RandomizeMode randMode = {.asUQuad = varp->user1()};
+                AstDynArraySel* const savedp
+                    = new AstDynArraySel{fl, new AstVarRef{fl, savedVarp, VAccess::READ},
+                                         new AstConst{fl, randMode.index}};
+                savedp->dtypeSetUInt32();
+                holdp->addNext(newModeBitAssignp(varp, modeVarp, savedp));
+            });
+            AstNodeExpr* const condp
+                = new AstSel{fl, new AstVarRef{fl, heldVarp, VAccess::READ}, bit, 1};
+            funcp->addStmtsp(new AstIf{fl, condp, holdp});
+            restoresp = AstNode::addNext(
+                restoresp,
+                new AstIf{fl, condp->cloneTree(false),
+                          new AstAssign{fl, new AstVarRef{fl, modp, modeVarp, VAccess::WRITE},
+                                        new AstVarRef{fl, savedVarp, VAccess::READ}}});
+        }
+        return restoresp;
+    }
     // Handle inline random variable control. After this, the randomize() call has no args
     void handleRandomizeArgs(AstNodeFTaskRef* const nodep) {
         if (!nodep->argsp()) return;
@@ -2462,7 +2509,6 @@ class RandomizeVisitor final : public VNVisitor {
         AstClass* const objClassp
             = callp ? VN_AS(callp->fromp()->dtypep()->skipRefp(), ClassRefDType)->classp()
                     : VN_AS(m_modp, Class);
-        const std::unordered_set<const AstVar*> withVars = m_marks.withReads(nodep->withp());
         for (AstArg* const argp : nodep->argspList()) {
             AstNodeExpr* exprp = argp->exprp();
             AstNodeExpr* const commonPrefixp = sliceToCommonPrefix(exprp, nodep);
@@ -2495,28 +2541,24 @@ class RandomizeVisitor final : public VNVisitor {
                     = AstNode::addNext(setStmtsp, new AstAssign{fl, setp, new AstConst{fl, 1}});
                 exprp = getFromp(exprp);
             }
-            // After the last argument, the object's unlisted variables in unsaved arrays are held
+            // After the last argument, the object's randomize() holds the unlisted variables of
+            // the mode arrays no argument saved
+            uint32_t holdBits = 0;
+            int reqBit = 0;
             for (AstVar* const modeVarp :
                  {RandModeVars::randModeVarp(objClassp), getStaticRandModeVar(objClassp)}) {
-                if (argp->nextp() || !modeVarp || savedRandModeVarps.count(modeVarp)) continue;
+                const int bit = reqBit++;
+                if (!argp->nextp() && modeVarp && !savedRandModeVarps.count(modeVarp)) {
+                    holdBits |= 1U << bit;
+                }
+            }
+            if (holdBits && callLocal) {
                 AstNodeExpr* const objp = callp ? callp : memberp;
-                AstNodeStmt* const clearsp
-                    = makeStateModeClearsp(objClassp, callp, objp, modeVarp, withVars);
-                if (!clearsp) continue;
-                AstVar* const tmpVarp
-                    = makeTmpRandModeVar(objp, modeVarp, storeStmtsp, restoreStmtsp, clearsp);
-                tmpVarps = AstNode::addNext(tmpVarps, tmpVarp);
-                // The task clears the bits the with clause reads too
-                objClassp->foreachMember([&](AstClass*, const AstVar* varp) {
-                    if (!withVars.count(varp) || !isHeldState(varp, modeVarp, objClassp)) return;
-                    const RandomizeMode randMode = {.asUQuad = varp->user1()};
-                    AstDynArraySel* const savedp
-                        = new AstDynArraySel{fl, new AstVarRef{fl, tmpVarp, VAccess::READ},
-                                             new AstConst{fl, randMode.index}};
-                    savedp->dtypeSetUInt32();
-                    storeStmtsp = AstNode::addNext(
-                        storeStmtsp, newModeBitAssignp(varp, objp, modeVarp, savedp));
-                });
+                storeStmtsp = AstNode::addNext(
+                    storeStmtsp,
+                    new AstAssign{
+                        fl, makeModeVarRef(objp, getCreateHoldReqVar(objClassp), VAccess::WRITE),
+                        new AstConst{fl, AstConst::WidthedValue{}, 2, holdBits}});
             }
             VL_DO_DANGLING(argp->unlinkFrBack()->deleteTree(), argp);
         }
@@ -2647,6 +2689,7 @@ class RandomizeVisitor final : public VNVisitor {
         AstFunc* const randomizep = V3Randomize::newRandomizeFunc(m_memberMap, nodep);
         AstVar* const fvarp = randomizep->fvarp();
         AstVar* const randModeVarp = RandModeVars::randModeVarp(nodep);
+        AstVar* const heldVarp = takeHoldRequest(nodep, randomizep);
         addPrePostCall(nodep, randomizep, "pre_randomize");
 
         // Call nested pre_randomize on rand class-type members (IEEE 18.4.1)
@@ -2655,6 +2698,8 @@ class RandomizeVisitor final : public VNVisitor {
             populateNestedCallbackTask(preTaskp, nodep, "pre_randomize");
             randomizep->addStmtsp((new AstTaskRef{fl, preTaskp})->makeStmt());
         }
+        AstNodeStmt* const holdRestoresp
+            = heldVarp ? applyHold(nodep, randomizep, heldVarp, {}) : nullptr;
 
         // Both IS_RANDOMIZED and IS_RANDOMIZED_GLOBAL classes need full constraint support
         // IS_RANDOMIZED_GLOBAL classes can be randomized independently
@@ -2684,6 +2729,7 @@ class RandomizeVisitor final : public VNVisitor {
                                             new AstAnd{fl, fvarRefReadp, secondHalfp}});
 
         if (basicFirst) m_solverp->addAfterClassSolve(nodep, randomizep);
+        if (holdRestoresp) randomizep->addStmtsp(holdRestoresp);
 
         // Call nested post_randomize on rand class-type members (IEEE 18.4.1)
         AstNodeStmt* postp = nullptr;
@@ -2980,6 +3026,7 @@ class RandomizeVisitor final : public VNVisitor {
 
         AstFunc* const randomizeFuncp = V3Randomize::newRandomizeFunc(
             m_memberMap, classp, m_inlineUniqueNames.get(nodep), false);
+        AstVar* const heldVarp = takeHoldRequest(classp, randomizeFuncp);
 
         // A base-handle `randomize() with` must still reach a derived
         // pre/post_randomize. Route them through per-class virtual wrappers
@@ -3001,6 +3048,9 @@ class RandomizeVisitor final : public VNVisitor {
             }
             randomizeFuncp->addStmtsp((new AstTaskRef{nodep->fileline(), preTaskp})->makeStmt());
         }
+        AstNodeStmt* const holdRestoresp
+            = heldVarp ? applyHold(classp, randomizeFuncp, heldVarp, m_marks.withReads(withp))
+                       : nullptr;
 
         // Detach the expression and prepare variable copies
         // (randomize() in class method is a FuncRef, not a MethodCall)
@@ -3017,6 +3067,7 @@ class RandomizeVisitor final : public VNVisitor {
         m_solverp->lowerInlineRandomize(nodep, classp, randomizeFuncp,
                                         withp->exprp()->unlinkFrBackWithNext(),
                                         captured.getThisp(), basicRandomizeFuncCallp);
+        if (holdRestoresp) randomizeFuncp->addStmtsp(holdRestoresp);
 
         // Call nested post_randomize on rand class-type members (IEEE 18.4.1)
         AstNodeStmt* postp = nullptr;
