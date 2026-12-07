@@ -49,6 +49,7 @@ class InstrCountVisitor final : public VNVisitorConst {
     const AstNode* const m_startNodep;  // Start node of count
     bool m_tracingCall = false;  // Iterating into a CCall to a CFunc
     bool m_inCFunc = false;  // Inside AstCFunc
+    bool m_inCFuncHard = false;  // Inside AstCFuncHard
     bool m_ignoreRemaining = false;  // Ignore remaining statements in the block
     int m_unlikely = 0;  // Excuses for branch likely not taken
     size_t m_statLikely = 0;  // Statistic tracking
@@ -284,19 +285,37 @@ private:
         markCost(nodep);
         UASSERT_OBJ(nodep == m_startNodep, nodep, "Multiple actives, or not start node");
     }
-    void visit(AstNodeCCall* nodep) override {
-        if (m_ignoreRemaining) return;
-        const VisitBase vb{this, nodep};
-        iterateChildrenConst(nodep);
-        const auto it = m_funcCosts.find(nodep->funcp());
+    void countCalleeIterate(const AstNode* callp, AstCFunc* funcp) {
+        const auto it = m_funcCosts.find(funcp);
         if (it == m_funcCosts.end()) {
+            VL_RESTORER(m_inCFuncHard);
+            m_inCFuncHard = false;
             m_tracingCall = true;
-            iterateConst(nodep->funcp());
-            UASSERT_OBJ(!m_tracingCall, nodep,
+            iterateConst(funcp);
+            UASSERT_OBJ(!m_tracingCall, callp,
                         "visit(AstCFunc) should have cleared m_tracingCall.");
         } else {
             m_instrCount += it->second;  // This guards and adds zero cost on recursive calls
         }
+    }
+    void visit(AstNodeCCall* nodep) override {
+        if (m_ignoreRemaining) return;
+        const VisitBase vb{this, nodep};
+        iterateChildrenConst(nodep);
+        // nodep->funcp() is an `@astgen ptr`, so `iterate*` calls do not visit it
+        countCalleeIterate(nodep, nodep->funcp());
+    }
+    void visit(AstCFuncHard* nodep) override {
+        if (m_ignoreRemaining) return;
+        const VisitBase vb{this, nodep};
+        VL_RESTORER(m_inCFuncHard);
+        m_inCFuncHard = true;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstAddrOfCFunc* nodep) override {
+        if (!m_inCFuncHard) return;
+        // nodep->funcp() is an `@astgen ptr`, so `iterate*` calls do not visit it
+        countCalleeIterate(nodep, nodep->funcp());
     }
     void visit(AstCFunc* nodep) override {
         // Don't count a CFunc other than by tracing a call or counting it
