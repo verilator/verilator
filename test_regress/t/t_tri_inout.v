@@ -338,7 +338,26 @@ module pad_checker (
       `checkh(strength_pad[i], cyc[i] ? supply_value : (cyc[i+2] ? strong_value : 7'h7f));
   end
 
-  wire [6:0] indexed_pad [2][2];
+  wire [6:0] footprint_pad [5:1];
+  wire [6:0] footprint_data [5:1];
+  wire [6:0] indexed_footprint_data [5:1];
+  wire [6:0] fallback_value = 7'(cyc * 5 + 11);
+  wire [2:0] footprint_index = 3'((cyc % 5) + 1);
+  assign (weak1, weak0) footprint_pad = '{default: fallback_value};
+  assign footprint_pad[4:3] = cyc[0] ? footprint_data[4:3] : '{default: 7'bz};
+  assign footprint_pad[3:2] = cyc[1] ? footprint_data[3:2] : '{default: 7'bz};
+  assign footprint_pad = indexed_footprint_data;
+  for (genvar i = 1; i <= 5; ++i) begin
+    wire indexed_drive = footprint_index == i && cyc[2];
+    assign footprint_data[i] = 7'(cyc * 3 + i * 17);
+    assign indexed_footprint_data[i] = indexed_drive ? footprint_data[i] : 7'bz;
+    wire driven = ((i == 3 || i == 4) && cyc[0]) || ((i == 2 || i == 3) && cyc[1])
+                  || indexed_drive;
+    always @(negedge clk) `checkh(footprint_pad[i], driven ? footprint_data[i] : fallback_value);
+  end
+
+  wire [6:0] indexed_pad [2][4];
+  assign (weak1, weak0) indexed_pad = '{default: '{default: 7'h35}};
   indexed_array_io indexed_dut (.clk(clk), .cyc(cyc), .pad(indexed_pad));
 
 endmodule
@@ -411,11 +430,11 @@ endmodule
 module indexed_array_io (
     input clk,
     input [5:0] cyc,
-    inout wire [6:0] pad [2][2]
+    inout wire [6:0] pad [2][4]
 );
   wire selector [2];
   assign selector[0] = cyc[0] ? 1'b1 : 1'bz;
-  logic [6:0] driver [2][2];
+  logic [6:0] driver [2][4];
   int calls;
   function automatic int row_index(input bit row);
     ++calls;
@@ -427,20 +446,21 @@ module indexed_array_io (
   always @(posedge clk) begin
     calls = 0;
     driver <= '{default: '{default: 7'bz}};
-    driver[row_index(selector[0] === 1'bz)] <= '{7'(cyc), ~7'(cyc)};
+    driver[row_index(selector[0] === 1'bz)][1:2] <= '{7'(cyc), ~7'(cyc)};
     `checkh(calls, 1);
     expected_row <= !cyc[0];
     expected_value <= 7'(cyc);
   end
   assign pad = driver;
-  assign pad = expected_row ? '{'{default: 7'h35}, '{default: 7'bz}}
-                            : '{'{default: 7'bz}, '{default: 7'h35}};
 
   always @(negedge clk) begin
-    `checkh(pad[expected_row][0], expected_value);
-    `checkh(pad[expected_row][1], ~expected_value);
-    `checkh(pad[!expected_row][0], 7'h35);
-    `checkh(pad[!expected_row][1], 7'h35);
+    `checkh(pad[expected_row][0], 7'h35);
+    `checkh(pad[expected_row][1], expected_value);
+    `checkh(pad[expected_row][2], ~expected_value);
+    `checkh(pad[expected_row][3], 7'h35);
+    for (int col = 0; col < 4; ++col) begin
+      `checkh(pad[!expected_row][col], 7'h35);
+    end
   end
 endmodule
 

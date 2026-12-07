@@ -483,6 +483,11 @@ class TristateVisitor final : public TristateBaseVisitor {
     VNUser3Allocator<AstVar, AuxAstVar> m_varAux;
 
     // TYPES
+    struct ArraySelection final {
+        AstNodeExpr* m_selectp = nullptr;  // Outermost unpacked selection, if fixed and partial
+        std::vector<uint32_t> m_indices;  // Fixed indices of dimensions removed by element selects
+        uint32_t m_offset = 0;  // Offset into the first remaining dimension for a slice
+    };
     struct RefStrength final {
         AstNodeVarRef* m_varrefp;  // Variable reference this strength/enable info was found on
         AstNodeAssign* m_assignp;  // Assignment containing m_varrefp
@@ -492,6 +497,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         AstNodeExpr* m_enRhsp;  // Procedural enable value matching m_enLhsp
         VStrength m_strength;  // Drive strength of the assignment/procedural write
         AstDelay* m_delayp;  // Explicit delay on the continuous assignment
+        ArraySelection m_selection;  // Fixed unpacked LHS footprint of a continuous driver
         RefStrength(AstNodeVarRef* varrefp, AstNodeAssign* assignp,
                     const AstNodeProcedure* procedurep, AstNodeExpr* enLhsp,
                     AstNodeVarRef* enVarrefp, AstNodeExpr* enRhsp, VStrength strength,
@@ -521,6 +527,11 @@ class TristateVisitor final : public TristateBaseVisitor {
     struct ArrayResolution final {
         std::vector<ArrayDimension> m_dimensions;  // Unpacked dimensions from outermost inward
         AstNodeStmt* m_stmtsp = nullptr;  // Resolution of one packed element
+        AstNodeStmt* m_strengthsp = nullptr;  // Full-array strength accumulation before resolution
+    };
+    struct TristateSignals final {
+        AstVar* m_valuep;  // Data driven by a driver or strength group
+        AstVar* m_enablep;  // Driven-bit mask
     };
     using RefStrengthVec = std::vector<RefStrength>;
     using VarMap = std::map<AstVar*, RefStrengthVec*>;
@@ -553,6 +564,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     AstDelay* m_currentDelayp = nullptr;  // Delay of assignment currently collecting LHS drivers
     const AstNode* m_logicp = nullptr;  // Current logic being built
     AstNodeAssign* m_assignp = nullptr;  // Current assignment
+    const ArraySelection* m_arraySelectionp = nullptr;  // Fixed unpacked selection on current LHS
     const AstNodeProcedure* m_procedurep = nullptr;  // Current procedural process
     TristateGraph m_tgraph;  // Logic graph
     // Map: interface AstVar* -> list of per-module (enVarp, outVarp) contribution pairs
@@ -626,10 +638,21 @@ class TristateVisitor final : public TristateBaseVisitor {
     }
     static AstNodeExpr* newTristateElementRef(FileLine* const fl, AstVar* const varp,
                                               const VAccess access,
-                                              const ArrayResolution& resolution) {
+                                              const ArrayResolution& resolution,
+                                              const ArraySelection* const selectionp = nullptr) {
         AstNodeExpr* refp = new AstVarRef{fl, varp, access};
+        uint32_t offset = 0;
+        if (selectionp) {
+            for (const uint32_t index : selectionp->m_indices) {
+                refp = new AstArraySel{fl, refp, new AstConst{fl, index}};
+            }
+            offset = selectionp->m_offset;
+        }
         for (const ArrayDimension& dimension : resolution.m_dimensions) {
-            refp = new AstArraySel{fl, refp, new AstVarRef{fl, dimension.m_indexp, VAccess::READ}};
+            AstNodeExpr* indexp = new AstVarRef{fl, dimension.m_indexp, VAccess::READ};
+            if (offset) indexp = new AstAdd{fl, indexp, new AstConst{fl, offset}};
+            refp = new AstArraySel{fl, refp, indexp};
+            offset = 0;
         }
         return refp;
     }
@@ -659,6 +682,11 @@ class TristateVisitor final : public TristateBaseVisitor {
         }
         return stmtsp;
     }
+    static AstAssign* newTristateAssign(AstNodeExpr* const lhsp, AstNodeExpr* const rhsp) {
+        AstAssign* const assp = new AstAssign{lhsp->fileline(), lhsp, rhsp};
+        assp->user2Or(U2_BOTH);
+        return assp;
+    }
     void addTristateResolutionAssign(AstNodeExpr* const lhsp, AstNodeExpr* const rhsp,
                                      ArrayResolution& resolution) {
         FileLine* const fl = lhsp->fileline();
@@ -667,9 +695,8 @@ class TristateVisitor final : public TristateBaseVisitor {
             assp->user2Or(U2_BOTH);
             m_modp->addStmtsp(new AstAlways{assp});
         } else {
-            AstAssign* const assp = new AstAssign{fl, lhsp, rhsp};
-            assp->user2Or(U2_BOTH);
-            resolution.m_stmtsp = AstNode::addNext(resolution.m_stmtsp, assp);
+            resolution.m_stmtsp
+                = AstNode::addNext(resolution.m_stmtsp, newTristateAssign(lhsp, rhsp));
         }
     }
     // Create AstVarXRef with inlinedDots copied from a source xref
@@ -869,6 +896,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         }
         pair.first->second->push_back(RefStrength{nodep, m_assignp, procedurep, enLhsp, enVarrefp,
                                                   enRhsp, m_currentStrength, m_currentDelayp});
+        if (m_arraySelectionp) pair.first->second->back().m_selection = *m_arraySelectionp;
     }
 
     AstNodeExpr* newEnableDeposit(AstSel* selp, AstNodeExpr* enp) {
@@ -1106,6 +1134,70 @@ class TristateVisitor final : public TristateBaseVisitor {
         return nullptr;
     }
 
+    static ArraySelection fixedArraySelection(AstNodeExpr* lhsp) {
+        while (const AstSel* const selp = VN_CAST(lhsp, Sel)) lhsp = selp->fromp();
+        if (!VN_IS(lhsp, ArraySel) && !VN_IS(lhsp, SliceSel)) return {};
+
+        ArraySelection selection;
+        selection.m_selectp = lhsp;
+        if (const AstSliceSel* const slicep = VN_CAST(lhsp, SliceSel)) {
+            lhsp = slicep->fromp();
+            const AstUnpackArrayDType* const dtypep
+                = VN_AS(lhsp->dtypep()->skipRefp(), UnpackArrayDType);
+            const VNumRange& range = slicep->declRange();
+            if (range.lo() < 0 || range.hi() >= dtypep->elementsConst()) return {};
+            selection.m_offset = range.lo();
+        }
+        while (const AstArraySel* const selp = VN_CAST(lhsp, ArraySel)) {
+            const AstConst* const indexp = VN_CAST(selp->bitp(), Const);
+            if (!indexp || indexp->num().isFourState() || indexp->width() > 64) return {};
+            lhsp = selp->fromp();
+            const AstUnpackArrayDType* const dtypep
+                = VN_AS(lhsp->dtypep()->skipRefp(), UnpackArrayDType);
+            const uint64_t index = indexp->toUQuad();
+            if (index >= static_cast<uint64_t>(dtypep->elementsConst())) return {};
+            selection.m_indices.push_back(static_cast<uint32_t>(index));
+        }
+        if (!VN_IS(lhsp, NodeVarRef)) return {};
+        std::reverse(selection.m_indices.begin(), selection.m_indices.end());
+        return selection;
+    }
+
+    static AstNodeStmt* newFixedArrayContribution(const ArrayResolution& resolution,
+                                                  const ArraySelection& selection,
+                                                  const TristateSignals& driver,
+                                                  const TristateSignals& strength) {
+        ArrayResolution selected;
+        size_t dim = selection.m_indices.size();
+        const AstNodeDType* dtypep = selection.m_selectp->dtypep();
+        while (const AstUnpackArrayDType* const arrayp
+               = VN_CAST(dtypep->skipRefp(), UnpackArrayDType)) {
+            selected.m_dimensions.push_back(
+                ArrayDimension{resolution.m_dimensions[dim++].m_indexp,
+                               static_cast<uint32_t>(arrayp->elementsConst())});
+            dtypep = arrayp->subDTypep();
+        }
+
+        FileLine* const fl = selection.m_selectp->fileline();
+        AstNodeExpr* const valuep
+            = newTristateElementRef(fl, driver.m_valuep, VAccess::READ, selected);
+        AstNodeExpr* const enablep
+            = newTristateElementRef(fl, driver.m_enablep, VAccess::READ, selected);
+        AstNodeExpr* const valueLhsp
+            = newTristateElementRef(fl, strength.m_valuep, VAccess::WRITE, selected, &selection);
+        AstNodeExpr* const enableLhsp
+            = newTristateElementRef(fl, strength.m_enablep, VAccess::WRITE, selected, &selection);
+        AstNodeExpr* const oldValuep
+            = newTristateElementRef(fl, strength.m_valuep, VAccess::READ, selected, &selection);
+        AstNodeExpr* const oldEnablep
+            = newTristateElementRef(fl, strength.m_enablep, VAccess::READ, selected, &selection);
+        selected.m_stmtsp = newTristateAssign(
+            valueLhsp, new AstOr{fl, oldValuep, new AstAnd{fl, valuep, enablep}});
+        selected.m_stmtsp->addNext(newTristateAssign(
+            enableLhsp, new AstOr{fl, oldEnablep, enablep->cloneTreePure(false)}));
+        return newTristateArrayLoops(fl, selected);
+    }
+
     void aggregateTriSameStrength(AstNodeModule* nodep, AstVar* const varp, AstVar* const envarp,
                                   RefStrengthVec::iterator beginStrength,
                                   RefStrengthVec::iterator endStrength,
@@ -1130,12 +1222,16 @@ class TristateVisitor final : public TristateBaseVisitor {
             drivers.push_back(DriverGroup{it->m_procedurep, {&*it}});
         }
 
+        AstNodeDType* const signalDTypep = beginStrength->m_varrefp->varp()->dtypep();
+        AstNodeStmt* fixedsp = nullptr;
         AstNodeExpr* orp = nullptr;
         AstNodeExpr* enp = nullptr;
 
         for (DriverGroup& driver : drivers) {
             // Create the new LHS data and enable variables for this driver.
-            AstNodeDType* const driverDTypep = driver.m_refsp.front()->m_varrefp->varp()->dtypep();
+            const ArraySelection& selection = driver.m_refsp.front()->m_selection;
+            AstNodeExpr* const selectp = selection.m_selectp;
+            AstNodeDType* const driverDTypep = selectp ? selectp->dtypep() : signalDTypep;
             AstVar* const newLhsp = new AstVar{varp->fileline(), VVarType::MODULETEMP,
                                                varp->name() + "__out" + cvtToStr(m_unique),
                                                driverDTypep};  // 2-state ok; sep enable
@@ -1149,20 +1245,26 @@ class TristateVisitor final : public TristateBaseVisitor {
             UINFO(9, "       newenlhsp " << newEnLhsp);
             nodep->addStmtsp(newEnLhsp);
 
+            if (selectp) {
+                fixedsp = AstNode::addNext(
+                    fixedsp, newFixedArrayContribution(resolution, selection, {newLhsp, newEnLhsp},
+                                                       {varp, envarp}));
+            }
             for (RefStrength* const refStrengthp : driver.m_refsp) {
                 AstNodeVarRef* refp = refStrengthp->m_varrefp;
 
-                // When retargeting a VarXRef to a local __out var, the dotted path becomes
-                // inconsistent. Replace the VarXRef with a local VarRef.
-                if (VN_IS(refp, VarXRef)) {
+                // The fixed selection becomes the whole compact driver. Replace a VarXRef
+                // as well, since its dotted path does not apply to the local driver.
+                if (selectp || VN_IS(refp, VarXRef)) {
                     AstVarRef* const localRefp
                         = new AstVarRef{refp->fileline(), newLhsp, VAccess::WRITE};
                     // Preserve ownership of any detached enable tree for the existing end-of-pass
                     // cleanup, regardless of whether this is a procedural driver.
                     localRefp->user1p(refp->user1p());
                     refp->user1p(nullptr);
-                    refp->replaceWith(localRefp);
-                    VL_DO_DANGLING(pushDeletep(refp), refp);
+                    AstNodeExpr* replacedp = selectp ? selectp : refp;
+                    replacedp->replaceWith(localRefp);
+                    VL_DO_DANGLING(pushDeletep(replacedp), replacedp);
                     refp = localRefp;
                     refStrengthp->m_varrefp = localRefp;
                 } else {
@@ -1209,6 +1311,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                 }
             }
 
+            if (selectp) continue;
+
             // Append this driver to the resolution logic.
             FileLine* const fl = driver.m_refsp.front()->m_varrefp->fileline();
             AstNodeExpr* const valuep
@@ -1222,10 +1326,33 @@ class TristateVisitor final : public TristateBaseVisitor {
             AstNodeExpr* const enRefp = enablep->cloneTreePure(false);
             enp = enp ? new AstOr{fl, enp, enRefp} : enRefp;
         }
-        addTristateResolutionAssign(new AstVarRef{varp->fileline(), varp, VAccess::WRITE}, orp,
-                                    resolution);
-        addTristateResolutionAssign(new AstVarRef{envarp->fileline(), envarp, VAccess::WRITE}, enp,
-                                    resolution);
+
+        FileLine* const fl = varp->fileline();
+        if (fixedsp) {
+            // Initialize the strength arrays from the dense drivers, then accumulate each
+            // fixed driver only over the range it can write.
+            AstNodeStmt* initsp;
+            if (orp) {
+                ArrayResolution dense;
+                dense.m_dimensions = resolution.m_dimensions;
+                addTristateResolutionAssign(newTristateElementRef(fl, varp, VAccess::WRITE, dense),
+                                            orp, dense);
+                addTristateResolutionAssign(
+                    newTristateElementRef(fl, envarp, VAccess::WRITE, dense), enp, dense);
+                initsp = newTristateArrayLoops(fl, dense);
+            } else {
+                initsp = newTristateAssign(new AstVarRef{fl, varp, VAccess::WRITE},
+                                           newAllZerosOrOnes(varp, false));
+                initsp->addNext(newTristateAssign(new AstVarRef{fl, envarp, VAccess::WRITE},
+                                                  newAllZerosOrOnes(envarp, false)));
+            }
+            resolution.m_strengthsp
+                = AstNode::addNext(resolution.m_strengthsp, AstNode::addNext(initsp, fixedsp));
+            return;
+        }
+
+        addTristateResolutionAssign(new AstVarRef{fl, varp, VAccess::WRITE}, orp, resolution);
+        addTristateResolutionAssign(new AstVarRef{fl, envarp, VAccess::WRITE}, enp, resolution);
     }
 
     void insertUnpackedProceduralEnables(AstNodeAssign* const assignp,
@@ -1412,16 +1539,22 @@ class TristateVisitor final : public TristateBaseVisitor {
             const string strengthVarName
                 = strengthPrefix + lhsp->name() + "__" + beginStrength->m_strength.ascii();
 
+            const bool hasFixed
+                = std::any_of(beginStrength, endStrength, [](const RefStrength& rs) {
+                      return rs.m_selection.m_selectp != nullptr;
+                  });
+            AstNodeDType* const strengthDTypep = hasFixed ? invarp->dtypep() : elementDTypep;
+
             // var__strength variable
             AstVar* const varStrengthp = new AstVar{fl, VVarType::MODULETEMP, strengthVarName,
-                                                    elementDTypep};  // 2-state ok; sep enable
+                                                    strengthDTypep};  // 2-state ok; sep enable
             varStrengthp->setDfgTriLowered();
             UINFO(9, "       newstrength " << varStrengthp);
             nodep->addStmtsp(varStrengthp);
 
             // var__strength__en variable
             AstVar* const enVarStrengthp = new AstVar{
-                fl, VVarType::MODULETEMP, strengthVarName + "__en", elementDTypep};  // 2-state ok
+                fl, VVarType::MODULETEMP, strengthVarName + "__en", strengthDTypep};  // 2-state ok
             enVarStrengthp->setDfgTriLowered();
             UINFO(9, "       newenstrength " << enVarStrengthp);
             nodep->addStmtsp(enVarStrengthp);
@@ -1429,7 +1562,9 @@ class TristateVisitor final : public TristateBaseVisitor {
             aggregateTriSameStrength(nodep, varStrengthp, enVarStrengthp, beginStrength,
                                      endStrength, resolution);
 
-            AstNodeExpr* exprCurrentStrengthp = new AstVarRef{fl, varStrengthp, VAccess::READ};
+            AstNodeExpr* exprCurrentStrengthp
+                = hasFixed ? newTristateElementRef(fl, varStrengthp, VAccess::READ, resolution)
+                           : new AstVarRef{fl, varStrengthp, VAccess::READ};
             if (enp) {
                 // If weaker driver should be overwritten by a stronger, replace its value with z
                 exprCurrentStrengthp = new AstAnd{fl, exprCurrentStrengthp,
@@ -1438,7 +1573,8 @@ class TristateVisitor final : public TristateBaseVisitor {
             orp = orp ? new AstOr{fl, orp, exprCurrentStrengthp} : exprCurrentStrengthp;
 
             AstNodeExpr* const enVarStrengthRefp
-                = new AstVarRef{fl, enVarStrengthp, VAccess::READ};
+                = hasFixed ? newTristateElementRef(fl, enVarStrengthp, VAccess::READ, resolution)
+                           : new AstVarRef{fl, enVarStrengthp, VAccess::READ};
 
             enp = enp ? new AstOr{fl, enp, enVarStrengthRefp} : enVarStrengthRefp;
 
@@ -1551,8 +1687,9 @@ class TristateVisitor final : public TristateBaseVisitor {
         addTristateResolutionAssign(newTristateElementRef(fl, lhsp, VAccess::WRITE, resolution),
                                     orp, resolution);
         if (resolution.m_stmtsp) {
-            nodep->addStmtsp(new AstAlways{fl, VAlwaysKwd::ALWAYS_COMB, nullptr,
-                                           newTristateArrayLoops(fl, resolution)});
+            AstNodeStmt* const stmtsp
+                = AstNode::addNext(resolution.m_strengthsp, newTristateArrayLoops(fl, resolution));
+            nodep->addStmtsp(new AstAlways{fl, VAlwaysKwd::ALWAYS_COMB, nullptr, stmtsp});
         }
 
         // If this is a top-level inout, make sure that the INOUT pins get __en and __out
@@ -1908,10 +2045,15 @@ class TristateVisitor final : public TristateBaseVisitor {
             }
             AstNodeExpr* const enp = VN_AS(nodep->user1p(), NodeExpr);
             nodep->user1p(nullptr);
-            AstVar* const varp = newTristateTemp(fl, fromp->dtypep());
-            AstArraySel* const lhsp = new AstArraySel{fl, new AstVarRef{fl, varp, VAccess::WRITE},
-                                                      nodep->bitp()->cloneTreePure(false)};
-            fromp->user1p(newArrayDeposit(varp, new AstAssign{fl, lhsp, enp}));
+            if (m_arraySelectionp) {
+                fromp->user1p(enp);
+            } else {
+                AstVar* const varp = newTristateTemp(fl, fromp->dtypep());
+                AstArraySel* const lhsp
+                    = new AstArraySel{fl, new AstVarRef{fl, varp, VAccess::WRITE},
+                                      nodep->bitp()->cloneTreePure(false)};
+                fromp->user1p(newArrayDeposit(varp, new AstAssign{fl, lhsp, enp}));
+            }
             m_tgraph.didProcess(nodep);
         }
         iterateAndNextNull(fromp);
@@ -1920,12 +2062,16 @@ class TristateVisitor final : public TristateBaseVisitor {
     void visit(AstSliceSel* nodep) override {
         AstNodeExpr* const fromp = nodep->fromp();
         if (!m_graphing && m_alhs && nodep->user1p()) {
-            FileLine* const fl = nodep->fileline();
-            AstVar* const varp = newTristateTemp(fl, fromp->dtypep());
-            AstSliceSel* const lhsp
-                = newSliceSelect(nodep, new AstVarRef{fl, varp, VAccess::WRITE});
             AstNodeExpr* const enp = VN_AS(nodep->user1p(), NodeExpr);
-            fromp->user1p(newArrayDeposit(varp, new AstAssign{fl, lhsp, enp}));
+            if (m_arraySelectionp) {
+                fromp->user1p(enp);
+            } else {
+                FileLine* const fl = nodep->fileline();
+                AstVar* const varp = newTristateTemp(fl, fromp->dtypep());
+                AstSliceSel* const lhsp
+                    = newSliceSelect(nodep, new AstVarRef{fl, varp, VAccess::WRITE});
+                fromp->user1p(newArrayDeposit(varp, new AstAssign{fl, lhsp, enp}));
+            }
             nodep->user1p(nullptr);
             m_tgraph.didProcess(nodep);
         }
@@ -2273,7 +2419,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                 }
             }
             m_alhs = true;  // And user1p() will indicate tristate equation, if any
-            if (AstAssignW* const assignWp = VN_CAST(nodep, AssignW)) {
+            const AstAssignW* const assignWp = VN_CAST(nodep, AssignW);
+            if (assignWp) {
                 if (AstStrengthSpec* const specp = assignWp->strengthSpecp()) {
                     if (specp->strength0() != specp->strength1()) {
                         // Unequal strengths are not a problem if the assignment is the only
@@ -2290,6 +2437,11 @@ class TristateVisitor final : public TristateBaseVisitor {
                     }
                 }
             }
+            const ArraySelection selection = assignWp && nodep->lhsp()->user1p()
+                                                 ? fixedArraySelection(nodep->lhsp())
+                                                 : ArraySelection{};
+            VL_RESTORER(m_arraySelectionp);
+            m_arraySelectionp = selection.m_selectp ? &selection : nullptr;
             iterateAndNextNull(nodep->lhsp());
         }
     }
