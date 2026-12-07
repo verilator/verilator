@@ -48,14 +48,10 @@ static bool isDriverNet(const AstVar* const varp) {
 }
 
 //######################################################################
-// Class for every variable we may process
+// Drivers of the whole of a variable
 
-class UndrivenVarEntry final {
+class UndrivenDriver final {
     // MEMBERS
-    AstVar* const m_varp;  // Variable this tracks
-    std::vector<bool> m_wholeFlags;  // Used/Driven on whole vector
-    std::vector<bool> m_bitFlags;  // Used/Driven on each subbit
-    const AstNode* m_usedNotDrivenp = nullptr;  // First read before any write
     const AstAlways* m_alwCombp
         = nullptr;  // always_comb of var if driven within always_comb, else nullptr
     const AstAlways* m_alwFFp = nullptr;  // always_ff of var if driven within always_ff
@@ -66,8 +62,67 @@ class UndrivenVarEntry final {
     const AstNode* m_initialp = nullptr;  // varref if driven in an explicit initial block
     const AstNode* m_contAssignp = nullptr;  // varref if in continuous assignment driven
     const AstNode* m_procWritep = nullptr;  // varref if written in process
+    const AstNodeFTaskRef* m_callNodep = nullptr;  // Call node if driven via writeSummary
+    bool m_driven = false;  // Has been written/driven
     bool m_underGen = false;  // Under a generate
     bool m_ftaskDriven = false;  // Last driven by function or task
+
+public:
+    // METHODS
+    void drivenWhole() { m_driven = true; }
+    void drivenWhole(const AstNodeVarRef* nodep, bool ftaskDef) {
+        const bool wasDriven = isDrivenWhole();
+        drivenWhole();
+        // A write in a task/function definition is not an executed process, so it must not
+        // displace an already recorded write, nor clear the flag that keeps such a write
+        // from being reported as the other write of a MULTIDRIVEN
+        if (ftaskDef && wasDriven) return;
+        m_ftaskDriven = ftaskDef;
+        m_nodep = nodep;
+    }
+    void drivenAlwaysCombWhole(const AstAlways* alwCombp) { m_alwCombp = alwCombp; }
+    void drivenAlwaysFFWhole(const AstAlways* alwFFp) { m_alwFFp = alwFFp; }
+    void drivenAlwaysPlainWhole(const AstAlways* alwPlainp) { m_alwPlainp = alwPlainp; }
+    void drivenClockingWhole(const AstClocking* clockingp) { m_clockingp = clockingp; }
+    void drivenViaCall(const AstNodeFTaskRef* nodep) {
+        drivenWhole();
+        if (!m_callNodep) m_callNodep = nodep;
+    }
+
+    const AstNode* initStaticp() const { return m_initStaticp; }
+    void initStaticp(const AstNode* nodep) { m_initStaticp = nodep; }
+    const AstNode* initialp() const { return m_initialp; }
+    void initialp(const AstNode* nodep) { m_initialp = nodep; }
+    const AstNode* contAssignp() const { return m_contAssignp; }
+    void contAssignp(const AstNode* nodep) { m_contAssignp = nodep; }
+    const AstNode* procWritep() const { return m_procWritep; }
+    void procWritep(const AstNode* nodep) { m_procWritep = nodep; }
+    void underGenerate() { m_underGen = true; }
+    bool isUnderGen() const { return m_underGen; }
+    bool isDrivenWhole() const { return m_driven; }
+    bool isDrivenAlwaysCombWhole() const { return m_alwCombp; }
+    bool isDrivenAlwaysFFWhole() const { return m_alwFFp; }
+    bool isDrivenAlwaysPlainWhole() const { return m_alwPlainp; }
+    bool isDrivenClockingWhole() const { return m_clockingp; }
+    bool isFtaskDriven() const { return m_ftaskDriven; }
+    const AstNodeVarRef* getNodep() const { return m_nodep; }
+    const AstAlways* getAlwCombp() const { return m_alwCombp; }
+    const AstAlways* getAlwFFp() const { return m_alwFFp; }
+    const AstAlways* getAlwPlainp() const { return m_alwPlainp; }
+    const AstClocking* getClockingp() const { return m_clockingp; }
+    const AstNodeFTaskRef* callNodep() const { return m_callNodep; }
+};
+
+//######################################################################
+// Class for every variable we may process
+
+class UndrivenVarEntry final {
+    // MEMBERS
+    AstVar* const m_varp;  // Variable this tracks
+    UndrivenDriver m_driver;  // Drivers of the whole variable
+    std::vector<bool> m_bitFlags;  // Used/Driven on each subbit
+    const AstNode* m_usedNotDrivenp = nullptr;  // First read before any write
+    bool m_usedWhole = false;  // Whole variable has been read/observed
 
     // Driver counts for the port-connection MULTIDRIVEN check
     const AstNode* m_initDriverp = nullptr;  // Lowered declaration initial value
@@ -75,23 +130,16 @@ class UndrivenVarEntry final {
     const AstNode* m_contDriverp = nullptr;  // First of them
     std::vector<const AstPin*> m_pinps;  // Whole-net output pin connections
 
-    const AstNodeFTaskRef* m_callNodep = nullptr;  // Call node if driven via writeSummary
-
     enum : uint8_t {
-        FLAG_USED = 0,  // Signal or bit has been read/observed
-        FLAG_DRIVEN = 1,  // Signal or bit has been written/driven
-        FLAG_DRIVEN_ALWCOMB = 2,  // Whole signal has been driven from always_comb
-        FLAG_DRIVEN_ALWFF = 3,  // Whole signal has been driven from always_ff
-        FLAG_DRIVEN_ALWPLAIN = 4,  // Whole signal has been driven from a plain always
-        FLAG_DRIVEN_CLOCKING = 5,  // Whole signal has been driven as a clocking block output
-        FLAGS_PER_BIT = 6  // Number of flags stored for each tracked bit
+        FLAG_USED = 0,  // Bit has been read/observed
+        FLAG_DRIVEN = 1,  // Bit has been written/driven
+        FLAGS_PER_BIT = 2  // Number of flags stored for each tracked bit
     };
 
 public:
     // CONSTRUCTORS
     explicit UndrivenVarEntry(AstVar* varp)  // Construction for when a var is used
         : m_varp{varp}
-        , m_wholeFlags(FLAGS_PER_BIT, false)  // Need () for sized-constructor
         , m_bitFlags(varp->width() * FLAGS_PER_BIT, false) {  // Need () for sized-constructor
         UINFO(9, "create " << varp);
     }
@@ -103,14 +151,14 @@ private:
         return bit >= 0 && (bit * FLAGS_PER_BIT < static_cast<int>(m_bitFlags.size()));
     }
     bool usedFlag(int bit) const {
-        return m_wholeFlags[FLAG_USED] || m_bitFlags[bit * FLAGS_PER_BIT + FLAG_USED];
+        return m_usedWhole || m_bitFlags[bit * FLAGS_PER_BIT + FLAG_USED];
     }
     bool drivenFlag(int bit) const {
-        return m_wholeFlags[FLAG_DRIVEN] || m_bitFlags[bit * FLAGS_PER_BIT + FLAG_DRIVEN];
+        return isDrivenWhole() || m_bitFlags[bit * FLAGS_PER_BIT + FLAG_DRIVEN];
     }
     int bitCount() const { return m_bitFlags.size() / FLAGS_PER_BIT; }
     bool anyBitDriven() const {
-        if (m_wholeFlags[FLAG_DRIVEN]) return true;
+        if (isDrivenWhole()) return true;
         for (int bit = 0; bit < bitCount(); ++bit) {
             if (m_bitFlags[bit * FLAGS_PER_BIT + FLAG_DRIVEN]) return true;
         }
@@ -158,7 +206,7 @@ private:
 public:
     void usedWhole(const AstNode* nodep) {
         UINFO(9, "set u[*] " << m_varp->name() << " " << nodep);
-        if (!m_wholeFlags[FLAG_DRIVEN]) {
+        if (!isDrivenWhole()) {
             for (int bit = 0; bit < bitCount(); ++bit) {
                 if (!drivenFlag(bit)) {
                     recordUsedNotDriven(nodep);
@@ -166,47 +214,13 @@ public:
                 }
             }
         }
-        m_wholeFlags[FLAG_USED] = true;
+        m_usedWhole = true;
     }
     void drivenWhole(const AstNode* nodep) {
         UINFO(9, "set d[*] " << m_varp->name() << " " << nodep);
-        m_wholeFlags[FLAG_DRIVEN] = true;
+        m_driver.drivenWhole();
     }
-    void drivenWhole(const AstNodeVarRef* nodep, bool ftaskDef) {
-        const bool wasDriven = isDrivenWhole();
-        drivenWhole(nodep);
-        // A write in a task/function definition is not an executed process, so it must not
-        // displace an already recorded write, nor clear the flag that keeps such a write
-        // from being reported as the other write of a MULTIDRIVEN
-        if (ftaskDef && wasDriven) return;
-        m_ftaskDriven = ftaskDef;
-        m_nodep = nodep;
-    }
-    void drivenAlwaysCombWhole(const AstAlways* alwCombp) {
-        m_wholeFlags[FLAG_DRIVEN_ALWCOMB] = true;
-        m_alwCombp = alwCombp;
-    }
-    void drivenAlwaysFFWhole(const AstAlways* alwFFp, const AstVar* varp) {
-        m_wholeFlags[FLAG_DRIVEN_ALWFF] = true;
-        m_alwFFp = alwFFp;
-    }
-    void drivenAlwaysPlainWhole(const AstAlways* alwPlainp) {
-        m_wholeFlags[FLAG_DRIVEN_ALWPLAIN] = true;
-        m_alwPlainp = alwPlainp;
-    }
-    void drivenClockingWhole(const AstClocking* clockingp) {
-        m_wholeFlags[FLAG_DRIVEN_CLOCKING] = true;
-        m_clockingp = clockingp;
-    }
-
-    const AstNode* initStaticp() const { return m_initStaticp; }
-    void initStaticp(const AstNode* nodep) { m_initStaticp = nodep; }
-    const AstNode* initialp() const { return m_initialp; }
-    void initialp(const AstNode* nodep) { m_initialp = nodep; }
-    const AstNode* contAssignp() const { return m_contAssignp; }
-    void contAssignp(const AstNode* nodep) { m_contAssignp = nodep; }
-    const AstNode* procWritep() const { return m_procWritep; }
-    void procWritep(const AstNode* nodep) { m_procWritep = nodep; }
+    UndrivenDriver& driver() { return m_driver; }
     void setInitDriver(const AstNode* nodep) {
         if (!m_initDriverp) m_initDriverp = nodep;
     }
@@ -217,19 +231,7 @@ public:
     const AstNode* contDriverp() const { return m_contDriverp; }
     // Whole-net output pin; counted as a driver at report time
     void addPinDriver(const AstPin* const pinp) { m_pinps.push_back(pinp); }
-    void underGenerate() { m_underGen = true; }
-    bool isUnderGen() const { return m_underGen; }
-    bool isDrivenWhole() const { return m_wholeFlags[FLAG_DRIVEN]; }
-    bool isDrivenAlwaysCombWhole() const { return m_wholeFlags[FLAG_DRIVEN_ALWCOMB]; }
-    bool isDrivenAlwaysFFWhole() const { return m_wholeFlags[FLAG_DRIVEN_ALWFF]; }
-    bool isDrivenAlwaysPlainWhole() const { return m_wholeFlags[FLAG_DRIVEN_ALWPLAIN]; }
-    bool isDrivenClockingWhole() const { return m_wholeFlags[FLAG_DRIVEN_CLOCKING]; }
-    bool isFtaskDriven() const { return m_ftaskDriven; }
-    const AstNodeVarRef* getNodep() const { return m_nodep; }
-    const AstAlways* getAlwCombp() const { return m_alwCombp; }
-    const AstAlways* getAlwFFp() const { return m_alwFFp; }
-    const AstAlways* getAlwPlainp() const { return m_alwPlainp; }
-    const AstClocking* getClockingp() const { return m_clockingp; }
+    bool isDrivenWhole() const { return m_driver.isDrivenWhole(); }
     void usedBit(int bit, int width, const AstNode* nodep) {
         UINFO(9, "set u[" << (bit + width - 1) << ":" << bit << "] " << m_varp->name());
         for (int i = 0; i < width; i++) {
@@ -248,9 +250,8 @@ public:
     bool isUsedNotDrivenBit(int bit, int width) const {
         for (int i = 0; i < width; i++) {
             if (bitNumOk(bit + i)
-                && (m_wholeFlags[FLAG_USED] || m_bitFlags[(bit + i) * FLAGS_PER_BIT + FLAG_USED])
-                && !(m_wholeFlags[FLAG_DRIVEN]
-                     || m_bitFlags[(bit + i) * FLAGS_PER_BIT + FLAG_DRIVEN]))
+                && (m_usedWhole || m_bitFlags[(bit + i) * FLAGS_PER_BIT + FLAG_USED])
+                && !(isDrivenWhole() || m_bitFlags[(bit + i) * FLAGS_PER_BIT + FLAG_DRIVEN]))
                 return true;
         }
         return false;
@@ -269,29 +270,32 @@ public:
         // Combine bits into overall state
         AstVar* const nodep = m_varp;
 
-        if (initStaticp() && procWritep() && nodep->hasUserInit() && !nodep->isClassMember()
-            && !nodep->isFuncLocal()) {
-            initStaticp()->v3warn(
+        if (m_driver.initStaticp() && m_driver.procWritep() && nodep->hasUserInit()
+            && !nodep->isClassMember() && !nodep->isFuncLocal()) {
+            m_driver.initStaticp()->v3warn(
                 PROCASSINIT,
                 "Procedural assignment to declaration with initial value: "
                     << nodep->prettyNameQ() << '\n'
-                    << initStaticp()->warnMore() << "... Location of variable initialization\n"
-                    << initStaticp()->warnContextPrimary() << '\n'
-                    << procWritep()->warnOther() << "... Location of variable process write\n"
-                    << procWritep()->warnMore()
+                    << m_driver.initStaticp()->warnMore()
+                    << "... Location of variable initialization\n"
+                    << m_driver.initStaticp()->warnContextPrimary() << '\n'
+                    << m_driver.procWritep()->warnOther()
+                    << "... Location of variable process write\n"
+                    << m_driver.procWritep()->warnMore()
                     << "... Perhaps should initialize instead using a reset in this process\n"
-                    << procWritep()->warnContextSecondary());
+                    << m_driver.procWritep()->warnContextSecondary());
         }
-        const AstNode* const initp = nodep->hasUserInit() ? initStaticp() : initialp();
-        if (initp && contAssignp() && !nodep->isClassMember() && !nodep->isFuncLocal()) {
+        const AstNode* const initp
+            = nodep->hasUserInit() ? m_driver.initStaticp() : m_driver.initialp();
+        if (initp && m_driver.contAssignp() && !nodep->isClassMember() && !nodep->isFuncLocal()) {
             initp->v3warn(E_CONTASSINIT, "Continuous assignment to variable with initial value: "
                                              << nodep->prettyNameQ() << '\n'
                                              << initp->warnMore()
                                              << "... Location of variable initialization\n"
                                              << initp->warnContextPrimary() << '\n'
-                                             << contAssignp()->warnOther()
+                                             << m_driver.contAssignp()->warnOther()
                                              << "... Location of continuous assignment\n"
-                                             << contAssignp()->warnContextSecondary());
+                                             << m_driver.contAssignp()->warnContextSecondary());
         }
         // Drivers no other check sees: the lowered initial value and output
         // port connections, which the DFG driver check does not lower into
@@ -369,8 +373,8 @@ public:
             const bool funcInout = nodep->isFuncLocal() && nodep->isInout();
             bool allU = true;
             bool allD = true;
-            bool anyU = m_wholeFlags[FLAG_USED];
-            bool anyD = m_wholeFlags[FLAG_DRIVEN];
+            bool anyU = m_usedWhole;
+            bool anyD = isDrivenWhole();
             bool anyUnotD = false;
             bool anyDnotU = false;
             bool anynotDU = false;
@@ -389,8 +393,8 @@ public:
                 if (anyD) allU = true;
                 allD = true;
             }
-            if (allU) m_wholeFlags[FLAG_USED] = true;
-            if (allD) m_wholeFlags[FLAG_DRIVEN] = true;
+            if (allU) m_usedWhole = true;
+            if (allD) m_driver.drivenWhole();
             // Test results
             if (nodep->isIfaceRef()) {
                 // For interface top level we don't do any tracking
@@ -453,12 +457,6 @@ public:
             }
         }
     }
-
-    void drivenViaCall(const AstNodeFTaskRef* nodep) {
-        drivenWhole(nodep);
-        if (!m_callNodep) m_callNodep = nodep;
-    }
-    const AstNodeFTaskRef* callNodep() const { return m_callNodep; }
 };
 
 //######################################################################
@@ -565,23 +563,23 @@ class UndrivenVisitor final : public VNVisitorConst {
     }
     // A clocking block 'output' is an additional driver of the signal it names.
     // The conflict is found from whichever driver is reached second.
-    bool clockingDrivesOther(const UndrivenVarEntry* entryp, bool otherWriteIsStaticInit) const {
+    bool clockingDrivesOther(const UndrivenDriver& driver, bool otherWriteIsStaticInit) const {
         const bool otherIsExplicitProc
-            = entryp->isDrivenAlwaysCombWhole() || entryp->isDrivenAlwaysFFWhole();
+            = driver.isDrivenAlwaysCombWhole() || driver.isDrivenAlwaysFFWhole();
         return m_clockingp && !otherIsExplicitProc && !otherWriteIsStaticInit
-               && m_clockingp != entryp->getClockingp();
+               && m_clockingp != driver.getClockingp();
     }
-    bool otherDrivesClocking(const UndrivenVarEntry* entryp) const {
+    bool otherDrivesClocking(const UndrivenDriver& driver) const {
         return !m_clockingp && !m_alwaysCombp && !m_alwaysFFp && !m_inInitialStatic
-               && entryp->isDrivenClockingWhole();
+               && driver.isDrivenClockingWhole();
     }
     // A continuous assignment contending with a clocking block 'output' is an
     // unambiguous driver conflict. Multiple clocking blocks may drive the same
     // signal, the last drive wins (IEEE 1800-2023 14.16.2).
-    void warnClockingDriven(AstNodeVarRef* nodep, const UndrivenVarEntry* entryp,
+    void warnClockingDriven(const AstNodeVarRef* const nodep, const UndrivenDriver& driver,
                             const AstNode* otherWritep, bool otherWriteIsStaticInit) {
-        if (clockingDrivesOther(entryp, otherWriteIsStaticInit)
-            && otherWritep == entryp->contAssignp()) {
+        if (clockingDrivesOther(driver, otherWriteIsStaticInit)
+            && otherWritep == driver.contAssignp()) {
             nodep->v3warn(MULTIDRIVEN,
                           "Variable written to in clocking block also driven by continuous "
                           "assignment"
@@ -592,7 +590,7 @@ class UndrivenVisitor final : public VNVisitorConst {
                               << "... Location of continuous assignment\n"
                               << otherWritep->warnContextSecondary());
         }
-        if (otherDrivesClocking(entryp) && m_inContAssign) {
+        if (otherDrivesClocking(driver) && m_inContAssign) {
             nodep->v3warn(MULTIDRIVEN,
                           "Variable driven by continuous assignment also written to in "
                           "clocking block"
@@ -606,10 +604,10 @@ class UndrivenVisitor final : public VNVisitorConst {
     }
     // Driving a signal from both a clocking block and a plain process is a deliberate
     // idiom in some testbenches, as with the plain always conflicts above.
-    void warnClockingDrivenProc(AstNodeVarRef* nodep, const UndrivenVarEntry* entryp,
+    void warnClockingDrivenProc(const AstNodeVarRef* const nodep, const UndrivenDriver& driver,
                                 const AstNode* otherWritep, bool otherWriteIsStaticInit) {
-        if (clockingDrivesOther(entryp, otherWriteIsStaticInit) && !entryp->getClockingp()
-            && otherWritep != entryp->contAssignp()) {
+        if (clockingDrivesOther(driver, otherWriteIsStaticInit) && !driver.getClockingp()
+            && otherWritep != driver.contAssignp()) {
             nodep->v3warn(MULTIDRIVENPROC,
                           "Variable written to in clocking block also written by another "
                           "process"
@@ -619,7 +617,7 @@ class UndrivenVisitor final : public VNVisitorConst {
                               << otherWritep->warnOther() << "... Location of other write\n"
                               << otherWritep->warnContextSecondary());
         }
-        if (otherDrivesClocking(entryp) && !m_inContAssign) {
+        if (otherDrivesClocking(driver) && !m_inContAssign) {
             nodep->v3warn(MULTIDRIVENPROC,
                           "Variable written to in process also written to in clocking block"
                               << " (IEEE 1800-2023 14.3): " << nodep->prettyNameQ() << '\n'
@@ -628,6 +626,119 @@ class UndrivenVisitor final : public VNVisitorConst {
                               << otherWritep->warnOther()
                               << "... Location of clocking block output\n"
                               << otherWritep->warnContextSecondary());
+        }
+    }
+
+    // Warn if the write by nodep conflicts with an earlier write tracked by driver
+    void warnMultidriven(const AstNodeVarRef* const nodep, const UndrivenDriver& driver,
+                         bool ftaskDef) {
+        const AstNodeVarRef* const otherVarRefp = driver.getNodep();
+        const AstNode* const otherWritep
+            = otherVarRefp ? static_cast<const AstNode*>(otherVarRefp) : driver.callNodep();
+        const bool sameFileLine = otherVarRefp && nodep->fileline() == otherVarRefp->fileline();
+        // Preconditions shared by MULTIDRIVEN and MULTIDRIVENPROC.
+        const bool multidrivenCommon = driver.isDrivenWhole() && !m_inBBox
+                                       && !VN_IS(nodep, VarXRef)
+                                       && !VN_IS(nodep->dtypep()->skipRefp(), UnpackArrayDType)
+                                       && !sameFileLine && !driver.isUnderGen() && otherWritep
+                                       && !driver.isFtaskDriven() && !ftaskDef && !m_inSelLhs;
+        // The two warnings are gated independently on the variable
+        // declaration's fileline, as v3warn suppression will check
+        // the driving fileline and still warn even if the warning
+        // was suppressed with lint_off at the declaration.
+        const bool otherWriteIsStaticInit
+            = nodep->varp()->hasUserInit() && otherWritep == driver.initStaticp();
+        if (multidrivenCommon && !nodep->varp()->fileline()->warnIsOff(V3ErrorCode::MULTIDRIVEN)) {
+            if (m_alwaysCombp
+                && (!driver.isDrivenAlwaysCombWhole()
+                    || (m_alwaysCombp != driver.getAlwCombp()
+                        && m_alwaysCombp->fileline() != driver.getAlwCombp()->fileline()))) {
+                nodep->v3warn(MULTIDRIVEN,
+                              "Variable written to in always_comb also written by other process"
+                                  << " (IEEE 1800-2023 9.2.2.2): " << nodep->prettyNameQ() << '\n'
+                                  << nodep->warnOther() << '\n'
+                                  << nodep->warnContextPrimary() << '\n'
+                                  << otherWritep->warnOther() << "... Location of other write\n"
+                                  << otherWritep->warnContextSecondary());
+            }
+            if (!m_alwaysCombp && driver.isDrivenAlwaysCombWhole()) {
+                nodep->v3warn(MULTIDRIVEN,
+                              "Variable also written to in always_comb"
+                                  << " (IEEE 1800-2023 9.2.2.2): " << nodep->prettyNameQ() << '\n'
+                                  << nodep->warnOther() << '\n'
+                                  << nodep->warnContextPrimary() << '\n'
+                                  << otherWritep->warnOther()
+                                  << "... Location of always_comb write\n"
+                                  << otherWritep->warnContextSecondary());
+            }
+            if (m_alwaysFFp && !otherWriteIsStaticInit
+                && (!driver.isDrivenAlwaysFFWhole()
+                    || (m_alwaysFFp != driver.getAlwFFp()
+                        && m_alwaysFFp->fileline() != driver.getAlwFFp()->fileline()))) {
+                nodep->v3warn(MULTIDRIVEN,
+                              "Variable written to in always_ff also written by other process"
+                                  << " (IEEE 1800-2023 9.2.2.4): " << nodep->prettyNameQ() << '\n'
+                                  << nodep->warnOther() << '\n'
+                                  << nodep->warnContextPrimary() << '\n'
+                                  << otherWritep->warnOther() << "... Location of other write\n"
+                                  << otherWritep->warnContextSecondary());
+            }
+            if (!m_alwaysFFp && !m_inInitialStatic && driver.isDrivenAlwaysFFWhole()) {
+                nodep->v3warn(MULTIDRIVEN,
+                              "Variable also written to in always_ff"
+                                  << " (IEEE 1800-2023 9.2.2.4): " << nodep->prettyNameQ() << '\n'
+                                  << nodep->warnOther() << '\n'
+                                  << nodep->warnContextPrimary() << '\n'
+                                  << otherWritep->warnOther()
+                                  << "... Location of always_ff write\n"
+                                  << otherWritep->warnContextSecondary());
+            }
+            warnClockingDriven(nodep, driver, otherWritep, otherWriteIsStaticInit);
+        }
+        if (multidrivenCommon && !nodep->varp()->isUsedLoopIdx()
+            && !nodep->varp()->fileline()->warnIsOff(V3ErrorCode::MULTIDRIVENPROC)) {
+            // Two plain always blocks driving the whole signal: legal
+            // SystemVerilog, but a driver conflict for synthesis. The
+            // always_ff/always_comb cases above already cover mixes with
+            // an explicit process, so only warn for plain+plain here.
+            const AstAlways* const otherAlwaysp = driver.getAlwPlainp();
+            if (m_alwaysPlainp && driver.isDrivenAlwaysPlainWhole()
+                && m_alwaysPlainp != otherAlwaysp
+                && m_alwaysPlainp->fileline() != otherAlwaysp->fileline()) {
+                nodep->v3warn(MULTIDRIVENPROC,
+                              "Variable written to in always block also written by another always "
+                              "block: "
+                                  << nodep->prettyNameQ() << '\n'
+                                  << nodep->warnOther() << '\n'
+                                  << nodep->warnContextPrimary() << '\n'
+                                  << otherWritep->warnOther() << "... Location of other write\n"
+                                  << otherWritep->warnContextSecondary());
+            }
+            warnClockingDrivenProc(nodep, driver, otherWritep, otherWriteIsStaticInit);
+        }
+    }
+    // Track the write by nodep as a driver
+    void recordDriven(const AstNodeVarRef* const nodep, UndrivenDriver& driver, bool ftaskDef) {
+        if (!m_inInitialSetup || nodep->varp()->hasUserInit()) {
+            // Else don't count default initialization as a driver to a net/variable
+            driver.drivenWhole(nodep, ftaskDef);
+        }
+        if (m_alwaysCombp && driver.isDrivenAlwaysCombWhole()
+            && m_alwaysCombp != driver.getAlwCombp()
+            && m_alwaysCombp->fileline() == driver.getAlwCombp()->fileline())
+            driver.underGenerate();
+        if (m_alwaysCombp) driver.drivenAlwaysCombWhole(m_alwaysCombp);
+        if (m_alwaysFFp) driver.drivenAlwaysFFWhole(m_alwaysFFp);
+        if (m_alwaysPlainp) driver.drivenAlwaysPlainWhole(m_alwaysPlainp);
+        if (m_clockingp) driver.drivenClockingWhole(m_clockingp);
+        if (nodep->access().isWriteOrRW() && !VN_IS(nodep, VarXRef)) {
+            // Ignoring xrefs as the initial and assignment to track might refer to two
+            // different instances.  Ideally all of V3Undriven would move after V3Scope,
+            // then could use VarScope tracking instead.
+            if (m_inInitialStatic && !driver.initStaticp()) driver.initStaticp(nodep);
+            if (m_inInitial && !driver.initialp()) driver.initialp(nodep);
+            if (m_inContAssign && !driver.contAssignp()) driver.contAssignp(nodep);
+            if (m_alwaysp && m_inProcAssign && !driver.procWritep()) driver.procWritep(nodep);
         }
     }
 
@@ -792,119 +903,8 @@ class UndrivenVisitor final : public VNVisitorConst {
                     UINFO(9, " Full bus.  Entryp=" << cvtToHex(entryp));
                     warnAlwCombOrder(nodep, entryp->firstUsedNotDrivenp());
                 }
-                const AstNodeVarRef* const otherVarRefp = entryp->getNodep();
-                const AstNode* const otherWritep = otherVarRefp
-                                                       ? static_cast<const AstNode*>(otherVarRefp)
-                                                       : entryp->callNodep();
-                const bool sameFileLine
-                    = otherVarRefp && nodep->fileline() == otherVarRefp->fileline();
-                // Preconditions shared by MULTIDRIVEN and MULTIDRIVENPROC.
-                const bool multidrivenCommon
-                    = entryp->isDrivenWhole() && !m_inBBox && !VN_IS(nodep, VarXRef)
-                      && !VN_IS(nodep->dtypep()->skipRefp(), UnpackArrayDType) && !sameFileLine
-                      && !entryp->isUnderGen() && otherWritep && !entryp->isFtaskDriven()
-                      && !ftaskDef && !m_inSelLhs;
-                // The two warnings are gated independently on the variable
-                // declaration's fileline, as v3warn suppression will check
-                // the driving fileline and still warn even if the warning
-                // was suppressed with lint_off at the declaration.
-                const bool otherWriteIsStaticInit
-                    = nodep->varp()->hasUserInit() && otherWritep == entryp->initStaticp();
-                if (multidrivenCommon
-                    && !nodep->varp()->fileline()->warnIsOff(V3ErrorCode::MULTIDRIVEN)) {
-                    if (m_alwaysCombp
-                        && (!entryp->isDrivenAlwaysCombWhole()
-                            || (m_alwaysCombp != entryp->getAlwCombp()
-                                && m_alwaysCombp->fileline()
-                                       != entryp->getAlwCombp()->fileline()))) {
-                        nodep->v3warn(
-                            MULTIDRIVEN,
-                            "Variable written to in always_comb also written by other process"
-                                << " (IEEE 1800-2023 9.2.2.2): " << nodep->prettyNameQ() << '\n'
-                                << nodep->warnOther() << '\n'
-                                << nodep->warnContextPrimary() << '\n'
-                                << otherWritep->warnOther() << "... Location of other write\n"
-                                << otherWritep->warnContextSecondary());
-                    }
-                    if (!m_alwaysCombp && entryp->isDrivenAlwaysCombWhole()) {
-                        nodep->v3warn(MULTIDRIVEN, "Variable also written to in always_comb"
-                                                       << " (IEEE 1800-2023 9.2.2.2): "
-                                                       << nodep->prettyNameQ() << '\n'
-                                                       << nodep->warnOther() << '\n'
-                                                       << nodep->warnContextPrimary() << '\n'
-                                                       << otherWritep->warnOther()
-                                                       << "... Location of always_comb write\n"
-                                                       << otherWritep->warnContextSecondary());
-                    }
-                    if (m_alwaysFFp && !otherWriteIsStaticInit
-                        && (!entryp->isDrivenAlwaysFFWhole()
-                            || (m_alwaysFFp != entryp->getAlwFFp()
-                                && m_alwaysFFp->fileline() != entryp->getAlwFFp()->fileline()))) {
-                        nodep->v3warn(
-                            MULTIDRIVEN,
-                            "Variable written to in always_ff also written by other process"
-                                << " (IEEE 1800-2023 9.2.2.4): " << nodep->prettyNameQ() << '\n'
-                                << nodep->warnOther() << '\n'
-                                << nodep->warnContextPrimary() << '\n'
-                                << otherWritep->warnOther() << "... Location of other write\n"
-                                << otherWritep->warnContextSecondary());
-                    }
-                    if (!m_alwaysFFp && !m_inInitialStatic && entryp->isDrivenAlwaysFFWhole()) {
-                        nodep->v3warn(MULTIDRIVEN, "Variable also written to in always_ff"
-                                                       << " (IEEE 1800-2023 9.2.2.4): "
-                                                       << nodep->prettyNameQ() << '\n'
-                                                       << nodep->warnOther() << '\n'
-                                                       << nodep->warnContextPrimary() << '\n'
-                                                       << otherWritep->warnOther()
-                                                       << "... Location of always_ff write\n"
-                                                       << otherWritep->warnContextSecondary());
-                    }
-                    warnClockingDriven(nodep, entryp, otherWritep, otherWriteIsStaticInit);
-                }
-                if (multidrivenCommon && !nodep->varp()->isUsedLoopIdx()
-                    && !nodep->varp()->fileline()->warnIsOff(V3ErrorCode::MULTIDRIVENPROC)) {
-                    // Two plain always blocks driving the whole signal: legal
-                    // SystemVerilog, but a driver conflict for synthesis. The
-                    // always_ff/always_comb cases above already cover mixes with
-                    // an explicit process, so only warn for plain+plain here.
-                    const AstAlways* const otherAlwaysp = entryp->getAlwPlainp();
-                    if (m_alwaysPlainp && entryp->isDrivenAlwaysPlainWhole()
-                        && m_alwaysPlainp != otherAlwaysp
-                        && m_alwaysPlainp->fileline() != otherAlwaysp->fileline()) {
-                        nodep->v3warn(
-                            MULTIDRIVENPROC,
-                            "Variable written to in always block also written by another always "
-                            "block: "
-                                << nodep->prettyNameQ() << '\n'
-                                << nodep->warnOther() << '\n'
-                                << nodep->warnContextPrimary() << '\n'
-                                << otherWritep->warnOther() << "... Location of other write\n"
-                                << otherWritep->warnContextSecondary());
-                    }
-                    warnClockingDrivenProc(nodep, entryp, otherWritep, otherWriteIsStaticInit);
-                }
-                if (!m_inInitialSetup || nodep->varp()->hasUserInit()) {
-                    // Else don't count default initialization as a driver to a net/variable
-                    entryp->drivenWhole(nodep, ftaskDef);
-                }
-                if (m_alwaysCombp && entryp->isDrivenAlwaysCombWhole()
-                    && m_alwaysCombp != entryp->getAlwCombp()
-                    && m_alwaysCombp->fileline() == entryp->getAlwCombp()->fileline())
-                    entryp->underGenerate();
-                if (m_alwaysCombp) entryp->drivenAlwaysCombWhole(m_alwaysCombp);
-                if (m_alwaysFFp) entryp->drivenAlwaysFFWhole(m_alwaysFFp, nodep->varp());
-                if (m_alwaysPlainp) entryp->drivenAlwaysPlainWhole(m_alwaysPlainp);
-                if (m_clockingp) entryp->drivenClockingWhole(m_clockingp);
-            }
-            if (nodep->access().isWriteOrRW() && !VN_IS(nodep, VarXRef)) {
-                // Ignoring xrefs as the initial and assignment to track might refer to two
-                // different instances.  Ideally all of V3Undriven would move after V3Scope,
-                // then could use VarScope tracking instead.
-                if (m_inInitialStatic && !entryp->initStaticp()) entryp->initStaticp(nodep);
-                if (m_inInitial && !entryp->initialp()) entryp->initialp(nodep);
-                if (m_inContAssign && !entryp->contAssignp()) entryp->contAssignp(nodep);
-                if (m_alwaysp && m_inProcAssign && !entryp->procWritep())
-                    entryp->procWritep(nodep);
+                warnMultidriven(nodep, entryp->driver(), ftaskDef);
+                recordDriven(nodep, entryp->driver(), ftaskDef);
             }
             if ((!m_inInitialSetup || nodep->varp()->hasUserInit())
                 && (m_inBBox || nodep->access().isReadOrRW()
@@ -1050,9 +1050,10 @@ class UndrivenVisitor final : public VNVisitorConst {
         for (AstVar* const varp : vars) {
             for (int usr = 1; usr < (m_alwaysCombp ? 3 : 2); ++usr) {
                 UndrivenVarEntry* const entryp = getEntryp(varp, usr);
-                entryp->drivenViaCall(nodep);
-                if (m_alwaysCombp) entryp->drivenAlwaysCombWhole(m_alwaysCombp);
-                if (m_alwaysFFp) entryp->drivenAlwaysFFWhole(m_alwaysFFp, varp);
+                UndrivenDriver& driver = entryp->driver();
+                driver.drivenViaCall(nodep);
+                if (m_alwaysCombp) driver.drivenAlwaysCombWhole(m_alwaysCombp);
+                if (m_alwaysFFp) driver.drivenAlwaysFFWhole(m_alwaysFFp);
             }
         }
     }

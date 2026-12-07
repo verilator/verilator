@@ -52,7 +52,7 @@ jobs:
     with:
       pr-number: ${{ github.event.issue.number }}
       model: claude-opus-5-5
-      effort: xhigh
+      effort: high
       max-budget-usd: 2
       prompt: |
         Review this pull request. Its description is in .pr/description.md,
@@ -73,20 +73,33 @@ jobs:
 
         First read AGENTS.md in all directories.
 
-        Review for correctness bugs, missing tests, departures from the
-        guidelines in those files, and any other real issue. Check
+        Review the overall technique, algorithms and data structures
+        employed.  Expecially look for exponential-growth algorithms,
+        e.g. `nodep->foreach` under a `nodep->foreach`.
+
+        Then review for correctness bugs, missing tests, departures from
+        the guidelines in those files, and any other real issue. Check
         specifically that the patch matches the rules described in
         AGENTS.md in all directories.
 
         Report the problems of the pull request: something that worked
-        before and breaks with it, a problem in its own code, tests,
-        comments or docs, and other cases of the bug it fixes that it
-        leaves unfixed. Leave out bugs in code that it neither changes nor
-        relies on.
+        before and breaks with it, or gets slower, as when an optimization
+        stops applying; a problem in its own code, tests, comments or docs;
+        and other cases of the bug it fixes that it leaves unfixed. Leave
+        out bugs in code that it neither changes nor relies on.
 
         Report a claim, such as that code is unreachable or does not
         compile, or that another node or function would work at that point
         of the pipeline, only after checking it in the sources.
+
+        Read the code outside the diff that the change affects. For each
+        flag or shared state that it sets, and each existing function that
+        it changes or calls in a new way, read the other users and callers,
+        and check that they still get what they expect. Where it adds a new
+        form of an existing construct, check that the existing checks and
+        restrictions on the construct cover it. Where it repeats a decision
+        made elsewhere, such as a test driver inferring what an option
+        does, check that both agree for every combination of inputs.
 
         Be extremely stringent about simplicity and fit. For each change,
         ask whether it could be done more simply, or in a way that fits the
@@ -96,8 +109,10 @@ jobs:
         need new concepts. A bug fix should correct the existing code, and
         add no new concept, such as a node, pass, option, flag or data
         structure, unless the existing design cannot express the fix. When
-        there is a simpler or better fitting way, report it, and say
-        concretely what it is.
+        there is a simpler or better fitting way, report it, say
+        concretely what it is, and name the cases of the current code that
+        it must keep. Do not suggest turning code that is accepted today
+        into an error or 'Unsupported', unless IEEE 1800 makes it illegal.
 
         Also check for:
 
@@ -112,6 +127,24 @@ jobs:
 
         - Changes to existing lines or comments that the change does not
           make wrong.
+
+        - Existing code that the change makes unreachable or unused. New
+          code that no test reaches needs no comment, as CI reports its
+          coverage.
+
+        - A test case that does not reach the code it claims to test, such
+          as one folded away or handled by an earlier rewrite. Review test
+          files as closely as sources.
+
+        - A change to an expected-output file that the purpose of the pull
+          request does not explain, such as a new trigger, warning or
+          changed message.
+
+        - An assumption about other passes that the order of passes in
+          src/Verilator.cpp does not support: a construct reaches some code
+          only if no earlier pass removes or lowers it. Code that relies on
+          another pass having removed or rejected a form should assert it
+          with 'UASSERT_OBJ', not skip it.
 
         - A fix that changes behavior for every build to make one test
           pass, or that deletes or repurposes an existing check or test.

@@ -4266,12 +4266,17 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     }
                 }
             }
+            const AstNodeDType* const enclosingDtp
+                = enclosingVarp ? enclosingVarp->childDTypep()->skipRefp() : nullptr;
+            const AstIfaceRefDType* const enclosingRefp = VN_CAST(enclosingDtp, IfaceRefDType);
             if (enclosingVarp && enclosingVarp->varType() == VVarType::IFACEREF
-                && VN_IS(enclosingVarp->childDTypep()->skipRefp(), IfaceGenericDType)) {
-                // Nested generic-iface forwarding (#7454): enclosing port is itself still
-                // generic, so emit a placeholder __VGIfaceParam pin carrying a VarRef to
-                // the outer port. V3Param rewrites it to the concrete IfaceRefDType once
-                // the enclosing module is specialized (see
+                && (VN_IS(enclosingDtp, IfaceGenericDType)
+                    || (enclosingRefp && !enclosingRefp->cellp()))) {
+                // Nested iface forwarding (#7454, #9363): enclosing port is a generic or
+                // typed interface port rather than an instance, so emit a placeholder
+                // __VGIfaceParam pin carrying a VarRef to the outer port. V3Param rewrites
+                // it to the concrete IfaceRefDType once the enclosing module is
+                // specialized (see
                 // ParamProcessor::resolveGenericIfaceForwardingPins for the ordering
                 // constraint that keeps the rewrite inside V3Param).
                 AstVarRef* const fwdRefp
@@ -4283,8 +4288,10 @@ class LinkDotResolveVisitor final : public VNVisitor {
                 nodep->addParamsp(newPinp);
             } else if (varRefp) {
                 const AstVar* const varp = varRefp->varp();
-                if (const AstIfaceRefDType* const refp
-                    = VN_CAST(varp->childDTypep()->elemDTypep(), IfaceRefDType)) {
+                // Only an instance has a cell; arrays of typed ports are not forwardable.
+                const AstIfaceRefDType* const refp
+                    = VN_CAST(varp->childDTypep()->elemDTypep(), IfaceRefDType);
+                if (refp && refp->cellp()) {
                     AstIface* const ifacep = VN_AS(refp->cellp()->modp(), Iface);
                     AstIfaceRefDType* newIfaceRefp;
                     if (refp->modportp()) {
