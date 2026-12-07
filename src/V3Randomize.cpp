@@ -2055,7 +2055,7 @@ class RandomizeVisitor final : public VNVisitor {
         return nullptr;
     }
     AstVar* makeTmpRandModeVar(AstNodeExpr* siblingExprp, AstVar* randModeVarp,
-                               AstNode*& storeStmtspr, AstNodeStmt*& restoreStmtspr) {
+                               AstNodeStmt*& storeStmtspr, AstNodeStmt*& restoreStmtspr) {
         FileLine* const fl = randModeVarp->fileline();
         AstVar* const randModeTmpVarp = new AstVar{
             fl, VVarType::BLOCKTEMP, m_modeUniqueNames.get(randModeVarp), randModeVarp->dtypep()};
@@ -2312,9 +2312,30 @@ class RandomizeVisitor final : public VNVisitor {
         // Construct temp vars, and store and restore statements
         std::set<AstVar*> savedRandModeVarps;
         AstVar* tmpVarps = nullptr;
-        AstNode* storeStmtsp = nullptr;
-        AstNode* setStmtsp = nullptr;
+        AstNodeStmt* storeStmtsp = nullptr;
+        AstNodeStmt* setStmtsp = nullptr;
         AstNodeStmt* restoreStmtsp = nullptr;
+        // A wait on a condition that reads temporaries would never evaluate it
+        const bool callLocal = !VN_IS(m_stmtp, Wait);
+        // The object is evaluated once, before the call
+        AstMethodCall* const callp = VN_CAST(nodep, MethodCall);
+        AstVar* objVarp = nullptr;
+        AstNodeStmt* objAssignp = nullptr;
+        if (callp && nodep->argsp() && callLocal) {
+            FileLine* const fl = callp->fileline();
+            objVarp = new AstVar{fl, VVarType::BLOCKTEMP, m_modeUniqueNames.get(callp),
+                                 callp->fromp()->dtypep()};
+            for (AstArg* const argp : nodep->argspList()) {
+                if (AstNodeExpr* const prefixp = sliceToCommonPrefix(argp->exprp(), callp)) {
+                    prefixp->replaceWith(new AstVarRef{fl, objVarp, VAccess::READ});
+                    VL_DO_DANGLING(pushDeletep(prefixp), prefixp);
+                }
+            }
+            tmpVarps = objVarp;
+            objAssignp = new AstAssign{fl, new AstVarRef{fl, objVarp, VAccess::WRITE},
+                                       callp->fromp()->unlinkFrBack()};
+            callp->fromp(new AstVarRef{fl, objVarp, VAccess::READ});
+        }
         for (AstArg* const argp : nodep->argspList()) {
             AstNodeExpr* exprp = argp->exprp();
             AstNodeExpr* const commonPrefixp = sliceToCommonPrefix(exprp, nodep);
@@ -2368,6 +2389,30 @@ class RandomizeVisitor final : public VNVisitor {
         if (tmpVarps) {
             UASSERT_OBJ(storeStmtsp && setStmtsp && restoreStmtsp, nodep, "Should have stmts");
             VNRelinker relinker;
+            if (callLocal) {  // The rand_mode changes enclose the call alone
+                FileLine* const fl = nodep->fileline();
+                AstVar* const resultVarp = new AstVar{
+                    fl, VVarType::BLOCKTEMP, m_modeUniqueNames.get(nodep), nodep->dtypep()};
+                tmpVarps->addNext(resultVarp);
+                nodep->unlinkFrBack(&relinker);
+                AstNodeStmt* stmtsp = storeStmtsp;
+                stmtsp->addNext(setStmtsp);
+                stmtsp->addNext(
+                    new AstAssign{fl, new AstVarRef{fl, resultVarp, VAccess::WRITE}, nodep});
+                stmtsp->addNext(restoreStmtsp);
+                if (objAssignp) {  // A null object has no mode array, and randomize() returns 0
+                    AstNodeExpr* const nonNullp
+                        = new AstNeq{fl, new AstVarRef{fl, objVarp, VAccess::READ},
+                                     new AstConst{fl, AstConst::Null{}}};
+                    AstNodeStmt* const zerop = new AstAssign{
+                        fl, new AstVarRef{fl, resultVarp, VAccess::WRITE}, new AstConst{fl, 0}};
+                    stmtsp = objAssignp->addNext(new AstIf{fl, nonNullp, stmtsp, zerop});
+                }
+                relinker.relink(
+                    new AstExprStmt{fl, stmtsp, new AstVarRef{fl, resultVarp, VAccess::READ}});
+                addTempVarsp(tmpVarps);
+                return;
+            }
             m_stmtp->unlinkFrBack(&relinker);
             AstNode* const stmtsp = storeStmtsp;
             stmtsp->addNext(setStmtsp);
