@@ -642,8 +642,8 @@ scheduler must adhere to a certain procedure:
    co_await __VdynSched.resumption();
 
 The coroutines get resumed at trigger evaluation time, evaluate their local
-triggers, and if the trigger is set,
-await proper resumption in the 'act' eval step.
+triggers, and if the trigger is set, await proper resumption in the 'act'
+eval step.
 
 ``VlForkSync``
 ~~~~~~~~~~~~~~

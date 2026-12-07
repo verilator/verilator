@@ -254,13 +254,13 @@ std::pair<AstNodeExpr*, bool> SenExprBuilder::createTerm(const AstSenItem* senIt
             if (!m_eventFireSeqVscp) {
                 AstNodeExpr* const symSeqp = new AstCExpr{flp, "vlSymsp->__Vm_eventFireSeq", 64};
                 symSeqp->dtypeSetUInt64();
-                m_eventFireSeqVscp = createTemp(m_prevNames.get("eventFireSeq"),
-                                                senItemp->findUInt64DType());
+                m_eventFireSeqVscp
+                    = createTemp(m_prevNames.get("eventFireSeq"), senItemp->findUInt64DType());
                 m_results.m_inits.push_back(new AstAssign{
                     flp, new AstVarRef{flp, m_eventFireSeqVscp, VAccess::WRITE}, symSeqp});
-                m_results.m_postUpdates.push_back(new AstAssign{
-                    flp, new AstVarRef{flp, m_eventFireSeqVscp, VAccess::WRITE},
-                    symSeqp->cloneTree(false)});
+                m_results.m_postUpdates.push_back(
+                    new AstAssign{flp, new AstVarRef{flp, m_eventFireSeqVscp, VAccess::WRITE},
+                                  symSeqp->cloneTree(false)});
             }
             AstCMethodHard* const callp
                 = new AstCMethodHard{flp, currp(), VCMethod::EVENT_FIRE_SEQ};
