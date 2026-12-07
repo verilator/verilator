@@ -629,6 +629,7 @@ class ParamProcessor final {
         UINFO(4, "Name: " << srcModp->name() << "->" << longname << "->" << newname);
         return newname;
     }
+
 public:
     static AstNodeDType* arraySubDTypep(AstNodeDType* nodep) {
         // If an unpacked array, return the subDTypep under it
@@ -691,7 +692,6 @@ private:
         }
     }
     void relinkPinsByName(AstPin* startpinp, AstNodeModule* modp) {
-        if (!startpinp) return;
         std::map<const string, AstVar*> nameToPin;
         for (AstNode* const stmtp : modp->stmtspList()) {
             if (AstVar* const varp = VN_CAST(stmtp, Var)) {
@@ -794,6 +794,11 @@ private:
         const auto pair = m_defaultParameterValues.emplace(
             std::piecewise_construct, std::forward_as_tuple(modp), std::forward_as_tuple());
         if (pair.second) {  // Not cached yet, so check parameters
+            // A separately compiled library cannot receive defparams aimed into its body
+            if (const AstPin* const defparamp = nestedDefparamp(modp)) {
+                defparamp->v3warn(E_UNSUPPORTED, "Unsupported: defparam inside hierarchical block "
+                                                     << AstNode::prettyNameQ(modp->origName()));
+            }
             // Using map with key=string so that we can scan it in deterministic order
             DefaultValueMap params;
             for (AstNode* const stmtp : modp->stmtspList()) {
@@ -1139,11 +1144,10 @@ private:
         PinRelinkVisitor::apply(newModp);
 
         // Cloned from a template, which also suppresses width errors on it in widthParamsEdit.
-        if (elaboratesOnClones(srcModp)) srcModp->parameterizedTemplate(true);
+        srcModp->parameterizedTemplate(true);
         // The clone is a specialized instance, not a template, so clear the flag it
         // inherited from srcModp
         newModp->parameterizedTemplate(false);
-        newModp->dead(false);
 
         newModp->name(newname);
         newModp->user2(false);  // We need to re-recurse this module once changed
@@ -1257,6 +1261,12 @@ private:
         }
 
         return &iter->second;
+    }
+    // Return the clone elaborating the default parameters of 'srcModp'
+    AstNodeModule* defaultClone(AstNodeModule* srcModp) {
+        const ModInfo* const infop = moduleFindOrClone(srcModp, srcModp, nullptr, "", {}, true);
+        UASSERT_OBJ(infop, srcModp, "A default clone does not add a recursion level");
+        return infop->m_modp;
     }
 
     void convertToStringp(AstNode* nodep) {
@@ -2267,10 +2277,7 @@ private:
                 = m_hierBlocks.findByParams(srcModp->origName(), paramsp, m_modp);
             if (!paramedModp) return nullptr;  // Unsupported, already reported
             // The library wrapper already represents the selected parameter values.
-            const ModInfo* const infop
-                = moduleFindOrClone(paramedModp, nodep, nullptr, "", {}, true);
-            if (!infop) return nullptr;
-            newModp = infop->m_modp;
+            newModp = defaultClone(paramedModp);
             relinkPinsByName(pinsp, newModp);
         } else if (!any_overrides && !elaboratesOnClones(srcModp)) {
             UINFO(9, "nodeDeparamCommon: no overrides, reusing " << srcModp);
@@ -2301,9 +2308,7 @@ private:
         if (newClassp && !newClassp->user2()) m_specializedClassps.push_back(newClassp);
 
         // Link a class template to its default clone for later relinking of references
-        if (!any_overrides && VN_IS(srcModp, Class) && newModp != srcModp) {
-            srcModp->user4p(newModp);
-        }
+        if (!any_overrides && VN_IS(srcModp, Class) && cloned) { srcModp->user4p(newModp); }
 
         for (AstNode* const stmtp : newModp->stmtspList()) {
             if (AstParamTypeDType* dtypep = VN_CAST(stmtp, ParamTypeDType)) {
@@ -2733,13 +2738,6 @@ public:
 
         // Set name for later warnings
         newModp->someInstanceName(instanceName);
-        // A separately compiled library cannot receive defparams aimed into its body
-        if (newModp->hierBlock() && VN_IS(nodep, Cell)) {
-            if (const AstPin* const defparamp = nestedDefparamp(newModp)) {
-                defparamp->v3warn(E_UNSUPPORTED, "Unsupported: defparam inside hierarchical block "
-                                                     << AstNode::prettyNameQ(newModp->origName()));
-            }
-        }
 
         UINFO(9, "nodeDeparam EXIT  node=<"
                      << AstNode::nodeAddr(nodep) << ">" << " type=" << nodep->typeName()
@@ -2772,10 +2770,7 @@ public:
             if (VN_IS(modp, Module) && !modp->dead() && modp->isTop()) rootps.push_back(modp);
         }
         for (AstNodeModule* const srcModp : rootps) {
-            const ModInfo* const infop
-                = moduleFindOrClone(srcModp, srcModp, nullptr, "", {}, true);
-            if (!infop) continue;  // Error already reported
-            AstNodeModule* const newModp = infop->m_modp;
+            AstNodeModule* const newModp = defaultClone(srcModp);
             // Not a top, so elaboration starts at the specialization only
             srcModp->level(newModp->level() + 1);
         }
