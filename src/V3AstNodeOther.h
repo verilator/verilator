@@ -3709,10 +3709,18 @@ public:
     ASTGEN_MEMBERS_AstFinal;
 };
 class AstInitial final : public AstNodeProcedure {
+    bool m_inReactive = false;  // In reactive region (in a 'program')
 public:
     AstInitial(FileLine* fl, AstNodeStmt* stmtsp)
         : ASTGEN_SUPER_Initial(fl, stmtsp) {}
     ASTGEN_MEMBERS_AstInitial;
+    void dump(std::ostream& str) const override;
+    void dumpJson(std::ostream& str) const override;
+    bool sameNode(const AstNode* samep) const override {
+        return inReactive() == VN_DBG_AS(samep, Initial)->inReactive();
+    }
+    bool inReactive() const { return m_inReactive; }
+    void inReactive(bool flag) { m_inReactive = flag; }
 };
 class AstInitialAutomatic final : public AstNodeProcedure {
     // Automatic variable initialization

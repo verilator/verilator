@@ -965,6 +965,11 @@ class LinkParseVisitor final : public VNVisitor {
         m_procedurep = nodep;
         visitIterateNoValueMod(nodep);
     }
+    void visit(AstInitial* nodep) override {
+        const AstModule* const modp = VN_CAST(m_modp, Module);
+        nodep->inReactive(modp && modp->isProgram());
+        visit(static_cast<AstNodeProcedure*>(nodep));
+    }
     void visit(AstCover* nodep) override { visitIterateNoValueMod(nodep); }
     void visit(AstRestrict* nodep) override { visitIterateNoValueMod(nodep); }
     void visit(AstPropSpec* nodep) override {
