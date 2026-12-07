@@ -4151,8 +4151,9 @@ class ParamTop final : VNDeleter {
     // interface instance of the calling module.  The call no longer carries the cell path.
     static void relinkNestedClassCall(AstNetlist* rootp, AstNodeFTaskRef* refp) {
         AstClass* const classp = VN_CAST(refp->classOrPackagep(), Class);
-        if (!classp) return;
-        const AstNodeModule* const ifacep = rootp->containingModule(classp->aboveLoopp());
+        AstNode* const abovep = classp ? classp->aboveLoopp() : nullptr;
+        if (!abovep) return;  // Not a class, or a removed class template
+        const AstNodeModule* const ifacep = rootp->containingModule(abovep);
         if (!VN_IS(ifacep, Iface) || !ifacep->dead()) return;
         const AstNodeModule* const refModp = rootp->containingModule(refp);
         if (!refModp || refModp->dead()) return;
