@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2026 Cameron Waite
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
 // Test for null pointer dereference when sensitivity expressions reference
 // class members. Verilator evaluates trigger expressions at simulation start,
 // even for tasks that haven't been called yet. This caused null pointer
@@ -148,6 +153,58 @@ module t;
       $display("%%Error: Instant fall-through failed - events at time 0 were missed!");
       $stop;
     end
+  end
+
+  // An event control that does not dereference a null handle, due to short circuiting, sees
+  // every change of its value, also when the handle becomes null
+  class Flag;
+    bit b = 0;
+  endclass
+  class FlagWatcher;
+    Flag h;
+    int any_count = 0;
+    int pos_count = 0;
+    task watch_any();
+      forever begin
+        @(h == null || h.b);
+        ++any_count;
+      end
+    endtask
+    task watch_pos();
+      forever begin
+        @(posedge (h == null || h.b));
+        ++pos_count;
+      end
+    endtask
+  endclass
+  FlagWatcher watcher = new;
+  Flag flag;
+  int flag_any_count = 0;
+  int flag_pos_count = 0;
+  always @(flag == null || flag.b) flag_any_count++;
+  always @(posedge (flag == null || flag.b)) flag_pos_count++;
+  initial begin
+    fork
+      watcher.watch_any();
+      watcher.watch_pos();
+    join_none
+    #1;
+    watcher.h = new;  // 1 -> 0
+    flag = new;
+    #1;
+    watcher.h.b = 1;  // 0 -> 1
+    flag.b = 1;
+    #1;
+    watcher.h.b = 0;  // 1 -> 0
+    flag.b = 0;
+    #1;
+    watcher.h = null;  // 0 -> 1
+    flag = null;
+    #1;
+    `checkd(watcher.any_count, 4);
+    `checkd(watcher.pos_count, 2);
+    `checkd(flag_any_count, 4);
+    `checkd(flag_pos_count, 2);
   end
 
   initial begin
