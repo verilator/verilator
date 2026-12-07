@@ -114,6 +114,7 @@ public:
         ALWAYS_FF,
         ALWAYS_LATCH,
         ALWAYS_COMB,
+        ALWAYS_STAR,
         ASSERT_COVER,
         CONT_ASSIGN,
         COVER_TOGGLE
@@ -129,8 +130,8 @@ public:
     constexpr operator en() const { return m_e; }
     const char* ascii() const {
         static constexpr const char* const names[]
-            = {"always",       "always_ff",   "always_latch", "always_comb",
-               "assert_cover", "cont_assign", "cover_toggle"};
+            = {"always",      "always_ff",    "always_latch", "always_comb",
+               "always_star", "assert_cover", "cont_assign",  "cover_toggle"};
         return names[m_e];
     }
 };
@@ -791,7 +792,7 @@ public:
             /* SHORTINT:                  */ "SHORTINT",
             /* TIME:                      */ "TIME",
             /* TIME2STATE                 */ "",  // Not described
-            /* STRING:                    */ "",
+            /* STRING:                    */ "STRING",
             /* UNTYPED:                   */ "",  // Not described
             /* SCOPEPTR:                  */ "",  // Not described
             /* CHARPTR:                   */ "",  // Not described
@@ -2475,7 +2476,7 @@ public:
                "STMTTEMP", "XTEMP",   "IFACEREF", "MEMBER"};
         return names[m_e];
     }
-    bool isParam() const { return m_e == GPARAM || m_e == LPARAM; }
+    bool isParam() const { return m_e == GPARAM || m_e == LPARAM || m_e == SPECPARAM; }
     bool isSignal() const {
         return (m_e == WIRE || m_e == WREAL || m_e == TRIWIRE || m_e == TRI0 || m_e == TRI1
                 || m_e == PORT || m_e == SUPPLY0 || m_e == SUPPLY1 || m_e == VAR || m_e == TRIOR

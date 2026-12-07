@@ -173,7 +173,8 @@ class ConstBitOpTreeVisitor final : public VNVisitorConst {
         int msb() const { return std::min(m_msb, varWidth() - 1); }
         int varWidth() const {
             UASSERT(m_refp, "m_refp should be set");
-            const int width = m_refp->varp()->widthMin();
+            // Not widthMin(): bits above it may be set, as in temporaries of uncleaned values
+            const int width = m_refp->varp()->width();
             if (!m_refp->isWide()) {
                 UASSERT_OBJ(m_wordIdx == -1, m_refp, "Bad word index into non-wide");
                 return width;
@@ -1832,7 +1833,7 @@ class ConstVisitor final : public VNVisitor {
         if (VN_IS(node1p, VarRef) && VN_IS(node2p, VarRef)) {
             // Avoid comparing widthMin's, which results in lost optimization attempts
             // If cleanup sameGateTree to be smarter, this can be restored.
-            // return node1p->sameGateTree(node2p);
+            // return AstNode::sameGateTree(node1p, node2p);
             return node1p->isSame(node2p);
         }
         // Pattern created by coverage-line/branch; avoid compiler tautological-compare warning
@@ -1840,7 +1841,7 @@ class ConstVisitor final : public VNVisitor {
             if (const AstAnd* const and2p = VN_CAST(node2p, And)) {
                 if (VN_IS(and1p->lhsp(), Const) && VN_IS(and1p->rhsp(), NodeVarRef)
                     && VN_IS(and2p->lhsp(), Const) && VN_IS(and2p->rhsp(), NodeVarRef))
-                    return node1p->sameGateTree(node2p);
+                    return AstNode::sameGateTree(node1p, node2p);
             }
         }
         return false;
@@ -1848,8 +1849,8 @@ class ConstVisitor final : public VNVisitor {
     // Not for reassociation, where cancelling can fold a legal comb loop into 'x = x'
     static bool operandsSameTree(AstNode* node1p, const AstNode* node2p) {
         return operandsSame(node1p, node2p)
-               || (!node1p->isLargerThan(SAME_TREE_MAX_NODES) && node1p->sameGateTree(node2p)
-                   && node1p->isPure());
+               || (!node1p->isLargerThan(SAME_TREE_MAX_NODES)
+                   && AstNode::sameGateTree(node1p, node2p) && node1p->isPure());
     }
     bool ifSameAssign(const AstIf* nodep) {
         const AstNodeAssign* const thensp = VN_CAST(nodep->thensp(), NodeAssign);
@@ -1858,8 +1859,9 @@ class ConstVisitor final : public VNVisitor {
         if (!elsesp || elsesp->nextp()) return false;
         if (thensp->type() != elsesp->type()) return false;  // Can't mix an assigndly with assign
         // The merged assignment would keep only the 'then' intra-assignment timing control
-        if (!thensp->timingControlp()->sameGateTree(elsesp->timingControlp())) return false;
-        if (!thensp->lhsp()->sameGateTree(elsesp->lhsp())) return false;
+        if (!AstNode::sameGateTree(thensp->timingControlp(), elsesp->timingControlp()))
+            return false;
+        if (!AstNode::sameGateTree(thensp->lhsp(), elsesp->lhsp())) return false;
         if (!thensp->rhsp()->gateTree()) return false;
         if (!elsesp->rhsp()->gateTree()) return false;
         // Must not create an expression with unpacked array type
@@ -1891,7 +1893,7 @@ class ConstVisitor final : public VNVisitor {
         if (!lhsp || !rhsp) return false;
         const AstNode* const lfromp = lhsp->fromp();
         const AstNode* const rfromp = rhsp->fromp();
-        if (!lfromp || !rfromp || !lfromp->sameGateTree(rfromp)) return false;
+        if (!lfromp || !rfromp || !AstNode::sameGateTree(lfromp, rfromp)) return false;
         const AstConst* const lstartp = VN_CAST(lhsp->lsbp(), Const);
         const AstConst* const rstartp = VN_CAST(rhsp->lsbp(), Const);
         if (!lstartp || !rstartp) return false;  // too complicated
@@ -1915,14 +1917,15 @@ class ConstVisitor final : public VNVisitor {
         if (rselp && !lselp && VN_IS(lhsp, Concat))
             return ifMergeAdjacent(VN_AS(lhsp, Concat)->rhsp(), rhsp);
         // a a[msb:j]
-        const AstNodeExpr* const lfromp = lselp                                ? lselp->fromp()
-                                          : lhsp->sameGateTree(rselp->fromp()) ? lhsp
-                                                                               : nullptr;
+        const AstNodeExpr* const lfromp = lselp ? lselp->fromp()
+                                          : AstNode::sameGateTree(lhsp, rselp->fromp()) ? lhsp
+                                                                                        : nullptr;
         // a[i:0] a
-        const AstNodeExpr* const rfromp = rselp                                ? rselp->fromp()
-                                          : rhsp->sameGateTree(lselp->fromp()) ? rhsp
-                                                                               : nullptr;
-        if (!lfromp || !rfromp || !lfromp->sameGateTree(rfromp)) return false;
+        const AstNodeExpr* const rfromp = rselp ? rselp->fromp()
+                                          : AstNode::sameGateTree(rhsp, lselp->fromp()) ? rhsp
+                                                                                        : nullptr;
+        if (!lfromp || !rfromp) return false;
+        if (!AstNode::sameGateTree(lfromp, rfromp)) return false;
 
         const int32_t lstart = lselp ? lselp->lsbConst() : 0;
         const int32_t rstart = rselp ? rselp->lsbConst() : 0;
@@ -2439,13 +2442,17 @@ class ConstVisitor final : public VNVisitor {
         AstNodeAssign* const nextp = VN_CAST(nodep->nextp(), NodeAssign);
         if (!nextp) return false;
         if (nodep->type() != nextp->type()) return false;
+        // Merging would apply the first's intra-assignment timing control to both
+        if (!AstNode::sameGateTree(nodep->timingControlp(), nextp->timingControlp())) return false;
+        // Blocking assignments wait for each timing control in turn
+        if (nodep->timingControlp() && !VN_IS(nodep, AssignDly)) return false;
         const AstSel* const sel2p = VN_CAST(nextp->lhsp(), Sel);
         if (!sel2p) return false;
         AstVarRef* const varref1p = VN_CAST(sel1p->fromp(), VarRef);
         if (!varref1p) return false;
         const AstVarRef* const varref2p = VN_CAST(sel2p->fromp(), VarRef);
         if (!varref2p) return false;
-        if (!varref1p->sameGateTree(varref2p)) return false;
+        if (!AstNode::sameGateTree(varref1p, varref2p)) return false;
         const AstConst* const con1p = VN_CAST(sel1p->lsbp(), Const);
         if (!con1p) return false;
         const AstConst* const con2p = VN_CAST(sel2p->lsbp(), Const);
@@ -2965,6 +2972,13 @@ class ConstVisitor final : public VNVisitor {
         return false;
     }
 
+    bool operandZeroExtWidth1(const AstNodeExpr* nodep) {
+        // Value of width 1, possibly zero extended, as when V3Subst retypes a 1-bit variable
+        if (nodep->width1()) return true;
+        const AstVarRef* const refp = VN_CAST(nodep, VarRef);
+        return refp && refp->varp()->width1();
+    }
+
     // Boolean replacements
     bool operandBoolShift(const AstNode* nodep) {
         // boolean test of AND(const,SHIFTR(x,const)) -> test of AND(SHIFTL(x,const), x)
@@ -3075,6 +3089,8 @@ class ConstVisitor final : public VNVisitor {
         bool result = false;
         if (VN_IS(nodep, MemberRef) || VN_IS(nodep, MethodCall) || VN_IS(nodep, CMethodCall)) {
             result = true;
+        } else if (const AstCMethodHard* const cmhp = VN_CAST(nodep, CMethodHard)) {
+            result = cmhp->usePtr();
         } else if (const AstNodeFTaskRef* const funcRefp = VN_CAST(nodep, NodeFTaskRef)) {
             if (containsMemberAccessRecurse(funcRefp->taskp())) result = true;
         } else if (const AstNodeCCall* const funcRefp = VN_CAST(nodep, NodeCCall)) {
@@ -3731,12 +3747,9 @@ class ConstVisitor final : public VNVisitor {
                 const AstNodeExpr* const rSenp = rItemp->sensp();
                 if (!lSenp || !rSenp) continue;
 
-                if (lSenp->sameGateTree(rSenp)) {
-                    const AstNodeExpr* const lCondp = lItemp->condp();
-                    const AstNodeExpr* const rCondp = rItemp->condp();
-                    const bool sameCond
-                        = lCondp ? (rCondp && lCondp->sameGateTree(rCondp)) : !rCondp;
-                    if (!sameCond) continue;
+                if (AstNode::sameGateTree(lSenp, rSenp)) {
+                    if (!AstNode::sameGateTree(lItemp->condp(), rItemp->condp())) continue;
+
                     // POSEDGE or NEGEDGE -> BOTHEDGE. (We've sorted POSEDGE, before NEGEDGE, so we
                     // do not need to test for the opposite orders.)
                     if (lItemp->edgeType() == VEdgeType::ET_POSEDGE
@@ -4670,9 +4683,9 @@ class ConstVisitor final : public VNVisitor {
     TREEOPV("AstLte   {$lhsp->width()==$rhsp->width(), $rhsp.isAllOnes}", "replaceNum(nodep,1)");
     // Simplify reduction operators
     // This also gets &{...,0,....} => const 0  (Common for unused_ok signals)
-    TREEOPV("AstRedAnd{$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
-    TREEOPV("AstRedOr {$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
-    TREEOPV("AstRedXor{$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
+    TREEOP ("AstRedAnd{$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
+    TREEOP ("AstRedOr {$lhsp, operandZeroExtWidth1(nodep->lhsp())}", "replaceWLhs(nodep)");
+    TREEOP ("AstRedXor{$lhsp, operandZeroExtWidth1(nodep->lhsp())}", "replaceWLhs(nodep)");
     TREEOPV("AstRedAnd{$lhsp.castConcat}",      "AstAnd{AstRedAnd{$lhsp->castConcat()->lhsp()}, AstRedAnd{$lhsp->castConcat()->rhsp()}}");  // &{a,b} => {&a}&{&b}
     TREEOPV("AstRedOr {$lhsp.castConcat}",      "AstOr {AstRedOr {$lhsp->castConcat()->lhsp()}, AstRedOr {$lhsp->castConcat()->rhsp()}}");  // |{a,b} => {|a}|{|b}
     TREEOPV("AstRedXor{$lhsp.castConcat}",      "AstXor{AstRedXor{$lhsp->castConcat()->lhsp()}, AstRedXor{$lhsp->castConcat()->rhsp()}}");  // ^{a,b} => {^a}^{^b}

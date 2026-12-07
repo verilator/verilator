@@ -27,6 +27,11 @@ module t;
     $stop;
   endfunction
 
+  function int f6;
+    ->> #1 e;
+    f6 = 0;
+  endfunction
+
   int i;
 
   function int f5;

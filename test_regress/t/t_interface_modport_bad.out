@@ -1,6 +1,17 @@
-%Error: t/t_interface_modport_bad.v:24:9: Modport not found under interface 'ifc': 'oop_modport'
+%Error: t/t_interface_modport_bad.v:29:9: Modport not found under interface 'ifc': 'oop_modport'
                                         : ... Suggested alternative: 'out_modport'
-   24 |     ifc.oop_modport isub,   
+   29 |     ifc.oop_modport isub,   
       |         ^~~~~~~~~~~
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_interface_modport_bad.v:44:27: Can't find definition of 'oop_modport' in dotted variable/method: 'isub.oop_modport'
+   44 |   sub_leaf u1 (.isub(isub.oop_modport));
+      |                           ^~~~~~~~~~~
+%Error: t/t_interface_modport_bad.v:45:26: Can't find definition of 'out_modport' in dotted variable/method: 'imp.out_modport'
+   45 |   sub_leaf u2 (.isub(imp.out_modport));
+      |                          ^~~~~~~~~~~
+        ... Known scopes under 'imp': <no instances found>
+%Error: t/t_interface_modport_bad.v:46:31: Can't find definition of 'bad' in dotted variable/method: 'isub.out_modport.bad'
+   46 |   assign v = isub.out_modport.bad;
+      |                               ^~~
+        ... Known scopes under 'isub.out_modport': <no instances found>
 %Error: Exiting due to

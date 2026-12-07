@@ -476,6 +476,19 @@ class RandomizeMarkVisitor final : public VNVisitor {
     void cloneNestedConstraintsRecurse(AstVarRef* rootVarRefp, AstClass* classp,
                                        const std::vector<AstVar*>& pathToClass,
                                        AstClass* targetClassp, ActiveSet& activeClasses) {
+        // Keep the most-derived constraint of each name, in declaration order for soft priority.
+        std::vector<AstConstraint*> constraints;
+        std::unordered_map<std::string, AstConstraint*> effective;
+        classp->foreachMember([&](AstClass*, AstConstraint* const constrp) {
+            constraints.push_back(constrp);
+            effective[constrp->name()] = constrp;
+        });
+        for (AstConstraint* const constrp : constraints) {
+            if (effective.at(constrp->name()) == constrp) {
+                processNestedConstraint(constrp, rootVarRefp, pathToClass, targetClassp);
+            }
+        }
+
         for (AstNode* const memberNodep : classp->memberspList()) {
             AstVar* const memberVarp = VN_CAST(memberNodep, Var);
             if (!memberVarp) continue;
@@ -489,12 +502,6 @@ class RandomizeMarkVisitor final : public VNVisitor {
 
             std::vector<AstVar*> newPath = pathToClass;
             newPath.push_back(memberVarp);
-            // Replace all variable references inside the cloned constraint with proper
-            // member selections
-            nestedClassp->foreachMember(
-                [&](AstClass* const containingClassp, AstConstraint* const constrp) {
-                    processNestedConstraint(constrp, rootVarRefp, newPath, targetClassp);
-                });
             cloneNestedConstraintsRecurse(rootVarRefp, nestedClassp, newPath, targetClassp,
                                           activeClasses);
             activeClasses.erase(nestedClassp);
@@ -747,9 +754,6 @@ class RandomizeMarkVisitor final : public VNVisitor {
                 AstVarRef* rootVarRefp = new AstVarRef{nodep->fileline(), containingClassp,
                                                        memberVarp, VAccess::READ};
                 std::vector<AstVar*> emptyPath;
-                memberClassp->foreachMember([&](AstClass* const, AstConstraint* const constrp) {
-                    processNestedConstraint(constrp, rootVarRefp, emptyPath, classp);
-                });
                 // The owning class is seeded so a cycle back to it is not cloned again
                 ActiveSet activeClasses{classp, memberClassp};
                 cloneNestedConstraintsRecurse(rootVarRefp, memberClassp, emptyPath, classp,
@@ -949,7 +953,6 @@ class CaptureVisitor final : public VNVisitor {
     std::set<AstNode*> m_ignore;  // Nodes to ignore for capturing
     std::unordered_set<const AstVar*> m_constraintIterators;  // Enclosing foreach loop variables
     AstVar* m_thisp = nullptr;  // Variable for outer context's object, if necessary
-    bool m_staticContext = false;  // True when capturing from a static function context
     const bool m_randomizesThis;  // True for randomize() in class method
 
     // METHODS
@@ -1022,10 +1025,9 @@ class CaptureVisitor final : public VNVisitor {
         if (varIsParam) return CaptureMode::CAP_VALUE;
         // Static var in function (will not be inlined, because it's in class)
         if (callerIsClass && varIsFuncLocal) return CaptureMode::CAP_VALUE;
-        // Static class members in static context don't need 'this' capture;
+        // Static class members don't need 'this' capture;
         // V3Class will move both the function and the member to __Vclpkg
-        if (m_staticContext && callerIsClass && varIsFieldOfCaller
-            && varRefp->varp()->lifetime().isStatic())
+        if (varIsFieldOfCaller && varRefp->varp()->lifetime().isStatic())
             return CaptureMode::CAP_NO;
         if (callerIsClass && varIsFieldOfCaller) return CaptureMode::CAP_THIS;
         // Static member of a different class: V3Width replaces AstMemberRef with a bare
@@ -1170,10 +1172,9 @@ class CaptureVisitor final : public VNVisitor {
 
 public:
     explicit CaptureVisitor(AstNode* const nodep, AstNodeModule* callerp, AstClass* const targetp,
-                            bool staticContext = false, bool randomizesThis = false)
+                            bool randomizesThis = false)
         : m_callerp{callerp}
         , m_targetp{targetp}
-        , m_staticContext{staticContext}
         , m_randomizesThis{randomizesThis} {
         iterateAndNextNull(nodep);
     }
@@ -2719,8 +2720,7 @@ class RandomizeVisitor final : public VNVisitor {
             if (basicStmtsp) randomizeFuncp->addStmtsp(basicStmtsp);
             if (withp) {
                 FileLine* const fl = nodep->fileline();
-                withCapturep = std::make_unique<CaptureVisitor>(withp->exprp(), m_modp, nullptr,
-                                                                inStaticContext);
+                withCapturep = std::make_unique<CaptureVisitor>(withp->exprp(), m_modp, nullptr);
                 withCapturep->addFunctionArguments(randomizeFuncp);
                 AstNodeExpr* const solverCallp = m_solverp->lowerStdRandomizeWith(
                     nodep, randomizeFuncp, withp->exprp()->unlinkFrBackWithNext(), stdrandp);
@@ -2807,8 +2807,7 @@ class RandomizeVisitor final : public VNVisitor {
 
         // Detach the expression and prepare variable copies
         // (randomize() in class method is a FuncRef, not a MethodCall)
-        const CaptureVisitor captured{withp->exprp(), m_modp, classp, false,
-                                      !VN_IS(nodep, MethodCall)};
+        const CaptureVisitor captured{withp->exprp(), m_modp, classp, !VN_IS(nodep, MethodCall)};
         // Add function arguments
         captured.addFunctionArguments(randomizeFuncp);
 
@@ -2960,7 +2959,7 @@ AstFunc* V3Randomize::newSRandomFunc(VMemberMap& memberMap, AstClass* nodep) {
         funcp->classMethod(true);
         funcp->isVirtual(false);
         basep->addMembersp(funcp);
-        memberMap.insert(nodep, funcp);
+        memberMap.insert(basep, funcp);
         // For std::process, seed the per-process RNG via m_process->srandom()
         // For regular classes, seed the per-object RNG via __Vm_rng
         AstCStmt* const cstmtp = new AstCStmt{basep->fileline()};

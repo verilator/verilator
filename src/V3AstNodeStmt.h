@@ -810,12 +810,15 @@ public:
 class AstFireEvent final : public AstNodeStmt {
     // '-> _' and '->> _' event trigger statements
     // @astgen op1 := operandp : AstNodeExpr
+    // @astgen op2 := timingControlp : Optional[AstNode]  // Delay or event control of '->>'
     const bool m_delayed;  // Delayed (->>) vs non-delayed (->)
 public:
-    AstFireEvent(FileLine* fl, AstNodeExpr* operandp, bool delayed)
+    AstFireEvent(FileLine* fl, AstNodeExpr* operandp, bool delayed,
+                 AstNode* timingControlp = nullptr)
         : ASTGEN_SUPER_FireEvent(fl)
         , m_delayed{delayed} {
         this->operandp(operandp);
+        this->timingControlp(timingControlp);
     }
     ASTGEN_MEMBERS_AstFireEvent;
     bool sameNode(const AstNode* samep) const override {
@@ -824,6 +827,7 @@ public:
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     bool isDelayed() const { return m_delayed; }
+    bool isTimingControl() const override { return timingControlp(); }
 };
 class AstForeach final : public AstNodeStmt {
     // @astgen op1 := headerp : AstForeachHeader

@@ -35,6 +35,7 @@ module t (
   } pck256_t;
 
   pck256_t p256[];
+  pck256_t pw[];
 
   string s[] = {"hello", "sad", "world"};
 
@@ -130,6 +131,27 @@ module t (
       i = 0;
       foreach (a[j]) i += int'(a[j]);
       `checkh(i, 1 + 2 + 3 + 4);
+
+      // Slice with constant bounds, and with the size known only at runtime
+      b = a[1:2];
+      `checkh(b.size, 2);
+      `checkh(b[0], 2);
+      `checkh(b[1], 3);
+      `checkp(a[2:3], "'{'h3, 'h4}");
+      `checkp(a[1:1], "'{'h2}");
+      i = 2;
+      b = a[i-1:i+1];
+      `checkp(b, "'{'h2, 'h3, 'h4}");
+
+      a[1:2] = '{8'd7, 8'd8};
+      `checkp(a, "'{'h1, 'h7, 'h8, 'h4}");
+      `checkp(a[2:9], "'{'h8, 'h4}");
+
+      p256 = new[3];
+      p256[1] = '1;
+      pw = p256[1:2];
+      `checkh(pw.size, 2);
+      `checkh(pw[0], {32{8'hff}});
 
       // test wide dynamic array
       p256 = new[11];

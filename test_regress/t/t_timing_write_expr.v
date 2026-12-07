@@ -7,7 +7,7 @@
 module t;
   reg [7:0] vec1[3:0], vec2[3:0];
 
-  always for (int i = 0; i < 4; i++) vec2[i] = vec1[i];
+  always_comb for (int i = 0; i < 4; i++) vec2[i] = vec1[i];
 
   initial begin
     #1 vec1[0] = 8'h0f;

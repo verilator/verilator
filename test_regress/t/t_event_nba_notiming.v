@@ -21,6 +21,8 @@ module t;
     ->>c.e;
     ->>ea[idx];
     ->>e;
+    ->> #1 e;
+    ->> @e e;
     $write("*-* All Finished *-*\n");
     $finish;
   end

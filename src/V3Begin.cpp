@@ -640,6 +640,11 @@ AstNode* V3Begin::convertToWhile(AstForeach* nodep) {
                     loopp = createForeachLoopRanged(nodep, blockp, bodyPointp, subfromp, varp,
                                                     adtypep->declRange());
                 }
+            } else if (const AstStructDType* const sdtypep = VN_CAST(fromDtp, StructDType)) {
+                // Packed struct, as a [n-1:0] vector (unpacked is rejected in V3Width)
+                UASSERT_OBJ(sdtypep->packed(), nodep, "foreach on unpacked " << sdtypep);
+                loopp = createForeachLoopRanged(nodep, blockp, bodyPointp, subfromp, varp,
+                                                sdtypep->declRange());
             } else if (VN_IS(fromDtp, DynArrayDType) || VN_IS(fromDtp, QueueDType)) {
                 AstConst* const leftp = new AstConst{fl, 0};
                 AstNodeExpr* const rightp

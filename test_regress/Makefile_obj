@@ -45,4 +45,14 @@ ifeq ($(CFG_WITH_LONGTESTS),yes)
   endif
 endif
 
+# Build the driver's main into the model archive. Without parallel builds, compile it with
+# the model, so the headers are parsed once.
+ifneq ($(DRIVER_MAIN),)
+  ifeq ($(VM_PARALLEL_BUILDS),1)
+    $(VM_PREFIX)__ALL.a: $(DRIVER_MAIN:.cpp=.o)
+  else
+    $(VM_PREFIX)__ALL.cpp: $(DRIVER_MAIN)
+  endif
+endif
+
 #######################################################################

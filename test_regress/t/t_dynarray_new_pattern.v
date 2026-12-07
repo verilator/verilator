@@ -223,6 +223,7 @@ module t;
       typedef int T_QI[$];
       T_QI jagged[$];
       int u[$][2];
+      int da[3][];
       // IEEE 1800-2023 10.10.3
       jagged = '{{1}, T_QI'{2, 3, 4}, {5, 6}};
       `checkh(jagged[0].size, 1);
@@ -248,6 +249,18 @@ module t;
       `checkh(u[0][1], 2);
       `checkh(u[1][0], 3);
       `checkh(u[1][1], 4);
+      // Empty unpacked array concatenation items
+      jagged = '{{1}, {}, T_QI'{2, 3, 4}, {}};
+      `checkh(jagged.size, 4);
+      `checkh(jagged[0].size, 1);
+      `checkh(jagged[1].size, 0);
+      `checkh(jagged[2].size, 3);
+      `checkh(jagged[3].size, 0);
+      da = '{{}, {7}, {}};
+      `checkh(da[0].size, 0);
+      `checkh(da[1].size, 1);
+      `checkh(da[1][0], 'h7);
+      `checkh(da[2].size, 0);
     end
 
     begin  // A fixed-size array as an element of a queue of queues

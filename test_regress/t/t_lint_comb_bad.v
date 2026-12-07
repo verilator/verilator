@@ -12,4 +12,8 @@ module t (
     $stop;
   end
 
+  always_latch @(*) begin
+    $stop;
+  end
+
 endmodule

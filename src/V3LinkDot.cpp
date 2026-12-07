@@ -1549,7 +1549,11 @@ class LinkDotFindVisitor final : public VNVisitor {
     void visit(AstCell* nodep) override {  // FindVisitor::
         UINFO(5, "   CELL under " << m_scope << " is " << nodep);
         // Process XREFs/etc inside pins
-        if (nodep->recursive() && m_inRecursion) return;
+        if (nodep->recursive() && m_inRecursion) {
+            // Do not expand again, resolve the name to the existing expansion of the clone
+            m_curSymp->reinsert(nodep->origName(), m_statep->getNodeSym(nodep->modp()));
+            return;
+        }
         iterateChildren(nodep);
         // Recurse in, preserving state
         VL_RESTORER_COPY(m_scope);
@@ -3495,6 +3499,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
     struct DotStates final {
         DotPosition m_dotPos;  // Scope part of dotted resolution
         VSymEnt* m_dotSymp;  // SymEnt for dotted AstParse lookup
+        AstVar* m_dotIfaceVarp;  // Interface port var for dotted modport lookup
         const AstDot* m_dotp;  // Current dot
         bool m_super;  // Starts with super reference
         bool m_unresolvedCell;  // Unresolved cell, needs help from V3Param
@@ -3511,6 +3516,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
         void init(VSymEnt* curSymp, bool unresolvedClass = false) {
             m_dotPos = DP_NONE;
             m_dotSymp = curSymp;
+            m_dotIfaceVarp = nullptr;
             m_dotp = nullptr;
             m_super = false;
             m_dotErr = false;
@@ -3547,6 +3553,12 @@ class LinkDotResolveVisitor final : public VNVisitor {
     // True if the lookup point is the current generate block itself
     bool inGenBlockScope() const {
         return m_genBlockp && m_curSymp == m_statep->getNodeSym(m_genBlockp);
+    }
+
+    static bool isBuiltinClassMethod(const string& name) {
+        return name == "randomize" || name == "srandom" || name == "get_randstate"
+               || name == "set_randstate" || name == "rand_mode" || name == "constraint_mode"
+               || name == "pre_randomize" || name == "post_randomize";
     }
 
     // METHODS - Variables
@@ -3708,6 +3720,18 @@ class LinkDotResolveVisitor final : public VNVisitor {
         AstVar* const ifaceTopVarp = ifaceSymp ? VN_AS(ifaceSymp->nodep(), Var) : nullptr;
         UASSERT_OBJ(ifaceTopVarp, nodep, "Can't find interface var ref: " << findName);
         return ifaceTopVarp;
+    }
+    AstVar* resolveModportIfaceVarp(AstParseRef* nodep) {
+        if (m_ds.m_dotIfaceVarp) return m_ds.m_dotIfaceVarp;
+        if (AstCell* const cellp = VN_CAST(m_ds.m_dotSymp->nodep(), Cell)) {
+            UASSERT_OBJ(VN_IS(cellp->modp(), Iface), nodep,
+                        "Modport not referenced from underneath an interface");
+            VSymEnt* const cellEntp = m_statep->getNodeSym(cellp);
+            UASSERT_OBJ(cellEntp, nodep, "No interface sym entry");
+            // Drop __BRA__??__KET__ as cells lack that naming yet
+            return findIfaceTopVarp(nodep, cellEntp->parentp(), cellp->name());
+        }
+        return nullptr;
     }
     AstVarXRef* newIfaceXRef(FileLine* fl, AstVar* varp, const string& dotted) {
         AstVarXRef* const refp = new AstVarXRef{fl, varp, dotted, VAccess::READ};
@@ -5006,6 +5030,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     ok = true;
                     m_ds.m_dotText = VString::dot(m_ds.m_dotText, ".", nodep->name());
                     m_ds.m_dotSymp = foundp;
+                    m_ds.m_dotIfaceVarp = nullptr;
                     m_ds.m_dotPos = DP_SCOPE;
                     if (m_ds.m_disablep && VN_IS(foundp->nodep(), NodeBlock)) {
                         // Possibly it is not the final link. If we are under dot and not in its
@@ -5109,8 +5134,10 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     // If modport specified, use modport symbol table for lookup of virtual ports
                     if (ifacerefp->modportp() && m_statep->existsNodeSym(ifacerefp->modportp())) {
                         m_ds.m_dotSymp = m_statep->getNodeSym(ifacerefp->modportp());
+                        m_ds.m_dotIfaceVarp = nullptr;
                     } else {
                         m_ds.m_dotSymp = m_statep->getNodeSym(ifacerefp->ifaceViaCellp());
+                        m_ds.m_dotIfaceVarp = varp;
                     }
                     m_ds.m_dotPos = DP_SCOPE;
                     ok = true;
@@ -5198,22 +5225,11 @@ class LinkDotResolveVisitor final : public VNVisitor {
                 UINFO(9,
                       indent() << "dotSymp " << m_ds.m_dotSymp << " " << m_ds.m_dotSymp->nodep());
                 // Iface was the previously dotted component
-                if (!m_ds.m_dotSymp || !VN_IS(m_ds.m_dotSymp->nodep(), Cell)
-                    || !VN_AS(m_ds.m_dotSymp->nodep(), Cell)->modp()
-                    || !VN_IS(VN_AS(m_ds.m_dotSymp->nodep(), Cell)->modp(), Iface)) {
+                AstVar* const ifaceRefVarp = resolveModportIfaceVarp(nodep);
+                if (!ifaceRefVarp) {
                     nodep->v3error("Modport not referenced as <interface>."
                                    << modportp->prettyNameQ());
                 } else {
-                    AstCell* const cellp = VN_AS(m_ds.m_dotSymp->nodep(), Cell);
-                    UASSERT_OBJ(cellp, nodep, "Modport not referenced from an instance");
-                    VSymEnt* const cellEntp = m_statep->getNodeSym(cellp);
-                    UASSERT_OBJ(cellEntp, nodep, "No interface sym entry");
-                    VSymEnt* const parentEntp
-                        = cellEntp->parentp();  // Container of the var; probably a
-                                                // module or generate begin
-                    // We drop __BRA__??__KET__ as cells don't have that naming yet
-                    AstVar* const ifaceRefVarp
-                        = findIfaceTopVarp(nodep, parentEntp, cellp->name());
                     // Nested cell (e.g. 'o.l.mp'): reference ifaceRefVarp via the prefix
                     // Modports only legal under `interface` so can just look back one dot
                     const size_t cellPos = m_ds.m_dotText.rfind('.');
@@ -5222,6 +5238,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     ok = true;
                     m_ds.m_dotText = VString::dot(m_ds.m_dotText, ".", nodep->name());
                     m_ds.m_dotSymp = foundp;
+                    m_ds.m_dotIfaceVarp = nullptr;
                     m_ds.m_dotPos = DP_SCOPE;
                     UINFO(9, indent() << "modport -> iface varref " << foundp->nodep());
                     // We lose the modport name here, so we cannot detect mismatched modports.
@@ -5241,9 +5258,11 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     // V3Param then resolves its array index.
                     if (cellarrayrefp && lastStates.m_dotPos == DP_FINAL) {
                         UINFO(9, indent() << "Array modport to SelBit " << cellarrayrefp);
-                        newp = new AstSelBit{cellarrayrefp->fileline(), newp,
-                                             cellarrayrefp->selp()->unlinkFrBack()};
-                        newp->user3(true);  // Don't process again
+                        while (AstNodeExpr* const selp = cellarrayrefp->selp()) {
+                            newp = new AstSelBit{cellarrayrefp->fileline(), newp,
+                                                 selp->unlinkFrBack()};
+                            newp->user3(true);  // Don't process again
+                        }
                         VL_DO_DANGLING(pushDeletep(cellarrayrefp->unlinkFrBack()), cellarrayrefp);
                         m_ds.m_unlinkedScopep = nullptr;
                     } else if (m_ds.m_unresolvedCell && m_ds.m_unlinkedScopep
@@ -6107,9 +6126,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     nodep->classOrPackagep(classp);
                     UINFO(9, indent() << " Auto-made " << funcp);
                     return;
-                } else if (nodep->name() == "randomize" || nodep->name() == "srandom"
-                           || nodep->name() == "get_randstate" || nodep->name() == "set_randstate"
-                           || nodep->name() == "rand_mode" || nodep->name() == "constraint_mode") {
+                } else if (isBuiltinClassMethod(nodep->name())) {
                     if (AstClass* const classp = VN_CAST(m_modp, Class)) {
                         // Don't overwrite if already resolved to a package (e.g. std::randomize)
                         if (!VN_IS(nodep->classOrPackagep(), Package))
@@ -6856,6 +6873,17 @@ class LinkDotResolveVisitor final : public VNVisitor {
             UASSERT_OBJ(!VN_IS(cpackagep, Dot), cpackagep,
                         "Package/class scope operand should be reduced by now");
             if (AstClassOrPackageRef* const cpackagerefp = VN_CAST(cpackagep, ClassOrPackageRef)) {
+                if (m_statep->forParamed() && nodep->paramsp()) {
+                    const AstNodeModule* const scopep = cpackagerefp->classOrPackageSkipp();
+                    if (scopep && scopep->hasParameterList()) {
+                        nodep->v3warn(E_UNSUPPORTED,
+                                      "Unsupported: Deferred qualified type reference "
+                                      "during parameter specialization : "
+                                          << nodep->prettyNameQ());
+                        VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+                        return;
+                    }
+                }
                 iterate(cpackagerefp);
                 const AstClass* const clsp = VN_CAST(cpackagerefp->classOrPackageNodep(), Class);
                 if (clsp && clsp->hasGParam()) {
