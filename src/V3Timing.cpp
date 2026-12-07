@@ -600,8 +600,9 @@ class TimingControlVisitor final : public VNVisitor {
                                  const std::string& name, bool pending) {
         FileLine* const flp = nodep->fileline();
         AstVarScope* const newvscp = createTemp(flp, name, valuep->dtypep());
-        if (!m_underProcedure) {
-            // The new vars are locals if we're in a function.
+        if (!m_underProcedure || VN_IS(m_procp, ForkItem)) {
+            // The new vars are locals if we're in a function or a forked process, as more than
+            // one call or process can be running them at the same time.
             // These intra-assignment vars will later be passed to forked processes by value.
             localizeVars(m_procp, {newvscp->varp()});
         } else if (pending) {

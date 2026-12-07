@@ -110,7 +110,7 @@ module t;
     `checkd(c.seen_member[1], 1);
     `checkd(Cls::static_seen[0], 1);
     `checkd(Cls::static_seen[1], 1);
-    wait (branch_done == 2);
+    wait (branch_done == 4);
     $write("*-* All Finished *-*\n");
     $finish;
   end
@@ -159,6 +159,84 @@ module t;
     #10;
     `checkh(dly_out[2], 7'h12);
     `checkh(dly_out[3], 7'h13);
+    ++branch_done;
+  end
+
+  // Concurrent branches with locals write a signal read by continuous and combinational logic,
+  // and read a signal driven by other logic
+  logic [6:0] wr;
+  wire [6:0] wr_assign = wr + 7'h1;
+  logic [6:0] wr_comb;
+  always_comb wr_comb = wr ^ 7'h55;
+  logic [6:0] src;
+  wire [6:0] drv = src + 7'h3;
+  logic [6:0] seen_assign[1:2];
+  logic [6:0] seen_comb[1:2];
+  logic [6:0] seen_drv[1:2];
+  initial begin
+    src = 7'h20;
+    #2 src = 7'h30;
+  end
+  initial begin
+    for (int i = 1; i <= 2; i++) begin
+      fork
+        begin
+          automatic int k = i;
+          #(k) wr = 7'(k);
+          #0 seen_assign[k] = wr_assign;
+          seen_comb[k] = wr_comb;
+          seen_drv[k] = drv;
+        end
+        #1;
+      join_any
+    end
+    #5;
+    `checkh(seen_assign[1], 7'h02);
+    `checkh(seen_comb[1], 7'h54);
+    `checkh(seen_drv[1], 7'h23);
+    `checkh(seen_assign[2], 7'h03);
+    `checkh(seen_comb[2], 7'h57);
+    `checkh(seen_drv[2], 7'h33);
+    ++branch_done;
+  end
+
+  // Concurrent calls of a task keep apart the locals of the fork branches in it, also of a
+  // branch that does not suspend
+  logic [6:0] call_out[4];
+  logic [6:0] call_now[4];
+  int calls_done = 0;
+  task automatic run_branches(int base);
+    for (int i = 0; i < 2; i++) begin
+      fork
+        begin
+          automatic int k = base + i;
+          automatic logic [30:0] big[1:300];
+          big[3] = 31'(k);
+          #5;
+          call_out[k] = 7'(big[3]);
+        end
+        begin
+          automatic int m = base + i;
+          call_now[m] = 7'(m + 10);
+        end
+        #1;
+      join_any
+    end
+    ++calls_done;
+  endtask
+  initial run_branches(0);
+  initial run_branches(2);
+  initial begin
+    wait (calls_done == 2);
+    #10;
+    `checkh(call_out[0], 7'h00);
+    `checkh(call_out[1], 7'h01);
+    `checkh(call_out[2], 7'h02);
+    `checkh(call_out[3], 7'h03);
+    `checkh(call_now[0], 7'h0a);
+    `checkh(call_now[1], 7'h0b);
+    `checkh(call_now[2], 7'h0c);
+    `checkh(call_now[3], 7'h0d);
     ++branch_done;
   end
 endmodule

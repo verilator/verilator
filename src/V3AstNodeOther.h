@@ -146,7 +146,7 @@ class AstNodeFTask VL_NOT_FINAL : public AstNode {
     bool m_needsSyms : 1;  // Requires vlSymsp argument
     bool m_pureVirtual : 1;  // Pure virtual
     bool m_recursive : 1;  // Recursive or part of recursion
-    bool m_forkTask : 1;  // Holds a fork branch's per-invocation local state
+    bool m_forkTask : 1;  // Made by V3Fork from a fork branch
     bool m_static : 1;  // Static method in class
     bool m_underGenerate : 1;  // Under generate (for warning)
     bool m_verilogFunction : 1;  // Declared by user as function (versus internal-made)

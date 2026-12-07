@@ -298,8 +298,6 @@ private:
         if (nodep->dpiImport()) m_curVxp->noInline(true);
         if (nodep->classMethod()) m_curVxp->noInline(true);  // Until V3Task supports it
         if (nodep->recursive()) m_curVxp->noInline(true);
-        // Each concurrent branch needs its own locals, independently of V3Localize.
-        if (nodep->forkTask()) m_curVxp->noInline(true);
         if (nodep->isConstructor()) {
             m_curVxp->noInline(true);
             m_ctorp = nodep;
@@ -488,6 +486,7 @@ class TaskVisitor final : public VNVisitor {
     AstTopScope* const m_topScopep = v3Global.rootp()->topScopep();  // The AstTopScope
     AstScope* m_scopep = nullptr;  // Current scope
     AstNode* m_insStmtp = nullptr;  // Where to insert statement
+    AstForkItem* m_forkItemp = nullptr;  // Current fork branch
     bool m_inSensesp = false;  // Are we under a senitem?
     // Variables created by createVarScope, shared by instances
     V3SharedTmps m_funcTmps{"__Vfunc", VVarType::BLOCKTEMP};  // For function calls
@@ -530,6 +529,21 @@ class TaskVisitor final : public VNVisitor {
     // Create variable for 'invarp' of the call 'refp', named after the called task and 'suffix'
     AstVarScope* createVarScope(const AstNodeFTaskRef* refp, AstVar* invarp,
                                 const std::string& suffix) {
+        if (refp->taskp()->forkTask()) {
+            // Each process of the branch needs its own variable, so make it a local of the
+            // branch, which becomes a local of the forked process
+            UASSERT_OBJ(m_forkItemp, refp, "Fork task called outside of its fork branch");
+            AstVar* const newvarp
+                = new AstVar{invarp->fileline(), VVarType::BLOCKTEMP,
+                             "__Vtask_" + refp->taskp()->shortName() + suffix, invarp};
+            newvarp->funcLocal(true);
+            newvarp->propagateAttrFrom(invarp);
+            newvarp->isInternal(true);
+            m_forkItemp->addDeclsp(newvarp);
+            AstVarScope* const newvscp = new AstVarScope{newvarp->fileline(), m_scopep, newvarp};
+            m_scopep->addVarsp(newvscp);
+            return newvscp;
+        }
         // We could create under either the ref's scope or the ftask's scope.
         // It shouldn't matter, as they are only local variables.
         // We choose to do it under whichever called this function, which results
@@ -2239,11 +2253,11 @@ class TaskVisitor final : public VNVisitor {
 
             const bool noInline = m_statep->ftaskNoInline(nodep);
             const bool needsNonInlineCFunc = m_statep->ftaskNeedsNonInlineCFunc(nodep);
-            // Warn if not inlining an impure ftask (unless method, recursive, fork branch,
+            // Warn if not inlining an impure ftask (unless method, recursive,
             // or interface-local member access, which is not truly external).
             // Will likely not schedule correctly.
             // TODO: Why not if recursive? It will not work ...
-            if (noInline && !nodep->classMethod() && !nodep->recursive() && !nodep->forkTask()) {
+            if (noInline && !nodep->classMethod() && !nodep->recursive()) {
                 if (AstNode* const impurep = m_statep->checkImpure(nodep)) {
                     if (!isIfaceLocalImpure(nodep, impurep)) {
                         nodep->v3warn(IMPURE, "Unsupported: External variable referenced by "
@@ -2323,6 +2337,11 @@ class TaskVisitor final : public VNVisitor {
             refp->replaceWith(new AstVarRef{nodep->fileline(), interVscp, VAccess::READ});
             VL_DO_DANGLING(refp->deleteTree(), refp);
         }
+    }
+    void visit(AstForkItem* nodep) override {
+        VL_RESTORER(m_forkItemp);
+        m_forkItemp = nodep;
+        iterateChildren(nodep);
     }
     void visit(AstForeach* nodep) override {  // LCOV_EXCL_LINE
         nodep->v3fatalSrc(

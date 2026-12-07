@@ -28,8 +28,7 @@
 // There are two mechanisms that work together to achieve that. ForkVisitor
 // moves bodies of forked processes into new tasks, which results in them getting their
 // own scopes. The original statements get replaced with a call to the task which
-// passes the required variables by value. These tasks retain their call frames rather than
-// relying on variable localization to separate concurrent invocations.
+// passes the required variables by value.
 //
 // The second mechanism, DynScopeVisitor, is designed to handle variables which can't be
 // captured by value and instead require a reference. Those variables get moved into an
@@ -532,6 +531,7 @@ class ForkVisitor final : public VNVisitor {
 
     // STATE - for current AstFork item
     bool m_inFork = false;  // Traversal in an async fork
+    bool m_hasNestedFork = false;  // Branch being taskified contains a nested fork
     bool m_inInitStmt = false;  // Traversal in InitialStaticStmt/InitialAutomaticStmt
     AstNodeFTask* m_ftaskp = nullptr;  // Enclosing function/task
     std::set<AstVar*> m_forkLocalsp;  // Variables local to a given fork
@@ -562,6 +562,8 @@ class ForkVisitor final : public VNVisitor {
     bool taskify(AstForkItem* itemp) {
         // Visit statement to gather variables (And recursively process)
         VL_RESTORER_CLEAR(m_forkLocalsp);
+        VL_RESTORER(m_hasNestedFork);
+        m_hasNestedFork = false;
         VL_RESTORER(m_capturedVarsp);
         VL_RESTORER(m_capturedArgsp);
         m_capturedVarsp = nullptr;
@@ -577,8 +579,11 @@ class ForkVisitor final : public VNVisitor {
         AstTask* const taskp = new AstTask{flp, name};
         taskp->forkTask(true);
         taskp->addDeclsp(m_capturedVarsp);
-        taskp->classMethod(VN_IS(m_modp, Class));
-        taskp->isStatic(m_ftaskp && m_ftaskp->isStatic());
+        // A branch that spawns another process must hand its captured variables over to it
+        if (m_hasNestedFork) {
+            taskp->classMethod(VN_IS(m_modp, Class));
+            taskp->isStatic(m_ftaskp && m_ftaskp->isStatic());
+        }
         m_tasksp = AstNode::addNext(m_tasksp, taskp);
         if (itemp->declsp()) taskp->addDeclsp(itemp->declsp()->unlinkFrBackWithNext());
         if (itemp->stmtsp()) taskp->addStmtsp(itemp->stmtsp()->unlinkFrBackWithNext());
@@ -661,6 +666,7 @@ class ForkVisitor final : public VNVisitor {
     }
 
     void visit(AstFork* nodep) override {
+        m_hasNestedFork = true;
         // IEEE 1800-2023 9.3.2: In all cases, processes spawned by a fork-join block shall not
         // start executing until the parent process is blocked or terminates. Because join and
         // join_any block the parent process, deferring branch start with a synthetic #0 delay is
