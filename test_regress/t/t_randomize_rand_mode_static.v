@@ -181,6 +181,8 @@ class ArgsHooks;
   rand bit [6:0] hook_x;
   rand ArgsHooked m = new;
   int seen_mode = -1;
+  static ArgsHooks via;
+  ArgsHooks next;
   constraint c {hook_x < lim(7'd50);}
   function bit [6:0] lim(bit [6:0] v);
     return v;
@@ -190,6 +192,7 @@ class ArgsHooks;
   endfunction
   function void post_randomize();
     hook_e.rand_mode(0);
+    if (next != null) via = next;
   endfunction
 endclass
 
@@ -206,6 +209,17 @@ class ArgsLeaf extends ArgsRoot;
   static rand bit [6:0] leaf_sx;
   rand bit [6:0] leaf_y;
   rand bit [6:0] leaf_z;
+endclass
+
+// A disable soft of a derived class leaves a base class object's variable held
+class ArgsSoftBase;
+  static rand bit [6:0] sb_s;
+  rand bit [6:0] sb_x;
+  constraint c {sb_s == 7'd1;}
+endclass
+
+class ArgsSoftDerived extends ArgsSoftBase;
+  constraint d {disable soft sb_s;}
 endclass
 
 // A sibling class's array read at a rand index stays random
@@ -640,6 +654,13 @@ module t;
         `checkd(ah.seen_mode, 0);
         `checkd(ah.hook_e.rand_mode(), 1);
       end
+      ah.next = new;
+      ah.next.hook_x.rand_mode(0);
+      ArgsHooks::via = ah;
+      rok = ArgsHooks::via.randomize(hook_e);
+      `checkd(rok, 1);
+      `checkd(ah.hook_x.rand_mode(), 1);
+      `checkd(ah.next.hook_x.rand_mode(), 0);
     end
 
     // ---- Test: calls through a base class handle
@@ -649,6 +670,7 @@ module t;
       automatic ArgsSibStatic ass = new;
       automatic ArgsRoot ar = al;
       automatic ArgsRoot ro = new;
+      automatic ArgsSoftBase sb = new;
       ArgsLeaf::leaf_sx = 7'd60;
       al.leaf_y = 7'd61;
       al.leaf_z = 7'd63;
@@ -678,13 +700,16 @@ module t;
       rok = ar.randomize(root_x);
       `checkd(rok, 1);
       `checkd(ari.ridx_a[ari.ridx_i] < 7'd100, 1);
+      ArgsSoftBase::sb_s = 7'd0;
+      rok = sb.randomize(sb_x);
+      `checkd(rok, 0);
+      `checkd(ArgsSoftBase::sb_s, 7'd0);
     end
 
     // ---- Test: these forms stay random
     begin
       automatic ArgsFenced af = new;
       automatic ArgsWithRead awr = new;
-      automatic ArgsDerived an = null;
       ArgsFenced::sd_x = 7'd5;
       rok = af.randomize(sd_y);
       `checkd(rok, 1);
@@ -692,10 +717,9 @@ module t;
       `checkd(af.sd_y, 7'd7);
       rok = awr.randomize(wr_x) with {wr_x == wr_e;};
       `checkd(rok, 1);
-      ArgsDerived::der_sx = 7'd21;
-      rok = an.randomize(der_sx);
-      `checkd(rok, 0);
-      `checkd(ArgsDerived::der_sx, 7'd21);
+      rok = awr.randomize(wr_x) with {wr_x == 7'd4;};
+      `checkd(rok, 1);
+      `checkd(ArgsWithRead::wr_x, 7'd4);
     end
 
     $write("*-* All Finished *-*\n");
