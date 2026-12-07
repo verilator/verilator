@@ -438,7 +438,7 @@ class VlEventBase VL_NOT_FINAL {
 public:
     virtual ~VlEventBase() = default;
 
-    virtual void fire(uint64_t seq = 0) = 0;
+    virtual void fire(uint64_t seq) = 0;
     virtual bool isFired() const = 0;
     virtual bool isTriggered() const = 0;
     virtual uint64_t fireSeq() const = 0;
@@ -460,7 +460,7 @@ public:
     friend std::string VL_TO_STRING(const VlEvent& e);
     friend class VlAssignableEvent;
     // METHODS
-    void fire(uint64_t seq = 0) override {
+    void fire(uint64_t seq) override {
         m_fired = m_triggered = true;
         m_fireSeq = seq;
     }
@@ -479,7 +479,7 @@ public:
     ~VlAssignableEvent() override = default;
 
     // METHODS
-    void fire(uint64_t seq = 0) override {
+    void fire(uint64_t seq) override {
         (*this)->m_fired = (*this)->m_triggered = true;
         (*this)->m_fireSeq = seq;
     }

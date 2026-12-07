@@ -336,7 +336,6 @@ AstNodeExpr* SenExprBuilder::guardExpr(AstNodeExpr* exprp) {
 SenExprBuilder::Results SenExprBuilder::getResultsAndClearUpdates() {
     m_hasPreUpdate.clear();
     m_hasPostUpdate.clear();
-    m_eventFireSeqVscp = nullptr;
     Results ans = std::move(m_results);
     m_results = {};
     return ans;
