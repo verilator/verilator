@@ -639,9 +639,11 @@ class LinkCellsVisitor final : public VNVisitor {
         const bool cloned = (nodep->user1p() && nodep->user1p() != m_modp);
         if (nodep->user1p() == m_modp) return;  // AstBind and AstNodeModule may call a cell twice
         if (nodep->modName() == m_origTopModuleName) {
-            if (v3Global.opt.hierChild() && nodep->modName() == m_modp->origName()) {
+            if (nodep->modName() == m_modp->origName()) {
+                // The top module instantiating itself.  The cell belongs to the design,
+                // and resolveModule below points it at the recursive clone.
                 // Only the root of the recursive instantiation can be a hierarchical block.
-                nodep->modName(m_modp->name());
+                if (v3Global.opt.hierChild()) nodep->modName(m_modp->name());
             } else {
                 // non-top module will be the top module of this run
                 VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
