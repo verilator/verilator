@@ -35,12 +35,7 @@ class NonRandLocal;
   rand uint d;
   rand bit [6:0] lo, hi, v;
   bit [6:0] lnf;
-  constraint c {
-    lnf dist {
-      [0 : 20] :/ 1,
-      [100 : 127] :/ 2
-    };
-  }
+  constraint c {lnf dist {[0 : 20] :/ 1, [100 : 127] :/ 2};}
   constraint c_rand_set {
     lnf dist {[lo : 20] :/ 1};
     lnf dist {[0 : hi] :/ 1};
@@ -54,10 +49,7 @@ class NonRandElems;
   int dq[$];
   int dd[];
   int aa[int];
-  typedef struct packed {
-    bit [2:0] k;
-    byte v;
-  } kv_t;
+  typedef struct packed {bit [2:0] k; byte v;} kv_t;
   kv_t s;
   constraint c {
     foreach (fa[i]) fa[i] dist {[1 : 3] :/ 1, 9 := 1};
@@ -74,11 +66,8 @@ class ArrHolder;
 endclass
 
 class HandleArr;
-  rand ArrHolder m;
+  rand ArrHolder m = new;
   constraint c {foreach (m.arr[i]) m.arr[i] dist {[1 : 3] :/ 1, 9 := 1};}
-  function new();
-    m = new;
-  endfunction
 endclass
 
 class RandHolder;
@@ -121,10 +110,7 @@ class RandFunc;
   constraint c_x {x < 8'd100;}
 endclass
 
-typedef struct {
-  bit [6:0] f;
-  int g;
-} us_t;
+typedef struct {bit [6:0] f; int g;} us_t;
 
 class UnpackedMember;
   us_t ns;
@@ -141,6 +127,18 @@ class SoftState;
   }
 endclass
 
+class ZeroWeights;
+  rand bit r;
+  bit [3:0] zc = 5, zr = 5;
+  int w;
+  bit g = 1;
+  RandHolder h = new;
+  constraint c_const {zc dist {4'd5 := 0};}
+  constraint c_runtime {zr dist {4'd5 := w};}
+  constraint c_expr {zc dist {4'd5 := 2 - 2, 4'd9 := 0 * 7};}
+  constraint c_impl {g -> h.x dist {8'd5 := 2 - 2};}
+endclass
+
 // verilator lint_on NONSTD
 
 module t;
@@ -148,8 +146,7 @@ module t;
   initial begin
     // Value kept, and a value outside the set fails.
     begin
-      NonRandMember nr;
-      nr = new;
+      automatic NonRandMember nr = new;
       nr.m.nf = 5;
       for (int i = 0; i < 20; ++i) begin
         ok = nr.randomize();
@@ -164,8 +161,7 @@ module t;
 
     // Same, for a non-rand member of this object; random bounds and values of the set are solved.
     begin
-      NonRandLocal nl;
-      nl = new;
+      automatic NonRandLocal nl = new;
       nl.lnf = 15;
       for (int i = 0; i < 20; ++i) begin
         ok = nl.randomize();
@@ -183,8 +179,7 @@ module t;
     // Same, for elements of non-rand fixed, queue, dynamic and associative arrays and a
     // packed struct member.
     begin
-      NonRandElems ne;
-      ne = new;
+      automatic NonRandElems ne = new;
       ne.fa = '{2, 9, 1};
       ne.dq = '{40, 55};
       ne.dd = '{3, 9};
@@ -215,8 +210,7 @@ module t;
 
     // Same, for elements of a non-rand array of an object behind a rand handle.
     begin
-      HandleArr ha;
-      ha = new;
+      automatic HandleArr ha = new;
       ha.m.arr = '{2, 9, 1};
       for (int i = 0; i < 20; ++i) begin
         ok = ha.randomize();
@@ -233,8 +227,7 @@ module t;
 
     // Same, for a rand member of an object behind a non-rand handle.
     begin
-      StateHandle sh;
-      sh = new;
+      automatic StateHandle sh = new;
       sh.h.x = 2;
       for (int i = 0; i < 20; ++i) begin
         ok = sh.randomize();
@@ -250,8 +243,7 @@ module t;
     // Same, behind a non-rand handle of a rand object; a soft check is dropped and a guarded
     // one applies only when its guard holds.
     begin
-      StateChain sc;
-      sc = new;
+      automatic StateChain sc = new;
       sc.m.h.x = 11;
       ok = sc.randomize();
       `checkd(ok, 1);
@@ -268,8 +260,7 @@ module t;
 
     // Same, for an element of a non-rand array at a computed index.
     begin
-      CompIdx ci;
-      ci = new;
+      automatic CompIdx ci = new;
       ci.arr = '{0, 4, 9, 7};
       for (int i = 0; i < 20; ++i) begin
         ok = ci.randomize();
@@ -284,8 +275,7 @@ module t;
 
     // Same, for a function call, whose value is state.
     begin
-      RandFunc rf;
-      rf = new;
+      automatic RandFunc rf = new;
       rf.x = 10;
       ok = rf.randomize();
       `checkd(ok, 1);
@@ -297,8 +287,7 @@ module t;
 
     // Same, for a member of a non-rand unpacked struct.
     begin
-      UnpackedMember um;
-      um = new;
+      automatic UnpackedMember um = new;
       um.ns.f = 99;
       um.ns.g = 12;
       for (int i = 0; i < 20; ++i) begin
@@ -315,8 +304,7 @@ module t;
 
     // A soft dist is dropped when the value is outside the set, and the value is kept.
     begin
-      SoftState ss;
-      ss = new;
+      automatic SoftState ss = new;
       ss.sf = 40;
       ok = ss.randomize();
       `checkd(ok, 1);
@@ -329,6 +317,28 @@ module t;
         `checkd(ss.sf, 8);
         `checkd(ss.x, 9);
       end
+    end
+
+    // No value has a nonzero weight, so every value is outside the set.
+    begin
+      automatic ZeroWeights zw = new;
+      zw.h.x = 5;
+      zw.constraint_mode(0);
+      zw.c_const.constraint_mode(1);
+      ok = zw.randomize();
+      `checkd(ok, 0);
+      zw.c_const.constraint_mode(0);
+      zw.c_runtime.constraint_mode(1);
+      ok = zw.randomize();
+      `checkd(ok, 0);
+      zw.c_runtime.constraint_mode(0);
+      zw.c_expr.constraint_mode(1);
+      ok = zw.randomize();
+      `checkd(ok, 0);
+      zw.c_expr.constraint_mode(0);
+      zw.c_impl.constraint_mode(1);
+      ok = zw.randomize();
+      `checkd(ok, 0);
     end
 
     $write("*-* All Finished *-*\n");

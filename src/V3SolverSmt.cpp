@@ -3410,6 +3410,7 @@ class SolverSmtLowering final : public V3SolverLowering {
     struct DistBucket final {
         AstNodeExpr* rangep;  // A single value or an InsideRange
         AstNodeExpr* weightExprp;  // Effective 64-bit weight (range weight scaled by size)
+        bool literalWeight;  // Weight is a constant, known to be nonzero
     };
 
     // Non-zero-weight buckets with each weight extended to 64 bits.
@@ -3441,7 +3442,7 @@ class SolverSmtLowering final : public V3SolverLowering {
                     weightExprp = new AstMul{fl, weightExprp, rangeSizep};
                 }
             }
-            buckets.push_back({ditemp->rangep(), weightExprp});
+            buckets.push_back({ditemp->rangep(), weightExprp, VN_IS(ditemp->weightp(), Const)});
         }
         return buckets;
     }
@@ -3608,24 +3609,29 @@ class SolverSmtLowering final : public V3SolverLowering {
 
     // Membership union of the dist set, with runtime-zero weights excluded.
     AstConstraintExpr* buildFrozenMembership(AstDist* distp,
-                                             const std::vector<DistBucket>& buckets) {
+                                             const std::vector<DistBucket>& buckets,
+                                             bool stateOperand = false) {
         FileLine* const fl = distp->fileline();
         AstNodeExpr* unionExprp = nullptr;
         for (const auto& bucket : buckets) {
             AstNodeExpr* termp = newDistMembershipTerm(distp, bucket.rangep);
             // A weight that is zero only at runtime excludes the bucket's values too.
             const bool runtimeWeight
-                = bucket.weightExprp->exists([](const AstNodeVarRef*) { return true; });
+                = stateOperand
+                      ? !bucket.literalWeight
+                      : bucket.weightExprp->exists([](const AstNodeVarRef*) { return true; });
             if (runtimeWeight) {
                 AstNeq* const nzp = new AstNeq{fl, bucket.weightExprp->cloneTreePure(false),
                                                new AstConst{fl, AstConst::Unsized64{}, 0}};
+                // A weight is read before the solve, so only the value can be random
                 nzp->user1(termp->user1());
                 termp = new AstLogAnd{fl, termp, nzp};
                 termp->user1(nzp->user1());
             }
             if (unionExprp) {
+                const bool dependent = unionExprp->user1() || termp->user1();
                 unionExprp = new AstLogOr{fl, unionExprp, termp};
-                unionExprp->user1(VN_AS(unionExprp, LogOr)->lhsp()->user1() || termp->user1());
+                unionExprp->user1(dependent);
             } else {
                 unionExprp = termp;
             }
@@ -3780,16 +3786,32 @@ class SolverSmtLowering final : public V3SolverLowering {
 
             AstDist* const distp = VN_CAST(constrExprp->exprp(), Dist);
             if (!distp) continue;
-            // Without a random variable only the value can be checked
-            const bool stateOperand = !distp->exprp()->user1();
-            if (stateOperand) {
-                distp->v3warn(NONSTD, "Non-standard 'dist' on an expression without a random "
-                                      "variable, treating as 'inside' (IEEE 1800-2023 18.5.3)");
-            }
 
             FileLine* const fl = distp->fileline();
 
             std::vector<DistBucket> buckets = collectDistBuckets(distp);
+
+            // Without a random variable only the value can be checked
+            if (!distp->exprp()->user1()) {
+                distp->v3warn(NONSTD, "Non-standard 'dist' on an expression without a random "
+                                      "variable, treating as 'inside' (IEEE 1800-2023 18.5.3)");
+                // As for inside, a bound at the limit of the type makes a comparison constant
+                fl->modifyWarnOff(V3ErrorCode::UNSIGNED, true);
+                fl->modifyWarnOff(V3ErrorCode::CMPCONST, true);
+                // A value with a zero weight is outside the set (IEEE 1800-2023 18.5.4)
+                AstConstraintExpr* const checkp
+                    = buckets.empty()
+                          ? new AstConstraintExpr{fl, new AstConst{fl, AstConst::BitFalse{}}}
+                          : buildFrozenMembership(distp, buckets, true);
+                // A soft check that fails is dropped (IEEE 1800-2023 18.5.13)
+                checkp->isSoft(constrExprp->isSoft());
+                constrExprp->replaceWith(checkp);
+                VL_DO_DANGLING(pushDeletep(constrExprp), constrExprp);
+                for (auto& bucket : buckets) {
+                    VL_DO_DANGLING(pushDeletep(bucket.weightExprp), bucket.weightExprp);
+                }
+                continue;
+            }
 
             if (buckets.empty()) {
                 // All weights are zero: dist is vacuously true (unconstrained)
@@ -3797,21 +3819,6 @@ class SolverSmtLowering final : public V3SolverLowering {
                     = new AstConstraintExpr{fl, new AstConst{fl, AstConst::BitTrue{}}};
                 constrExprp->replaceWith(truep);
                 VL_DO_DANGLING(pushDeletep(constrExprp), constrExprp);
-                continue;
-            }
-
-            if (stateOperand) {
-                // As for inside, a bound at the limit of the type makes a comparison constant
-                fl->modifyWarnOff(V3ErrorCode::UNSIGNED, true);
-                fl->modifyWarnOff(V3ErrorCode::CMPCONST, true);
-                // A soft check that fails is dropped (IEEE 1800-2023 18.5.13)
-                AstConstraintExpr* const checkp = buildFrozenMembership(distp, buckets);
-                checkp->isSoft(constrExprp->isSoft());
-                constrExprp->replaceWith(checkp);
-                VL_DO_DANGLING(pushDeletep(constrExprp), constrExprp);
-                for (auto& bucket : buckets) {
-                    VL_DO_DANGLING(pushDeletep(bucket.weightExprp), bucket.weightExprp);
-                }
                 continue;
             }
 
