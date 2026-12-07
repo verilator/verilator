@@ -175,6 +175,8 @@ class VariableOrder final {
         std::vector<AstVar*> portps;
         // Followed by trivially constructible variables
         std::vector<AstVar*> trivps;
+        // Followed by indirect variables, these are just pointers
+        std::vector<AstVar*> idirps;
         // Followed by not trivially constructible variables
         std::vector<AstVar*> nontps;
         // Followed by variables that are not model state, in source order
@@ -189,6 +191,11 @@ class VariableOrder final {
                 }
                 if (!varp->isModelState()) {
                     restps.push_back(varp);
+                    continue;
+                }
+                if (varp->isIndirect()) {
+                    idirps.push_back(varp);
+                    varp->user1(0);  // All pointers, so the same stratum
                     continue;
                 }
 
@@ -213,7 +220,7 @@ class VariableOrder final {
         }
 
         // Sort them
-        for (std::vector<AstVar*>* const varpsp : {&trivps, &nontps}) {
+        for (std::vector<AstVar*>* const varpsp : {&trivps, &idirps, &nontps}) {
             if (varpsp->empty()) continue;
             if (!v3Global.opt.mtasks()) {
                 simpleSortVars(*varpsp);
@@ -225,7 +232,8 @@ class VariableOrder final {
         // Insert them back under the module, in the new order, but at
         // the front of the list so they come out first in dumps/JSON.
         AstNode* nodesp = nullptr;
-        for (const std::vector<AstVar*>* const varpsp : {&portps, &trivps, &nontps, &restps}) {
+        for (const std::vector<AstVar*>* const varpsp :
+             {&portps, &trivps, &idirps, &nontps, &restps}) {
             for (AstVar* const varp : *varpsp) {
                 nodesp = AstNode::addNextNull(nodesp, varp->unlinkFrBack());
             }

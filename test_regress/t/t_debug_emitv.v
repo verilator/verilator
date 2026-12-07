@@ -450,6 +450,7 @@ module t (/*AUTOARG*/
     if (cls_param.PP != 2) $write("");
     if (vder.vfunc() != 1) $write("");
     if (after_struct_packed) $write("");
+    if (ps[0].a == ONE) $write("");
     if (ascending_packed[2]) $write("");
     if (uns_int > 0) $write("");
     if (usarr.marr[0] != 0) $write("");

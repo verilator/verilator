@@ -4,6 +4,15 @@
 // SPDX-FileCopyrightText: 2022 Antmicro Ltd
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv, expv) do if ((gotv) !== (expv)) begin \
+  $write("%%Error: %s:%0d: got=%0d exp=%0d (%s !== %s)\n", \
+         `__FILE__, `__LINE__, (gotv), (expv), `"gotv`", `"expv`"); \
+  `stop; \
+end while (0)
+// verilog_format: on
+
 module t (
     input clk
 );
@@ -69,10 +78,42 @@ module t (
     $stop;
   end
 
+  // Untyped port of a property declared after a sequence with a typed port
+  bit toggle = 0;
+  int seq_passes = 0;
+
+  always @(posedge clk) toggle <= ~toggle;
+
+  sequence typed_seq(bit a);
+    a ##1 !a;
+  endsequence
+
+  property after_typed_seq(x);
+    @(posedge clk) 1 |=> x != $past(x);
+  endproperty
+
+  assert property (@(posedge clk) toggle |-> typed_seq(toggle));
+  assert property (after_typed_seq(toggle)) seq_passes++;
+
+  always @(negedge clk) if (cyc == 9) `checkd(seq_passes, 8);
+
+  bit failure;
+  untyped_in_checker check_toggle (toggle, clk, failure);
+
   always @(posedge clk) begin
     if (cyc == 10) begin
+      `checkd(failure, 0);
       $write("*-* All Finished *-*\n");
       $finish;
     end
   end
 endmodule
+
+checker untyped_in_checker (input bit sig, input bit clk, output bit failure);
+  // Untyped port of a property declared in a checker with typed ports
+  property flips(x);
+    @(posedge clk) x |=> !x;
+  endproperty
+
+  assert property (flips(sig)) else failure = 1'b1;
+endchecker

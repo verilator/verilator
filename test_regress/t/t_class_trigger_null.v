@@ -98,6 +98,12 @@ module t;
     end
   end
 
+  // Edge event control on a class handle is not legal per IEEE 1800-2023 9.4.2,
+  // but other simulators accept it; it is treated as 'edge' with a NONSTD warning
+  int handle_edge_count = 0;
+  always @(posedge drv) handle_edge_count++;
+  always @(negedge drv) handle_edge_count++;
+
   // Construct the class at time 0
   initial begin
     vif = intf;
@@ -146,6 +152,11 @@ module t;
 
   initial begin
     #100;
+    // Each treated as 'edge', so each fires on construction
+    if (handle_edge_count != 2) begin
+      $display("%%Error: handle_edge_count = %0d, expected 2", handle_edge_count);
+      $stop;
+    end
     $write("*-* All Finished *-*\n");
     $finish;
   end

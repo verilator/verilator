@@ -38,6 +38,24 @@ class queue_item;
   endfunction
 endclass
 
+class queue_init;
+  localparam byte unsigned ARR[3] = '{8'h11, 8'h22, 8'h33};
+  byte unsigned member[3] = '{8'h44, 8'h55, 8'h66};
+
+  task automatic run();
+    byte unsigned from_param[$] = ARR;
+    byte unsigned from_member[$] = member;
+    byte unsigned assigned[$];
+    assigned = ARR;
+    `checkd(from_param.size(), 3);
+    `checkh(from_param[2], 8'h33);
+    `checkd(from_member.size(), 3);
+    `checkh(from_member[2], 8'h66);
+    `checkd(assigned.size(), 3);
+    `checkh(assigned[1], 8'h22);
+  endtask
+endclass
+
 module test ();
 
   localparam NUM_ELEMS = 4;
@@ -160,6 +178,13 @@ module test ();
     check#(32)::check_array(NUM_ELEMS, queue_32);
     check#(64)::check_array(NUM_ELEMS, queue_64);
     check#(96)::check_array(NUM_ELEMS, queue_96);
+
+    begin
+      automatic queue_8_t initialized = array_8;
+      automatic queue_init init = new;
+      check#(8)::check_array(NUM_ELEMS, initialized);
+      init.run();
+    end
 
     begin
       bit [63:0] preload[3];

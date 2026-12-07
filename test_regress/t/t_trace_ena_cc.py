@@ -17,11 +17,11 @@ test.compile(verilator_flags2=['-trace'])
 test.execute()
 
 if test.vlt_all:
-    test.file_grep(test.trace_filename, r' c_trace_on ')
-    test.file_grep_not(test.trace_filename, r'_trace_off')
-    test.file_grep(test.trace_filename, r'\$enddefinitions')
-    test.file_grep_not(test.trace_filename, r'inside_sub')
+    test.file_grep(test.trace_vcd_filename, r' c_trace_on ')
+    test.file_grep_not(test.trace_vcd_filename, r'_trace_off')
+    test.file_grep(test.trace_vcd_filename, r'\$enddefinitions')
+    test.file_grep_not(test.trace_vcd_filename, r'inside_sub')
 
-    test.vcd_identical(test.trace_filename, test.golden_filename)
+    test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
 
 test.passes()

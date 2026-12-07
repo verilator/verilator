@@ -174,11 +174,10 @@ private:
         bool cycled = false;
         return taskSuspends(taskp, cycled);
     }
-    // Warn on 'always @*' containing a timing control. Verilator lowers it to a process that
-    // never waits on its inputs, so it spins instead of suspending (#9373).
-    void warnStarAlwaysTiming() {
+    // Mark 'always @*' as ALWAYS_STAR, unless it contains a timing control. That one stays a
+    // plain 'always', which never waits on its inputs, so spins instead of suspending (#9373).
+    void markStarAlways() {
         for (AstAlways* const alwaysp : m_starAlwaysps) {
-            if (alwaysp->fileline()->warnIsOff(V3ErrorCode::ALWNOWAIT)) continue;
             if (hasSuspendingControl(alwaysp)) {
                 alwaysp->v3warn(ALWNOWAIT,
                                 "'always @*' with a timing control never waits on its inputs, "
@@ -210,6 +209,10 @@ private:
                                     << "... Suggest an explicit sensitivity list, "
                                        "e.g. 'always @(a or b)'\n"
                                     << foundp->warnContextSecondary());
+                continue;
+            }
+            if (alwaysp->keyword() == VAlwaysKwd::ALWAYS) {
+                alwaysp->keyword(VAlwaysKwd::ALWAYS_STAR);
             }
         }
     }
@@ -361,6 +364,20 @@ private:
             // Update memoize map in case had a false when first created
             s_classFuncsChecked[std::make_pair(classp, nodep)] = isVirtualr;
         }
+    }
+
+    void iterateNbaTimingControl(AstNode* controlp) {
+        // The event control is evaluated by the update, so reads must obey the same rules
+        VL_RESTORER(m_contNbap);
+        VL_RESTORER(m_contReads);
+        VL_RESTORER(m_inNba);
+        // A #delay is not an event control, so reads there are not restricted
+        if (!VN_IS(controlp, Delay)) {
+            m_contNbap = "non-blocking timing control";
+            m_contReads = true;
+            m_inNba = true;
+        }
+        iterateAndNextNull(controlp);
     }
 
     // VISITORS
@@ -615,19 +632,7 @@ private:
         editDType(nodep);
     }
     void visit(AstAssignDly* nodep) override {
-        {
-            // The event control is evaluated by the update, so reads must obey the same rules
-            VL_RESTORER(m_contNbap);
-            VL_RESTORER(m_contReads);
-            VL_RESTORER(m_inNba);
-            // A #delay is not an event control, so reads there are not restricted
-            if (!VN_IS(nodep->timingControlp(), Delay)) {
-                m_contNbap = "non-blocking timing control";
-                m_contReads = true;
-                m_inNba = true;
-            }
-            iterateAndNextNull(nodep->timingControlp());
-        }
+        iterateNbaTimingControl(nodep->timingControlp());
         iterateAndNextNull(nodep->rhsp());
         {
             VL_RESTORER(m_contNbap);
@@ -653,13 +658,14 @@ private:
         editDType(nodep);
     }
     void visit(AstFireEvent* nodep) override {
+        iterateNbaTimingControl(nodep->timingControlp());
         VL_RESTORER(m_contNbap);
         VL_RESTORER(m_inNba);
         if (nodep->isDelayed()) {
             m_contNbap = "non-blocking event trigger";
             m_inNba = true;
         }
-        iterateChildren(nodep);
+        iterateAndNextNull(nodep->operandp());
     }
     void visit(AstNodeFTaskRef* nodep) override {
         iterateChildren(nodep);
@@ -799,7 +805,7 @@ public:
         // Were changing widthMin's, so the table is now somewhat trashed
         nodep->typeTablep()->clearCache();
         iterate(nodep);
-        warnStarAlwaysTiming();
+        markStarAlways();
         deadCheckTasks();
         // Don't want to AstTypeTable::repairCache, as all needed nodes
         // have been added back in; a repair would prevent dead nodes from

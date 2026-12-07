@@ -315,6 +315,11 @@ void EmitCBaseVisitorConst::emitVarDecl(const AstVar* nodep, bool asRef) {
         puts(" const* " + nodep->nameProtect() + " = nullptr;\n");
         return;
     }
+    if (nodep->isIndirect()) {
+        putns(nodep, nodep->dtypep()->cType("", false, false));
+        puts("* " + nodep->nameProtect() + ";\n");
+        return;
+    }
 
     const auto emitDeclArrayBrackets = [this](const AstVar* nodep) -> void {
         // This isn't very robust and may need cleanup for other data types

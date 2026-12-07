@@ -442,6 +442,33 @@ module t (
       `checks(s, "bytq='{'h84, 'haa, 'h97, 'h80}");
     end
 
+    // Nested stream of a byte queue, without a cast on the inner stream
+    begin
+      byte unsigned bq[$];
+      logic [31:0] data;
+      bit_q_t bits;
+
+      bq.push_back(8'hAB);
+      bq.push_back(8'hCD);
+      data = {<<8{bit_q_t'({<<{bq}})}};
+      `checkh(data, 32'hd5b30000);
+      data = 0;
+      data = {<<8{{<<{bq}}}};
+      `checkh(data, 32'hd5b30000);
+      bits = {<<8{{<<{bq}}}};
+      `checkh(bits.size(), 16);
+      data = {>>{bits}};
+      `checkh(data, 32'hd5b30000);
+      data = {<<8{{>>{bq}}}};
+      `checkh(data, 32'hcdab0000);
+      bits = {<<8{{>>{bq}}}};
+      `checkh(bits.size(), 16);
+      bits = {>>{{<<{bq}}}};
+      `checkh(bits.size(), 16);
+      data = {>>{bits}};
+      `checkh(data, 32'hb3d50000);
+    end
+
     // Test StreamR (>>) operations - fairly simple since this should maintain left-to-right order.
     begin
       bit_q_t bitq;
