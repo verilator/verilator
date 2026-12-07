@@ -978,19 +978,41 @@ class SvaNfaBuilder final {
             [](const AstSConsRep* repp) { return getConstUInt(repp->countp()) == 0; });
     }
 
-    // True if a leaf's condition has no implication or multi-cycle sequence in it
-    // (a leaf can be e.g. 'not (x |-> y)')
-    static bool isPlainBoolean(const AstNodeExpr* condp) {
-        return !condp->exists(
-            [](const AstNodeExpr* np) { return np->isMultiCycleSva() || VN_IS(np, Implication); });
-    }
-
-    // A property operator, e.g. 'not' of a sequence, that buildExpr left as a boolean leaf.
-    // Unlike !isPlainBoolean, a single-cycle implication passes: 'a and not (b |-> c)' works.
-    static bool isPropertyLeaf(const AstNodeExpr* condp) {
-        return condp && condp->exists([](const AstNodeExpr* np) {
+    // The operator in a leaf's condition, e.g. 'not (x ##0 y)', that no later pass lowers as a
+    // boolean, as they do '[*1]' and single-cycle implications under 'not'; or nullptr
+    static const AstNodeExpr* nonBooleanLeafOp(const AstNodeExpr* condp) {
+        const AstNodeExpr* opp = nullptr;
+        const bool found = condp && condp->exists([&opp](const AstNodeExpr* np) {
+            opp = np;
+            if (const AstSConsRep* const repp = VN_CAST(np, SConsRep)) {
+                return repp->unbounded() || getConstUInt(repp->countp()) != 1
+                       || (repp->maxCountp() && getConstUInt(repp->maxCountp()) != 1);
+            }
             return np->isMultiCycleSva() || VN_IS(np, Eventually);
         });
+        return found ? opp : nullptr;
+    }
+
+    // The operator that makes an operand of 'and' or 'or' not lower correctly: one in a
+    // non-boolean leaf, or the operand left to V3AssertPre, which cannot lower it there; or
+    // nullptr
+    static const AstNodeExpr* unsupportedOperandOp(const AstNodeExpr* exprp,
+                                                   const BuildResult& result) {
+        if (result.errorEmitted) return nullptr;
+        if (!result.valid()) return exprp;
+        return nonBooleanLeafOp(result.finalCondp);
+    }
+
+    static bool unsupportedOperand(const AstNodeExpr* lhsExprp, const BuildResult& lhs,
+                                   const AstNodeExpr* rhsExprp, const BuildResult& rhs,
+                                   const char* opNamep) {
+        const AstNodeExpr* opp = unsupportedOperandOp(lhsExprp, lhs);
+        if (!opp) opp = unsupportedOperandOp(rhsExprp, rhs);
+        if (!opp) return false;
+        opp->v3warn(E_UNSUPPORTED, "Unsupported: operator in an operand of " << opNamep);
+        freeUnlinkedCondp(lhs.finalCondp);
+        freeUnlinkedCondp(rhs.finalCondp);
+        return true;
     }
 
     // Build merge vertex for SOr / LogOr: both branches feed into one vertex.
@@ -1001,10 +1023,11 @@ class SvaNfaBuilder final {
         m_wantBoolLeaf = wantBoolLeaf;
         const BuildResult lhs = buildExpr(lhsp, entryVtxp);
         const BuildResult rhs = buildExpr(rhsp, entryVtxp);
-        if (!lhs.valid() || !rhs.valid()) {  // LCOV_EXCL_START -- sub-build fail bail
+        if (unsupportedOperand(lhsp, lhs, rhsp, rhs, "'or'")) return BuildResult::failWithError();
+        if (!lhs.valid() || !rhs.valid()) {  // LCOV_EXCL_START -- operand reported an error
             freeUnlinkedCondp(lhs.finalCondp);
             freeUnlinkedCondp(rhs.finalCondp);
-            return BuildResult::fail(lhs.errorEmitted || rhs.errorEmitted);
+            return BuildResult::failWithError();
         }  // LCOV_EXCL_STOP
         // IEEE 1800-2023 16.14.3: a cover sequence counts every end-of-match. A
         // sequence operand of 'or' can end more than once, but only its final
@@ -1020,17 +1043,14 @@ class SvaNfaBuilder final {
             return BuildResult::failWithError();
         }
         if (booleanOnly && wantBoolLeaf) {
-            if (isPlainBoolean(lhs.finalCondp) && isPlainBoolean(rhs.finalCondp)) {
-                // As a |-> / |=> or top-level body, a disjunction of two plain booleans must
-                // be able to reject: return it as a boolean finalCondp. The merge vertex
-                // below drops the attempt silently when both operands are false.
-                AstNodeExpr* const orCondp
-                    = new AstLogOr{flp, lhs.finalCondp->cloneTreePure(false),
-                                   rhs.finalCondp->cloneTreePure(false)};
-                freeUnlinkedCondp(lhs.finalCondp);
-                freeUnlinkedCondp(rhs.finalCondp);
-                return {entryVtxp, orCondp, {}};
-            }
+            // As a |-> / |=> or top-level body, a disjunction of two plain booleans must
+            // be able to reject: return it as a boolean finalCondp. The merge vertex
+            // below drops the attempt silently when both operands are false.
+            AstNodeExpr* const orCondp = new AstLogOr{flp, lhs.finalCondp->cloneTreePure(false),
+                                                      rhs.finalCondp->cloneTreePure(false)};
+            freeUnlinkedCondp(lhs.finalCondp);
+            freeUnlinkedCondp(rhs.finalCondp);
+            return {entryVtxp, orCondp, {}};
         }
         SvaStateVertex* const mergeVtxp = scopedCreateVertex();
         if (booleanOnly) {
@@ -1051,8 +1071,7 @@ class SvaNfaBuilder final {
 
     // Build done-latch combiner for SAnd/SIntersect (IEEE 1800-2023 16.9.5).
     BuildResult buildAndCombiner(AstNodeExpr* lhsExprp, AstNodeExpr* rhsExprp,
-                                 SvaStateVertex* entryVtxp, FileLine* flp,
-                                 const bool propertyControl) {
+                                 SvaStateVertex* entryVtxp, FileLine* flp, const char* opNamep) {
         // Snapshot-restore scope so LHS liveness does not leak into RHS.
         const bool savedScope = m_inUnboundedScope;
         const BuildResult lhs = buildExpr(lhsExprp, entryVtxp);
@@ -1061,20 +1080,14 @@ class SvaNfaBuilder final {
         const BuildResult rhs = buildExpr(rhsExprp, entryVtxp);
         const bool rhsScope = m_inUnboundedScope;
         m_inUnboundedScope = savedScope || lhsScope || rhsScope;
+        if (opNamep && unsupportedOperand(lhsExprp, lhs, rhsExprp, rhs, opNamep)) {
+            return BuildResult::failWithError();
+        }
         if (!lhs.valid() || !rhs.valid()) {  // LCOV_EXCL_START -- sub-build fail bail
             freeUnlinkedCondp(lhs.finalCondp);
             freeUnlinkedCondp(rhs.finalCondp);
             return BuildResult::fail(lhs.errorEmitted || rhs.errorEmitted);
         }  // LCOV_EXCL_STOP
-        // A property if/case reports its own unsupported shapes after the build
-        if (!propertyControl
-            && (isPropertyLeaf(lhs.finalCondp) || isPropertyLeaf(rhs.finalCondp))) {
-            flp->v3warn(E_UNSUPPORTED, "Unsupported: property operator in an operand of 'and'"
-                                       " (IEEE 1800-2023 16.12.5)");
-            freeUnlinkedCondp(lhs.finalCondp);
-            freeUnlinkedCondp(rhs.finalCondp);
-            return BuildResult::failWithError();
-        }
 
         // Single-cycle operands: use boolean AND (done-latch would fire across cycles).
         // If both operands stayed at entry, they must be boolean leaves which
@@ -1632,6 +1645,45 @@ public:
         if (condp && !condp->backp()) VL_DO_DANGLING(condp->deleteTree(), condp);
     }
 
+    // The operator in a property if/case branch of the body that is not lowered correctly
+    // there, or nullptr
+    static const AstNodeExpr* unsupportedBranchOp(const AstNodeExpr* bodyp) {
+        const auto branchOp = [](const AstNodeExpr* np) -> const AstNodeExpr* {
+            if (VN_IS(np, Until) || VN_IS(np, SGotoRep) || VN_IS(np, SNonConsRep)
+                || VN_IS(np, Eventually) || VN_IS(np, SThroughout)) {
+                return np;
+            }
+            if (const AstPropAlways* const alwaysp = VN_CAST(np, PropAlways)) {
+                return alwaysp->hiBoundp()->sameTree(alwaysp->loBoundp()) ? nullptr : np;
+            }
+            if (const AstSConsRep* const repp = VN_CAST(np, SConsRep)) {
+                return repp->unbounded() || getConstUInt(repp->countp()) == 0 ? np : nullptr;
+            }
+            if (const AstSExpr* const sexprp = VN_CAST(np, SExpr)) {
+                const AstDelay* const delayp = VN_CAST(sexprp->delayp(), Delay);
+                return delayp && delayp->isUnbounded() ? np : nullptr;
+            }
+            if (const AstLogNot* const notp = VN_CAST(np, LogNot)) {
+                return nonBooleanLeafOp(notp->lhsp());
+            }
+            const AstSAnd* const andp = VN_CAST(np, SAnd);
+            if ((andp && !andp->propertyControl()) || VN_IS(np, SOr) || VN_IS(np, SWithin)) {
+                const AstNodeBiop* const biopp = VN_AS(np, NodeBiop);
+                const AstNodeExpr* const opp = nonBooleanLeafOp(biopp->lhsp());
+                return opp ? opp : nonBooleanLeafOp(biopp->rhsp());
+            }
+            return nullptr;
+        };
+        const AstNodeExpr* opp = nullptr;
+        bodyp->exists([&](const AstSAnd* andp) {
+            return andp->propertyControl() && andp->exists([&](const AstNodeExpr* np) {
+                opp = branchOp(np);
+                return opp != nullptr;
+            });
+        });
+        return opp;
+    }
+
     SvaNfaBuilder(SvaGraph& graph, AstNodeModule* modp, V3UniqueNames& propTempNames,
                   bool isCoverSeq = false, bool isSeqEvent = false, bool noEosFailure = false)
         : m_graph{graph}
@@ -1679,7 +1731,7 @@ public:
         }
         if (AstSAnd* const andp = VN_CAST(nodep, SAnd)) {
             return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline(),
-                                    andp->propertyControl());
+                                    andp->propertyControl() ? nullptr : "'and'");
         }
         if (AstSIntersect* const intp = VN_CAST(nodep, SIntersect)) {
             // IEEE 1800-2023 16.9.6: both operands match over one window with
@@ -1701,7 +1753,7 @@ public:
                     return buildFromLoweringTree(conjp, entryVtxp, isTopLevelStep);
                 }
                 return buildAndCombiner(intp->lhsp(), intp->rhsp(), entryVtxp, intp->fileline(),
-                                        false);
+                                        "'intersect'");
             }
             return buildVarLenIntersect(intp, entryVtxp, isTopLevelStep);
         }
@@ -3323,6 +3375,7 @@ class AssertNfaVisitor final : public VNVisitor {
 
         const char* const propertyControlp
             = unsupportedPropertyControl(assertp, seqBodyp, negated);
+        const AstNodeExpr* const branchOpp = SvaNfaBuilder::unsupportedBranchOp(seqBodyp);
 
         // Substitute property-local match-item refs in consequent with
         // $past(rhs, K) before NFA build (IEEE 1800-2023 16.10).
@@ -3372,20 +3425,26 @@ class AssertNfaVisitor final : public VNVisitor {
 
         const BuildResult result = buildAssertionGraph(builder, graph, seqBodyp, parts, flp);
         if (result.valid()) wireMatchAndMidSources(graph, result, flp);
+        // A construct the builder rejects reports itself; an if/case it leaves to V3AssertPre
+        // must not reach it, as V3AssertPre cannot lower one
+        if (!result.errorEmitted && (propertyControlp || branchOpp)) {
+            if (propertyControlp) {
+                seqBodyp->v3warn(E_UNSUPPORTED, "Unsupported: temporal property if/case with "
+                                                    << propertyControlp);
+            } else {
+                branchOpp->v3warn(E_UNSUPPORTED,
+                                  "Unsupported: operator in a temporal property if/case branch");
+            }
+            replaceBodyOnBuildError(flp, propp, /*errorEmitted=*/true);
+            VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
+            return;
+        }
         if (!result.valid()) {
             // Fall through to V3AssertPre for unsupported constructs; only
             // replace the body on real semantic errors. Any hoisted temps
             // from this attempt become orphan MODULETEMPs; V3Dead removes
             // them along with the dead always_comb driver.
             replaceBodyOnBuildError(flp, propp, result.errorEmitted);
-            VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
-            return;
-        }
-        // After the build, so a construct the builder rejects reports itself.
-        if (propertyControlp) {
-            seqBodyp->v3warn(E_UNSUPPORTED,
-                             "Unsupported: temporal property if/case with " << propertyControlp);
-            replaceBodyOnBuildError(flp, propp, /*errorEmitted=*/true);
             VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
             return;
         }

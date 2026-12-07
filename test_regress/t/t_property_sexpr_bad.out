@@ -7,48 +7,80 @@
                                       : ... note: In instance 't'
    19 |   assert property (@(posedge clk) (@(posedge clk) not val) ##1 val);
       |                                                   ^~~
-%Error: t/t_property_sexpr_bad.v:21:35: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:21:35: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    21 |   assert property (@(posedge clk) ##2 !val throughout val);
       |                                   ^~
-%Error: t/t_property_sexpr_bad.v:22:38: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:22:38: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    22 |   assert property (@(posedge clk) val[*2] throughout val);
       |                                      ^~
-%Error: t/t_property_sexpr_bad.v:23:38: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:23:38: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    23 |   assert property (@(posedge clk) val[->2] throughout val);
       |                                      ^~~
-%Error: t/t_property_sexpr_bad.v:24:38: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:24:38: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    24 |   assert property (@(posedge clk) val[=2] throughout val);
       |                                      ^~
-%Error: t/t_property_sexpr_bad.v:25:40: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:25:40: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    25 |   assert property (@(posedge clk) (val and val) throughout val);
       |                                        ^~~
-%Error: t/t_property_sexpr_bad.v:26:40: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:26:40: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    26 |   assert property (@(posedge clk) (val or val) throughout val);
       |                                        ^~
-%Error: t/t_property_sexpr_bad.v:27:40: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:27:40: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    27 |   assert property (@(posedge clk) (val intersect val) throughout val);
       |                                        ^~~~~~~~~
-%Error: t/t_property_sexpr_bad.v:28:40: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:28:40: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    28 |   assert property (@(posedge clk) (val within val) throughout val);
       |                                        ^~~~~~
-%Error: t/t_property_sexpr_bad.v:29:36: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:29:36: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    29 |   assert property (@(posedge clk) (s_eventually val) throughout val);
       |                                    ^~~~~~~~~~~~
-%Error: t/t_property_sexpr_bad.v:30:40: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:30:40: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    30 |   assert property (@(posedge clk) (val until val) throughout val);
       |                                        ^~~~~
-%Error: t/t_property_sexpr_bad.v:31:36: Left operand of 'throughout' is a sequence, but must be an expression (IEEE 1800-2023 16.9.9)
+%Error: t/t_property_sexpr_bad.v:31:36: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
                                       : ... note: In instance 't'
    31 |   assert property (@(posedge clk) (accept_on (val) val) throughout val);
       |                                    ^~~~~~~~~
+%Error: t/t_property_sexpr_bad.v:32:40: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   32 |   assert property (@(posedge clk) (val |-> val) throughout val);
+      |                                        ^~~
+%Error: t/t_property_sexpr_bad.v:33:40: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   33 |   assert property (@(posedge clk) (val |=> val) throughout (val ##1 val));
+      |                                        ^~~
+%Error: t/t_property_sexpr_bad.v:34:40: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   34 |   assert property (@(posedge clk) (val #-# val) throughout val);
+      |                                        ^~~
+%Error: t/t_property_sexpr_bad.v:35:36: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   35 |   assert property (@(posedge clk) (always [0:1] val) throughout (val ##1 val));
+      |                                    ^~~~~~
+%Error: t/t_property_sexpr_bad.v:36:36: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   36 |   assert property (@(posedge clk) (not val) throughout val);
+      |                                    ^~~
+%Error: t/t_property_sexpr_bad.v:37:36: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   37 |   assert property (@(posedge clk) (@(posedge clk) val) throughout val);
+      |                                    ^
+%Error: t/t_property_sexpr_bad.v:43:35: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   43 |   assert property (@(posedge clk) s_val throughout val);
+      |                                   ^~~~~
+%Error: t/t_property_sexpr_bad.v:47:35: Left operand of 'throughout' is a sequence or property, but must be an expression (IEEE 1800-2023 16.9.9)
+                                      : ... note: In instance 't'
+   47 |   assert property (@(posedge clk) s_bool throughout val);
+      |                                   ^~~~~~
 %Error: Exiting due to
