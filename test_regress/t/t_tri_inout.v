@@ -296,6 +296,7 @@ module pad_checker (
   // A receive-only port and a driver whose selected element changes each cycle.
   wire receive_array [3];
   wire receive_array_q [3];
+  wire forwarded_array [2];
   wire [6:0] selected_array [-1:3];
   wire [6:0] selected_array_q [3];
   wire [1:0] write_index = 2'(cyc % 3);
@@ -305,6 +306,7 @@ module pad_checker (
   selected_array_io selected_dut (
       .write_index(write_index), .read_index(read_index), .value(array_value),
       .receive_pad(receive_array), .receive_q(receive_array_q),
+      .forwarded_pad(forwarded_array),
       .pad(selected_array[0:2]), .q(selected_array_q), .selected_z(selected_array_z)
   );
   for (genvar i = 0; i < 3; ++i) begin
@@ -316,10 +318,25 @@ module pad_checker (
       `checkh(selected_array_q[i], write_index == i ? array_value : external_value);
     end
   end
+  for (genvar i = 0; i < 2; ++i) begin
+    always @(negedge clk) `checkh(forwarded_array[i], cyc[i+1]);
+  end
   assign selected_array[-1] = array_value;
   always @(negedge clk) `checkh(selected_array[-1], array_value);
   always @(negedge clk)
     `checkh(selected_array_z, read_index != write_index);
+
+  tri1 [6:0] strength_pad [2];
+  wire [6:0] supply_value = 7'(cyc * 3);
+  wire [6:0] strong_value = 7'(cyc * 5 + 7);
+  assign (supply1, supply0) strength_pad = '{cyc[0] ? supply_value : 7'bz,
+                                          cyc[1] ? supply_value : 7'bz};
+  assign (strong1, strong0) strength_pad = '{cyc[2] ? strong_value : 7'bz,
+                                          cyc[3] ? strong_value : 7'bz};
+  for (genvar i = 0; i < 2; ++i) begin
+    always @(negedge clk)
+      `checkh(strength_pad[i], cyc[i] ? supply_value : (cyc[i+2] ? strong_value : 7'h7f));
+  end
 
   wire [6:0] indexed_pad [2][2];
   indexed_array_io indexed_dut (.clk(clk), .cyc(cyc), .pad(indexed_pad));
@@ -370,6 +387,7 @@ module selected_array_io (
     input [6:0] value,
     inout wire receive_pad [3],
     output wire receive_q [3],
+    inout wire forwarded_pad [2],
     inout wire [6:0] pad [3],
     output wire [6:0] q [3],
     output wire selected_z
@@ -384,6 +402,7 @@ module selected_array_io (
   assign pad[2] = driver[0];
   assign q = pad;
   assign receive_q = receive_pad;
+  assign forwarded_pad = receive_pad[1:2];
   let is_high_z(values, pos) = values[pos] === 7'bz;
   assign selected_z = read_index == 2 ? (driver[0] === 7'bz)
                                      : is_high_z(driver[2-:2], 2'd2 - read_index);
