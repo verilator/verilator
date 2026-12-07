@@ -8,5 +8,7 @@ module t;
   initial begin
     randomize(1);
     srandom(1);
+    pre_randomize();
+    post_randomize();
   end
 endmodule
