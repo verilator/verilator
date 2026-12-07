@@ -1593,22 +1593,10 @@ private:
         }
     }
 
-    static bool isLiteralPattern(const AstNode* nodep) {
-        if (!VN_IS(nodep, Pattern)) return false;
-        return !nodep->exists([](const AstNode* np) {
-            if (VN_IS(np, Const)) return !np->dtypep();
-            return np->dtypep() || !(VN_IS(np, Pattern) || VN_IS(np, PatternItem));
-        });
-    }
     // Include the pin's value in the specialization name, so cells passing equal
     // values share one module clone.
     void nameByPinValue(AstPin* pinp, AstNodeModule* srcModp, AstVar* modvarp, string& longnamer,
                         bool& any_overridesr) {
-        // Compare untyped literal patterns before the clone supplies their type.
-        if (elaboratesOnClones(srcModp) && isLiteralPattern(pinp->exprp())
-            && isLiteralPattern(modvarp->valuep()) && pinp->exprp()->sameTree(modvarp->valuep())) {
-            return;
-        }
         longnamer += "_" + paramSmallName(srcModp, modvarp) + paramValueNumber(pinp->exprp());
         any_overridesr = true;
     }
