@@ -735,6 +735,16 @@ class AssertVisitor final : public VNVisitor {
         m_modp->addStmtsp(varp);
         // Before enough clock ticks, $past returns the expression's default sampled value.
         if (initp) {
+            // The history is two-state, so resolve the unknown bits of the default here,
+            // also where the default is not a constant. V3Unknown would take them for an
+            // explicit X assignment, which is always random with --x-assign unique.
+            initp = V3Const::constifyEdit(initp);
+            initp->foreach([](AstConst* constp) {
+                if (!constp->num().isAnyXZ()) return;
+                V3Number known{constp, constp->width()};
+                known.opBitsOne(constp->num());
+                constp->num().opAssign(known);
+            });
             m_modp->addStmtsp(new AstInitialStatic{
                 flp, new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, initp}});
         }
