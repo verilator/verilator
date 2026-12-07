@@ -231,16 +231,15 @@ AstConsArrayItem* AstConsArray::itemsp() const VL_MT_STABLE {
     return VN_DBG_AS(op2p(), ConsArrayItem);
 }
 
-// Walk up the AST via backp() to the containing AstNodeModule, not a module before it in a list.
-// Returns nullptr if not found.
+// Walk up the AST via aboveLoopp() to find the containing AstNodeModule. Returns nodep itself
+// when it is a module; any other node must be linked under one.
 inline AstNodeModule* findParentModule(AstNode* nodep) {
-    const AstNode* prevp = nodep;
-    for (AstNode* curp = nodep; curp; curp = curp->backp()) {
-        AstNodeModule* const modp = VN_CAST(curp, NodeModule);
-        if (modp && modp->nextp() != prevp) return modp;
-        prevp = curp;
+    AstNode* curp = nodep;
+    while (true) {
+        UASSERT_OBJ(curp, nodep, "Node is not under a module");
+        if (AstNodeModule* const modp = VN_CAST(curp, NodeModule)) return modp;
+        curp = curp->aboveLoopp();
     }
-    return nullptr;
 }
 
 #endif  // Guard

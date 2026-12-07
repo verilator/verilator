@@ -7,5 +7,9 @@
 module t;
   initial begin
     if ($) $stop;
+    begin
+      int x;
+      if (x inside {[1 : 2], $}) $stop;
+    end
   end
 endmodule

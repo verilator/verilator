@@ -2403,18 +2403,20 @@ class WidthVisitor final : public VNVisitor {
     }
     void visit(AstUnbounded* nodep) override {
         nodep->dtypeSetInt();  // Used in int context
-        if (VN_IS(nodep->backp(), IsUnbounded)) return;  // Ok, leave
-        if (VN_IS(nodep->backp(), BracketArrayDType)) return;  // Ok, leave
-        if (VN_IS(nodep->backp(), InsideRange)) return;  // Ok, leave
-        if (const auto* const varp = VN_CAST(nodep->backp(), Var)) {
+        // The parent, not an earlier expression in a list such as the items of an 'inside'.
+        const AstNode* const abovep = nodep->firstAbovep();
+        if (VN_IS(abovep, IsUnbounded)) return;  // Ok, leave
+        if (VN_IS(abovep, BracketArrayDType)) return;  // Ok, leave
+        if (VN_IS(abovep, InsideRange)) return;  // Ok, leave
+        if (const AstVar* const varp = VN_CAST(abovep, Var)) {
             if (varp->isParam()) return;  // Ok, leave
         }
-        AstNode* backp = nodep->backp();
-        if (VN_IS(backp, Sub)) backp = backp->backp();
-        if (const auto* const selp = VN_CAST(backp, SelExtract)) {
+        const AstNode* parentp = abovep;
+        if (VN_IS(parentp, Sub)) parentp = parentp->firstAbovep();
+        if (const AstSelExtract* const selp = VN_CAST(parentp, SelExtract)) {
             if (VN_IS(selp->fromp()->dtypep()->skipRefp(), QueueDType)) return;
         }
-        if (const auto* const selp = VN_CAST(backp, SelBit)) {
+        if (const AstSelBit* const selp = VN_CAST(parentp, SelBit)) {
             if (VN_IS(selp->fromp()->dtypep()->skipRefp(), QueueDType)) return;
         }
         // queue_slice[#:$] and queue_bitsel[$] etc handled in V3WidthSel

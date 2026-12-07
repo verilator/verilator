@@ -9,4 +9,8 @@
       |     ^~
                      ... For warning description see https://verilator.org/warn/WIDTHTRUNC?v=latest
                      ... Use "/* verilator lint_off WIDTHTRUNC */" and lint_on around source to disable this message.
+%Error-UNSUPPORTED: t/t_unbounded_bad.v:12:30: Unsupported: Unbounded ('$') outside of queue or string operations
+                                             : ... note: In instance 't'
+   12 |       if (x inside {[1 : 2], $}) $stop;
+      |                              ^
 %Error: Exiting due to
