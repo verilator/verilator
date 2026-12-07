@@ -32,6 +32,14 @@ interface t_if (
     if (second && second_cyc == 0) second_cyc <= cyc;
   end
 
+  // For the clocking drive with an output skew
+  logic skewed = 1'b0;
+  time skewed_time;
+  clocking cbs @(posedge clk);
+    output #1 skewed;
+  endclocking
+  always @(skewed) skewed_time = $time;
+
   // For the initial ordering
   int order[$];
   initial order.push_back(1);
@@ -220,6 +228,26 @@ program pgm (
     join_none
     #20;
     `checkd(waited, 10);
+  end
+
+  // Test: clocking drive with an output skew lands after the skew
+  initial begin
+    @(ifc.cbs);
+    ifc.cbs.skewed <= 1'b1;
+    `checkd(ifc.skewed, 1'b0);
+    #2;
+    `checkd(ifc.skewed, 1'b1);
+    `checkd(ifc.skewed_time, 6);
+  end
+
+  // Test: wait fork resumes after the forked children
+  initial begin
+    #35;
+    fork
+      #3;
+    join_none
+    wait fork;
+    `checkd($time, 38);
   end
 
   // Test: clocking drives separated by a clocking event land in successive cycles
