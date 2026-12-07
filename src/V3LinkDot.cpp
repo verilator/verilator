@@ -3076,15 +3076,14 @@ private:
                 if (inl == "") break;
                 inl = LinkDotState::removeLastInlineScope(inl);
             }
-            if (!symp && xrefp && xrefp->name().find("__BRA__") != string::npos) {
+            if (!symp) {
                 // Issue #5066: the alias chain through a port is not followed into arrays
-                xrefp->v3warn(E_UNSUPPORTED, "Unsupported: Interface port connected to an "
-                                             "element of an interface array inside an "
-                                             "interface port");
-                VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
+                nodep->rhsp()->v3warn(E_UNSUPPORTED, "Unsupported: Interface port connected to an "
+                                                     "element of an interface array inside an "
+                                                     "interface port");
+                VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
                 return;
             }
-            UASSERT_OBJ(symp, nodep, "No symbol for interface alias rhs");
             UINFO(5, "       Found a linked scope RHS: " << scopename << "  se" << cvtToHex(symp)
                                                          << " " << symp->nodep());
             rhsSymp = symp;
