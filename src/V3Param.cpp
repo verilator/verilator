@@ -1131,6 +1131,7 @@ private:
         // Note all module internal variables will be re-linked to the new modules by clone
         // However links outside the module (like on the upper cells) will not.
         AstNodeModule* const newModp = srcModp->cloneTree(false);
+        V3Stats::addStatSum("Param, Specializations cloned", 1);
         // AstPin normally retains links to external module formals across cloning. For a cloned
         // module nodes, relink parameter pins whose formals were cloned with that module node
         // while clonep() is still valid, so nested parameterized classes link to original

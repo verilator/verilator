@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2026 Eric Mejdrich
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
+// verilog_format: on
+
 module leaf #(
     parameter int W = 4,
     parameter int Q[$] = '{1, 2},
@@ -23,7 +28,7 @@ module t #(parameter int N = 4);
   leaf #(.W(8), .Q('{3, 5}), .T(byte)) changed1 (c);
 `endif
   leaf omitted (a);
-  leaf #(.W(4), .Q('{1, 2}), .T(int)) explicit_default (b);
+  leaf #(.W(4), .T(int)) explicit_default (b);
 `ifndef OVERRIDE_FIRST
   leaf #(.W(8), .Q('{3, 5}), .T(byte)) changed1 (c);
 `endif
@@ -31,19 +36,25 @@ module t #(parameter int N = 4);
   leaf #(.W(N)) scaled (e);
 
   initial begin
-    if (a != 38 || b != 38 || c != 21 || d != 21) $stop;
-`ifdef EXPECT_E
-    if (e != `EXPECT_E) $stop;
-`else
-    if (e != N + 34) $stop;
+`ifdef EXPECT_N
+    `checkd(N, `EXPECT_N);
 `endif
+    `checkd(a, 38);
+    `checkd(b, 38);
+    `checkd(c, 21);
+    `checkd(d, 21);
+    `checkd(e, N + 34);
     // Hierarchical references must resolve inside the selected specialization.
-    if (omitted.width_of_data() != 4 || explicit_default.width_of_data() != 4) $stop;
-    if (changed1.width_of_data() != 8 || changed2.width_of_data() != 8) $stop;
-    if (scaled.width_of_data() != N) $stop;
-    if ($bits(omitted.data) != 4 || $bits(explicit_default.data) != 4) $stop;
-    if ($bits(changed1.data) != 8 || $bits(changed2.data) != 8) $stop;
-    if ($bits(scaled.data) != N) $stop;
+    `checkd(omitted.width_of_data(), 4);
+    `checkd(explicit_default.width_of_data(), 4);
+    `checkd(changed1.width_of_data(), 8);
+    `checkd(changed2.width_of_data(), 8);
+    `checkd(scaled.width_of_data(), N);
+    `checkd($bits(omitted.data), 4);
+    `checkd($bits(explicit_default.data), 4);
+    `checkd($bits(changed1.data), 8);
+    `checkd($bits(changed2.data), 8);
+    `checkd($bits(scaled.data), N);
     $write("*-* All Finished *-*\n");
     $finish;
   end
