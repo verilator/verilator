@@ -1017,6 +1017,7 @@ class CaptureVisitor final : public VNVisitor {
         const bool varIsFuncLocal = varRefp->varp()->isFuncLocal();
         const bool varHasAutomaticLifetime = varRefp->varp()->lifetime().isAutomatic();
         const bool varIsFieldOfCaller = AstClass::isClassExtendedFrom(callerClassp, varClassp);
+        const bool varIsFieldOfTarget = AstClass::isClassExtendedFrom(m_targetp, varClassp);
         const bool varIsParam = varRefp->varp()->isParam();
         const bool varIsConstraintIterator = m_constraintIterators.count(varRefp->varp());
         if (refIsXref) return CaptureMode::CAP_VALUE | CaptureMode::CAP_F_XREF;
@@ -1027,7 +1028,7 @@ class CaptureVisitor final : public VNVisitor {
         if (callerIsClass && varIsFuncLocal) return CaptureMode::CAP_VALUE;
         // Static class members don't need 'this' capture;
         // V3Class will move both the function and the member to __Vclpkg
-        if (varIsFieldOfCaller && varRefp->varp()->lifetime().isStatic())
+        if ((varIsFieldOfCaller || varIsFieldOfTarget) && varRefp->varp()->lifetime().isStatic())
             return CaptureMode::CAP_NO;
         if (callerIsClass && varIsFieldOfCaller) return CaptureMode::CAP_THIS;
         // Static member of a different class: V3Width replaces AstMemberRef with a bare
