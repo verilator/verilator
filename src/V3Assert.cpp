@@ -242,6 +242,12 @@ class AssertDeFutureVisitor final : public VNVisitor {
                                  "__Vnotfuture" + cvtToStr(m_pastNum) + "_" + nodep->name(),
                                  nodep->dtypep()};
             m_modp->addStmtsp(outvarp);
+            // Until the first tick writes it, the delayed copy holds the variable's initial value
+            m_modp->addStmtsp(new AstInitialStatic{
+                nodep->fileline(),
+                new AstAssign{nodep->fileline(),
+                              new AstVarRef{nodep->fileline(), outvarp, VAccess::WRITE},
+                              nodep->cloneTree(false)}});
             AstVarRef* varRefAWritep = new AstVarRef{nodep->fileline(), outvarp, VAccess::WRITE};
             varRefAWritep->user1(true);
             AstNodeVarRef* varRefAReadp = nodep->cloneTree(false);
@@ -458,16 +464,27 @@ class AssertVisitor final : public VNVisitor {
             = {"ASSERT_CTL_PASS_ON_NONVACUOUS", "ASSERT_CTL_PASS_ON_VACUOUS"};
         return queries[vacuous];
     }
+    static AstNodeExpr* assertCtlOnCond(FileLine* fl, VAssertType type,
+                                        VAssertDirectiveType directiveType) {
+        return new AstCExpr{fl, AstCExpr::Pure{},
+                            V3AssertCommon::assertCtlGetCall("ASSERT_CTL_ON", type, directiveType),
+                            1};
+    }
+    static AstNodeExpr* violationOnCond(FileLine* fl, VAssertType type) {
+        // Violation reports are enabled per assertion_type, sharing the ASSERT directive bit
+        // (IEEE 1800-2023 20.11). The INTERNAL type is only turned off globally.
+        if (type == VAssertType::INTERNAL) {
+            return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()", 1};
+        }
+        return assertCtlOnCond(fl, type, VAssertDirectiveType::ASSERT);
+    }
     static AstNodeExpr* assertOnCond(FileLine* fl, VAssertType type,
                                      VAssertDirectiveType directiveType) {
         // cppcheck-suppress missingReturn
         switch (directiveType) {
         case VAssertDirectiveType::INTRINSIC: return new AstConst{fl, AstConst::BitTrue{}};
         case VAssertDirectiveType::VIOLATION_CASE: {
-            if (v3Global.opt.assertCase()) {
-                return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()",
-                                    1};
-            }
+            if (v3Global.opt.assertCase()) return violationOnCond(fl, type);
             // If assertions are off, have constant propagation rip them out later
             // This allows syntax errors and such to be detected normally.
             return new AstConst{fl, AstConst::BitFalse{}};
@@ -475,15 +492,14 @@ class AssertVisitor final : public VNVisitor {
         case VAssertDirectiveType::ASSERT:
         case VAssertDirectiveType::COVER:
         case VAssertDirectiveType::ASSUME: {
-            if (v3Global.opt.assertOn()) {
-                return new AstCExpr{
-                    fl, AstCExpr::Pure{},
-                    V3AssertCommon::assertCtlGetCall("ASSERT_CTL_ON", type, directiveType), 1};
-            }
+            if (v3Global.opt.assertOn()) return assertCtlOnCond(fl, type, directiveType);
+            return new AstConst{fl, AstConst::BitFalse{}};
+        }
+        case VAssertDirectiveType::VIOLATION_IF: {
+            if (v3Global.opt.assertOn()) return violationOnCond(fl, type);
             return new AstConst{fl, AstConst::BitFalse{}};
         }
         case VAssertDirectiveType::INTERNAL:
-        case VAssertDirectiveType::VIOLATION_IF:
         case VAssertDirectiveType::RESTRICT: {
             if (v3Global.opt.assertOn()) {
                 return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()",
@@ -1307,6 +1323,7 @@ class AssertVisitor final : public VNVisitor {
                 varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
                 m_ftaskp->prependDeclsp(varp);
             } else {
+                varp->lifetime(VLifetime::STATIC_EXPLICIT);
                 m_modp->prependStmtsp(varp);
             }
             VIsCached::clearCacheTree();
@@ -1716,13 +1733,10 @@ class AssertVisitor final : public VNVisitor {
     void visit(AstAssertCtl* nodep) override {
         iterateChildren(nodep);
 
-        bool assertTypeConst = true;
         if (!nodep->assertTypesp()) {
             nodep->assertTypes(VAssertType{ALL_ASSERT_TYPES});
         } else if (const AstConst* const assertTypesp = VN_CAST(nodep->assertTypesp(), Const)) {
             nodep->assertTypes(VAssertType{assertTypesp->toSInt()});
-        } else {
-            assertTypeConst = false;
         }
 
         bool controlTypeConst = false;
@@ -1740,14 +1754,6 @@ class AssertVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
             return;
         }
-        if (assertTypeConst && nodep->assertTypes() != ALL_ASSERT_TYPES
-            && nodep->assertTypes().containsAny(VAssertType::UNIQUE | VAssertType::UNIQUE0
-                                                | VAssertType::PRIORITY)) {
-            nodep->v3warn(E_UNSUPPORTED, "Unsupported: assert control assertion_type");
-            VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
-            return;
-        }
-
         bool directiveTypeConst = true;
         if (!nodep->directiveTypesp()) {
             nodep->directiveTypes(VAssertDirectiveType::ASSERT | VAssertDirectiveType::ASSUME

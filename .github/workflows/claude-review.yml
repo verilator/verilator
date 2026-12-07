@@ -51,9 +51,13 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     with:
       pr-number: ${{ github.event.issue.number }}
+      model: claude-opus-5-5
+      effort: xhigh
+      max-budget-usd: 5
       prompt: |
         Review this pull request. Its description is in .pr/description.md,
-        its diff in .pr/diff.patch, the earlier discussion in
+        its diff in .pr/diff.patch, the files it adds or changes, as they
+        are in it, at their paths under .pr/head, the earlier discussion in
         .pr/comments.json, and the review threads, each on a line of a
         file, in .pr/threads.json, with whether each was resolved, and its
         comments. The line of an 'outdated' thread is in an earlier version
@@ -69,16 +73,115 @@ jobs:
 
         First read AGENTS.md in all directories.
 
-        Review with focus on correctness bugs, missing tests, and departures
-        from the guidelines in those files. Check specifically that the
-        patch matches the rules described in AGENTS.md in all directories.
+        Review the overall technique, algorithms and data structures
+        employed.  Expecially look for exponential-growth algorithms,
+        e.g. `nodep->foreach` under a `nodep->foreach`.
 
-        There is no need to compile to check that the code compiles, or
-        tests pass, this is known.
+        Then review for correctness bugs, missing tests, departures from
+        the guidelines in those files, and any other real issue. Check
+        specifically that the patch matches the rules described in
+        AGENTS.md in all directories.
+
+        Report the problems of the pull request: something that worked
+        before and breaks with it, or gets slower, as when an optimization
+        stops applying; a problem in its own code, tests, comments or docs;
+        and other cases of the bug it fixes that it leaves unfixed. Leave
+        out bugs in code that it neither changes nor relies on.
+
+        Report a claim, such as that code is unreachable or does not
+        compile, or that another node or function would work at that point
+        of the pipeline, only after checking it in the sources.
+
+        Read the code outside the diff that the change affects. For each
+        flag or shared state that it sets, and each existing function that
+        it changes or calls in a new way, read the other users and callers,
+        and check that they still get what they expect. Where it adds a new
+        form of an existing construct, check that the existing checks and
+        restrictions on the construct cover it. Where it repeats a decision
+        made elsewhere, such as a test driver inferring what an option
+        does, check that both agree for every combination of inputs.
+
+        Be extremely stringent about simplicity and fit. For each change,
+        ask whether it could be done more simply, or in a way that fits the
+        existing architecture better: in the pass that owns the behavior,
+        with the nodes, helpers and mechanisms that already exist, and
+        where the information it needs is available. A new feature may
+        need new concepts. A bug fix should correct the existing code, and
+        add no new concept, such as a node, pass, option, flag or data
+        structure, unless the existing design cannot express the fix. When
+        there is a simpler or better fitting way, report it, say
+        concretely what it is, and name the cases of the current code that
+        it must keep. Do not suggest turning code that is accepted today
+        into an error or 'Unsupported', unless IEEE 1800 makes it illegal.
+
+        Also check for:
+
+        - A new flag, guard, special case, helper, re-check or data member
+          that an invariant of the existing code makes unneeded, such as a
+          field set at creation or a precondition the callers establish.
+          Ask what would fail if it were deleted. A cheap early exit before
+          expensive work is not redundant.
+
+        - Two new things that answer the same question, or a member that
+          duplicates other data.
+
+        - Changes to existing lines or comments that the change does not
+          make wrong.
+
+        - Existing code that the change makes unreachable or unused. New
+          code that no test reaches needs no comment, as CI reports its
+          coverage.
+
+        - A test case that does not reach the code it claims to test, such
+          as one folded away or handled by an earlier rewrite. Review test
+          files as closely as sources.
+
+        - A change to an expected-output file that the purpose of the pull
+          request does not explain, such as a new trigger, warning or
+          changed message.
+
+        - An assumption about other passes that the order of passes in
+          src/Verilator.cpp does not support: a construct reaches some code
+          only if no earlier pass removes or lowers it. Code that relies on
+          another pass having removed or rejected a form should assert it
+          with 'UASSERT_OBJ', not skip it.
+
+        - A fix that changes behavior for every build to make one test
+          pass, or that deletes or repurposes an existing check or test.
+
+        - Comments that restate the code, or that are hard to parse, such
+          as chains of ", so ..." clauses. A comment explains a non-obvious
+          reason, with one idea per sentence.
+
+        - Comments, tests or docs that justify behavior by what other
+          simulators do, rather than by an IEEE 1800 clause or the design.
+
+        - In passes that transform code, these recurring bug classes:
+          aliasing that comparing variable references cannot see (class
+          members through different handles, 'ref' arguments, virtual
+          interfaces); operands of '&&', '||', '->' or '?:' evaluated
+          unconditionally, such as by hoisting them to temporaries; the
+          right-hand side of a procedural 'assign' or 'force' treated as
+          evaluated once; results narrower than their operands reaching
+          code that assumes equal widths; and breaking an assumption that
+          another pass states in a comment, such as that a function was
+          inlined.
+
+        Do not try to compile the code or run tests; CI does both.
 
         Use only inline comments; if there are comments that are not
         obviously associated to an inline file, look at the files which the
         user modified and pick the best one to use inline comments against.
+
+        Find every issue in this one review, not only the most important
+        ones. After the author fixes them, a later review should find
+        nothing new in the code this review saw. Check every hunk of the
+        diff against all the points above before you return the review.
+        Report an issue only if it is real and needs changing, such that a
+        maintainer checking it in the sources would agree. Leave out
+        guesses, style preferences that no guideline states, and questions
+        that reading the sources would answer. Report an issue that recurs
+        in several places once, and list the other places in its comment.
 
         Return the review as a list of comments, one for each specific
         issue, or an empty list if there are none. Each comment has the
@@ -86,14 +189,17 @@ jobs:
         that file, or "LEFT" for a line of its old version, such as a
         removed line, the number of that line in that version in 'line',
         which must be in a hunk of the diff, the '@@' header line of that
-        hunk in 'hunk', and the text in 'body'.
+        hunk in 'hunk', and the text in 'body'. A line number, in 'line'
+        or in 'body', is that of the line in its file, never its position
+        in .pr/diff.patch: read it from .pr/head for the new version, or
+        from the working directory for the old.
 
         For comments:
 
-        - Be terse.
+        - Be terse, but clear and unambiguous.
 
-        - Show only information critical to the person reading the review on
-          what needs changing.
+        - In each comment, give only what the reader needs to make the
+          change.
 
         - Do not put in any information about what is correct or what was
           checked.

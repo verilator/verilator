@@ -497,6 +497,14 @@ void V3Options::decorations(FileLine* fl, const string& arg) {  // --decorations
     }
 }
 
+std::vector<std::string> V3Options::traceFormatsU() const VL_MT_SAFE {
+    // Trace formats with uppercase first letter
+    std::vector<std::string> result;
+    if (traceEnabledFst()) result.emplace_back("Fst");
+    if (traceEnabledSaif()) result.emplace_back("Saif");
+    if (traceEnabledVcd()) result.emplace_back("Vcd");
+    return result;
+}
 std::vector<std::string> V3Options::traceSourceBases() const VL_MT_SAFE {
     std::vector<std::string> result;
     if (traceEnabledFst()) result.emplace_back("verilated_fst");
@@ -1003,9 +1011,6 @@ void V3Options::notify() VL_MT_DISABLED {
         m_traceEnabledVcd = true;  // No format, with --trace means wanted --trace-vcd
     }
     if (traceEnabledFst() || traceEnabledSaif() || traceEnabledVcd()) m_trace = true;
-    const int ntraces = traceEnabledFst() + traceEnabledSaif() + traceEnabledVcd();
-    if (ntraces > 1)  // Issue #5813
-        cmdfl->v3error("Only one of --trace-fst, --trace-saif or --trace--vcd may be used");
 
     if (protectIds()) {
         if (allPublic()) {
@@ -1511,6 +1516,7 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-fcase-tree", FOnOff, &m_fCaseTree);
     DECL_OPTION("-fcoalesce", FOnOff, &m_fCoalesce);
     DECL_OPTION("-fcombine", FOnOff, &m_fCombine);
+    DECL_OPTION("-fcombine-indirect", FOnOff, &m_fCombineIndirect);
     DECL_OPTION("-fconst", FOnOff, &m_fConst);
     DECL_OPTION("-fconst-before-dfg", FOnOff, &m_fConstBeforeDfg);
     DECL_OPTION("-fconst-bit-op-tree", FOnOff, &m_fConstBitOpTree);
@@ -2461,6 +2467,7 @@ void V3Options::optimize(int level) {
     m_fCaseTree = flag;
     m_fCoalesce = flag;
     m_fCombine = flag;
+    m_fCombineIndirect = flag;
     m_fConst = flag;
     m_fConstBitOpTree = flag;
     m_fDedupe = flag;

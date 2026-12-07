@@ -797,7 +797,7 @@ void schedule(AstNetlist* netlistp) {
     // for edge/change detection in sensitivity expressions, which this keeps track of.
     AstTopScope* const topScopep = netlistp->topScopep();
     AstScope* const scopeTopp = topScopep->scopep();
-    SenExprBuilder senExprBuilder{scopeTopp};
+    SenExprBuilder senExprBuilder{scopeTopp, "__Vtrigprevexpr"};
 
     // Step 6: Create 'settle' region that restores the combinational invariant
     createSettle(netlistp, staticp, senExprBuilder, logicClasses, cgRefBindings);

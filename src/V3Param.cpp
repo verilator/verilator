@@ -1033,6 +1033,76 @@ class ParamProcessor final {
         V3Stats::addStatSum("IfaceCapture, Ledger fixups in V3Param", fixedCount);
     }
 
+    class PinRelinkVisitor final : public VNVisitor {
+        const AstNodeModule* const m_rootp;  // module being cloned
+
+        void visit(AstCell* nodep) override {
+            UINFO(9, "PinRelinkVisitor::visit " << nodep);
+            // Don't relink Pins of the AstCell as:
+            // 1. It's not possible to define module inside another module-like node, so the
+            //   situation this Visitor is fixing cannot occur
+            // 2. Recursive modules are handled elsewhere.
+            //
+            // Although, those pins may internally have pins that need relinking,
+            // so we `iterateChildren`
+            iterateChildren(nodep);
+        }
+
+        void relinkPins(const AstNode* const parentp, VNList<AstPin> list,
+                        bool relinkRoot = false) {
+            if (parentp && (relinkRoot || parentp != m_rootp) && parentp->clonep()) {
+                for (AstPin* const pinp : list) {
+                    UINFO(9, "[PinRelinkVisitor] Relinking: " << pinp);
+                    pinp->cloneRelinkGen();
+                }
+            }
+        }
+
+        void visit(AstClassRefDType* refp) override {
+            UINFO(9, "PinRelinkVisitor::visit " << refp << " parent=" << refp->classp());
+            relinkPins(refp->classp(), refp->paramspList());
+            iterateChildren(refp);
+        }
+
+        void visit(AstIfaceRefDType* refp) override {
+            UINFO(9, "PinRelinkVisitor::visit " << refp << " parent=" << refp->ifacep());
+            relinkPins(refp->ifacep(), refp->paramspList(), true);
+            iterateChildren(refp);
+        }
+
+        void visit(AstClassOrPackageRef* refp) override {
+            UINFO(9,
+                  "PinRelinkVisitor::visit " << refp << " parent=" << refp->classOrPackageNodep());
+            relinkPins(refp->classOrPackageNodep(), refp->paramspList());
+            iterateChildren(refp);
+        }
+
+        void visit(AstRefDType* refp) override {
+            UINFO(9, "PinRelinkVisitor::visit " << refp);
+            relinkPins(refp->classOrPackagep(), refp->paramspList());
+            iterateChildren(refp);
+        }
+
+        void visit(AstConfigUse* nodep) override {  // LCOV_EXCL_START
+            // For now this is impossible (as config with params is unsupported, but developer that
+            // will implement them, should stop here and think about this edge case
+            UINFO(9, "PinRelinkVisitor::visit " << nodep);
+            UASSERT_OBJ(!nodep->paramsp(), nodep,
+                        "Parametrized ConfigUse should be rejected by parser");
+        }  // LCOV_EXCL_STOP
+
+        void visit(AstNode* nodep) override { iterateChildren(nodep); }
+
+        explicit PinRelinkVisitor(AstNodeModule* modp)
+            : m_rootp{modp} {
+            UINFO(9, "PinRelinkVisitor::apply root=" << modp);
+            iterate(modp);
+        }
+
+    public:
+        static void apply(AstNodeModule* modp) { PinRelinkVisitor{modp}; }
+    };
+
     // Return true on success, false on error
     bool deepCloneModule(AstNodeModule* srcModp, AstNode* ifErrorp, AstPin* paramsp,
                          const string& newname, const IfaceRefRefs& ifaceRefRefs) {
@@ -1046,11 +1116,10 @@ class ParamProcessor final {
             newModp = srcModp->cloneTree(false);
         }
         // AstPin normally retains links to external module formals across cloning. For a cloned
-        // interface, relink pins whose formals were cloned with the interface while clonep() is
-        // still valid, so nested parameterized classes use the cloned interface parameters.
-        if (AstIface* const newIfacep = VN_CAST(newModp, Iface)) {
-            newIfacep->foreach([](AstPin* pinp) { pinp->cloneRelinkGen(); });
-        }
+        // module nodes, relink parameter pins whose formals were cloned with that module node
+        // while clonep() is still valid, so nested parameterized classes link to original
+        // module node's parameter formals.
+        PinRelinkVisitor::apply(newModp);
 
         // Mark the source module as a parameterized template now that a specialized
         // clone exists.  This suppresses width/type errors on the unresolved template
@@ -3253,8 +3322,10 @@ class ParamVisitor final : public VNVisitor {
         // LCOV_EXCL_STOP
     }
 
-    // Flag hierarchical refs in a parameter value. Single top-down pass.
-    void checkParamNotHierRecurse(AstNode* nodesp, bool underTypeQuery = false) {
+    // Flag hierarchical refs, and specparam refs unless allowed, in a parameter value.
+    // Single top-down pass.
+    void checkParamNotHierRecurse(AstNode* nodesp, bool specparamOk = false,
+                                  bool underTypeQuery = false) {
         for (AstNode* const nodep : VNList<AstNode>{nodesp}) {
             // Refs read only for their type ($bits etc.) are allowed
             const AstAttrOf* const attrp = VN_CAST(nodep, AttrOf);
@@ -3274,6 +3345,14 @@ class ParamVisitor final : public VNVisitor {
                     refp->v3warn(HIERPARAM, "Parameter values cannot use hierarchical values"
                                             " (IEEE 1800-2023 6.20.2)");
                 }
+            } else if (AstVarRef* const refp = VN_CAST(nodep, VarRef)) {
+                if (!specparamOk && refp->varp()->varType() == VVarType::SPECPARAM) {
+                    refp->v3error("Parameter values and generate conditions cannot use specparam "
+                                  << refp->prettyNameQ() << " (IEEE 1800-2023 6.20.5, 27.3)");
+                    refp->replaceWith(new AstConst{refp->fileline(), AstConst::Unsized32{}, 1});
+                    VL_DO_DANGLING(pushDeletep(refp), refp);
+                    continue;
+                }
             } else if (AstNodeFTaskRef* const refp = VN_CAST(nodep, NodeFTaskRef)) {
                 if (refp->dotted() != "") {
                     refp->v3error("Parameter values cannot call hierarchical functions"
@@ -3284,10 +3363,10 @@ class ParamVisitor final : public VNVisitor {
                     continue;
                 }
             }
-            checkParamNotHierRecurse(nodep->op1p(), childUnderQuery);
-            checkParamNotHierRecurse(nodep->op2p(), childUnderQuery);
-            checkParamNotHierRecurse(nodep->op3p(), childUnderQuery);
-            checkParamNotHierRecurse(nodep->op4p(), childUnderQuery);
+            checkParamNotHierRecurse(nodep->op1p(), specparamOk, childUnderQuery);
+            checkParamNotHierRecurse(nodep->op2p(), specparamOk, childUnderQuery);
+            checkParamNotHierRecurse(nodep->op3p(), specparamOk, childUnderQuery);
+            checkParamNotHierRecurse(nodep->op4p(), specparamOk, childUnderQuery);
         }
     }
 
@@ -3665,7 +3744,7 @@ class ParamVisitor final : public VNVisitor {
         if (nodep->isIfaceRef()) { m_ifacePortNames.insert(nodep->name()); }
         iterateChildren(nodep);
         if (nodep->isParam()) {
-            checkParamNotHierRecurse(nodep->valuep());
+            checkParamNotHierRecurse(nodep->valuep(), nodep->varType() == VVarType::SPECPARAM);
             if (!nodep->valuep() && !VN_IS(m_modp, Class)) {
                 nodep->v3error("Parameter without default value is never given value"
                                << " (IEEE 1800-2023 6.20.1): " << nodep->prettyNameQ());
@@ -3920,6 +3999,7 @@ class ParamVisitor final : public VNVisitor {
     void visit(AstGenIf* nodep) override {
         UINFO(9, "  GENIF " << nodep);
         iterateGenerateCond(nodep->condp());
+        checkParamNotHierRecurse(nodep->condp());
         // We suppress errors when widthing params since short-circuiting in
         // the conditional evaluation may mean these error can never occur. We
         // then make sure that short-circuiting is used by constifyParamsEdit.

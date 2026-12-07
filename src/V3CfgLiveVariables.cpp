@@ -17,6 +17,10 @@
 // Classical data flow analysis computing live variables input to a CFG
 // https://en.wikipedia.org/wiki/Live-variable_analysis
 //
+// Liveness is computed for each grain of a variable (see AstNodeDType::grains()).
+// A read makes live the grains of its longest static prefix (see V3StaticPrefix).
+// An assignment kills only the grains it writes exactly.
+//
 //*************************************************************************
 
 #include "config_build.h"
@@ -24,22 +28,29 @@
 
 #include "V3Ast.h"
 #include "V3Cfg.h"
+#include "V3StaticPrefix.h"
 
-#include <memory>
+#include <algorithm>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
+//######################################################################
+// The liveness analysis
+
 class CfgLiveVariables final : VNVisitorConst {
+    // TYPES
+    // Grains of some variables (see AstNodeDType::grains())
+    using VarGrains = std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>;
+
     // State associted with each basic block
     struct BlockState final {
-        // Variables used in block, before a complete assignment in the same block
-        std::unordered_set<AstVarScope*> m_gen;
-        // Variables that are assigned a complete value in the basic block
-        std::unordered_set<AstVarScope*> m_kill;
-        std::unordered_set<AstVarScope*> m_liveIn;  // Variables live on entry to the block
-        std::unordered_set<AstVarScope*> m_liveOut;  // Variables live on exit from the block
-        bool m_isOnWorkList = false;  // Block is on work list
-        bool m_wasProcessed = false;  // Already processed at least once
+        VarGrains m_gen;  // Grains read in the block before being assigned in it
+        VarGrains m_kill;  // Grains assigned whenever the block executes
+        VarGrains m_liveIn;  // Grains live on entry to the block
+        VarGrains m_liveOut;  // Grains live on exit from the block
     };
 
     // STATE
@@ -47,61 +58,71 @@ class CfgLiveVariables final : VNVisitorConst {
     // State for each block
     CfgBlockMap<BlockState> m_blockState{m_cfg.makeBlockMap<BlockState>()};
     BlockState* m_currp = nullptr;  // State of current block being analysed
-    bool m_abort = false;  // Abort analysis - unhandled construct
 
     // METHODS
 
-    static bool isPacked(const AstVarScope* vscp) {
-        AstNodeDType* const dtypep = vscp->dtypep()->skipRefp();
-        if (const AstBasicDType* const typep = VN_CAST(dtypep, BasicDType)) {
-            return typep->keyword().isIntNumeric();
+    // Grains live on entry to the CFG
+    const VarGrains& liveIn() const { return m_blockState[m_cfg.enter()].m_liveIn; }
+
+    // Add the grains of the variable to 'live', except those in 'kill'
+    static void addNotKilled(VarGrains& live, AstVarScope* vscp,
+                             const VIntervalSet<uint64_t>& grains, const VarGrains& kill) {
+        const auto it = kill.find(vscp);
+        if (it == kill.end()) {
+            live[vscp].add(grains);
+        } else {
+            const VIntervalSet<uint64_t> notKilled = grains.minus(it->second);
+            if (!notKilled.empty()) live[vscp].add(notKilled);
         }
-        if (VN_IS(dtypep, PackArrayDType)) return true;
-        if (const AstNodeUOrStructDType* const typep = VN_CAST(dtypep, NodeUOrStructDType)) {
-            return typep->packed();
+    }
+
+    // Read grains are live, unless assigned earlier in the block
+    void read(AstVarScope* vscp, const VIntervalSet<uint64_t>& grains) {
+        if (grains.empty()) return;
+        addNotKilled(m_currp->m_gen, vscp, grains, m_currp->m_kill);
+    }
+
+    // Account for the reads under the given node
+    void references(AstNode* nodep) {
+        const V3StaticPrefix prefixes{nodep};
+        for (const auto& pair : prefixes.varRefs()) {
+            AstVarScope* const vscp = pair.first;
+            read(vscp, pair.second.m_mayRd);
+            read(vscp, pair.second.m_mayRw);
         }
-        return false;
     }
 
-    void updateGen(AstNode* nodep) {
-        UASSERT_OBJ(!m_abort, nodep, "Doing useless work");
-        m_abort = nodep->exists([&](const AstVarRef* refp) {
-            // Only care about reads
-            if (refp->access().isWriteOnly()) return false;
-            // Grab referenced variable
-            AstVarScope* const vscp = refp->varScopep();
-            // Add to gen set, if not killed - assume whole variable read
-            if (m_currp->m_kill.count(vscp)) return false;
-            m_currp->m_gen.emplace(vscp);
-            return false;
-        });
+    // Kill the grains the given assignment target definitely writes
+    void assigned(AstNodeExpr* lhsp) {
+        const V3StaticPrefix prefixes{lhsp};
+        for (const auto& pair : prefixes.varRefs()) {
+            if (pair.second.m_defWr.empty()) continue;
+            // Writes of these do not count
+            if (pair.first->varp()->ignoreSchedWrite()) continue;
+            m_currp->m_kill[pair.first].add(pair.second.m_defWr);
+        }
     }
 
-    void updateKill(AstNode* nodep) {
-        UASSERT_OBJ(!m_abort, nodep, "Doing useless work");
-        m_abort = nodep->exists([&](const AstVarRef* refp) {
-            // Only care about writes
-            if (refp->access().isReadOnly()) return false;
-            // Grab referenced variable
-            AstVarScope* const vscp = refp->varScopep();
-            // Safety case: bail on variables with unusual semantics
-            if (vscp->varp()->ignoreSchedWrite()) return true;
-            // If not a packed variable, assume it's not a whole update, don't add to kill set
-            if (!isPacked(vscp)) return false;
-            // If packed, and updated partially, don't add to kill set
-            if (refp->backp()->nextp() != refp && VN_IS(refp->abovep(), Sel)) return false;
-            // Whole variable is writen, add to kill set
-            m_currp->m_kill.emplace(vscp);
-            return false;
-        });
-    }
-
-    void single(AstNode* nodep) {
-        // Assume all reads hapen before any writes
-        if (m_abort) return;
-        updateGen(nodep);
-        if (m_abort) return;
-        updateKill(nodep);
+    // Kill what the given call definitely assigns
+    void called(AstNodeExpr* exprp) {
+        // Output arguments are assigned on return (IEEE 1800-2023 13.5.1)
+        if (AstNodeCCall* const callp = VN_CAST(exprp, NodeCCall)) {
+            for (AstNodeExpr* const argp : callp->argspList()) {
+                // Writes nested in other arguments might be conditional
+                if (VN_IS(argp, VarRef)) assigned(argp);
+            }
+            return;
+        }
+        // Methods replacing the whole container
+        if (AstCMethodHard* const methodp = VN_CAST(exprp, CMethodHard)) {
+            switch (methodp->method()) {
+            case VCMethod::ASSOC_CLEAR:
+            case VCMethod::DYN_CLEAR:
+            case VCMethod::DYN_RENEW:
+            case VCMethod::DYN_RENEW_COPY: assigned(methodp->fromp()); break;
+            default: break;
+            }
+        }
     }
 
     // Apply transfer function of block, return true if changed
@@ -109,10 +130,9 @@ class CfgLiveVariables final : VNVisitorConst {
         BlockState& state = m_blockState[bb];
 
         // liveIn = gen union (liveOut - kill)
-        std::unordered_set<AstVarScope*> liveIn = state.m_gen;
-        for (AstVarScope* const varp : state.m_liveOut) {
-            if (state.m_kill.count(varp)) continue;
-            liveIn.insert(varp);
+        VarGrains liveIn = state.m_gen;
+        for (const auto& pair : state.m_liveOut) {
+            addNotKilled(liveIn, pair.first, pair.second, state.m_kill);
         }
         if (liveIn == state.m_liveIn) return false;
         std::swap(liveIn, state.m_liveIn);
@@ -120,23 +140,88 @@ class CfgLiveVariables final : VNVisitorConst {
     }
 
     // VISIT
-    void visit(AstNode* nodep) override {  //
-        UASSERT_OBJ(!m_abort, nodep, "Repeat traversal after abort");
-        m_abort = true;
-        UINFO(9, "Unhandled AstNode type " << nodep->typeName());
+
+    // Only statements are visited
+    void visit(AstNode* nodep) override {  // LCOV_EXCL_START
+        nodep->v3fatalSrc("Non-statement node in CFG liveness: " << nodep->typeName());
+    }  // LCOV_EXCL_STOP
+
+    // Every statement in a basic block is handled explicitly below
+    void visit(AstNodeStmt* nodep) override {  // LCOV_EXCL_START
+        nodep->v3fatalSrc("Unhandled statement in CFG liveness: " << nodep->typeName());
+    }  // LCOV_EXCL_STOP
+
+    // Assignments, reading before writing
+    void visit(AstAssign* nodep) override {
+        references(nodep);
+        assigned(nodep->lhsp());
+    }
+    void visit(AstAssignW* nodep) override {
+        references(nodep);
+        assigned(nodep->lhsp());
+    }
+    void visit(AstSFormat* nodep) override {
+        references(nodep);
+        assigned(nodep->lhsp());
     }
 
-    void visit(AstAssign* nodep) override { single(nodep); }
-    void visit(AstAssignW* nodep) override { single(nodep); }
-    void visit(AstDisplay* nodep) override { single(nodep); }
-    void visit(AstFinish* nodep) override { single(nodep); }
-    void visit(AstFinishFork* nodep) override { single(nodep); }
-    void visit(AstStmtExpr* nodep) override { single(nodep); }
-    void visit(AstStop* nodep) override { single(nodep); }
+    // Calls, reading before assigning the outputs
+    void visit(AstCAwait* nodep) override {
+        references(nodep);
+        called(nodep->exprp());
+    }
+    void visit(AstStmtExpr* nodep) override {
+        references(nodep);
+        called(nodep->exprp());
+    }
+
+    // Statements reading everything they reference, and definitely writing nothing
+    void visit(AstCStmt* nodep) override { references(nodep); }
+    void visit(AstCStmtUser* nodep) override { references(nodep); }
+    void visit(AstCoverInc* nodep) override { references(nodep); }
+    void visit(AstDisableFork* nodep) override { references(nodep); }
+    void visit(AstDisplay* nodep) override { references(nodep); }
+    void visit(AstDumpCtl* nodep) override { references(nodep); }
+    void visit(AstFClose* nodep) override { references(nodep); }
+    void visit(AstFFlush* nodep) override { references(nodep); }
+    void visit(AstFinish* nodep) override { references(nodep); }
+    void visit(AstFireEvent* nodep) override { references(nodep); }
+    void visit(AstNodeReadWriteMem* nodep) override { references(nodep); }
+    void visit(AstPrintTimeScale* nodep) override { references(nodep); }
+    void visit(AstStackTraceT* nodep) override { references(nodep); }
+    void visit(AstStop* nodep) override { references(nodep); }
+    void visit(AstSystemT* nodep) override { references(nodep); }
+    void visit(AstTimeFormat* nodep) override { references(nodep); }
+    void visit(AstWaitFork* nodep) override { references(nodep); }
+
+    // Forked processes start once this process blocks (IEEE 1800-2023 9.3.2), so they assign
+    // nothing definitely. Their reads count as reads here, as for @* (IEEE 1800-2023 9.4.2.2).
+    // Their local variables do not exist outside them.
+    void visit(AstFork* nodep) override {
+        const V3StaticPrefix prefixes{nodep};
+        for (const auto& pair : prefixes.varRefs()) {
+            AstVarScope* const vscp = pair.first;
+            if (vscp->varp()->isFuncLocal()) continue;
+            read(vscp, pair.second.m_mayRd);
+            read(vscp, pair.second.m_mayRw);
+        }
+    }
 
     // Only the condition check belongs to the terminated basic block
-    void visit(AstIf* nodep) override { single(nodep->condp()); }
-    void visit(AstLoopTest* nodep) override { single(nodep->condp()); }
+    void visit(AstIf* nodep) override { references(nodep->condp()); }
+    void visit(AstLoopTest* nodep) override { references(nodep->condp()); }
+
+    // Only the timing control belongs to the basic block, the statements under it follow it
+    void visit(AstDelay* nodep) override {
+        references(nodep->lhsp());
+        references(nodep->rhsp());
+        references(nodep->throughoutp());
+    }
+    void visit(AstEventControl* nodep) override {
+        references(nodep->sentreep());
+        references(nodep->countp());
+    }
+    void visit(AstWait* nodep) override { references(nodep->condp()); }
 
     // CONSTRUCTOR
     explicit CfgLiveVariables(const CfgGraph& cfg)
@@ -144,63 +229,50 @@ class CfgLiveVariables final : VNVisitorConst {
         // For each basic block, compute the gen and kill set via visit
         for (const V3GraphVertex& vtx : cfg.vertices()) {
             const CfgBlock& bb = static_cast<const CfgBlock&>(vtx);
-            if (m_abort) return;
             VL_RESTORER(m_currp);
             m_currp = &m_blockState[bb];
             for (AstNode* const stmtp : bb.stmtps()) iterateConst(stmtp);
         }
-        if (m_abort) return;
 
-        // Perform the flow analysis
-        std::deque<const CfgBlock*> workList;
-        const auto enqueue = [&](const CfgBlock& bb) {
-            BlockState& state = m_blockState[bb];
-            if (state.m_isOnWorkList) return;
-            state.m_isOnWorkList = true;
-            workList.emplace_back(&bb);
-        };
-
-        enqueue(cfg.exit());
-
-        while (!workList.empty()) {
-            const CfgBlock* const currp = workList.front();
-            workList.pop_front();
-            BlockState& state = m_blockState[*currp];
-            state.m_isOnWorkList = false;
-
-            // Compute meet (liveOut = union liveIn of successors)
-            currp->forEachSuccessor([&](const CfgBlock& bb) {
-                auto& liveIn = m_blockState[bb].m_liveIn;
-                state.m_liveOut.insert(liveIn.begin(), liveIn.end());
-            });
-
-            // Apply transfer function of block
-            const bool changed = transfer(*currp);
-            // Enqueue predecessors
-            if (changed || !state.m_wasProcessed) currp->forEachPredecessor(enqueue);
-            // Mark as done with first visit
-            state.m_wasProcessed = true;
+        // Perform the flow analysis. Blocks are stored in reverse post-order, so visiting them
+        // backwards computes each block after its successors, unless there is a loop, in which
+        // case repeat until nothing changes.
+        const bool containsLoop = cfg.containsLoop();
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (const V3GraphVertex& vtx : vlstd::reverse_view(cfg.vertices())) {
+                const CfgBlock& bb = static_cast<const CfgBlock&>(vtx);
+                BlockState& state = m_blockState[bb];
+                // Compute meet (liveOut = union liveIn of successors)
+                bb.forEachSuccessor([&](const CfgBlock& succ) {
+                    for (const auto& pair : m_blockState[succ].m_liveIn) {
+                        state.m_liveOut[pair.first].add(pair.second);
+                    }
+                });
+                // Apply transfer function of block
+                if (transfer(bb)) changed = true;
+            }
+            if (!containsLoop) break;
         }
     }
 
 public:
-    static std::unique_ptr<std::vector<AstVarScope*>> apply(const CfgGraph& cfg) {
+    static std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>>
+    apply(const CfgGraph& cfg) {
         CfgLiveVariables analysis{cfg};
-        // If failed, return nullptr
-        if (analysis.m_abort) return nullptr;
         // Gather variables live in to the entry block
-        const std::unordered_set<AstVarScope*>& lin = analysis.m_blockState[cfg.enter()].m_liveIn;
-        std::vector<AstVarScope*>* const resultp
-            = new std::vector<AstVarScope*>{lin.begin(), lin.end()};
+        const VarGrains& lin = analysis.liveIn();
+        std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>> result{lin.begin(),
+                                                                            lin.end()};
         // Sort for stability
-        std::stable_sort(resultp->begin(), resultp->end(),
-                         [](AstVarScope* ap, AstVarScope* bp) {  //
-                             return ap->name() < bp->name();
-                         });
-        return std::unique_ptr<std::vector<AstVarScope*>>{resultp};
+        std::stable_sort(result.begin(), result.end(), [](const auto& a, const auto& b) {  //
+            return a.first->name() < b.first->name();
+        });
+        return result;
     }
 };
 
-std::unique_ptr<std::vector<AstVarScope*>> V3Cfg::liveVarScopes(const CfgGraph& cfg) {
+std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>>
+V3Cfg::liveVarScopes(const CfgGraph& cfg) {
     return CfgLiveVariables::apply(cfg);
 }

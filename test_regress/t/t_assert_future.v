@@ -46,6 +46,39 @@ module t (
   assert property (@(posedge clk) $steady_gclk(a))
   else count_not_steady_gclk = count_not_steady_gclk + 1;
 
+  // A value that never changes and does not start at zero is steady from the first tick
+  bit [6:0] nonzero = 7'h55;
+  int count_nonzero_not_steady_gclk;
+  assert property (@(posedge clk) $steady_gclk(nonzero))
+  else count_nonzero_not_steady_gclk = count_nonzero_not_steady_gclk + 1;
+
+  int count_nonzero_not_stable_gclk;
+  assert property (@(posedge clk) $stable_gclk(nonzero))
+  else count_nonzero_not_stable_gclk = count_nonzero_not_stable_gclk + 1;
+
+  int count_nonzero_changing_gclk;
+  assert property (@(posedge clk) $changing_gclk(nonzero))
+    count_nonzero_changing_gclk = count_nonzero_changing_gclk + 1;
+
+  int count_nonzero_rising_gclk;
+  assert property (@(posedge clk) $rising_gclk(nonzero))
+    count_nonzero_rising_gclk = count_nonzero_rising_gclk + 1;
+
+  int count_nonzero_future_gclk;
+  assert property (@(posedge clk) $future_gclk(nonzero) != nonzero)
+    count_nonzero_future_gclk = count_nonzero_future_gclk + 1;
+
+  bit [6:0] initialized;
+  initial initialized = 7'h2a;
+  int count_initialized_not_steady_gclk;
+  assert property (@(posedge clk) $steady_gclk(initialized))
+  else count_initialized_not_steady_gclk = count_initialized_not_steady_gclk + 1;
+
+  sub sub ();
+  int count_xref_not_steady_gclk;
+  assert property (@(posedge clk) $steady_gclk(sub.value))
+  else count_xref_not_steady_gclk = count_xref_not_steady_gclk + 1;
+
   int count_array_changes;
   assert property (@(posedge clk) $changing_gclk(values))
     count_array_changes = count_array_changes + 1;
@@ -118,6 +151,13 @@ module t (
       `checkd(count_future_gclk, 2);
       `checkd(count_rising_gclk, 1);
       `checkd(count_not_steady_gclk, 2);
+      `checkd(count_nonzero_not_steady_gclk, 0);
+      `checkd(count_nonzero_not_stable_gclk, 0);
+      `checkd(count_nonzero_changing_gclk, 0);
+      `checkd(count_nonzero_rising_gclk, 0);
+      `checkd(count_nonzero_future_gclk, 0);
+      `checkd(count_initialized_not_steady_gclk, 0);
+      `checkd(count_xref_not_steady_gclk, 0);
       `checkd(count_array_changes, 2);
       `checkd(count_array_not_steady, 2);
       `checkd(count_array_future, 2);
@@ -128,4 +168,9 @@ module t (
     end
   end
 
+endmodule
+
+module sub;
+  bit [6:0] value;
+  initial value = 7'h15;
 endmodule

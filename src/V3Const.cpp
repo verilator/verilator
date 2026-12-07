@@ -173,7 +173,8 @@ class ConstBitOpTreeVisitor final : public VNVisitorConst {
         int msb() const { return std::min(m_msb, varWidth() - 1); }
         int varWidth() const {
             UASSERT(m_refp, "m_refp should be set");
-            const int width = m_refp->varp()->widthMin();
+            // Not widthMin(): bits above it may be set, as in temporaries of uncleaned values
+            const int width = m_refp->varp()->width();
             if (!m_refp->isWide()) {
                 UASSERT_OBJ(m_wordIdx == -1, m_refp, "Bad word index into non-wide");
                 return width;
@@ -2441,6 +2442,10 @@ class ConstVisitor final : public VNVisitor {
         AstNodeAssign* const nextp = VN_CAST(nodep->nextp(), NodeAssign);
         if (!nextp) return false;
         if (nodep->type() != nextp->type()) return false;
+        // Merging would apply the first's intra-assignment timing control to both
+        if (!AstNode::sameGateTree(nodep->timingControlp(), nextp->timingControlp())) return false;
+        // Blocking assignments wait for each timing control in turn
+        if (nodep->timingControlp() && !VN_IS(nodep, AssignDly)) return false;
         const AstSel* const sel2p = VN_CAST(nextp->lhsp(), Sel);
         if (!sel2p) return false;
         AstVarRef* const varref1p = VN_CAST(sel1p->fromp(), VarRef);
@@ -2967,6 +2972,13 @@ class ConstVisitor final : public VNVisitor {
         return false;
     }
 
+    bool operandZeroExtWidth1(const AstNodeExpr* nodep) {
+        // Value of width 1, possibly zero extended, as when V3Subst retypes a 1-bit variable
+        if (nodep->width1()) return true;
+        const AstVarRef* const refp = VN_CAST(nodep, VarRef);
+        return refp && refp->varp()->width1();
+    }
+
     // Boolean replacements
     bool operandBoolShift(const AstNode* nodep) {
         // boolean test of AND(const,SHIFTR(x,const)) -> test of AND(SHIFTL(x,const), x)
@@ -3077,6 +3089,8 @@ class ConstVisitor final : public VNVisitor {
         bool result = false;
         if (VN_IS(nodep, MemberRef) || VN_IS(nodep, MethodCall) || VN_IS(nodep, CMethodCall)) {
             result = true;
+        } else if (const AstCMethodHard* const cmhp = VN_CAST(nodep, CMethodHard)) {
+            result = cmhp->usePtr();
         } else if (const AstNodeFTaskRef* const funcRefp = VN_CAST(nodep, NodeFTaskRef)) {
             if (containsMemberAccessRecurse(funcRefp->taskp())) result = true;
         } else if (const AstNodeCCall* const funcRefp = VN_CAST(nodep, NodeCCall)) {
@@ -4669,9 +4683,9 @@ class ConstVisitor final : public VNVisitor {
     TREEOPV("AstLte   {$lhsp->width()==$rhsp->width(), $rhsp.isAllOnes}", "replaceNum(nodep,1)");
     // Simplify reduction operators
     // This also gets &{...,0,....} => const 0  (Common for unused_ok signals)
-    TREEOPV("AstRedAnd{$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
-    TREEOPV("AstRedOr {$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
-    TREEOPV("AstRedXor{$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
+    TREEOP ("AstRedAnd{$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
+    TREEOP ("AstRedOr {$lhsp, operandZeroExtWidth1(nodep->lhsp())}", "replaceWLhs(nodep)");
+    TREEOP ("AstRedXor{$lhsp, operandZeroExtWidth1(nodep->lhsp())}", "replaceWLhs(nodep)");
     TREEOPV("AstRedAnd{$lhsp.castConcat}",      "AstAnd{AstRedAnd{$lhsp->castConcat()->lhsp()}, AstRedAnd{$lhsp->castConcat()->rhsp()}}");  // &{a,b} => {&a}&{&b}
     TREEOPV("AstRedOr {$lhsp.castConcat}",      "AstOr {AstRedOr {$lhsp->castConcat()->lhsp()}, AstRedOr {$lhsp->castConcat()->rhsp()}}");  // |{a,b} => {|a}|{|b}
     TREEOPV("AstRedXor{$lhsp.castConcat}",      "AstXor{AstRedXor{$lhsp->castConcat()->lhsp()}, AstRedXor{$lhsp->castConcat()->rhsp()}}");  // ^{a,b} => {^a}^{^b}

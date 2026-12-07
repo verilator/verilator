@@ -1,0 +1,7 @@
+%Error: t/t_genvar_hier_bad.v:11:31: Can't find definition of 'i' in dotted signal: 'gen.i'
+                                   : ... note: In instance 't'
+   11 |   initial $display("%0d", gen.i);
+      |                               ^
+        ... Known scopes under 'i': <no instances found>
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

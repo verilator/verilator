@@ -52,18 +52,9 @@ jobs:
           stage: format
 
       - name: Configure git identity
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APP_SLUG: ${{ steps.generate-token.outputs.app-slug }}
-        run: |
-          if [ -n "$APP_SLUG" ]; then
-            user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
-            git config --global user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
-            git config --global user.name "${APP_SLUG}[bot]"
-          else
-            git config --global user.email "action@example.com"
-            git config --global user.name "github action"
-          fi
+        uses: ./repo/.github/actions/git-identity
+        with:
+          app-slug: ${{ steps.generate-token.outputs.app-slug }}
 
       - name: Configure
         run: |
