@@ -11783,24 +11783,21 @@ class WidthVisitor final : public VNVisitor {
         pushDeletep(cachedpr);  // Deleted with the visitor - always cloned
         return cachedpr->cloneTree(false);
     }
-    static uint64_t enumMaxValue(const AstNode* errNodep, const AstEnumDType* adtypep) {
+    static uint64_t enumMaxValue(const AstEnumDType* adtypep) {
         // Most enums unless overridden are 32 bits, so we size array
         // based on max enum value used.
         // Ideally we would have a fast algorithm when a number is
         // of small width and complete and so can use an array, and
         // a map for when the value is many bits and sparse.
+        // Wide enums have no 64-bit max, any value > 2^ENUM_LOOKUP_BITS works
+        if (adtypep->isWide()) return std::numeric_limits<uint64_t>::max();
         uint64_t maxval = 0;
         adtypep = adtypep->originalOrThisDTypep();
         for (const AstEnumItem* const itemp : adtypep->itemspList()) {
             const AstConst* const vconstp = VN_CAST(itemp->valuep(), Const);
-            UASSERT_OBJ(vconstp, errNodep, "Enum item without constified value");
+            UASSERT_OBJ(vconstp, adtypep, "Enum item without constified value");
             if (!vconstp->num().isAnyXZ() && vconstp->toUQuad() >= maxval)
                 maxval = vconstp->toUQuad();
-        }
-        if (adtypep->itemsp()->width() > 64) {
-            errNodep->v3warn(E_UNSUPPORTED,
-                             "Unsupported: enum next/prev method on enum with > 64 bits");
-            return 64;
         }
         return maxval;
     }
@@ -11864,26 +11861,26 @@ class WidthVisitor final : public VNVisitor {
         }
 
         // Find valid values and populate
-        std::map<uint64_t, AstNodeExpr*> values;
+        std::map<V3Number, AstNodeExpr*> values;
         {
-            uint64_t ordinal = 0;
             size_t idx = 0;
             for (const AstEnumItem* const itemp : nodep->originalOrThisDTypep()->itemspList()) {
                 const AstConst* const vconstp = VN_AS(itemp->valuep(), Const);
                 UASSERT_OBJ(vconstp, nodep, "Enum item without constified value");
                 if (!vconstp->num().isAnyXZ()) {  // Can 2-state runtime decode
-                    const uint64_t i = nodep->isWide() ? ++ordinal : vconstp->toUQuad();
+                    AstNodeExpr* itemValuep;
                     if (attrType == VAttrType::ENUM_NAME) {
-                        values[i] = new AstConst{flp, AstConst::String{},
-                                                 V3Number::displayedEnumName(itemp)};
+                        itemValuep = new AstConst{flp, AstConst::String{},
+                                                  V3Number::displayedEnumName(itemp)};
                     } else if (attrType == VAttrType::ENUM_NEXT) {
-                        values[i]
+                        itemValuep
                             = items[(idx + offset) % items.size()]->valuep()->cloneTree(false);
                     } else if (attrType == VAttrType::ENUM_VALID) {
-                        values[i] = new AstConst{flp, AstConst::BitTrue{}};
+                        itemValuep = new AstConst{flp, AstConst::BitTrue{}};
                     } else {
                         nodep->v3fatalSrc("Bad case");
                     }
+                    values.emplace(vconstp->num(), itemValuep);
                 }
                 ++idx;
             }
@@ -11895,16 +11892,13 @@ class WidthVisitor final : public VNVisitor {
             AstConsAssoc* const consp = new AstConsAssoc{flp, defaultp};
             consp->dtypep(vardtypep);
             for (const auto& itr : values) {
-                V3Number key{nodep, nodep->width()};
-                key.setQuad(itr.first);
-                consp->addItemsp(new AstConsAssocItem{flp, new AstConst{flp, key}, itr.second});
+                consp->addItemsp(
+                    new AstConsAssocItem{flp, new AstConst{flp, itr.first}, itr.second});
             }
             valuep = consp;
         } else {
             AstConsArray* const consp = new AstConsArray{flp, vardtypep, defaultp};
-            for (uint64_t i = 0; i < (msbdim + 1); ++i) {
-                if (values[i]) consp->valuep(i, values[i]);
-            }
+            for (const auto& itr : values) consp->valuep(itr.first.toUQuad(), itr.second);
             valuep = consp;
         }
 
@@ -11938,25 +11932,7 @@ class WidthVisitor final : public VNVisitor {
             capturep->dtypeSetString();
             return capturep;
         }
-        if (attrType == VAttrType::ENUM_NAME && adtypep->isWide()) {
-            // Wide values select an ordinal in the shared name table.
-            AstNodeExpr* indexp = new AstConst{nodep->fileline(), 0};
-            uint32_t ordinal = 0;
-            for (const AstEnumItem* const itemp : adtypep->originalOrThisDTypep()->itemspList()) {
-                const AstConst* const constp = VN_AS(itemp->valuep(), Const);
-                if (constp->num().isAnyXZ()) continue;
-                indexp = new AstCond{nodep->fileline(),
-                                     new AstEq{nodep->fileline(), nodep->cloneTree(false),
-                                               itemp->valuep()->cloneTree(false)},
-                                     new AstConst{nodep->fileline(), ++ordinal}, indexp};
-            }
-            AstVarRef* const tabRefp = enumVarRefp(adtypep, attrType, false, ordinal);
-            AstNodeExpr* const newp = new AstArraySel{nodep->fileline(), tabRefp, indexp};
-            newp->dtypeSetString();
-            VL_DO_DANGLING(pushDeletep(nodep), nodep);
-            return newp;
-        }
-        const uint64_t msbdim = enumMaxValue(nodep, adtypep);
+        const uint64_t msbdim = enumMaxValue(adtypep);
         const bool assoc = msbdim > ENUM_LOOKUP_BITS;
         AstNodeExpr* newp;
         if (assoc) {
@@ -11995,7 +11971,7 @@ class WidthVisitor final : public VNVisitor {
         return newp;
     }
     AstNodeExpr* enumTestValid(AstNodeExpr* valp, AstEnumDType* enumDtp) {
-        const uint64_t maxval = enumMaxValue(valp, enumDtp);
+        const uint64_t maxval = enumMaxValue(enumDtp);
         const bool assoc = maxval > ENUM_LOOKUP_BITS;
         AstNodeExpr* testp = nullptr;
         FileLine* const fl_novalue = new FileLine{valp->fileline()};
