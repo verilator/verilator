@@ -228,6 +228,69 @@ module t (
     same_neg_and_pass++;
   assert property (@(posedge clk) same_rep_a [*2:3] ##[1:2] same_rep_b)
   else same_rep_range_fail++;
+  // A negated consequent's match is a failure, and a followed-by antecedent miss stays one
+  wire same_x = cyc % 2 == 0;
+  wire same_na = cyc % 3 != 0;
+  int same_negk_pass = 0, same_negk_pf_pass = 0, same_negk_pf_fail = 0;
+  int same_negk_fby_pass = 0, same_negk_fby_fail = 0;
+  int same_negv_pass = 0, same_negv_pf_pass = 0, same_negv_pf_fail = 0;
+  int same_negv_fby_pass = 0, same_negv_fby_fail = 0;
+  assert property (@(posedge clk) same_one |-> not (same_one [*2])) same_negk_pass++;
+  assert property (@(posedge clk) same_one |-> not (same_one [*2])) same_negk_pf_pass++;
+  else same_negk_pf_fail++;
+  assert property (@(posedge clk) same_one #-# not (same_one [*2])) same_negk_fby_pass++;
+  else same_negk_fby_fail++;
+  // A goto repetition can match on its first tick
+  int same_negk_goto_fail = 0;
+  assert property (@(posedge clk) same_one |-> not (same_one [->1]))
+  else same_negk_goto_fail++;
+  assert property (@(posedge clk) same_x |-> not (same_na [*2])) same_negv_pass++;
+  assert property (@(posedge clk) same_x |-> not (same_na [*2])) same_negv_pf_pass++;
+  else same_negv_pf_fail++;
+  assert property (@(posedge clk) same_x #-# not (same_na [*2])) same_negv_fby_pass++;
+  else same_negv_fby_fail++;
+  int same_negv_fby_cover = 0;
+  cover property (@(posedge clk) same_x #-# not (same_na [*2])) same_negv_fby_cover++;
+  // Under `not`, a followed-by antecedent miss is a pass
+  int same_nfby_pass = 0, same_nfby_fail = 0, same_nfbyd_pass = 0, same_nfbyd_fail = 0;
+  assert property (@(posedge clk) not (same_x #-# same_one ##1 same_one)) same_nfby_pass++;
+  else same_nfby_fail++;
+  assert property (@(posedge clk) not (same_x #=# same_one)) same_nfbyd_pass++;
+  else same_nfbyd_fail++;
+  // Passes of a negated sequence's attempts on a tick where another attempt fails
+  wire same_g = cyc % 7 != 3;
+  wire same_nb = cyc % 4 < 2;
+  wire same_nc = cyc % 5 != 1;
+  int same_neg_thr_pass = 0;
+  assert property (@(posedge clk) not (same_g throughout (same_na ##1 same_nb ##1 same_nc)))
+    same_neg_thr_pass++;
+  // Several threads per attempt: a later match of an attempt that already passed is not a pass.
+  // Runs from cyc 14 with vacuous passes off.
+  bit tog_dis = 1;
+  always @(negedge clk) tog_dis <= cyc < 14;
+  wire tog_a = cyc[0], tog_b = cyc[1] | cyc[0], tog_c = !cyc[0], tog_d = cyc[2] | !cyc[1];
+  int tog_fby_pass = 0, tog_fby_fail = 0, tog_fbyd_pass = 0, tog_fbyd_fail = 0;
+  int tog_unb_pass = 0, tog_unb_fail = 0, tog_and_pass = 0, tog_not_pass = 0, tog_goto_pass = 0;
+  assert property (@(posedge clk) disable iff (tog_dis) tog_a #-# tog_b [*1:2]) tog_fby_pass++;
+  else tog_fby_fail++;
+  assert property (@(posedge clk) disable iff (tog_dis) tog_a #=# tog_b [*1:2]) tog_fbyd_pass++;
+  else tog_fbyd_fail++;
+  assert property (@(posedge clk) disable iff (tog_dis) tog_a |=> tog_b ##[0:$] tog_c)
+    tog_unb_pass++;
+  else tog_unb_fail++;
+  assert property (@(posedge clk) disable iff (tog_dis)
+                   (tog_c throughout (tog_b ##1 tog_d)) and (tog_a |-> tog_d))
+    tog_and_pass++;
+  assert property (@(posedge clk) disable iff (tog_dis) not (tog_b [*1:3] ##1 tog_c))
+    tog_not_pass++;
+  assert property (@(posedge clk) disable iff (tog_dis) tog_a |-> not (tog_b [->1]))
+    tog_goto_pass++;
+  // Under $assertfailoff from cyc 54, passes of other attempts on a failing tick still run
+  int off_negv_fby_pass = 0, off_negv_fby_fail = 0, off_range_pass = 0, off_range_fail = 0;
+  assert property (@(posedge clk) same_x #-# not (same_na [*2])) off_negv_fby_pass++;
+  else off_negv_fby_fail++;
+  assert property (@(posedge clk) same_a ##[1:2] same_d) off_range_pass++;
+  else off_range_fail++;
 
   always @(negedge clk) begin
     if (cyc == 12) begin
@@ -264,6 +327,45 @@ module t (
       `checkd(same_passoff, 0);
       `checkd(same_neg_and_pass, 11);
       `checkd(same_rep_range_fail, 7);
+      `checkd(same_negk_pass, 0);
+      `checkd(same_negk_pf_pass, 0);
+      `checkd(same_negk_pf_fail, 11);
+      `checkd(same_negk_fby_pass, 0);
+      `checkd(same_negk_fby_fail, 11);
+      `checkd(same_negk_goto_fail, 12);
+      `checkd(same_negv_pass, 10);
+      `checkd(same_negv_pf_pass, 10);
+      `checkd(same_negv_pf_fail, 2);
+      `checkd(same_negv_fby_pass, 4);
+      `checkd(same_negv_fby_cover, 4);
+      `checkd(same_nfby_pass, 6);
+      `checkd(same_nfby_fail, 6);
+      `checkd(same_nfbyd_pass, 6);
+      `checkd(same_nfbyd_fail, 6);
+      `checkd(same_neg_thr_pass, 10);
+      $assertvacuousoff;
+    end
+    else if (cyc == 54) begin
+      `checkd(tog_fby_pass, 20);
+      `checkd(tog_fby_fail, 20);
+      `checkd(tog_fbyd_pass, 9);
+      `checkd(tog_fbyd_fail, 20);
+      `checkd(tog_unb_pass, 9);
+      `checkd(tog_unb_fail, 10);
+      `checkd(tog_and_pass, 0);
+      `checkd(tog_not_pass, 10);
+      `checkd(tog_goto_pass, 0);
+      off_negv_fby_pass = 0;
+      off_negv_fby_fail = 0;
+      off_range_pass = 0;
+      off_range_fail = 0;
+      $assertfailoff;
+    end
+    else if (cyc == 96) begin
+      `checkd(off_negv_fby_pass, 14);
+      `checkd(off_negv_fby_fail, 0);
+      `checkd(off_range_pass, 4);
+      `checkd(off_range_fail, 0);
       $write("*-* All Finished *-*\n");
       $finish;
     end
