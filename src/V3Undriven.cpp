@@ -34,7 +34,8 @@
 // contiguous range of leaves: s.x covers 0..1, and s covers 0..2.  A union or
 // an unpacked array member is one leaf, as its members or elements are not
 // tracked separately.  Two writes conflict only if they share a leaf.  A write
-// to only some bits or elements of a leaf is not tracked as a driver of it.
+// to only some bits or elements of a leaf is tracked as a driver of the leaf,
+// but is not itself checked against earlier drivers, as with any select.
 // A write in a task or function, or through a call of one, is tracked against
 // every leaf, as the summary of what a call writes has no member detail.
 //
@@ -799,10 +800,6 @@ class UndrivenVisitor final : public VNVisitorConst {
         if (m_alwaysFFp) driver.drivenAlwaysFFWhole(m_alwaysFFp);
         if (m_alwaysPlainp) driver.drivenAlwaysPlainWhole(m_alwaysPlainp);
         if (m_clockingp) driver.drivenClockingWhole(m_clockingp);
-        recordAssigned(nodep, driver);
-    }
-    // Track the kind of assignment that nodep is written by
-    void recordAssigned(const AstNodeVarRef* const nodep, UndrivenDriver& driver) {
         if (nodep->access().isWriteOrRW() && !VN_IS(nodep, VarXRef)) {
             // Ignoring xrefs as the initial and assignment to track might refer to two
             // different instances.  Ideally all of V3Undriven would move after V3Scope,
@@ -1014,12 +1011,8 @@ class UndrivenVisitor final : public VNVisitorConst {
                     bool warned = false;
                     for (int leaf = beginLeaf; leaf < endLeaf; ++leaf) {
                         UndrivenDriver& driver = entryp->leafDriver(leaf, leaves);
-                        if (m_inSelLhs) {
-                            recordAssigned(nodep, driver);
-                        } else {
-                            if (!warned) warned = warnMultidriven(nodep, driver, ftaskDef);
-                            recordDriven(nodep, driver, ftaskDef);
-                        }
+                        if (!warned) warned = warnMultidriven(nodep, driver, ftaskDef);
+                        recordDriven(nodep, driver, ftaskDef);
                     }
                 } else {
                     warnMultidriven(nodep, entryp->driver(), ftaskDef);

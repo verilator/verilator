@@ -114,11 +114,12 @@ module t (/*AUTOARG*/
   always_comb nest_elem_ok.arr[0] = d;
   always_comb nest_elem_ok.arr[0] = 1'b0;
 
-  // A write to an element is not tracked whichever order it is in
-  nest_t nest_elem_first_ok;
-  always_comb nest_elem_first_ok.arr[0] = d;
-  always_comb nest_elem_first_ok = nest_ok;
+  // Different bits of a member written by each
+  nest_t nest_bits_ok;
+  always_comb nest_bits_ok.vec[0] = d;
+  always_comb nest_bits_ok.vec[1] = d;
 
+  // A write to an element or to some bits is not itself checked
   nest_t nest_elem_last_ok;
   always_comb nest_elem_last_ok = nest_ok;
   always_comb nest_elem_last_ok.arr[0] = d;
@@ -164,6 +165,19 @@ module t (/*AUTOARG*/
     nest_whole.sub2 = '{d, d};
   end
   always_comb nest_whole = nest_ok;  // <--- Warning
+
+  // A whole write after a write to some bits or an element of a member
+  nest_t nest_bit_member;
+  always_comb nest_bit_member.vec[0] = d;
+  always_comb nest_bit_member.vec = {4{d}};  // <--- Warning
+
+  nest_t nest_bit_whole;
+  always_comb nest_bit_whole.vec[0] = d;
+  always_comb nest_bit_whole = nest_ok;  // <--- Warning
+
+  nest_t nest_elem_whole;
+  always_comb nest_elem_whole.arr[0] = d;
+  always_comb nest_elem_whole = nest_ok;  // <--- Warning
 
   // A write through a call is a write to every member
   str_t call_first;
