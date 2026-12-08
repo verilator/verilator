@@ -577,6 +577,7 @@ class ForkVisitor final : public VNVisitor {
         FileLine* const flp = itemp->fileline();
         const std::string name = "__VforkTask_" + std::to_string(m_nForkTasks++);
         AstTask* const taskp = new AstTask{flp, name};
+        taskp->forkTask(true);
         taskp->addDeclsp(m_capturedVarsp);
         // A branch that spawns another process must hand its captured variables over to it
         if (m_hasNestedFork) {

@@ -1585,6 +1585,20 @@ module t;
             killer = new(self());
         end
     end
+    initial begin
+        begin
+            fork
+            begin
+                begin : unnamedblk6
+                    int snapshot;
+                    snapshot = 32'sh1;
+                    #1;
+                    $display("fork snapshot %0d", snapshot);
+                end
+            end
+            join_none
+        end
+    end
     Iface bound_iface ();
     enum logic [2:0] {
         ZERO = 3'h0,
