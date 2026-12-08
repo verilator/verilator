@@ -735,16 +735,6 @@ class AssertVisitor final : public VNVisitor {
         m_modp->addStmtsp(varp);
         // Before enough clock ticks, $past returns the expression's default sampled value.
         if (initp) {
-            // The history is two-state, so resolve the unknown bits of the default here,
-            // also where the default is not a constant. V3Unknown would take them for an
-            // explicit X assignment, which is always random with --x-assign unique.
-            initp = V3Const::constifyEdit(initp);
-            initp->foreach([](AstConst* constp) {
-                if (!constp->num().isAnyXZ()) return;
-                V3Number known{constp, constp->width()};
-                known.opBitsOne(constp->num());
-                constp->num().opAssign(known);
-            });
             m_modp->addStmtsp(new AstInitialStatic{
                 flp, new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, initp}});
         }
@@ -1416,6 +1406,17 @@ class AssertVisitor final : public VNVisitor {
         if (!nodep->propertyTiming()) {
             nodep->initp(nodep->exprp()->cloneTreePure(false));
             { DefaultSampledValueVisitor{nodep->initp()}; }
+            // The default is four-state and the history is two-state. Fold the default while
+            // its unknown bits still propagate, then resolve those of a constant result to 0.
+            // V3Unknown would take them for an explicit X assignment, which is always random
+            // with --x-assign unique.
+            if (AstConst* const constp = VN_CAST(V3Const::constifyEdit(nodep->initp()), Const)) {
+                if (constp->num().isAnyXZ()) {
+                    V3Number known{constp, constp->width()};
+                    known.opBitsOne(constp->num());
+                    constp->num().opAssign(known);
+                }
+            }
         }
         AstNodeExpr* const initp = nodep->initp() ? nodep->initp()->unlinkFrBack() : nullptr;
         iterateChildren(nodep);

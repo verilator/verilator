@@ -11,7 +11,7 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.compile(verilator_flags2=['--assert', '--x-assign unique'])
+test.compile(verilator_flags2=['--x-assign unique'])
 
 test.execute()
 
