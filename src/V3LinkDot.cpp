@@ -5289,16 +5289,20 @@ class LinkDotResolveVisitor final : public VNVisitor {
             } else if (AstClass* const defp = VN_CAST(foundp->nodep(), Class)) {
                 if (allowVar) {
                     if (m_ds.m_dotPos == DP_SCOPE && !staticAccess) {
-                        // Continue hierarchical lookup in the class scope.
+                        // Continue hierarchical lookup in the class scope, keeping the cell
+                        // path so V3Param can relink members to the cell's specialization
                         m_ds.m_dotSymp = foundp;
+                        if (!m_ds.m_dotText.empty()) {
+                            m_ds.m_dotText = VString::dot(m_ds.m_dotText, ".", nodep->name());
+                        }
                     } else {
                         AstRefDType* const newp
                             = new AstRefDType{nodep->fileline(), nodep->name()};
                         replaceWithCheckBreak(nodep, newp);
                         VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                        m_ds.m_dotText = "";
                     }
                     ok = true;
-                    m_ds.m_dotText = "";
                 } else {
                     (void)defp;  // Prevent unused variable warning
                 }
@@ -5947,6 +5951,15 @@ class LinkDotResolveVisitor final : public VNVisitor {
             // 'Class::method()' names that class's implementation, so like 'super.' it is
             // not dispatched virtually (IEEE 1800-2023 8.23)
             if (VN_IS(nodep->classOrPackagep(), Class)) nodep->superReference(true);
+            // Keep the cell path, so V3Param can relink the call to the cell's specialization
+            if (!m_ds.m_dotText.empty() && VN_IS(nodep->classOrPackagep(), Class)) {
+                std::string path;
+                for (const AstNode* np = nodep->classOrPackagep(); VN_IS(np, Class);
+                     np = np->aboveLoopp()) {
+                    path = path.empty() ? np->name() : np->name() + "." + path;
+                }
+                nodep->dotted(m_ds.m_dotText + "." + path);
+            }
             // Class/package :: HERE function() . method_called_on_function_return_value()
             m_ds.m_dotPos = DP_MEMBER;
         } else if (m_ds.m_dotp && m_ds.m_dotPos == DP_FINAL) {

@@ -4136,45 +4136,14 @@ class ParamTop final : VNDeleter {
 
     static bool needsHierRelink(AstNetlist* rootp, AstNode* refp, AstNode* targetp) {
         if (!targetp) return false;
-        const AstNodeModule* const ownerp = rootp->containingModule(targetp);
+        const AstNodeModule* ownerp = rootp->containingModule(targetp);
+        // A class nested in a module belongs to that module's specialization
+        while (VN_IS(ownerp, Class) && ownerp->aboveLoopp()) {
+            ownerp = rootp->containingModule(ownerp->aboveLoopp());
+        }
         if (!ownerp || !ownerp->dead() || !ownerp->parameterizedTemplate()) return false;
         const AstNodeModule* const refOwnerp = rootp->containingModule(refp);
         return !refOwnerp || !refOwnerp->dead();
-    }
-
-    // Retarget a call to a class nested in a retired interface to that class in the
-    // interface instance of the calling module.  The call no longer carries the cell path.
-    static void relinkNestedClassCall(AstNetlist* rootp, AstNodeFTaskRef* refp) {
-        AstClass* const classp = VN_CAST(refp->classOrPackagep(), Class);
-        AstNode* const abovep = classp ? classp->aboveLoopp() : nullptr;
-        if (!abovep) return;  // Not a class, or a removed class template
-        const AstNodeModule* const ifacep = rootp->containingModule(abovep);
-        if (!VN_IS(ifacep, Iface) || !ifacep->dead()) return;
-        const AstNodeModule* const refModp = rootp->containingModule(refp);
-        if (!refModp || refModp->dead()) return;
-        AstNodeModule* targetIfacep = nullptr;
-        bool ambiguous = false;
-        refModp->foreach([&](const AstCell* cellp) {
-            AstNodeModule* const modp = cellp->modp();
-            if (!modp || modp->dead() || modp->origName() != ifacep->origName()) return;
-            if (targetIfacep && targetIfacep != modp) ambiguous = true;
-            targetIfacep = modp;
-        });
-        UASSERT_OBJ(targetIfacep && !ambiguous, refp,
-                    "Can't find the interface instance for a call to a class in an interface");
-        for (AstNode* const stmtp : targetIfacep->stmtspList()) {
-            AstClass* const newClassp = VN_CAST(stmtp, Class);
-            if (!newClassp || newClassp->name() != classp->name()) continue;
-            refp->classOrPackagep(newClassp);
-            const bool found = newClassp->exists([&](AstNodeFTask* ftaskp) {
-                if (ftaskp->name() != refp->name()) return false;
-                refp->taskp(ftaskp);
-                return true;
-            });
-            UASSERT_OBJ(found, refp, "Interface instance's class lacks the called method");
-            return;
-        }
-        refp->v3fatalSrc("Interface instance lacks the class of the called method");
     }
 
     void fixLevel(AstNodeModule* modp) {
@@ -4314,9 +4283,10 @@ public:
             if (AstVarXRef* const refp = VN_CAST(nodep, VarXRef)) {
                 if (needsHierRelink(netlistp, refp, refp->varp())) refp->varp(nullptr);
             } else if (AstNodeFTaskRef* const refp = VN_CAST(nodep, NodeFTaskRef)) {
-                if (!refp->dotted().empty() && needsHierRelink(netlistp, refp, refp->taskp()))
+                if (!refp->dotted().empty() && needsHierRelink(netlistp, refp, refp->taskp())) {
                     refp->taskp(nullptr);
-                relinkNestedClassCall(netlistp, refp);
+                    refp->classOrPackagep(nullptr);
+                }
             } else if (AstEnumItemRef* const refp = VN_CAST(nodep, EnumItemRef)) {
                 if (!refp->dotted().empty() && needsHierRelink(netlistp, refp, refp->itemp()))
                     refp->itemp(nullptr);
