@@ -51,7 +51,6 @@ class SenExprBuilder::GuardVisitor final : public VNVisitor {
     }
 
     void guardReceiver(AstNodeExpr* const fromp) {
-        if (!isNullableRef(fromp)) return;
         FileLine* const flp = fromp->fileline();
         AstVarScope* const receiverp = m_builder.createTemp(fromp);
         fromp->replaceWith(new AstVarRef{flp, receiverp, VAccess::READ});
@@ -63,20 +62,9 @@ class SenExprBuilder::GuardVisitor final : public VNVisitor {
                             new AstJumpGo{flp, m_blockp}});
     }
 
-    void visit(AstMemberRef* nodep) override {
-        iterateAndNextConstNull(nodep->fromp());
-        guardReceiver(nodep->fromp());
-    }
-    void visit(AstCMethodCall* nodep) override {
-        iterateAndNextConstNull(nodep->fromp());
-        guardReceiver(nodep->fromp());
-        iterateAndNextConstNull(nodep->argsp());
-    }
-    void visit(AstCMethodHard* nodep) override {
-        iterateAndNextConstNull(nodep->fromp());
-        if (nodep->usePtr()) guardReceiver(nodep->fromp());
-        iterateAndNextConstNull(nodep->pinsp());
-        iterateAndNextConstNull(nodep->withp());
+    void visit(AstNodeExpr* nodep) override {
+        iterateChildrenConst(nodep);
+        if (AstNodeExpr* const fromp = nullableReceiverp(nodep)) guardReceiver(fromp);
     }
 
     void visit(AstExprStmt* nodep) override {
@@ -145,20 +133,13 @@ public:
 class SenExprBuilder::NullableBaseVisitor final : public VNVisitorConst {
     bool m_found = false;  // Found a nullable dereference
 
-    void visit(AstMemberRef* nodep) override {
-        m_found |= isNullableRef(nodep->fromp());
-        visit(static_cast<AstNode*>(nodep));
-    }
-    void visit(AstCMethodCall* nodep) override {
-        m_found |= isNullableRef(nodep->fromp());
-        visit(static_cast<AstNode*>(nodep));
-    }
-    void visit(AstCMethodHard* nodep) override {
-        if (nodep->usePtr()) m_found |= isNullableRef(nodep->fromp());
-        visit(static_cast<AstNode*>(nodep));
-    }
     void visit(AstNode* nodep) override {
-        if (!m_found) iterateChildrenConst(nodep);
+        if (m_found) return;
+        if (nullableReceiverp(nodep)) {
+            m_found = true;
+        } else {
+            iterateChildrenConst(nodep);
+        }
     }
 
 public:
@@ -192,6 +173,18 @@ bool SenExprBuilder::isNullableRef(const AstNodeExpr* const refp) {
     const AstNodeDType* const dtypep = refp->dtypep()->skipRefp();
     const AstIfaceRefDType* const ifaceDtypep = VN_CAST(dtypep, IfaceRefDType);
     return VN_IS(dtypep, ClassRefDType) || (ifaceDtypep && ifaceDtypep->isVirtual());
+}
+
+AstNodeExpr* SenExprBuilder::nullableReceiverp(AstNode* const nodep) {
+    AstNodeExpr* fromp = nullptr;
+    if (const AstMemberRef* const memberRefp = VN_CAST(nodep, MemberRef)) {
+        fromp = memberRefp->fromp();
+    } else if (const AstCMethodCall* const cMethodCallp = VN_CAST(nodep, CMethodCall)) {
+        fromp = cMethodCallp->fromp();
+    } else if (const AstCMethodHard* const cMethodHardp = VN_CAST(nodep, CMethodHard)) {
+        if (cMethodHardp->usePtr()) fromp = cMethodHardp->fromp();
+    }
+    return (fromp && isNullableRef(fromp)) ? fromp : nullptr;
 }
 
 bool SenExprBuilder::hasNullableBase(AstNode* nodep) { return NullableBaseVisitor{nodep}.found(); }

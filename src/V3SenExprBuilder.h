@@ -62,6 +62,8 @@ private:
     static bool isSimpleExpr(const AstNode* exprp) VL_MT_DISABLED;
     // Whether a reference may be null: a class reference or a virtual interface
     static bool isNullableRef(const AstNodeExpr* refp) VL_MT_DISABLED;
+    // Receiver dereferenced by nodep when it may be null, else nullptr
+    static AstNodeExpr* nullableReceiverp(AstNode* nodep) VL_MT_DISABLED;
     // Whether the node dereferences a nullable reference (member, method, or pointer call)
     static bool hasNullableBase(AstNode* nodep) VL_MT_DISABLED;
     // Run the statement only as far as its nullable references are not null
