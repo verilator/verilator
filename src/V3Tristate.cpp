@@ -2032,8 +2032,8 @@ class TristateVisitor final : public TristateBaseVisitor {
         }
         if (!m_graphing && nodep->user1p()) {
             FileLine* const fl = nodep->fileline();
-            if (m_assignEnps.count(m_assignp) && !m_assignp->timingControlp()
-                && !VN_IS(nodep->bitp(), Const)) {
+            const bool procedural = m_assignEnps.count(m_assignp);
+            if (procedural && !m_assignp->timingControlp() && !VN_IS(nodep->bitp(), Const)) {
                 // Evaluate the lowered index once before cloning the procedural LHS for enables.
                 AstNodeExpr* const indexp = nodep->bitp()->unlinkFrBack();
                 AstVar* const indexVarp = newTristateTemp(fl, indexp->dtypep());
@@ -2045,7 +2045,8 @@ class TristateVisitor final : public TristateBaseVisitor {
             }
             AstNodeExpr* const enp = VN_AS(nodep->user1p(), NodeExpr);
             nodep->user1p(nullptr);
-            if (m_arraySelectionp) {
+            // The procedural LHS projection already applies the selection to the enable.
+            if (procedural || m_arraySelectionp) {
                 fromp->user1p(enp);
             } else {
                 AstVar* const varp = newTristateTemp(fl, fromp->dtypep());
@@ -2063,7 +2064,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         AstNodeExpr* const fromp = nodep->fromp();
         if (!m_graphing && m_alhs && nodep->user1p()) {
             AstNodeExpr* const enp = VN_AS(nodep->user1p(), NodeExpr);
-            if (m_arraySelectionp) {
+            if (m_assignEnps.count(m_assignp) || m_arraySelectionp) {
                 fromp->user1p(enp);
             } else {
                 FileLine* const fl = nodep->fileline();
