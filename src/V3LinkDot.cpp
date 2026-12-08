@@ -2859,6 +2859,7 @@ class LinkDotScopeVisitor final : public VNVisitor {
     VSymEnt* m_modSymp = nullptr;  // Symbol entry for current module
     // Deferred AliasScope processing - must be done outer-to-inner for correct alias resolution
     std::vector<std::pair<AstAliasScope*, VSymEnt*>> m_deferredAliasScopes;
+    bool m_aliasDropped = false;  // An interface alias could not be resolved
     std::vector<AstRtmdIfaceRef*> m_rtmdIfaceRefs;  // RtmdIfaceRefs to resolve at the end
     std::vector<AstScope*> m_scopesWithRtmdp;  // Scopes with a rtmdp() set
 
@@ -3081,6 +3082,7 @@ private:
                 nodep->rhsp()->v3warn(E_UNSUPPORTED, "Unsupported: Interface port connected to an "
                                                      "element of an interface array inside an "
                                                      "interface port");
+                m_aliasDropped = true;
                 VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
                 return;
             }
@@ -3153,6 +3155,8 @@ private:
         // Process in sorted order
         for (auto& pair : m_deferredAliasScopes) { processAliasScope(pair.first, pair.second); }
         m_deferredAliasScopes.clear();
+        // References through a dropped alias would only report misleading errors
+        if (m_aliasDropped) V3Error::abortIfErrors();
     }
     void visit(AstNodeGen* nodep) override {  // ScopeVisitor::  // LCOV_EXCL_LINE
         nodep->v3fatalSrc("Generate constructs should have been reduced out");

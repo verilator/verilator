@@ -7,20 +7,4 @@
                                                             : ... note: In instance 't.m_l3.m_l2.m_l2a'
   110 |       .l1(l2.l1[1]),
       |              ^~
-%Error: t/t_interface_nested_port_array.v:67:45: Can't find varpin scope of 'tb_in' in dotted signal: 'l1.tb_in'
-                                               : ... note: In instance 't.m_l3.m_l2.m_l2a.m_l1_0'
-   67 |   always_ff @(posedge clk) l1.dut_out <= l1.tb_in ^ W'('1);
-      |                                             ^~~~~
-        ... Known scopes under 'tb_in': m_l0a0, m_l0a1, m_l0b
-        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
-%Error: t/t_interface_nested_port_array.v:67:31: Can't find varpin scope of 'dut_out' in dotted signal: 'l1.dut_out'
-                                               : ... note: In instance 't.m_l3.m_l2.m_l2a.m_l1_0'
-   67 |   always_ff @(posedge clk) l1.dut_out <= l1.tb_in ^ W'('1);
-      |                               ^~~~~~~
-        ... Known scopes under 'dut_out': m_l0a0, m_l0a1, m_l0b
-%Error: t/t_interface_nested_port_array.v:68:23: Can't find varpin scope of 'dut_out' in dotted signal: 'l1.dut_out'
-                                               : ... note: In instance 't.m_l3.m_l2.m_l2a.m_l1_0'
-   68 |   assign l1_dout = l1.dut_out;
-      |                       ^~~~~~~
-        ... Known scopes under 'dut_out': m_l0a0, m_l0a1, m_l0b
 %Error: Exiting due to
