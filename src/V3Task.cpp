@@ -529,9 +529,11 @@ class TaskVisitor final : public VNVisitor {
     // Create variable for 'invarp' of the call 'refp', named after the called task and 'suffix'
     AstVarScope* createVarScope(const AstNodeFTaskRef* refp, AstVar* invarp,
                                 const std::string& suffix) {
-        if (refp->taskp()->forkTask()) {
-            // Each process of the branch needs its own variable, so make it a local of the
-            // branch, which becomes a local of the forked process
+        // Each process of the branch needs its own variable, so make it a local of the branch,
+        // which becomes a local of the forked process. A module temporary, such as the target
+        // V3Unknown makes for an out-of-range write, stays a variable of the module, as a
+        // nonblocking assignment may write it, which it does outside the process.
+        if (refp->taskp()->forkTask() && invarp->varType() != VVarType::MODULETEMP) {
             UASSERT_OBJ(m_forkItemp, refp, "Fork task called outside of its fork branch");
             AstVar* const newvarp
                 = new AstVar{invarp->fileline(), VVarType::BLOCKTEMP,

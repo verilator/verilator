@@ -110,7 +110,7 @@ module t;
     `checkd(c.seen_member[1], 1);
     `checkd(Cls::static_seen[0], 1);
     `checkd(Cls::static_seen[1], 1);
-    wait (branch_done == 4);
+    wait (branch_done == 5);
     $write("*-* All Finished *-*\n");
     $finish;
   end
@@ -159,6 +159,28 @@ module t;
     #10;
     `checkh(dly_out[2], 7'h12);
     `checkh(dly_out[3], 7'h13);
+    ++branch_done;
+  end
+
+  // Concurrent branches keep their own value and target of a delayed nonblocking assignment
+  logic [6:0] nba_out[1:2];
+  logic [14:0] nba_vec;
+  initial begin
+    nba_vec = '0;
+    for (int i = 1; i <= 2; i++) begin
+      fork
+        begin
+          automatic int k = i;
+          nba_out[k] <= #2 7'h20 + 7'(k);
+          nba_vec[k*3+:3] <= #2 3'(k + 4);
+        end
+        #1;
+      join_any
+    end
+    #5;
+    `checkh(nba_out[1], 7'h21);
+    `checkh(nba_out[2], 7'h22);
+    `checkh(nba_vec, 15'h01a8);
     ++branch_done;
   end
 
