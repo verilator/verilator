@@ -3027,20 +3027,35 @@ class ParamTemplateLock final {
     std::vector<std::pair<const AstNode*, size_t>> m_nodes;  // Locked nodes and their sizes
 
 public:
+    // Stop unless the build can lock
+    static void checkSupported() {
+#ifndef VL_ASAN_WRITES
+        v3fatal("--debug-template-protect requires a build configured with"
+                " --enable-dev-asan=writes");
+#endif
+    }
     // Lock every node of every template
     void lock(AstNetlist* netlistp) {
         if (!v3Global.opt.debugTemplateProtect()) return;
-#ifdef VL_ASAN_WRITES
-        netlistp->foreach([this](const AstNodeModule* modp) {
-            if (!elaboratesOnClones(modp) || modp->dead()) return;
-            modp->foreach([this](const AstNode* nodep) {
-                m_nodes.emplace_back(nodep, VNType::typeInfo(nodep->type()).m_sizeof);
-            });
+        checkSupported();
+        std::vector<const AstNodeModule*> templateps;
+        netlistp->foreach([&templateps](const AstNodeModule* modp) {
+            if (elaboratesOnClones(modp) && !modp->dead()) templateps.push_back(modp);
         });
-        for (const auto& it : m_nodes) ASAN_POISON_MEMORY_REGION(it.first, it.second);
+        for (const AstNodeModule* const modp : templateps) lockTree(modp);
+    }
+    // Lock 'nodep' and every node below it
+    void lockTree(const AstNode* nodep) {
+        const size_t first = m_nodes.size();
+        nodep->foreach([this](const AstNode* np) {
+            m_nodes.emplace_back(np, VNType::typeInfo(np->type()).m_sizeof);
+        });
+#ifdef VL_ASAN_WRITES
+        for (size_t i = first; i < m_nodes.size(); ++i) {
+            ASAN_POISON_MEMORY_REGION(m_nodes[i].first, m_nodes[i].second);
+        }
 #else
-        netlistp->v3fatal("--debug-template-protect requires a build configured with"
-                          " --enable-dev-asan=writes");
+        (void)first;  // Prevent unused variable warning
 #endif
     }
     // Unlock, as retiring the templates comes next
@@ -4407,4 +4422,24 @@ void V3Param::checkTemplateIsolation(AstNetlist* rootp) {
     }
     if (rootp->filesp()) rootp->filesp()->foreachAndNext(checkNode);
     if (rootp->miscsp()) rootp->miscsp()->foreachAndNext(checkNode);
+}
+
+void V3Param::selfTest() {
+    // With --debug-template-protect, lock a small template; reading and cloning it must not
+    // report, and with --debug-template-protect-write a write to it must
+    if (!v3Global.opt.debugTemplateProtect()) return;
+    ParamTemplateLock::checkSupported();
+    FileLine* const fl = new FileLine{FileLine::commandLineFilename()};
+    AstModule* const modp = new AstModule{fl, "__Vlocktest", "__Vlocktest"};
+    modp->addStmtsp(new AstBegin{fl, "first", nullptr, false});
+    modp->addStmtsp(new AstBegin{fl, "second", nullptr, false});
+    ParamTemplateLock lock;
+    lock.lockTree(modp);
+    AstModule* const clonep = modp->cloneTree(false);
+    UASSERT_OBJ(clonep->sameTree(modp) && clonep->name() == modp->name(), modp,
+                "Clone of a locked template differs");
+    if (v3Global.opt.debugTemplateProtectWrite()) modp->level(modp->level() + 1);
+    lock.unlock();
+    VL_DO_DANGLING(clonep->deleteTree(), clonep);
+    VL_DO_DANGLING(modp->deleteTree(), modp);
 }

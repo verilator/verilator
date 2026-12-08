@@ -886,6 +886,8 @@ string V3Options::getSupported(const string& var) {
         return "1";
     } else if (var == "DEV_ASAN" && devAsan()) {
         return "1";
+    } else if (var == "DEV_ASAN_WRITES" && devAsanWrites()) {
+        return "1";
     } else if (var == "DEV_GCOV" && devGcov()) {
         return "1";
         // cppcheck-suppress knownConditionTrueFalse
@@ -919,6 +921,14 @@ bool V3Options::coroutineSupport() {
 
 bool V3Options::devAsan() {
 #ifdef HAVE_DEV_ASAN
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool V3Options::devAsanWrites() {
+#ifdef VL_ASAN_WRITES
     return true;
 #else
     return false;
@@ -1457,6 +1467,8 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-debug-sigsegv", CbCall, throwSigsegv).undocumented();  // See also --debug-abort
     DECL_OPTION("-debug-stack-check", OnOff, &m_debugStackCheck).undocumented();
     DECL_OPTION("-debug-template-protect", OnOff, &m_debugTemplateProtect).undocumented();
+    DECL_OPTION("-debug-template-protect-write", OnOff, &m_debugTemplateProtectWrite)
+        .undocumented();
     DECL_OPTION("-debug-width", OnOff, &m_debugWidth).undocumented();
     DECL_OPTION("-decoration", CbCall, [this, fl]() { decorations(fl, "medium"); });
     DECL_OPTION("-decorations", CbVal, [this, fl](const char* optp) { decorations(fl, optp); });

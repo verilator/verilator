@@ -167,6 +167,7 @@ class Capabilities:
     _cached_have_coroutines = None
     _cached_have_cxx_module_scan = None
     _cached_have_dev_asan = None
+    _cached_have_dev_asan_writes = None
     _cached_have_dev_gcov = None
     _cached_have_gdb = None
     _cached_have_lldb = None
@@ -228,6 +229,13 @@ class Capabilities:
             Capabilities._cached_have_dev_asan = bool(
                 Capabilities._verilator_get_supported('DEV_ASAN'))
         return Capabilities._cached_have_dev_asan
+
+    @staticproperty
+    def have_dev_asan_writes() -> bool:  # pylint: disable=no-method-argument
+        if Capabilities._cached_have_dev_asan_writes is None:
+            Capabilities._cached_have_dev_asan_writes = bool(
+                Capabilities._verilator_get_supported('DEV_ASAN_WRITES'))
+        return Capabilities._cached_have_dev_asan_writes
 
     @staticproperty
     def have_dev_gcov() -> bool:  # pylint: disable=no-method-argument
@@ -295,6 +303,7 @@ class Capabilities:
     def warmup_cache() -> None:
         _ignore = Capabilities.have_coroutines
         _ignore = Capabilities.have_dev_asan
+        _ignore = Capabilities.have_dev_asan_writes
         _ignore = Capabilities.have_dev_gcov
         _ignore = Capabilities.have_gdb
         _ignore = Capabilities.have_lldb
@@ -1938,6 +1947,10 @@ class VlTest:
     @property
     def have_dev_asan(self) -> bool:
         return Capabilities.have_dev_asan
+
+    @property
+    def have_dev_asan_writes(self) -> bool:
+        return Capabilities.have_dev_asan_writes
 
     @property
     def have_dev_gcov(self) -> bool:
