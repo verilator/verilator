@@ -121,6 +121,7 @@ class V3Global final {
     bool m_useCovergroup = false;  // Has covergroup declarations
     bool m_useRandomizeMethods = false;  // Need to define randomize() class methods
     bool m_hasPrintedObjects = false;  // Design has format args printed with to_string()
+    bool m_hasProgramInitial = false;  // Has a 'program' initial
     uint64_t m_currentHierBlockCost = 0;  // Total cost of this hier block, used for scheduling
 
     static std::atomic<uint64_t> s_opCount;  // Pseudo-instruction/operation count
@@ -193,6 +194,8 @@ public:
     void setHasTable() { m_hasTable = true; }
     bool hasVirtIfaces() const { return m_hasVirtIfaces; }
     void setHasVirtIfaces() { m_hasVirtIfaces = true; }
+    bool hasProgramInitial() const { return m_hasProgramInitial; }
+    void setProgramInitial() { m_hasProgramInitial = true; }
     bool usesProbDist() const { return m_usesProbDist; }
     void setUsesProbDist() { m_usesProbDist = true; }
     bool usesReactiveTiming() const { return m_usesReactiveTiming; }

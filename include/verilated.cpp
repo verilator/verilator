@@ -3405,6 +3405,24 @@ void VerilatedContext::gotFinish(bool flag) VL_MT_SAFE {
     const VerilatedLockGuard lock{m_mutex};
     m_s.m_gotFinish = flag;
 }
+
+void VerilatedContext::programModelStarted() VL_MT_SAFE {
+    const uint32_t previous = m_ns.m_programModelsPending.fetch_sub(1);
+    assert(previous > 0);
+    programFinishIfIdle();
+}
+void VerilatedContext::programThreadEnd() VL_MT_SAFE {
+    const uint32_t previous = m_ns.m_programThreads.fetch_sub(1);
+    assert(previous > 0);
+    programFinishIfIdle();
+}
+void VerilatedContext::programFinishIfIdle() VL_MT_SAFE {
+    if (VL_UNLIKELY(!m_ns.m_programThreads && !m_ns.m_programModelsPending && !gotFinish()
+                    && !finishPending())) {
+        VL_FINISH_MT("", 0, "*program initials done*");
+    }
+}
+
 bool VerilatedContext::stopRequestReserve(bool maybe) VL_MT_SAFE {
     const VerilatedLockGuard lock{m_mutex};
     const int reserved = ++m_ns.m_stopReserved;
