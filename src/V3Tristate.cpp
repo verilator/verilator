@@ -274,6 +274,14 @@ private:
             }
         }
     }
+    static void graphWalkRecurseForwarded(TristateVertex* const vtxp) {
+        // Follow only data paths on which the source's enable is used.
+        if (!vtxp->feedsTri() || vtxp->isTristate() || vtxp->varp()) return;
+        vtxp->isTristate(true);
+        for (const V3GraphEdge& edge : vtxp->outEdges()) {
+            graphWalkRecurseForwarded(static_cast<TristateVertex*>(edge.top()));
+        }
+    }
 
 public:
     // METHODS
@@ -298,6 +306,13 @@ public:
         }
         for (V3GraphVertex& vtx : m_graph.vertices()) {
             graphWalkRecurseBack(static_cast<TristateVertex*>(&vtx), 0);
+        }
+        for (V3GraphVertex& vtx : m_graph.vertices()) {
+            const TristateVertex* const vtxp = static_cast<TristateVertex*>(&vtx);
+            if (!vtxp->isTristate() || !vtxp->varp()) continue;
+            for (const V3GraphEdge& edge : vtxp->outEdges()) {
+                graphWalkRecurseForwarded(static_cast<TristateVertex*>(edge.top()));
+            }
         }
         if (dumpGraphLevel() >= 9) m_graph.dumpDotFilePrefixed("tri_pos__" + nodep->name());
     }
@@ -1880,18 +1895,10 @@ class TristateVisitor final : public TristateBaseVisitor {
         for (auto& entry : m_assigns) {
             Assigns& assigns = entry.second;
             if (assigns.size() <= 1) continue;
-            const bool unpacked = VN_IS(entry.first->dtypep()->skipRefp(), UnpackArrayDType);
             const AstAssignW* strongestp = nullptr;
             uint8_t greatestKnownStrength = 0;
             for (const AstAssignW* const assignp : assigns) {
                 if (m_tgraph.isTristate(assignp)) continue;
-                // A forwarded array can carry Z through its enable even if forward propagation
-                // stopped at the source variable.
-                if (unpacked && assignp->rhsp()->exists([this](const AstNodeVarRef* const refp) {
-                        return m_tgraph.isTristate(refp->varp()) && m_tgraph.feedsTri(refp);
-                    })) {
-                    continue;
-                }
                 const uint8_t strength
                     = std::min(getStrength(assignp, 0), getStrength(assignp, 1));
                 if (!strongestp || strength > greatestKnownStrength) {
@@ -2912,6 +2919,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                        // and in a position where it feeds upstream to another tristate
                        && m_tgraph.feedsTri(nodep)) {
                 // Then propagate the enable from the original variable
+                m_tgraph.didProcess(nodep);
                 UINFO(9, "     Ref-to-tri " << nodep);
                 FileLine* const fl = nodep->fileline();
                 AstVar* const enVarp = getCreateEnVarp(nodep->varp(), false);

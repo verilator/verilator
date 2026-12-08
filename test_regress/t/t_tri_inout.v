@@ -293,6 +293,19 @@ module pad_checker (
     always @(negedge clk) `checkh(gpio_read[i], cyc[0] ? cyc[i+1] : ~cyc[i+1]);
   end
 
+  // Each array element connected to the packed inout can drive and release independently.
+  wire [6:0] concat_pad [2];
+  wire [1:0][6:0] concat_data = {7'(cyc * 19), ~7'(cyc * 19)};
+  concat_array_io concat_dut (
+      .en(cyc[1:0]), .data(concat_data), .pad({concat_pad[1], concat_pad[0]})
+  );
+  for (genvar i = 0; i < 2; ++i) begin
+    always @(negedge clk) begin
+      `checkh(concat_pad[i] === 7'bz, !cyc[i]);
+      if (cyc[i]) `checkh(concat_pad[i], concat_data[i]);
+    end
+  end
+
   // A receive-only port and a driver whose selected element changes each cycle.
   wire receive_array [3];
   wire receive_array_q [3];
@@ -356,6 +369,14 @@ module pad_checker (
     always @(negedge clk) `checkh(footprint_pad[i], driven ? footprint_data[i] : fallback_value);
   end
 
+  // A forwarded element releases the packed net when its source is high impedance.
+  wire [6:0] footprint_element;
+  assign (weak1, weak0) footprint_element = fallback_value;
+  assign footprint_element = 7'bz;
+  assign footprint_element = indexed_footprint_data[footprint_index];
+  always @(negedge clk)
+    `checkh(footprint_element, cyc[2] ? footprint_data[footprint_index] : fallback_value);
+
   wire [6:0] indexed_pad [2][4];
   assign (weak1, weak0) indexed_pad = '{default: '{default: 7'h35}};
   indexed_array_io indexed_dut (.clk(clk), .cyc(cyc), .pad(indexed_pad));
@@ -398,6 +419,16 @@ module gpio_bank (
   wire d [3];
   for (genvar i = 0; i < 3; ++i) assign d[i] = data[i];
   io cells [0:2] (.A(d), .OE(enable), .Z(pad), .Y(q));
+endmodule
+
+module concat_array_io (
+    input [1:0] en,
+    input [1:0][6:0] data,
+    inout wire [13:0] pad
+);
+  for (genvar i = 0; i < 2; ++i) begin
+    assign pad[i*7+:7] = en[i] ? data[i] : 7'bz;
+  end
 endmodule
 
 module selected_array_io (
