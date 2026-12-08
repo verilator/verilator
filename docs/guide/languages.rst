@@ -111,6 +111,13 @@ With :vlopt:`--timing`, all timing controls are supported:
 
 as well as all flavors of ``fork``.
 
+With :vlopt:`--timing`, processes started by ``initial`` procedures in a
+``program`` run in the Reactive region (IEEE 1800-2023 24.3.1), as does
+code they call and the processes they fork. Wakeups between such processes,
+including after a ``#0`` delay, first allow pending Active region
+processing. Without :vlopt:`--timing`, they run in the Active region like
+module processes.
+
 Compiling a Verilated design that uses these features requires a compiler
 with C++20 coroutine support, e.g. Clang 5, GCC 10, or newer.
 
