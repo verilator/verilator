@@ -419,6 +419,19 @@ public:
     // VISITORS
     using EmitCConstInit::visit;
     void visit(AstCFunc* const nodep) override {
+        // Emit SV class's C++ class constructor, just before its 'init' constructor
+        if (nodep->isConstructor()) {
+            const std::string className = EmitCUtil::prefixNameProtect(m_modp);
+            puts("\n");
+            putns(nodep, className + "::" + className + "() = default;\n");
+        }
+        // emptyBody() excludes virtual destructors, so they are emitted as a normal function
+        if (nodep->isDestructor() && nodep->emptyBody()) {
+            puts("\n");
+            emitCFuncHeader(nodep, m_modp, true);
+            puts(" = default;\n");
+            return;
+        }
         if (nodep->emptyBody() && !nodep->isLoose()) return;
         VL_RESTORER(m_useSelfForThis);
         VL_RESTORER(m_cfuncp);
