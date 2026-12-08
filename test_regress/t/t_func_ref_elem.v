@@ -19,6 +19,9 @@ typedef int arr_t[2];
 
 class Cls;
   int m[$];
+  function bit getbit(bit b);
+    return b;
+  endfunction
   function void inc(ref int x);
     x++;
   endfunction
@@ -77,6 +80,14 @@ module t;
     `checkd(c.aliased(wq[0], wq[$]), 1);
     `checkd(c.fwd_aa(aa), 1);
     `checkd(c.fwd_q(c.m), 1);
+  end
+
+  // Packed bit selects connected to by-value ports
+  initial begin
+    automatic Cls c = new;
+    automatic w_t pv = 8;
+    `checkd(c.getbit(pv[3]), 1);
+    `checkd(c.getbit(pv[2]), 0);
   end
 
   // Elements nested in structs and arrays bind to a const ref

@@ -377,7 +377,8 @@ class PremitVisitor final : public VNVisitor {
         checkNode(nodep);
     }
     void visit(AstNodeCCall* nodep) override {
-        // Don't copy element arguments, so a ref port binds to the stored element
+        // An element select names stored data, so pass it uncopied: a ref port must bind to
+        // that element, and a by-value port copies it anyway (packed AstSel is not a NodeSel)
         for (AstNode* const argp : nodep->argspList()) {
             if (VN_IS(argp, NodeSel)) argp->user1(true);
         }
