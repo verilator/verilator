@@ -321,6 +321,8 @@ class AstCStmt final : public AstNodeStmt {
             label += v3Global.opt.topModule() + ":";
         } else if (!v3Global.opt.libCreate().empty()) {
             label += v3Global.opt.libCreate() + ":";
+        } else if (v3Global.opt.precompiledCreate()) {
+            label += v3Global.opt.prefix() + ":";
         }
         label += section;
         // The profiler statement

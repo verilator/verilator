@@ -11,11 +11,9 @@ import vltest_bootstrap
 
 test.scenarios('vlt')
 
-# Run verilator directly, as the driver disallows --threads > 1 in the vlt scenario
 test.run(cmd=[
     os.environ["VERILATOR_ROOT"] + "/bin/verilator", "--lint-only", "--precompiled-create",
-    "--lib-create", "foo", "--prof-exec", "--savable", "--no-timing", "--sc", "--threads", "2",
-    test.top_filename
+    "--lib-create", "foo", "--savable", "--no-timing", "--sc", test.top_filename
 ],
          logfile=test.run_log_filename,
          fails=True,

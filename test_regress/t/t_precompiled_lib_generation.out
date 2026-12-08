@@ -13,6 +13,7 @@
 // verilator lint_off DEFPARAM
 // verilator lint_off EOFNEWLINE
 // verilator lint_off GENUNNAMED
+// verilator lint_off IMPERFECTSCH
 // verilator lint_off IMPORTSTAR
 // verilator lint_off INCABSPATH
 // verilator lint_off MULTIDRIVENPROC
@@ -257,6 +258,8 @@ package pkg;
         const int m_const = 32'sh1;
         local int m_local;
         protected int m_protected;
+        int m_by_enum[enum_t];
+        int m_by_cls[plain];
         extern function new();
     endclass
 endpackage
@@ -329,6 +332,7 @@ package std;
             KILLED = 32'h4
         } state;
         protected chandle m_process;
+        extern function new();
         extern static function process self();
         extern protected function void set_status(input state s);
         extern function state status();
@@ -340,7 +344,6 @@ package std;
         extern static task killQueue(ref process processQueue[$]);
         extern function string get_randstate();
         extern function void set_randstate(input string s);
-        extern function new();
     endclass
     class semaphore;
         typedef struct {

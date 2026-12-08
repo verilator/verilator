@@ -85,6 +85,20 @@ public:
     static string topClassName() VL_MT_SAFE {  // Return name of top wrapper module
         return v3Global.opt.prefix();
     }
+    static string libSchedParams() {
+        string out;
+        if (v3Global.rootp()->delaySchedulerp()) out += ", VlDelayScheduler& dlySched";
+        if (v3Global.rootp()->dynamicTriggerSchedulerp()) {
+            out += ", VlDynamicTriggerScheduler& dynSched";
+        }
+        return out;
+    }
+    static string libSchedArgs() {
+        string out;
+        if (v3Global.rootp()->delaySchedulerp()) out += ", dlySched";
+        if (v3Global.rootp()->dynamicTriggerSchedulerp()) out += ", dynSched";
+        return out;
+    }
     // Split a pretty path below the model into the name it is below, as an index into the
     // run-time names (0 for the model, e.g. in a package, else AstNetlist::l2Names() index plus
     // one), and the rest of the path

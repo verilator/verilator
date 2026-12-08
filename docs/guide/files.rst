@@ -88,6 +88,13 @@ For --cc/--sc, it creates:
    - - *{prefix}{each_verilog_module}{__n}*.cpp
      - Additional lower C++ files
 
+For --precompiled-create, it also creates:
+
+.. list-table::
+
+   - - *{prefix}*.sv
+     - Header declaring the packages and classes the library provides
+
 For --hierarchical mode, it creates:
 
 .. list-table::

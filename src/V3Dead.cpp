@@ -637,7 +637,8 @@ class DeadVisitor final : public VNVisitor {
     }
     bool shouldDeleteTypedef(const AstTypedef* typedefp) const {
         if (const auto* const structp = VN_CAST(typedefp->subDTypep(), NodeUOrStructDType)) {
-            // Typedefs should remain in precompiled libs.
+            // A linking design may use a library struct/union the library does not, and it
+            // uses the C++ definition the library emits from this typedef
             if (v3Global.opt.precompiledCreate()) return false;
             if (structp->user1() && !structp->packed()) return false;
         }
