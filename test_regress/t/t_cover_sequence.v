@@ -32,6 +32,8 @@ module t (
   int hit_guarded_fixed_ring_multiplicity = 0;
   int hit_range_ring_multiplicity = 0;
   int hit_unbounded_ring_multiplicity = 0;
+  int hit_seq_throughout_drop = 0;
+  int hit_prop_throughout_drop = 0;
   int hit_consrep_1 = 0;
   int hit_consrep_equal_range = 0;
   int hit_consrep_range_0 = 0;
@@ -94,6 +96,11 @@ module t (
   // A one-slot ring retains both attempts until cycle 4, requiring self-loop feedback.
   cover sequence ((cyc <= 1) ##[2:$] (cyc == 4)) hit_unbounded_ring_multiplicity++;
 
+  // A guard failing on the end tick drops the match: attempts at cycles 4, 10, ..., 94.
+  cover sequence ((cyc % 3 != 0) throughout ((cyc % 2 == 0) ##1 1'b1)) hit_seq_throughout_drop++;
+  cover property ((cyc % 3 != 0) throughout ((cyc % 2 == 0) ##1 1'b1))
+    hit_prop_throughout_drop++;
+
   // Form 5: consecutive repetition, counted per end-of-match
   cover sequence (a [* 1]) hit_consrep_1++;
   cover sequence (a [* 1: 1]) hit_consrep_equal_range++;
@@ -145,6 +152,8 @@ module t (
     `checkd(hit_guarded_fixed_ring_multiplicity, 1);
     `checkd(hit_range_ring_multiplicity, 6);
     `checkd(hit_unbounded_ring_multiplicity, 2);
+    `checkd(hit_seq_throughout_drop, 16);
+    `checkd(hit_prop_throughout_drop, 16);
     // a[*1:1] == a[*1] (IEEE 1800-2023 16.9.2)
     `checkd(hit_consrep_1, 55);
     `checkd(hit_consrep_equal_range, hit_consrep_1);

@@ -941,6 +941,10 @@ class AssertVisitor final : public VNVisitor {
         // rejects future value functions in immediate assertions and $cast (IEEE 1800-2023 16.9.4)
         if (!nodep->immediate()) AssertDeFutureVisitor{nodep->propp(), m_modp, m_modPastNum++};
 
+        // Already gated by V3AssertNfa, which keeps passes it prepends out of $assertfailoff
+        const AstIf* const failIfp = VN_CAST(failsp, If);
+        const bool failspGated = failIfp && failIfp->isBoundsCheck();
+
         iterateAndNextNull(nodep->sentreep());
         if (AstAssert* const assertp = VN_CAST(nodep, Assert)) {
             iterateAndNextNull(assertp->failsp());
@@ -1061,7 +1065,7 @@ class AssertVisitor final : public VNVisitor {
             passsp = newIfAssertPassOn(passsp, nodep->directive(), nodep->userType(),
                                        /*vacuous=*/false);
         }
-        if (failsp && !VN_IS(propExprp, PExpr)) {
+        if (failsp && !failspGated && !VN_IS(propExprp, PExpr)) {
             failsp = newIfAssertFailOn(failsp, nodep->directive(), nodep->userType());
         }
         if (coverp && matchCountp && passsp) {

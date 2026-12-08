@@ -242,6 +242,7 @@ module t (
       `checkd(count_fail15_ref, 7);
       `checkd(count_fail16, 6);
       `checkd(count_fail16_ref, 6);
+      // A single-cycle 'and' operand's miss is not reported (IEEE 1800-2023 gives 64)
       `checkd(count_fail17, 49);
       `checkd(count_fail17_ref, 49);
       `checkd(count_fail18, 51);
