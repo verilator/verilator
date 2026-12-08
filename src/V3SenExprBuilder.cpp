@@ -29,6 +29,8 @@
 
 #include "V3SenExprBuilder.h"
 
+#include "V3LinkLValue.h"
+
 //######################################################################
 // Lift nullable receiver checks along the statement's actual control flow, so a null
 // receiver is only checked where it is dereferenced. A null receiver exits the block.
@@ -48,14 +50,12 @@ class SenExprBuilder::GuardVisitor final : public VNVisitor {
         return m_stmtsp;
     }
 
-    template <typename T>
-    void guardReceiver(T* nodep) {
-        iterateChildrenConst(nodep);
-        AstNodeExpr* const fromp = nodep->fromp();
+    void guardReceiver(AstNodeExpr* const fromp) {
         if (!isNullableRef(fromp)) return;
         FileLine* const flp = fromp->fileline();
         AstVarScope* const receiverp = m_builder.createTemp(fromp);
         fromp->replaceWith(new AstVarRef{flp, receiverp, VAccess::READ});
+        V3LinkLValue::linkLValueSet(fromp, VAccess::READ);
         addStmtsp(new AstAssign{flp, new AstVarRef{flp, receiverp, VAccess::WRITE}, fromp});
         addStmtsp(new AstIf{flp,
                             new AstEq{flp, new AstVarRef{flp, receiverp, VAccess::READ},
@@ -63,8 +63,21 @@ class SenExprBuilder::GuardVisitor final : public VNVisitor {
                             new AstJumpGo{flp, m_blockp}});
     }
 
-    void visit(AstMemberRef* nodep) override { guardReceiver(nodep); }
-    void visit(AstCMethodCall* nodep) override { guardReceiver(nodep); }
+    void visit(AstMemberRef* nodep) override {
+        iterateAndNextConstNull(nodep->fromp());
+        guardReceiver(nodep->fromp());
+    }
+    void visit(AstCMethodCall* nodep) override {
+        iterateAndNextConstNull(nodep->fromp());
+        guardReceiver(nodep->fromp());
+        iterateAndNextConstNull(nodep->argsp());
+    }
+    void visit(AstCMethodHard* nodep) override {
+        iterateAndNextConstNull(nodep->fromp());
+        if (nodep->usePtr()) guardReceiver(nodep->fromp());
+        iterateAndNextConstNull(nodep->pinsp());
+        iterateAndNextConstNull(nodep->withp());
+    }
 
     void visit(AstExprStmt* nodep) override {
         iterateAndNextConstNull(nodep->stmtsp());
@@ -127,6 +140,33 @@ public:
 };
 
 //######################################################################
+// Detect whether a subtree dereferences a nullable reference.
+
+class SenExprBuilder::NullableBaseVisitor final : public VNVisitorConst {
+    bool m_found = false;  // Found a nullable dereference
+
+    void visit(AstMemberRef* nodep) override {
+        m_found |= isNullableRef(nodep->fromp());
+        visit(static_cast<AstNode*>(nodep));
+    }
+    void visit(AstCMethodCall* nodep) override {
+        m_found |= isNullableRef(nodep->fromp());
+        visit(static_cast<AstNode*>(nodep));
+    }
+    void visit(AstCMethodHard* nodep) override {
+        if (nodep->usePtr()) m_found |= isNullableRef(nodep->fromp());
+        visit(static_cast<AstNode*>(nodep));
+    }
+    void visit(AstNode* nodep) override {
+        if (!m_found) iterateChildrenConst(nodep);
+    }
+
+public:
+    explicit NullableBaseVisitor(AstNode* rootp) { iterateConst(rootp); }
+    bool found() const { return m_found; }
+};
+
+//######################################################################
 // SenExprBuilder implementation
 
 bool SenExprBuilder::isSupportedDType(AstNodeDType* dtypep) {
@@ -154,17 +194,7 @@ bool SenExprBuilder::isNullableRef(const AstNodeExpr* const refp) {
     return VN_IS(dtypep, ClassRefDType) || (ifaceDtypep && ifaceDtypep->isVirtual());
 }
 
-bool SenExprBuilder::hasNullableBase(const AstNode* nodep) {
-    return nodep->exists([](const AstNode* nodep) {
-        const AstNodeExpr* fromp = nullptr;
-        if (const AstMemberRef* const memberRefp = VN_CAST(nodep, MemberRef)) {
-            fromp = memberRefp->fromp();
-        } else if (const AstCMethodCall* const cMethodCallp = VN_CAST(nodep, CMethodCall)) {
-            fromp = cMethodCallp->fromp();
-        }
-        return fromp && isNullableRef(fromp);
-    });
-}
+bool SenExprBuilder::hasNullableBase(AstNode* nodep) { return NullableBaseVisitor{nodep}.found(); }
 
 AstVarScope* SenExprBuilder::createTemp(AstNodeExpr* exprp) {
     // For readability, use the scoped signal name if the trigger is a simple AstVarRef
@@ -335,7 +365,8 @@ std::pair<AstNodeExpr*, bool> SenExprBuilder::createTerm(const AstSenItem* senIt
 std::pair<AstNodeExpr*, bool> SenExprBuilder::build(const AstSenItem* senItemp) {
     auto term = createTerm(senItemp);
     if (AstNodeExpr* const condp = senItemp->condp()) {
-        term.first = new AstAnd{senItemp->fileline(), condp->cloneTreePure(false), term.first};
+        term.first
+            = new AstAnd{senItemp->fileline(), guardExpr(condp->cloneTreePure(false)), term.first};
     }
     return term;
 }

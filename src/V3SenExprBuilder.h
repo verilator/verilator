@@ -42,6 +42,7 @@ public:
 
 private:
     class GuardVisitor;
+    class NullableBaseVisitor;
 
     // STATE
     AstScope* const m_scopep;  // The scope
@@ -61,8 +62,8 @@ private:
     static bool isSimpleExpr(const AstNode* exprp) VL_MT_DISABLED;
     // Whether a reference may be null: a class reference or a virtual interface
     static bool isNullableRef(const AstNodeExpr* refp) VL_MT_DISABLED;
-    // Whether the node accesses a member or calls a method through a nullable reference
-    static bool hasNullableBase(const AstNode* nodep) VL_MT_DISABLED;
+    // Whether the node dereferences a nullable reference (member, method, or pointer call)
+    static bool hasNullableBase(AstNode* nodep) VL_MT_DISABLED;
     // Run the statement only as far as its nullable references are not null
     AstNodeStmt* guardStmt(AstNodeStmt* stmtp) VL_MT_DISABLED;
 

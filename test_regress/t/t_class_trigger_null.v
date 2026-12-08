@@ -230,6 +230,59 @@ module t;
     `checkd(word_sel_count, 2);
   end
 
+  // An iff condition stays false when dereferencing a null interface and short-circuits when
+  // guarded.
+  my_if iff_if_lo ();
+  my_if iff_if_hi ();
+  virtual my_if iff_vif;
+  logic iff_clk = 1'b0;
+  int iff_or_cnt = 0;
+  int iff_deref_cnt = 0;
+  always @(posedge iff_clk iff (iff_vif == null || iff_vif.sig)) iff_or_cnt <= iff_or_cnt + 1;
+  always @(posedge iff_clk iff iff_vif.sig) iff_deref_cnt <= iff_deref_cnt + 1;
+  initial begin
+    iff_if_lo.sig = 1'b0;
+    iff_if_hi.sig = 1'b1;
+    iff_vif = iff_if_lo;
+    #1;
+    iff_clk = 1'b1;
+    #1;
+    iff_clk = 1'b0;
+    #1;
+    `checkd(iff_or_cnt, 0);
+    `checkd(iff_deref_cnt, 0);
+
+    iff_vif = null;
+    #1;
+    iff_clk = 1'b1;
+    #1;
+    iff_clk = 1'b0;
+    #1;
+    `checkd(iff_or_cnt, 1);
+    `checkd(iff_deref_cnt, 0);
+
+    iff_vif = iff_if_hi;
+    #1;
+    iff_clk = 1'b1;
+    #1;
+    iff_clk = 1'b0;
+    #1;
+    `checkd(iff_or_cnt, 2);
+    `checkd(iff_deref_cnt, 1);
+  end
+
+  // Sensitivity on a built-in RNG method does not fault while the handle is null.
+  Flag rs_h;
+  int rs_cnt = 0;
+  always @(rs_h.get_randstate() != "") if ($time > 0) rs_cnt <= rs_cnt + 1;
+  initial begin
+    #1;
+    `checkd(rs_cnt, 0);
+    rs_h = new();
+    #1;
+    `checkd(rs_cnt, 1);
+  end
+
   initial begin
     #100;
     // Each treated as 'edge', so each fires on construction
