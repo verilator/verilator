@@ -41,6 +41,77 @@ t (vpiModule) t  vpiDefName=t
     A_CTRL (vpiParameter) t.A_CTRL  vpiConstType=vpiDecConst
     LVL0 (vpiParameter) t.LVL0  vpiConstType=vpiDecConst
     LVL1 (vpiParameter) t.LVL1  vpiConstType=vpiDecConst
+    vpiInternalScope:
+    g0[0] (vpiGenScope) t.g0[0] 
+        vpiReg:
+        i (vpiParameter) t.g0[0].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g0[0].i  vpiConstType=vpiDecConst
+    g0[1] (vpiGenScope) t.g0[1] 
+        vpiReg:
+        i (vpiParameter) t.g0[1].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g0[1].i  vpiConstType=vpiDecConst
+    g0[2] (vpiGenScope) t.g0[2] 
+        vpiReg:
+        i (vpiParameter) t.g0[2].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g0[2].i  vpiConstType=vpiDecConst
+    g0[3] (vpiGenScope) t.g0[3] 
+        vpiReg:
+        i (vpiParameter) t.g0[3].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g0[3].i  vpiConstType=vpiDecConst
+    g0[4] (vpiGenScope) t.g0[4] 
+        vpiReg:
+        i (vpiParameter) t.g0[4].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g0[4].i  vpiConstType=vpiDecConst
+    g0[5] (vpiGenScope) t.g0[5] 
+        vpiReg:
+        i (vpiParameter) t.g0[5].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g0[5].i  vpiConstType=vpiDecConst
+    g0[6] (vpiGenScope) t.g0[6] 
+        vpiReg:
+        i (vpiParameter) t.g0[6].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g0[6].i  vpiConstType=vpiDecConst
+    g0[7] (vpiGenScope) t.g0[7] 
+        vpiReg:
+        i (vpiParameter) t.g0[7].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g0[7].i  vpiConstType=vpiDecConst
+    g1[0] (vpiGenScope) t.g1[0] 
+        vpiReg:
+        i (vpiParameter) t.g1[0].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g1[0].i  vpiConstType=vpiDecConst
+    g1[1] (vpiGenScope) t.g1[1] 
+        vpiReg:
+        i (vpiParameter) t.g1[1].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g1[1].i  vpiConstType=vpiDecConst
+    g1[2] (vpiGenScope) t.g1[2] 
+        vpiReg:
+        i (vpiParameter) t.g1[2].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g1[2].i  vpiConstType=vpiDecConst
+    g1[3] (vpiGenScope) t.g1[3] 
+        vpiReg:
+        i (vpiParameter) t.g1[3].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g1[3].i  vpiConstType=vpiDecConst
+    g2[0] (vpiGenScope) t.g2[0] 
+        vpiReg:
+        i (vpiParameter) t.g2[0].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g2[0].i  vpiConstType=vpiDecConst
+    g2[1] (vpiGenScope) t.g2[1] 
+        vpiReg:
+        i (vpiParameter) t.g2[1].i  vpiConstType=vpiDecConst
+        vpiParameter:
+        i (vpiParameter) t.g2[1].i  vpiConstType=vpiDecConst
 -- @0 readonly
 t.A_CTRL = 014 vpiSize=10
 t.LVL0 = 00000008 vpiSize=32
@@ -73,6 +144,20 @@ t.picked = 53 vpiSize=8
 t.rst = 1 vpiSize=1
 t.set_a = 0 vpiSize=1
 t.status = 00 vpiSize=5
+t.g0[0].i = 00000000 vpiSize=32
+t.g0[1].i = 00000001 vpiSize=32
+t.g0[2].i = 00000002 vpiSize=32
+t.g0[3].i = 00000003 vpiSize=32
+t.g0[4].i = 00000004 vpiSize=32
+t.g0[5].i = 00000005 vpiSize=32
+t.g0[6].i = 00000006 vpiSize=32
+t.g0[7].i = 00000007 vpiSize=32
+t.g1[0].i = 00000000 vpiSize=32
+t.g1[1].i = 00000001 vpiSize=32
+t.g1[2].i = 00000002 vpiSize=32
+t.g1[3].i = 00000003 vpiSize=32
+t.g2[0].i = 00000000 vpiSize=32
+t.g2[1].i = 00000001 vpiSize=32
 -- @5 cb t.cyc = 01
 -- @5 readonly
 TOP.clk = 1

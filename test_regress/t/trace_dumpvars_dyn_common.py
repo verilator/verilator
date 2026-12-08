@@ -8,7 +8,7 @@
 
 
 def run(test, *, verilator_flags2=()):
-    variant, mode, fmt = test.parse_name(r"t_trace_dumpvars_dyn_(0|1)_(cc|sc)_([a-z]+)")
+    variant, mode = test.parse_name(r"t_trace_dumpvars_dyn_(0|1)_(cc|sc)")
 
     if mode == "sc" and not test.have_sc:
         test.skip("No SystemC installed")
@@ -16,19 +16,11 @@ def run(test, *, verilator_flags2=()):
     # All test use the same SV file
     test.top_filename = "t/t_trace_dumpvars_dyn.v"
     # Any variations after the format name must yield the exact same trace
-    test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
+    test.golden_filename = test.py_filename.rpartition(mode)[0] + mode + ".$VERILATOR_FORMAT.out"
 
     flags = [
-        f"--{mode}",
-        "--exe",
-        f"--trace-{fmt}",
-        "t/t_trace_dumpvars_dyn.cpp",
-        "-CFLAGS",
-        f"-DTRACE_FMT={fmt}",
-        "-CFLAGS",
-        f"-DTRACE_HEADER_C=verilated_{fmt}_c.h",
-        "-CFLAGS",
-        f"-DVERILATED_TRACE_C=Verilated{fmt.capitalize()}C",
+        f"--{mode}", "--exe", "--trace-fst", "--trace-saif", "--trace-vcd",
+        "t/t_trace_dumpvars_dyn.cpp"
     ]
     match variant:
         case "0":

@@ -44,6 +44,25 @@ static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "Tracing requires a lit
 //=============================================================================
 // Static utility functions
 
+// Return filename with each "$VERILATOR_FORMAT" replaced by the trace format name.
+static std::string expandFilename(const char* filenamep, const char* formatp) VL_PURE {
+    static constexpr const char* const FMT = "$VERILATOR_FORMAT";
+    std::string filename = filenamep;
+    size_t pos = 0;
+    while ((pos = filename.find(FMT, pos)) != std::string::npos) {
+        const size_t endPos = pos + std::strlen(FMT);
+        if (endPos < filename.size()
+            && (std::isalnum(static_cast<unsigned char>(filename[endPos]))
+                || filename[endPos] == '_')) {
+            pos = endPos;
+        } else {
+            filename.replace(pos, std::strlen(FMT), formatp);
+            pos += std::strlen(formatp);
+        }
+    }
+    return filename;
+}
+
 static double timescaleToDouble(const char* unitp) VL_PURE {
     char* endp = nullptr;
     double value = std::strtod(unitp, &endp);

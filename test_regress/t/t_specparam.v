@@ -27,6 +27,9 @@ module t;
 
   localparam real PATHPULSE$normal$var = 6.78;
 
+  // IEEE 6.20.5 specparams may be assigned specparams and parameters
+  specparam Tsum = Tmod34 + PATHPULSE$normal$var;
+
   reg PoweredUp;
   wire DelayIn, DelayOut;
 
@@ -45,6 +48,7 @@ module t;
     if (Tmod34 != 3.4) $stop;
     if (Tmod35 != 3.5) $stop;
     if (PATHPULSE$normal$var != 6.78) $stop;
+    if (Tsum != 3.4 + 6.78) $stop;
     $write("*-* All Finished *-*\n");
     $finish;
   end

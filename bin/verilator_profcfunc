@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
+# mypy: disallow-untyped-defs
 # pylint: disable=C0103,C0114,C0116,C0209,R0914,R0912,R0915,eval-used
 ######################################################################
 
 import argparse
 import collections
 import re
+from typing import Any
 # from pprint import pprint
 
 ######################################################################
 
 
 def profcfunc(filename: str) -> None:
-    funcs = {}
+    funcs: dict[str, dict[str, Any]] = {}
 
     with open(filename, "r", encoding="utf8") as fh:
 
@@ -65,8 +67,8 @@ def profcfunc(filename: str) -> None:
     # pprint(verilated_mods)
 
     # Sort by Verilog name
-    vfuncs = {}
-    groups = {}
+    vfuncs: dict[str, dict[str, Any]] = {}
+    groups: dict[str, collections.defaultdict[str, float]] = {}
     groups['type'] = collections.defaultdict(lambda: 0)
     groups['design'] = collections.defaultdict(lambda: 0)
     groups['module'] = collections.defaultdict(lambda: 0)
@@ -125,7 +127,7 @@ def profcfunc(filename: str) -> None:
             vfuncs[vfunc]['sec'] += func_item['sec']
 
     for ftype in ['type', 'design', 'module']:
-        missing = 100
+        missing = 100.0
         for item in groups[ftype].keys():
             missing -= groups[ftype][item]
         groups[ftype]["\377Unaccounted for/rounding error"] = missing

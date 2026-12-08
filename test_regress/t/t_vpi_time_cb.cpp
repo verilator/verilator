@@ -10,8 +10,9 @@
 //*************************************************************************
 
 #include "verilated.h"
-#include "verilated_vcd_c.h"
 #include "verilated_vpi.h"
+
+#include "TestTrace.h"
 
 #include VM_PREFIX_INCLUDE
 #include VM_PREFIX_INCLUDE_DPI

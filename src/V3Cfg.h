@@ -29,7 +29,10 @@
 // the last statement in the basic block. Most importantly, only the actual
 // condition check (e.g.: the 'condp' part of an AstIf) and branch is
 // executed in the host basic block, but not any of the body statements of
-// the conditoinal. The control flow graph has 2 unique basic blocks. The
+// the conditoinal. Similarly, only the timing control of an AstDelay,
+// AstEventControl or AstWait is executed where it appears, and the statements
+// under it follow in sequence. All other statements, including AstFork, are
+// executed as a unit. The control flow graph has 2 unique basic blocks. The
 // 'enter' block is the unique entry point of the represented program. It
 // has no predecessors and itself dominates all other basic blocks. The
 // 'exit' block is the unique exit point. It has no successors, and itself
@@ -60,6 +63,7 @@
 #include "verilatedos.h"
 
 #include "V3Ast.h"
+#include "V3Container.h"
 #include "V3Graph.h"
 
 #include <functional>
@@ -282,7 +286,7 @@ class CfgGraph final : public V3Graph {
     // Implementation for insertTwoWayJoins
     CfgBlock* getOrCreateTwoWayJoinFor(CfgBlock* bbp);
 
-    // CONSTRUCTOR - use CfgGraph::build, which might fail, so this can't be public
+    // CONSTRUCTOR - use CfgGraph::build
     CfgGraph() = default;
 
 public:
@@ -291,7 +295,7 @@ public:
     // STATIC FUNCTIONS
 
     // Build CFG for the given list of statements
-    static std::unique_ptr<CfgGraph> build(AstNode* stmtsp);
+    static std::unique_ptr<CfgGraph> build(AstNodeStmt* stmtsp);
 
     // PUBLIC METHODS
 
@@ -559,12 +563,11 @@ public:
 
 namespace V3Cfg {
 
-// Compute AstVarScopes live on entry to given CFG. That is, variables that might
-// be read before wholly assigned in the CFG. Returns nullptr if the analysis
-// failed due to unhandled statements involved in the CFG. The analysis is
-// conservative and may return variables that are not actually live on entry.
-// On success, returns a vector of AstVarScope nodes that might be live on entry.
-std::unique_ptr<std::vector<AstVarScope*>> liveVarScopes(const CfgGraph&);
+// Compute AstVarScopes live on entry to given CFG, with their grains live on entry
+// (see AstNodeDType::grains()). That is, variables some bits of which might be read
+// before being assigned in the CFG. The analysis is conservative and may return
+// variables that are not actually live on entry.
+std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>> liveVarScopes(const CfgGraph&);
 
 }  //namespace V3Cfg
 

@@ -10,7 +10,7 @@ import os
 
 
 def run(test, *, verilator_flags2=()):
-    variant, mode, fmt = test.parse_name(r"t_trace_two_(dump|port|hdr)_(cc|sc)_([a-z]+).*")
+    variant, mode = test.parse_name(r"t_trace_two_(dump|port|hdr)_(cc|sc).*")
 
     if mode == "sc" and not test.have_sc:
         test.skip("No SystemC installed")
@@ -20,32 +20,10 @@ def run(test, *, verilator_flags2=()):
     # Main driver file depends on mode
     main_filename = f"t/t_trace_two_{mode}.cpp"
     # Any variations after the format name must yield the exact same trace
-    test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
+    test.golden_filename = test.py_filename.rpartition('.')[0] + ".$VERILATOR_FORMAT.out"
 
-    common_flags = [
-        f"--{mode}",
-        f"--trace-{fmt}",
-        f"+define+TRACE_FMT={fmt}",
-        "-CFLAGS",
-        f"-DTRACE_FMT={fmt}",
-    ]
-    match mode:
-        case "cc":
-            common_flags.extend([
-                "-CFLAGS",
-                f"-DTRACE_HEADER_C=verilated_{fmt}_c.h",
-                "-CFLAGS",
-                f"-DVERILATED_TRACE_C=Verilated{fmt.capitalize()}C",
-            ])
-        case "sc":
-            common_flags.extend([
-                "-CFLAGS",
-                f"-DTRACE_HEADER_SC=verilated_{fmt}_sc.h",
-                "-CFLAGS",
-                f"-DVERILATED_TRACE_SC=Verilated{fmt.capitalize()}Sc",
-            ])
-        case _:
-            test.error(f"Unhandled test mode '{mode}'")
+    common_flags = [f"--{mode}", "--trace-fst", "--trace-saif", "--trace-vcd"]
+
     match variant:
         case "dump":
             common_flags.append("+define+TEST_DUMP")

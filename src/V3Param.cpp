@@ -3322,8 +3322,10 @@ class ParamVisitor final : public VNVisitor {
         // LCOV_EXCL_STOP
     }
 
-    // Flag hierarchical refs in a parameter value. Single top-down pass.
-    void checkParamNotHierRecurse(AstNode* nodesp, bool underTypeQuery = false) {
+    // Flag hierarchical refs, and specparam refs unless allowed, in a parameter value.
+    // Single top-down pass.
+    void checkParamNotHierRecurse(AstNode* nodesp, bool specparamOk = false,
+                                  bool underTypeQuery = false) {
         for (AstNode* const nodep : VNList<AstNode>{nodesp}) {
             // Refs read only for their type ($bits etc.) are allowed
             const AstAttrOf* const attrp = VN_CAST(nodep, AttrOf);
@@ -3343,6 +3345,14 @@ class ParamVisitor final : public VNVisitor {
                     refp->v3warn(HIERPARAM, "Parameter values cannot use hierarchical values"
                                             " (IEEE 1800-2023 6.20.2)");
                 }
+            } else if (AstVarRef* const refp = VN_CAST(nodep, VarRef)) {
+                if (!specparamOk && refp->varp()->varType() == VVarType::SPECPARAM) {
+                    refp->v3error("Parameter values and generate conditions cannot use specparam "
+                                  << refp->prettyNameQ() << " (IEEE 1800-2023 6.20.5, 27.3)");
+                    refp->replaceWith(new AstConst{refp->fileline(), AstConst::Unsized32{}, 1});
+                    VL_DO_DANGLING(pushDeletep(refp), refp);
+                    continue;
+                }
             } else if (AstNodeFTaskRef* const refp = VN_CAST(nodep, NodeFTaskRef)) {
                 if (refp->dotted() != "") {
                     refp->v3error("Parameter values cannot call hierarchical functions"
@@ -3353,10 +3363,10 @@ class ParamVisitor final : public VNVisitor {
                     continue;
                 }
             }
-            checkParamNotHierRecurse(nodep->op1p(), childUnderQuery);
-            checkParamNotHierRecurse(nodep->op2p(), childUnderQuery);
-            checkParamNotHierRecurse(nodep->op3p(), childUnderQuery);
-            checkParamNotHierRecurse(nodep->op4p(), childUnderQuery);
+            checkParamNotHierRecurse(nodep->op1p(), specparamOk, childUnderQuery);
+            checkParamNotHierRecurse(nodep->op2p(), specparamOk, childUnderQuery);
+            checkParamNotHierRecurse(nodep->op3p(), specparamOk, childUnderQuery);
+            checkParamNotHierRecurse(nodep->op4p(), specparamOk, childUnderQuery);
         }
     }
 
@@ -3734,7 +3744,7 @@ class ParamVisitor final : public VNVisitor {
         if (nodep->isIfaceRef()) { m_ifacePortNames.insert(nodep->name()); }
         iterateChildren(nodep);
         if (nodep->isParam()) {
-            checkParamNotHierRecurse(nodep->valuep());
+            checkParamNotHierRecurse(nodep->valuep(), nodep->varType() == VVarType::SPECPARAM);
             if (!nodep->valuep() && !VN_IS(m_modp, Class)) {
                 nodep->v3error("Parameter without default value is never given value"
                                << " (IEEE 1800-2023 6.20.1): " << nodep->prettyNameQ());
@@ -3989,6 +3999,7 @@ class ParamVisitor final : public VNVisitor {
     void visit(AstGenIf* nodep) override {
         UINFO(9, "  GENIF " << nodep);
         iterateGenerateCond(nodep->condp());
+        checkParamNotHierRecurse(nodep->condp());
         // We suppress errors when widthing params since short-circuiting in
         // the conditional evaluation may mean these error can never occur. We
         // then make sure that short-circuiting is used by constifyParamsEdit.

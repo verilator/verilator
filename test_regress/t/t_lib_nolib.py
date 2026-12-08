@@ -15,7 +15,8 @@ test.top_filename = "t/t_lib_prot.v"
 if test.benchmark:
     test.sim_time = test.benchmark * 100
 
-trace_opt = ("" if re.search(r'--no-trace', ' '.join(test.driver_verilator_flags)) else "-trace")
+trace_opt = (""
+             if re.search(r'--no-trace', ' '.join(test.driver_verilator_flags)) else "--trace-vcd")
 
 # Tests the same code as t_lib_prot.py but without --protect-lib
 test.compile(verilator_flags2=['--no-timing', trace_opt, "t/t_lib_prot_secret.v"],
@@ -25,8 +26,8 @@ test.execute()
 
 if test.vlt and test.trace:
     # We can see the ports of the secret module
-    test.file_grep(test.trace_filename, r'accum_in')
+    test.file_grep(test.trace_vcd_filename, r'accum_in')
     # and we can see what's inside (because we didn't use --protect-lib)
-    test.file_grep(test.trace_filename, r'secret_')
+    test.file_grep(test.trace_vcd_filename, r'secret_')
 
 test.passes()
