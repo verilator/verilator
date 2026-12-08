@@ -386,7 +386,7 @@ class WidthVisitor final : public VNVisitor {
     bool m_underMemberRef = false;  // Viting under a MemberRef
     AstNodeExpr* m_fromParentp = nullptr;  // Method call or member select iterating its fromp()
     AstNode* m_seqUnsupp = nullptr;  // Property has unsupported node
-    bool m_hasSExpr = false;  // Visited a sequence or property operator
+    bool m_hasSExpr = false;  // Visited a sequence or property operator or instance
     const AstCell* m_cellp = nullptr;  // Current cell, whose port connections are visited
     std::vector<AstVar*> m_splitIfaceArrayVarps;  // Interface arrays split by V3Param
     const AstEnumItem* m_enumItemp = nullptr;  // Current enum item
@@ -482,22 +482,10 @@ class WidthVisitor final : public VNVisitor {
     void visit(AstLogAnd* nodep) override { visit_log_and_or(nodep); }
     void visit(AstLogOr* nodep) override { visit_log_and_or(nodep); }
     // Sequence and/or/intersect (IEEE 1800-2023 16.9.2), same width rules as LogAnd/LogOr
-    void visit(AstSAnd* nodep) override {
-        m_hasSExpr = true;
-        visit_log_and_or(nodep);
-    }
-    void visit(AstSIntersect* nodep) override {
-        m_hasSExpr = true;
-        visit_log_and_or(nodep);
-    }
-    void visit(AstSOr* nodep) override {
-        m_hasSExpr = true;
-        visit_log_and_or(nodep);
-    }
-    void visit(AstSWithin* nodep) override {
-        m_hasSExpr = true;
-        visit_log_and_or(nodep);
-    }
+    void visit(AstSAnd* nodep) override { visit_seq_and_or(nodep); }
+    void visit(AstSIntersect* nodep) override { visit_seq_and_or(nodep); }
+    void visit(AstSOr* nodep) override { visit_seq_and_or(nodep); }
+    void visit(AstSWithin* nodep) override { visit_seq_and_or(nodep); }
     void visit(AstLogEq* nodep) override {
         // Conversion from real not in IEEE, but a fallout
         visit_log_and_or(nodep);
@@ -2008,8 +1996,8 @@ class WidthVisitor final : public VNVisitor {
         }
     }
     void visit(AstSConsRep* nodep) override {
-        // IEEE 1800-2023 16.9.2 -- consecutive repetition [*N], [*N:M], [*N:$], [+], [*]
         m_hasSExpr = true;
+        // IEEE 1800-2023 16.9.2 -- consecutive repetition [*N], [*N:M], [*N:$], [+], [*]
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
             userIterateAndNext(nodep->exprp(), WidthVP{SELF, BOTH}.p());
@@ -2044,6 +2032,7 @@ class WidthVisitor final : public VNVisitor {
         }
     }
     void visit(AstPropAlways* nodep) override {
+        m_hasSExpr = true;
         // IEEE 1800-2023 16.12.11
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
@@ -2118,8 +2107,8 @@ class WidthVisitor final : public VNVisitor {
         }
     }
     void visit(AstEventually* nodep) override {
-        // IEEE 1800-2023 16.12.13
         m_hasSExpr = true;
+        // IEEE 1800-2023 16.12.13
         assertAtExpr(nodep);
         if (!m_vup->prelim()) return;
 
@@ -2246,6 +2235,7 @@ class WidthVisitor final : public VNVisitor {
     }
 
     void visit(AstImplication* nodep) override {
+        m_hasSExpr = true;
         m_seqUnsupp = nodep;
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
@@ -2270,10 +2260,7 @@ class WidthVisitor final : public VNVisitor {
             nodep->dtypeSetBit();
         }
     }
-    void visit(AstAbortOn* nodep) override {
-        m_hasSExpr = true;
-        visitAbortProp(nodep);
-    }
+    void visit(AstAbortOn* nodep) override { visitAbortProp(nodep); }
 
     void visit(AstRand* nodep) override {
         assertAtExpr(nodep);
@@ -2371,20 +2358,19 @@ class WidthVisitor final : public VNVisitor {
         m_hasSExpr = true;
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
-            // lhsp must be an expression, not a sequence: clear m_underSExpr, and detect a
-            // sequence via m_hasSExpr
+            // lhsp is a boolean expression, not a sequence -- clear m_underSExpr temporarily
             VL_RESTORER(m_underSExpr);
-            VL_RESTORER(m_hasSExpr);
             m_underSExpr = false;
             m_hasSExpr = false;
             iterateCheckBool(nodep, "lhsp", nodep->lhsp(), BOTH);
             if (m_hasSExpr) {
                 AstNodeExpr* const lhsp = nodep->lhsp();
-                lhsp->v3error("Left operand of 'throughout' is a sequence, but must be an"
-                              " expression (IEEE 1800-2023 16.9.9)");
+                lhsp->v3error("Left operand of 'throughout' is a sequence or property, but must"
+                              " be an expression (IEEE 1800-2023 16.9.9)");
                 lhsp->replaceWith(new AstConst{lhsp->fileline(), AstConst::BitTrue{}});
                 VL_DO_DANGLING(pushDeletep(lhsp), lhsp);
             }
+            m_hasSExpr = true;
             m_underSExpr = true;
             iterate(nodep->rhsp());
             nodep->dtypeSetBit();
@@ -8966,6 +8952,7 @@ class WidthVisitor final : public VNVisitor {
         nodep->didWidth(true);
     }
     void visit(AstSchemaRef* nodep) override {
+        m_hasSExpr = true;
         if (nodep->didWidth()) return;
         userIterate(nodep->schemap(), nullptr);
         for (const auto& tconnect : V3Task::taskConnects(nodep)) {
@@ -9709,6 +9696,7 @@ class WidthVisitor final : public VNVisitor {
         UASSERT_OBJ(!nodep->op2p(), nodep, "For unary ops only!");
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
+            if (nodep->fromProperty()) m_hasSExpr = true;
             iterateCheckBool(nodep, "LHS", nodep->op1p(), BOTH);
             nodep->dtypeSetBitOrLogic(nodep->lhsp()->isFourstateOrNoDtype());
             // IEEE 1800-2023 16.12.3: property 'not' is not a sequence operator.
@@ -9723,6 +9711,10 @@ class WidthVisitor final : public VNVisitor {
                 VL_DO_DANGLING(pushDeletep(nodep), nodep);
             }
         }
+    }
+    void visit_seq_and_or(AstNodeBiop* nodep) {
+        m_hasSExpr = true;
+        visit_log_and_or(nodep);
     }
     void visit_log_and_or(AstNodeBiop* nodep) {
         // CALLER: LogAnd, LogOr, LogEq, LogIf
@@ -9739,6 +9731,7 @@ class WidthVisitor final : public VNVisitor {
         }
     }
     void visitAbortProp(AstAbortOn* nodep) {
+        m_hasSExpr = true;
         // IEEE 1800-2023 16.12.14: abort condition is a 1-bit self-determined
         // Boolean; property subexpression carries its own type checking.
         // VAbortKind distinguishes accept/reject and sync/async, but the

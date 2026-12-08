@@ -189,6 +189,34 @@ module t (
   assert property (@(posedge clk) p_goto_chain(inst_b, 1'b0))
   else inst_goto_fail++;
 
+  // Single-cycle property operands lower as booleans, one outcome per attempt
+  wire sc_a = cyc % 3 != 0;
+  wire sc_b = cyc % 4 < 2;
+  wire sc_c = cyc % 5 != 1;
+  wire sc_d = cyc % 2 == 0;
+  int sc_and_fail = 0, sc_and_range_fail = 0, sc_or_fail = 0, sc_if_fail = 0;
+  int sc_fb_fail = 0, sc_fb_case_fail = 0, sc_rep_fail = 0, sc_or_if_fail = 0;
+
+  assert property (@(posedge clk) sc_a and not (sc_b[*1]))
+  else sc_and_fail++;
+  assert property (@(posedge clk) sc_a and not (sc_b[*1:1]))
+  else sc_and_range_fail++;
+  assert property (@(posedge clk) sc_a |=> (not (sc_b |-> sc_c) or sc_d))
+  else sc_or_fail++;
+  // Equal fixed-length 'intersect' and exact repetition in property if/else branches
+  assert property (@(posedge clk) if (sc_a) ((sc_b ##1 sc_c) intersect (sc_d ##1 sc_c))
+                                  else sc_b[*2])
+  else sc_if_fail++;
+  // Followed-by, ranged repetition and boolean 'or' in property if/case branches
+  assert property (@(posedge clk) if (sc_a) (sc_b #-# sc_c) else sc_d)
+  else sc_fb_fail++;
+  assert property (@(posedge clk) case (sc_a) 1'b1: (sc_c #-# sc_d); default: sc_d; endcase)
+  else sc_fb_case_fail++;
+  assert property (@(posedge clk) if (sc_a) (sc_b[*1:2] ##1 sc_c) else sc_d)
+  else sc_rep_fail++;
+  assert property (@(posedge clk) if (sc_a) (sc_c or sc_d) else sc_d)
+  else sc_or_if_fail++;
+
   always @(negedge clk) begin
     if (cyc == 12) begin
       `checkd(imp_pass, 10);
@@ -214,6 +242,14 @@ module t (
       `checkd(throughout_or_fail, 3);
       `checkd(inst_or_fail, 1);
       `checkd(inst_goto_fail, 3);
+      `checkd(sc_and_fail, 8);
+      `checkd(sc_and_range_fail, 8);
+      `checkd(sc_or_fail, 4);
+      `checkd(sc_if_fail, 9);
+      `checkd(sc_fb_fail, 7);
+      `checkd(sc_fb_case_fail, 6);
+      `checkd(sc_rep_fail, 7);
+      `checkd(sc_or_if_fail, 4);
       $write("*-* All Finished *-*\n");
       $finish;
     end

@@ -29,4 +29,20 @@ module t (
   assert property (@(posedge clk) (s_eventually val) throughout val);
   assert property (@(posedge clk) (val until val) throughout val);
   assert property (@(posedge clk) (accept_on (val) val) throughout val);
+  assert property (@(posedge clk) (val |-> val) throughout val);
+  assert property (@(posedge clk) (val |=> val) throughout (val ##1 val));
+  assert property (@(posedge clk) (val #-# val) throughout val);
+  assert property (@(posedge clk) (always [0:1] val) throughout (val ##1 val));
+  assert property (@(posedge clk) (not val) throughout val);
+  assert property (@(posedge clk) (@(posedge clk) val) throughout val);
+  // A sequence instance is not an expression, even a boolean one or one used before
+  sequence s_val;
+    val ##1 val;
+  endsequence
+  assert property (@(posedge clk) s_val);
+  assert property (@(posedge clk) s_val throughout val);
+  sequence s_bool;
+    val;
+  endsequence
+  assert property (@(posedge clk) s_bool throughout val);
 endmodule
