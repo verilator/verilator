@@ -146,6 +146,7 @@ class AstNodeFTask VL_NOT_FINAL : public AstNode {
     bool m_needsSyms : 1;  // Requires vlSymsp argument
     bool m_pureVirtual : 1;  // Pure virtual
     bool m_recursive : 1;  // Recursive or part of recursion
+    bool m_forkTask : 1;  // Made by V3Fork from a fork branch
     bool m_static : 1;  // Static method in class
     bool m_underGenerate : 1;  // Under generate (for warning)
     bool m_verilogFunction : 1;  // Declared by user as function (versus internal-made)
@@ -181,6 +182,7 @@ protected:
         , m_needsSyms{true}
         , m_pureVirtual{false}
         , m_recursive{false}
+        , m_forkTask{false}
         , m_static{false}
         , m_underGenerate{false}
         , m_verilogFunction{false}
@@ -254,6 +256,8 @@ public:
     void pureVirtual(bool flag) { m_pureVirtual = flag; }
     bool recursive() const { return m_recursive; }
     void recursive(bool flag) { m_recursive = flag; }
+    bool forkTask() const { return m_forkTask; }
+    void forkTask(bool flag) { m_forkTask = flag; }
     bool isStatic() const { return m_static; }
     void isStatic(bool flag) { m_static = flag; }
     bool underGenerate() const { return m_underGenerate; }
