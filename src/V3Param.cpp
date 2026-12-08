@@ -4332,7 +4332,6 @@ void V3Param::finalizeDeferredParams(AstNetlist* rootp) {
 }
 
 void V3Param::checkTemplateIsolation(AstNetlist* rootp) {
-#ifdef VL_DEBUG
     const VNUser1InUse user1InUse;  // Marks nodes owned by original modules
     for (AstNodeModule* const modp : rootp->modulespList()) {
         if (!modp->parameterizedTemplate()) continue;
@@ -4353,5 +4352,4 @@ void V3Param::checkTemplateIsolation(AstNetlist* rootp) {
     }
     if (rootp->filesp()) rootp->filesp()->foreachAndNext(checkNode);
     if (rootp->miscsp()) rootp->miscsp()->foreachAndNext(checkNode);
-#endif
 }

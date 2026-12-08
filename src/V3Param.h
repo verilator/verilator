@@ -28,7 +28,7 @@ class V3Param final {
 public:
     static void param(AstNetlist* rootp) VL_MT_DISABLED;
     static void finalizeDeferredParams(AstNetlist* rootp) VL_MT_DISABLED;
-    // Debug builds: no live node refers into a retired template
+    // Internal error if any live node refers into a retired template
     static void checkTemplateIsolation(AstNetlist* rootp) VL_MT_DISABLED;
 };
 

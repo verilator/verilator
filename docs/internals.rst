@@ -45,9 +45,8 @@ The main flow of Verilator can be followed by reading the Verilator.cpp
    including the top module and instances that use all default parameters.
    Matching instances share a copy, never the source definition.
    Hierarchical references that still point into a source definition are
-   unlinked for the next linking pass. In a debug build, ``--debug-check``
-   checks after that pass that live AST links no longer point into the
-   source definitions.
+   unlinked for the next linking pass. After that pass, a check reports an
+   internal error if a live AST link still points into a source definition.
 
 #. Verilator then performs additional edits and optimizations on the
    hierarchical design. This includes coverage, assertions, X elimination,
