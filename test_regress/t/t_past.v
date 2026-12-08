@@ -176,7 +176,7 @@ module UnpackedSamples(input clk, input [31:0] in);
     `checkh($past(build_packed(arg)[23:8]), {8'h11, previous_arg})
   end
 
-  // A slice of a conditional argument keeps the elements of the picked branch
+  // A slice or select of a conditional argument keeps the elements of the picked branch
   localparam triple_t LOW = '{8'h11, 8'h22, 8'h33};
   localparam triple_t HIGH = '{8'h44, 8'h55, 8'h66};
   function automatic bit [7:0] head(pair_t v);
@@ -191,6 +191,45 @@ module UnpackedSamples(input clk, input [31:0] in);
   always @(posedge clk) previous_pick <= pick;
   assert property (@(posedge clk) picked_head(pick ? HIGH : LOW, previous_pick ? 8'h44 : 8'h11))
   else `stop;
+  property picked_first(triple_t t, bit [7:0] expected);
+    $past(t[0]) == expected;
+  endproperty
+  assert property (@(posedge clk) picked_first(pick ? HIGH : LOW, previous_pick ? 8'h44 : 8'h11))
+  else `stop;
+  localparam bit [23:0] PACKED_LOW = 24'h112233;
+  localparam bit [23:0] PACKED_HIGH = 24'h445566;
+  property picked_top(bit [23:0] t, bit [7:0] expected);
+    $past(t[23:16]) == expected;
+  endproperty
+  assert property (@(posedge clk) picked_top(
+      pick ? PACKED_HIGH : PACKED_LOW, previous_pick ? 8'h44 : 8'h11
+  ))
+  else `stop;
+
+  // A select of a value keeps the value's default parts, a select at an unknown index is the
+  // element type's default
+  property low_nibble(bit [7:0] t, bit [3:0] expected);
+    $past(t[3:0]) == expected;
+  endproperty
+  bit [3:0] previous_sum = 4'h1;
+  always @(posedge clk) previous_sum <= arg[3:0] + 4'h1;
+  assert property (@(posedge clk) low_nibble({arg[3:0], 4'h1}, 4'h1))
+  else `stop;
+  assert property (@(posedge clk) low_nibble(arg + 8'h11, previous_sum))
+  else `stop;
+  function automatic logic [1:0] same(logic [1:0] x);
+    return x;
+  endfunction
+  logic [1:0] index;
+  bit [7:0] previous_indexed = 8'h00;
+  bit [7:0] previous_called = 8'h00;
+  always @(negedge clk) index = {1'b0, in[28]};
+  always @(posedge clk) begin
+    previous_indexed <= LOW[index];
+    previous_called <= LOW[same(index)];
+    `checkh($past(LOW[index]), previous_indexed)
+    `checkh($past(LOW[same(index)]), previous_called)
+  end
 
   // Arguments and members of any type have their type's default value before the first sample
   typedef struct {

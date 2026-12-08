@@ -10897,12 +10897,12 @@ class WidthVisitor final : public VNVisitor {
         }
         AstNodeDType* const expDTypep = underp->dtypep();
         underp = iterateCheck(parentp, side, underp, SELF, FINAL, expDTypep, EXTEND_EXP);
-        (void)underp;  // cppcheck
+        AstNodeDType* checkDtp = expDTypep->skipRefToEnump();
         if (allowUnpacked) {
-            V3AssertCommon::checkSampledDType(parentp, expDTypep, /* allowUnpacked */ true);
-            return;
+            while (const AstUnpackArrayDType* const arrayp = VN_CAST(checkDtp, UnpackArrayDType)) {
+                checkDtp = arrayp->subDTypep()->skipRefToEnump();
+            }
         }
-        AstNodeDType* const checkDtp = expDTypep->skipRefToEnump();
         // Sampling functions may still reference an untyped property formal here.
         // V3AssertPre checks the actual type after property argument substitution.
         if (!checkDtp->isIntegralOrPacked()
@@ -10911,6 +10911,7 @@ class WidthVisitor final : public VNVisitor {
                              << " expects a numeric " << side << " operand, but it has data type "
                              << checkDtp->prettyDTypeNameQ() << " (IEEE 1800-2023 11.3)");
         }
+        (void)underp;  // cppcheck
     }
     void iterateCheckAssign(AstNode* parentp, const char* side, AstNode* rhsp, Stage stage,
                             AstNodeDType* lhsDTypep, VAccess rhsAccess = VAccess::READ) {

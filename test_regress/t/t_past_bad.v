@@ -28,9 +28,11 @@ module t (
   string strings[2];
   typedef struct {int a;} unpacked_t;
   unpacked_t structs[2];
+  chandle handle;
   always @(posedge clk) begin
     if ($stable(reals)) $stop;
     if ($changed(strings)) $stop;
     if ($stable(structs)) $stop;
   end
+  assert property (@(posedge clk) $stable(handle));
 endmodule

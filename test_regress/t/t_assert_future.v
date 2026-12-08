@@ -17,9 +17,6 @@ module t (
   endclocking
 
   logic a;
-  bit [6:0] values[2];
-  bit [6:0] matrix[2][3];
-  bit [6:0] packed_value;
 
   //PASSES:
   int count_not_stable;  // Counts changes
@@ -79,6 +76,7 @@ module t (
   assert property (@(posedge clk) $steady_gclk(sub.value))
   else count_xref_not_steady_gclk = count_xref_not_steady_gclk + 1;
 
+  bit [6:0] values[2];
   int count_array_changes;
   assert property (@(posedge clk) $changing_gclk(values))
     count_array_changes = count_array_changes + 1;
@@ -91,6 +89,7 @@ module t (
   assert property (@(posedge clk) $future_gclk(values) != values)
     count_array_future = count_array_future + 1;
 
+  bit [6:0] packed_value;
   int count_packed_changes;
   assert property (@(posedge clk) $changing_gclk(packed_value))
     count_packed_changes = count_packed_changes + 1;
@@ -103,6 +102,7 @@ module t (
     $steady_gclk(signal) == !$changing_gclk(signal)
     && $steady_gclk(signal) == ($future_gclk(signal) == signal);
   endproperty
+  bit [6:0] matrix[2][3];
   assert property (@(posedge clk) value_samples(matrix))
   else `stop;
   assert property (@(posedge clk) value_samples(matrix[0]))

@@ -312,30 +312,29 @@ class DefaultSampledValueVisitor final : public VNVisitor {
         }
         AstVar*& varpr = m_dtype2Defaultpr[dtypep];
         if (!varpr) {
-            // Never written, so it keeps the value its constructor AstCReset gives, with X bits
-            // following --x-assign as an X constant would
-            varpr = new AstVar{flp, VVarType::XTEMP,
-                               "__VpastDefault" + cvtToStr(m_dtype2Defaultpr.size()), dtypep};
+            // Never written, so it keeps the value its constructor AstCReset gives
+            const string name = "__VpastDefault" + std::to_string(m_dtype2Defaultpr.size());
+            varpr = new AstVar{flp, VVarType::XTEMP, name, dtypep};
             varpr->lifetime(VLifetime::STATIC_EXPLICIT);
             m_modp->addStmtsp(varpr);
         }
         return new AstVarRef{flp, varpr, VAccess::READ};
     }
 
-    void visitSelect(AstNodeExpr* nodep) {
-        // A select of a replaced value or index is itself the default of its type
-        bool setDefaulted;
+    void visitSelect(AstNodeBiop* nodep) {
+        // A select at a replaced index is itself the default of its type. A select of a replaced
+        // value is computed from that value, which is already the right default.
+        iterateAndNextNull(nodep->lhsp());  // Selected value
+        bool indexDefaulted;
         {
             VL_RESTORER(m_defaulted);
             m_defaulted = false;
-            iterateChildren(nodep);
-            setDefaulted = m_defaulted;
+            iterateAndNextNull(nodep->rhsp());  // Index
+            indexDefaulted = m_defaulted;
         }
-        if (setDefaulted) {
-            m_defaulted = true;  // Propagate up that replacement was made
+        if (indexDefaulted) {
             nodep->replaceWith(newTypeDefault(nodep));
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
-            return;
         }
     }
 
@@ -347,11 +346,6 @@ class DefaultSampledValueVisitor final : public VNVisitor {
         } else {
             iterateChildren(nodep);
         }
-    }
-    void visit(AstNodeFTaskRef* nodep) override {
-        // A call's result is computed from its replaced arguments, so is not itself replaced
-        VL_RESTORER(m_defaulted);
-        iterateChildren(nodep);
     }
     void visit(AstNodeVarRef* nodep) override {
         AstVar* const varp = nodep->varp();
