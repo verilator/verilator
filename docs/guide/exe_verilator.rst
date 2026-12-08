@@ -1779,9 +1779,11 @@ Summary:
    This differs from :vlopt:`--lib-create`, which wraps the top module of the
    run as a DPI-interfaced Verilog module.
 
+   With :vlopt:`--prof-exec`, time in the library's DPI imports is reported as
+   a :file:`<prefix>:dpiimports` section.
+
    Cannot be used with :vlopt:`--lib-create`, and is not currently supported
-   with :vlopt:`--prof-exec`, :vlopt:`--savable`, :vlopt:`--sc`, or
-   :vlopt:`--threads` greater than 1.
+   with :vlopt:`--savable` or :vlopt:`--sc`.
 
 .. option:: --prefix <topname>
 

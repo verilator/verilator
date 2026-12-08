@@ -203,10 +203,7 @@ class EmitCImp final : public EmitCFunc {
             bool delaySched = v3Global.rootp()->delaySchedulerp();
             bool dynSched = v3Global.rootp()->dynamicTriggerSchedulerp();
             puts("\n" + modName + "::" + modName + "(" + EmitCUtil::symClassName()
-                 + "* symsp, const char* namep");
-            if (delaySched) puts(", VlDelayScheduler& dlySched");
-            if (dynSched) puts(", VlDynamicTriggerScheduler& dynSched");
-            puts(")\n");
+                 + "* symsp, const char* namep" + EmitCUtil::libSchedParams() + ")\n");
             if (delaySched || dynSched) {
                 if (delaySched) puts("    : __VdlySched{dlySched}");
                 if (dynSched) {

@@ -1,4 +1,4 @@
-// DESCRIPTION: Verilator: svSignature/svTypedefName/svContainerOf coverage for --lib
+// DESCRIPTION: Verilator: Verilog Test module
 //
 // This file ONLY is placed under the Creative Commons Public Domain
 // SPDX-FileCopyrightText: 2026 Antmicro
@@ -163,27 +163,27 @@ package pkg;
 
   class cover_cls;
     static int s_mine;
-    int        m_mine;
-    int        m_plain;
+    int m_mine;
+    int m_plain;
 
-    const int c_varref    = pkg_var;
+    const int c_varref = pkg_var;
     const int c_membersel = pkg_s.f;
-    const int c_ftaskref  = pkg_f();
-    const int c_plain     = 5;
+    const int c_ftaskref = pkg_f();
+    const int c_plain = 5;
     const int c_in_new;
 
     function new();
       this.c_in_new = 9;
-      this.m_plain  = 7;
+      this.m_plain = 7;
     endfunction
 
-    function void f_formal(int a, int b = a);           endfunction
-    function void f_member(int x = m_mine);             endfunction
-    function void f_static(int x = s_mine);             endfunction
-    function void f_pkgvar(int x = pkg_var);            endfunction
-    function void f_other (int x = other_cls::s_other); endfunction
-    function void f_param (int x = PKG_PARAM);          endfunction
-    function void f_pkgc  (int x = pkg_c);              endfunction
+    function void f_formal(int a, int b = a); endfunction
+    function void f_member(int x = m_mine); endfunction
+    function void f_static(int x = s_mine); endfunction
+    function void f_pkgvar(int x = pkg_var); endfunction
+    function void f_other(int x = other_cls::s_other); endfunction
+    function void f_param(int x = PKG_PARAM); endfunction
+    function void f_pkgc(int x = pkg_c); endfunction
   endclass
 
   class rand_cover;
@@ -207,6 +207,8 @@ package pkg;
     const int m_const = 1;
     local int m_local = 1;
     protected int m_protected = 1;
+    int m_by_enum[enum_t];
+    int m_by_cls[plain];
   endclass
 endpackage
 

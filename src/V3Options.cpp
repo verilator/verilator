@@ -1082,10 +1082,8 @@ void V3Options::notify() VL_MT_DISABLED {
     if (precompiledCreate()) {
         if (!libCreate().empty())
             cmdfl->v3error("--precompiled-create and --lib-create are mutually exclusive");
-        if (profExec()) cmdfl->v3error("Unsupported: --precompiled-create with --prof-exec");
         if (savable()) cmdfl->v3error("Unsupported: --precompiled-create with --savable");
         if (systemC()) cmdfl->v3error("Unsupported: --precompiled-create with --sc");
-        if (threads() > 1) cmdfl->v3error("Unsupported: --precompiled-create with --threads > 1");
     }
 
     // --dump-tree-dot will turn on tree dumping.

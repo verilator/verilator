@@ -359,12 +359,12 @@ class RandomizeMarkVisitor final : public VNVisitor {
     // Generated randomization functions have to be forced for all classes,
     // as verilator has no knowledge of whether it will be needed or not during
     // the precompilation of libraries
-    void markPublishedClasses(AstNode* nodep) {
+    void forceRandomizeAllClasses(AstNode* nodep) {
         const AstNodeModule* const stdp = v3Global.rootp()->stdPackagep();
         nodep->foreach([this, stdp](AstClass* classp) {
-            if (classp->isCovergroup()) return;  // Never published, never randomized
+            if (classp->isCovergroup()) return;  // Never randomized
             if (classp->user1()) return;  // Already randomized
-            if (stdp && classp->classOrPackagep() == stdp) return;  // Built-in, not published
+            if (stdp && classp->classOrPackagep() == stdp) return;  // Built-in, never randomized
             if (classp == v3Global.rootp()->stdPackageProcessp()) return;
             RandomizeMode mode = {};
             mode.usesMode = true;  // index is assigned later, by createRandomizeClassVars
@@ -944,7 +944,7 @@ public:
             }
         });
         iterateConst(nodep);
-        if (v3Global.opt.precompiledCreate()) markPublishedClasses(nodep);
+        if (v3Global.opt.precompiledCreate()) forceRandomizeAllClasses(nodep);
         markAllDerived();
         setPackageRefs();
     }

@@ -13,6 +13,7 @@
 // verilator lint_off DEFPARAM
 // verilator lint_off EOFNEWLINE
 // verilator lint_off GENUNNAMED
+// verilator lint_off IMPERFECTSCH
 // verilator lint_off IMPORTSTAR
 // verilator lint_off INCABSPATH
 // verilator lint_off MULTIDRIVENPROC
@@ -255,6 +256,8 @@ package pkg;
         const int m_const = 32'sh1;
         local int m_local;
         protected int m_protected;
+        int m_by_enum[enum_t];
+        int m_by_cls[plain];
         extern function new();
     endclass
 endpackage

@@ -72,22 +72,6 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
             }
         }
     }
-    std::pair<const AstVar*, const AstVar*> libShared(const AstNodeModule* modp) {
-        // Return the nodes of the delay and dynamic trigger scheduler
-        std::pair<const AstVar*, const AstVar*> out;
-        for (const AstNode* const nodep : modp->stmtspList()) {
-            const AstVar* const varp = VN_CAST(nodep, Var);
-            if (!varp) break;
-            const AstBasicDType* const basicp = varp->basicp();
-            if (!basicp) continue;
-            if (basicp->isDelayScheduler()) {
-                out.first = varp;
-            } else if (basicp->isDynamicTriggerScheduler()) {
-                out.second = varp;
-            }
-        }
-        return out;
-    }
     void emitDesignVarDecls(const AstNodeModule* modp) {
         // V3VariableOrder puts all variables at the front of the list: top level ports, then
         // trivially constructible variables, then the not trivially constructible ones, then
@@ -158,11 +142,12 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
         // In precompiled libraries, the schedulers have to be emitted outside of the union,
         // as they are shared by ref, and have to be assigned in the constructor
         if (modp->isTop() && v3Global.opt.precompiledCreate()) {
-            std::pair<const AstVar*, const AstVar*> shared = libShared(modp);
-            if (shared.first || shared.second) {
+            const AstVar* const delayp = v3Global.rootp()->delaySchedulerp();
+            const AstVar* const dynTrigp = v3Global.rootp()->dynamicTriggerSchedulerp();
+            if (delayp || dynTrigp) {
                 putsDecoration(nullptr, "\n// SHARED LIBRARY STATES\n");
-                if (shared.first) emitVarDecl(shared.first, true);
-                if (shared.second) emitVarDecl(shared.second, true);
+                if (delayp) emitVarDecl(delayp, true);
+                if (dynTrigp) emitVarDecl(dynTrigp, true);
             }
         }
     }
@@ -252,9 +237,7 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
         // When constructing the root in precompiled libs, the schedulers are passed by ref
         std::string ctorArgs = EmitCUtil::symClassName() + "* symsp, const char* namep";
         if (modp->isTop() && v3Global.opt.precompiledCreate()) {
-            if (v3Global.rootp()->delaySchedulerp()) ctorArgs += ", VlDelayScheduler& dlySched";
-            if (v3Global.rootp()->dynamicTriggerSchedulerp())
-                ctorArgs += ", VlDynamicTriggerScheduler& dynSched";
+            ctorArgs += EmitCUtil::libSchedParams();
         }
         putns(modp, name + "(" + ctorArgs + ");\n");
         putns(modp, "~" + name + "();\n");
