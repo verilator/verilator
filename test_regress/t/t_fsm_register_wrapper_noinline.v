@@ -5,13 +5,13 @@
 // SPDX-License-Identifier: CC0-1.0
 
 module my_fsm_flop #(
-    parameter int Width = 1,
-    parameter logic [Width-1:0] ResetValue = '0
+    parameter type StateT = logic,
+    parameter StateT ResetValue = StateT'(0)
 ) (
     input logic clk_i,
     input logic rst_ni,
-    input logic [Width-1:0] state_i,
-    output logic [Width-1:0] state_o
+    input StateT state_i,
+    output StateT state_o
 );
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) state_o <= ResetValue;
@@ -20,13 +20,13 @@ module my_fsm_flop #(
 endmodule
 
 module prim_flop #(
-    parameter int Width = 1,
-    parameter logic [Width-1:0] ResetValue = '0
+    parameter type StateT = logic,
+    parameter StateT ResetValue = StateT'(0)
 ) (
     input logic clk_i,
     input logic rst_ni,
-    input logic [Width-1:0] d_i,
-    output logic [Width-1:0] q_o
+    input StateT d_i,
+    output StateT q_o
 );
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) q_o <= ResetValue;
@@ -49,7 +49,7 @@ module prim_sparse_fsm_flop #(
   logic [Width-1:0] state_raw;
 
   prim_flop #(
-      .Width(Width),
+      .StateT(logic [Width-1:0]),
       .ResetValue(ResetValue)
   ) u_state_flop (
       .clk_i(clk_i),
@@ -63,13 +63,13 @@ module prim_sparse_fsm_flop #(
 endmodule
 
 module active_high_fsm_flop #(
-    parameter int Width = 1,
-    parameter logic [Width-1:0] ResetValue = '0
+    parameter type StateT = logic,
+    parameter StateT ResetValue = StateT'(0)
 ) (
     input logic clk,
     input logic rst,
-    input logic [Width-1:0] d,
-    output logic [Width-1:0] q
+    input StateT d,
+    output StateT q
 );
   always_ff @(posedge clk or posedge rst) begin
     if (rst) q <= ResetValue;
@@ -78,13 +78,13 @@ module active_high_fsm_flop #(
 endmodule
 
 module active_high_rst_i_fsm_flop #(
-    parameter int Width = 1,
-    parameter logic [Width-1:0] ResetValue = '0
+    parameter type StateT = logic,
+    parameter StateT ResetValue = StateT'(0)
 ) (
     input logic clk,
     input logic rst_i,
-    input logic [Width-1:0] d,
-    output logic [Width-1:0] q
+    input StateT d,
+    output StateT q
 );
   always_ff @(posedge clk or posedge rst_i) begin
     if (rst_i) q <= ResetValue;
@@ -93,15 +93,15 @@ module active_high_rst_i_fsm_flop #(
 endmodule
 
 module custom_reset_fsm_flop #(
-    parameter int Width = 1,
-    parameter logic [Width-1:0] ResetValue = '0
+    parameter type StateT = logic,
+    parameter StateT ResetValue = StateT'(0)
 ) (
     input logic clk,
     input logic my_reset,
-    input logic [Width-1:0] d,
-    output logic [Width-1:0] q
+    input StateT d,
+    output StateT q
 );
-  logic [Width-1:0] d_shadow;
+  StateT d_shadow;
 
   always_comb begin
     d_shadow = d;
@@ -114,13 +114,13 @@ module custom_reset_fsm_flop #(
 endmodule
 
 module custom_reset_active_high_fsm_flop #(
-    parameter int Width = 1,
-    parameter logic [Width-1:0] ResetValue = '0
+    parameter type StateT = logic,
+    parameter StateT ResetValue = StateT'(0)
 ) (
     input logic clk,
     input logic my_reset,
-    input logic [Width-1:0] d,
-    output logic [Width-1:0] q
+    input StateT d,
+    output StateT q
 );
   always_ff @(posedge clk or posedge my_reset) begin
     if (my_reset) q <= ResetValue;
@@ -129,11 +129,11 @@ module custom_reset_active_high_fsm_flop #(
 endmodule
 
 module no_reset_fsm_flop #(
-    parameter int Width = 1
+    parameter type StateT = logic
 ) (
     input logic clk,
-    input logic [Width-1:0] d,
-    output logic [Width-1:0] q
+    input StateT d,
+    output StateT q
 );
   always_ff @(posedge clk) begin
     q <= d;
@@ -141,27 +141,27 @@ module no_reset_fsm_flop #(
 endmodule
 
 module reset_no_param_fsm_flop #(
-    parameter int Width = 1
+    parameter type StateT = logic
 ) (
     input logic clk,
     input logic rst_n,
-    input logic [Width-1:0] d,
-    output logic [Width-1:0] q
+    input StateT d,
+    output StateT q
 );
   always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) q <= '0;
+    if (!rst_n) q <= StateT'(0);
     else q <= d;
   end
 endmodule
 
 module sync_reset_fsm_flop #(
-    parameter int Width = 1,
-    parameter logic [Width-1:0] ResetValue = '0
+    parameter type StateT = logic,
+    parameter StateT ResetValue = StateT'(0)
 ) (
     input logic clk,
     input logic my_reset,
-    input logic [Width-1:0] d,
-    output logic [Width-1:0] q
+    input StateT d,
+    output StateT q
 );
   always_ff @(posedge clk) begin
     if (my_reset) q <= ResetValue;
@@ -169,16 +169,18 @@ module sync_reset_fsm_flop #(
   end
 endmodule
 
-module ambiguous_fsm_flop (
+module ambiguous_fsm_flop #(
+    parameter type StateT = logic [1:0]
+) (
     input logic clk_i,
     input logic rst_ni,
-    input logic [1:0] state_i,
-    input logic [1:0] d_i,
-    output logic [1:0] state_o
+    input StateT state_i,
+    input StateT d_i,
+    output StateT state_o
 );
   always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) state_o <= 2'd0;
-    else state_o <= state_i ^ d_i;
+    if (!rst_ni) state_o <= StateT'(2'd0);
+    else state_o <= StateT'(state_i ^ d_i);
   end
 endmodule
 
@@ -206,7 +208,7 @@ module fsm_auto (
   end
 
   my_fsm_flop #(
-      .Width($bits(state_t)),
+      .StateT(state_t),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
@@ -240,7 +242,7 @@ module fsm_prim (
   end
 
   prim_flop #(
-      .Width($bits(state_t)),
+      .StateT(state_t),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
@@ -274,7 +276,7 @@ module fsm_prim_override (
   end
 
   prim_flop #(
-      .Width($bits(state_t)),
+      .StateT(state_t),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
@@ -378,7 +380,7 @@ module fsm_active_high (
   end
 
   active_high_fsm_flop #(
-      .Width($bits(state_t)),
+      .StateT(state_t),
       .ResetValue(S0)
   ) u_state_regs (
       .clk(clk),
@@ -412,7 +414,7 @@ module fsm_active_high_rst_i (
   end
 
   active_high_rst_i_fsm_flop #(
-      .Width($bits(state_t)),
+      .StateT(state_t),
       .ResetValue(S0)
   ) u_state_regs (
       .clk(clk),
@@ -445,7 +447,7 @@ module fsm_no_reset (
   end
 
   no_reset_fsm_flop #(
-      .Width($bits(state_t))
+      .StateT(state_t)
   ) u_state_regs (
       .clk(clk),
       .d(state_d),
@@ -477,7 +479,7 @@ module fsm_reset_no_param (
   end
 
   reset_no_param_fsm_flop #(
-      .Width($bits(state_t))
+      .StateT(state_t)
   ) u_state_regs (
       .clk(clk),
       .rst_n(rst_n),
@@ -510,7 +512,7 @@ module fsm_sync_reset_unknown_polarity (
   end
 
   sync_reset_fsm_flop #(
-      .Width($bits(state_t)),
+      .StateT(state_t),
       .ResetValue(S0)
   ) u_state_regs (
       .clk(clk),
@@ -544,7 +546,7 @@ module fsm_custom_reset_parent_polarity (
   end
 
   custom_reset_fsm_flop #(
-      .Width($bits(state_t)),
+      .StateT(state_t),
       .ResetValue(S0)
   ) u_state_regs (
       .clk(clk),
@@ -578,7 +580,7 @@ module fsm_custom_reset_active_high (
   end
 
   custom_reset_active_high_fsm_flop #(
-      .Width($bits(state_t)),
+      .StateT(state_t),
       .ResetValue(S0)
   ) u_state_regs (
       .clk(clk),
@@ -611,7 +613,7 @@ module fsm_ambiguous_ignored (
     endcase
   end
 
-  ambiguous_fsm_flop u_state_regs (
+  ambiguous_fsm_flop #(.StateT(state_t)) u_state_regs (
       .clk_i(clk),
       .rst_ni(rst_n),
       .state_i(state_d),
@@ -644,7 +646,7 @@ module fsm_missing_reset_param (
   end
 
   my_fsm_flop #(
-      .Width($bits(state_t)),
+      .StateT(state_t),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
@@ -685,7 +687,7 @@ module fsm_competing_direct (
   end
 
   my_fsm_flop #(
-      .Width($bits(state_t)),
+      .StateT(state_t),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),

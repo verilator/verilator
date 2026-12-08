@@ -1,138 +1,212 @@
-%Error-ENUMVALUE: t/t_enum_type_bad.v:55:9: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
-                                          : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
-   55 |     e = 1;   
-      |         ^
+%Error-ENUMVALUE: t/t_enum_type_bad.v:167:31: Implicit conversion to enum 'enum pkg::pe_t' from 'logic[2:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't.u_ifc_mp'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  167 |   port_int_out u_int_mp (.o(p.st));   
+      |                               ^~
                   ... For error description see https://verilator.org/warn/ENUMVALUE?v=latest
-%Error-ENUMVALUE: t/t_enum_type_bad.v:56:9: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:66:9: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                           : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   56 |     o = e;   
+   66 |     e = 1;   
       |         ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:62:13: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:67:9: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
+                                          : ... note: In instance 't'
+                                          : ... Suggest use enum's mnemonic, or static cast
+   67 |     o = e;   
+      |         ^
+%Error-ENUMVALUE: t/t_enum_type_bad.v:73:13: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   62 |     o = str.m_e;   
+   73 |     o = str.m_e;   
       |             ^~~
-%Error-ENUMVALUE: t/t_enum_type_bad.v:64:12: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:75:12: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   64 |     o = e_t'(1);   
+   75 |     o = e_t'(1);   
       |            ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:66:11: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:77:11: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   66 |     e = e + 1;   
+   77 |     e = e + 1;   
       |           ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:66:13: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:77:13: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                            : ... Suggest use enum's mnemonic, or static cast
-   66 |     e = e + 1;   
+   77 |     e = e + 1;   
       |             ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:67:12: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:78:12: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   67 |     e = int'(e);   
+   78 |     e = int'(e);   
       |            ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:68:12: Implicit conversion to enum 'enum t.e_t' from 'bit' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:79:12: Implicit conversion to enum 'enum t.e_t' from 'bit' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   68 |     e = (e == ONE);   
+   79 |     e = (e == ONE);   
       |            ^~
-%Warning-WIDTHEXPAND: t/t_enum_type_bad.v:68:7: Operator ASSIGN expects 32 bits on the Assign RHS, but Assign RHS's EQ generates 1 bits.
+%Warning-WIDTHEXPAND: t/t_enum_type_bad.v:79:7: Operator ASSIGN expects 32 bits on the Assign RHS, but Assign RHS's EQ generates 1 bits.
                                               : ... note: In instance 't'
-   68 |     e = (e == ONE);   
+   79 |     e = (e == ONE);   
       |       ^
                       ... For warning description see https://verilator.org/warn/WIDTHEXPAND?v=latest
                       ... Use "/* verilator lint_off WIDTHEXPAND */" and lint_on around source to disable this message.
-%Error-ENUMVALUE: t/t_enum_type_bad.v:69:11: Implicit conversion to enum 'enum t.o_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:80:11: Implicit conversion to enum 'enum t.o_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   69 |     o = e + 1;   
+   80 |     o = e + 1;   
       |           ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:69:9: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:80:9: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
                                           : ... note: In instance 't'
                                            : ... Suggest use enum's mnemonic, or static cast
-   69 |     o = e + 1;   
+   80 |     o = e + 1;   
       |         ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:69:13: Implicit conversion to enum 'enum t.o_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:80:13: Implicit conversion to enum 'enum t.o_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                            : ... Suggest use enum's mnemonic, or static cast
-   69 |     o = e + 1;   
+   80 |     o = e + 1;   
       |             ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:70:12: Implicit conversion to enum 'enum t.e_t' from 'enum t.o_t' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:81:12: Implicit conversion to enum 'enum t.e_t' from 'enum t.o_t' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   70 |     e = o_t'(e);   
+   81 |     e = o_t'(e);   
       |            ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:71:17: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:82:17: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   71 |     e = e_t'(1) + 1;   
+   82 |     e = e_t'(1) + 1;   
       |                 ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:71:19: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:82:19: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                            : ... Suggest use enum's mnemonic, or static cast
-   71 |     e = e_t'(1) + 1;   
+   82 |     e = e_t'(1) + 1;   
       |                   ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:72:12: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:83:12: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   72 |     o = e_t'(o_t'(e));   
+   83 |     o = e_t'(o_t'(e));   
       |            ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:73:12: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:84:12: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   73 |     e = int'(o_t'(e));   
+   84 |     e = int'(o_t'(e));   
       |            ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:75:16: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:86:16: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   75 |     output_int(e);
+   86 |     output_int(e);
       |                ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:76:15: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:87:15: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   76 |     inout_int(e);
+   87 |     inout_int(e);
       |               ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:77:13: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:88:13: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   77 |     ref_int(e);
+   88 |     ref_int(e);
       |             ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:79:16: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:90:16: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   79 |     input_enum(enum_int);
+   90 |     input_enum(enum_int);
       |                ^~~~~~~~
-%Error-ENUMVALUE: t/t_enum_type_bad.v:80:16: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:91:16: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   80 |     inout_enum(enum_int);
+   91 |     inout_enum(enum_int);
       |                ^~~~~~~~
-%Error-ENUMVALUE: t/t_enum_type_bad.v:81:14: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:92:14: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
-   81 |     ref_enum(enum_int);
+   92 |     ref_enum(enum_int);
       |              ^~~~~~~~
-%Error-ENUMVALUE: t/t_enum_type_bad.v:98:26: Implicit conversion to enum 'enum t.other_bit_enum_t' from 'enum t.bit_enum_t' (IEEE 1800-2023 6.19.3)
-                                           : ... note: In instance 't'
-                                           : ... Suggest use enum's mnemonic, or static cast
-   98 |     other_value = select ? BIT_A : BIT_B;
-      |                          ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:99:24: Implicit conversion to enum 'enum t.bit_enum_t' from 'logic[6:0]' (IEEE 1800-2023 6.19.3)
-                                           : ... note: In instance 't'
-                                           : ... Suggest use enum's mnemonic, or static cast
-   99 |     bit_value = select ? BIT_A : (select ? OTHER_A : OTHER_B);
-      |                        ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:100:24: Implicit conversion to enum 'enum t.bit_enum_t' from 'logic[6:0]' (IEEE 1800-2023 6.19.3)
+%Error-ENUMVALUE: t/t_enum_type_bad.v:109:26: Implicit conversion to enum 'enum t.other_bit_enum_t' from 'enum t.bit_enum_t' (IEEE 1800-2023 6.19.3)
                                             : ... note: In instance 't'
                                             : ... Suggest use enum's mnemonic, or static cast
-  100 |     bit_value = select ? BIT_A : (select ? raw_value : raw_value);
-      |                        ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:101:26: Implicit conversion to enum 'enum t.other_bit_enum_t' from 'logic[6:0]' (IEEE 1800-2023 6.19.3)
+  109 |     other_value = select ? BIT_A : BIT_B;
+      |                          ^
+%Error-ENUMVALUE: t/t_enum_type_bad.v:110:24: Implicit conversion to enum 'enum t.bit_enum_t' from 'logic[6:0]' (IEEE 1800-2023 6.19.3)
                                             : ... note: In instance 't'
                                             : ... Suggest use enum's mnemonic, or static cast
-  101 |     other_value = select ? BIT_A : (select ? OTHER_A : OTHER_B);
+  110 |     bit_value = select ? BIT_A : (select ? OTHER_A : OTHER_B);
+      |                        ^
+%Error-ENUMVALUE: t/t_enum_type_bad.v:111:24: Implicit conversion to enum 'enum t.bit_enum_t' from 'logic[6:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  111 |     bit_value = select ? BIT_A : (select ? raw_value : raw_value);
+      |                        ^
+%Error-ENUMVALUE: t/t_enum_type_bad.v:112:26: Implicit conversion to enum 'enum t.other_bit_enum_t' from 'logic[6:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  112 |     other_value = select ? BIT_A : (select ? OTHER_A : OTHER_B);
       |                          ^
+%Error-ENUMVALUE: t/t_enum_type_bad.v:125:34: Implicit conversion to enum 'enum pkg::pe_t' from 'logic[2:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  125 |   port_int_out u_int_ifc (.o(ifc.st));   
+      |                                  ^~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:126:31: Implicit conversion to enum 'enum pkg::pe_t' from 'logic[2:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  126 |   port_int_out u_int_enum (.o(port_pe));   
+      |                               ^~~~~~~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:127:29: Implicit conversion to enum 'enum pkg::pe_t' from 'logic[2:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  127 |   port_enum_in u_in_int (.i(port_raw));   
+      |                             ^~~~~~~~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:128:31: Implicit conversion to enum 'enum pkg::pe_t' from 'enum pkg::po_t' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  128 |   port_enum_in u_in_other (.i(port_po_in));   
+      |                               ^~~~~~~~~~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:129:33: Implicit conversion to enum 'enum pkg::po_t' from 'enum pkg::pe_t' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  129 |   port_enum_out u_out_other (.o(port_po_out));   
+      |                                 ^~~~~~~~~~~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:130:36: Implicit conversion to enum 'enum pkg::pe_t' from 'logic[2:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  130 |   port_enum_inout u_inout_int (.io(port_raw_net));   
+      |                                    ^~~~~~~~~~~~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:139:39: Implicit conversion to enum 'enum pkg::pe_t' from 'logic[2:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  139 |   port_int_out u_arr_int_out[1:0] (.o(port_pe_arr));   
+      |                                       ^~~~~~~~~~~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:140:38: Implicit conversion to enum 'enum pkg::pe_t' from 'logic[2:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  140 |   port_enum_in u_arr_in_int[1:0] (.i(port_raw_arr));   
+      |                                      ^~~~~~~~~~~~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:146:40: Implicit conversion to enum 'enum pkg::pe_t' from 'enum pkg::po_t' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  146 |   port_enum_in u_arr_in_other[1:0] (.i(port_po_arr));   
+      |                                        ^~~~~~~~~~~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:147:41: Implicit conversion to enum 'enum pkg::pe_t' from 'logic[2:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  147 |   port_enum_in u_arr_in_packed[1:0] (.i(port_raw_packed));   
+      |                                         ^~~~~~~~~~~~~~~
+%Error: t/t_enum_type_bad.v:152:29: Ref connection 'r' requires matching types; ref requires 'logic[2:0]' data type but connection is 'enum pkg::pe_t' data type.
+                                  : ... note: In instance 't'
+  152 |   port_int_ref u_ref_enum (.r(port_pe_ref));   
+      |                             ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error-ENUMVALUE: t/t_enum_type_bad.v:152:31: Implicit conversion to enum 'enum pkg::pe_t' from 'logic[2:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  152 |   port_int_ref u_ref_enum (.r(port_pe_ref));   
+      |                               ^~~~~~~~~~~
+%Error: t/t_enum_type_bad.v:153:29: Ref connection 'r' requires matching types; ref requires 'enum pkg::pe_t' data type but connection is 'logic[2:0]' data type.
+                                  : ... note: In instance 't'
+  153 |   port_enum_ref u_ref_int (.r(port_raw_ref));   
+      |                             ^
+%Error-ENUMVALUE: t/t_enum_type_bad.v:153:31: Implicit conversion to enum 'enum pkg::pe_t' from 'logic[2:0]' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  153 |   port_enum_ref u_ref_int (.r(port_raw_ref));   
+      |                               ^~~~~~~~~~~~
 %Error: Exiting due to
