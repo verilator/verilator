@@ -4,14 +4,17 @@
 // SPDX-FileCopyrightText: 2026 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// Enum state registers connect to integral wrapper ports
+// verilator lint_off ENUMVALUE
+
 module my_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk_i,
     input logic rst_ni,
-    input StateT state_i,
-    output StateT state_o
+    input logic [Width-1:0] state_i,
+    output logic [Width-1:0] state_o
 );
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) state_o <= ResetValue;
@@ -20,13 +23,13 @@ module my_fsm_flop #(
 endmodule
 
 module prim_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk_i,
     input logic rst_ni,
-    input StateT d_i,
-    output StateT q_o
+    input logic [Width-1:0] d_i,
+    output logic [Width-1:0] q_o
 );
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) q_o <= ResetValue;
@@ -35,13 +38,13 @@ module prim_flop #(
 endmodule
 
 module prim_sparse_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk_i,
     input logic rst_ni,
-    input StateT state_i,
-    output StateT state_o
+    input logic [Width-1:0] state_i,
+    output logic [Width-1:0] state_o
 );
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) state_o <= ResetValue;
@@ -50,13 +53,13 @@ module prim_sparse_fsm_flop #(
 endmodule
 
 module odd_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk,
     input logic rst_n,
-    input StateT din,
-    output StateT dout
+    input logic [Width-1:0] din,
+    output logic [Width-1:0] dout
 );
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) dout <= ResetValue;
@@ -64,18 +67,16 @@ module odd_fsm_flop #(
   end
 endmodule
 
-module ambiguous_fsm_flop #(
-    parameter type StateT = logic [1:0]
-) (
+module ambiguous_fsm_flop (
     input logic clk_i,
     input logic rst_ni,
-    input StateT state_i,
-    input StateT d_i,
-    output StateT state_o
+    input logic [1:0] state_i,
+    input logic [1:0] d_i,
+    output logic [1:0] state_o
 );
   always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) state_o <= StateT'(2'd0);
-    else state_o <= StateT'(state_i ^ d_i);
+    if (!rst_ni) state_o <= 2'd0;
+    else state_o <= state_i ^ d_i;
   end
 endmodule
 
@@ -103,7 +104,7 @@ module fsm_auto (
   end
 
   my_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
@@ -137,7 +138,7 @@ module fsm_noargs_hint (
   end
 
   my_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
@@ -171,7 +172,7 @@ module fsm_prim (
   end
 
   prim_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
@@ -205,7 +206,7 @@ module fsm_sparse_prim (
   end
 
   prim_sparse_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
@@ -243,7 +244,7 @@ module fsm_ifchain (
   end
 
   my_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
@@ -277,7 +278,7 @@ module fsm_wide_sparse (
   end
 
   my_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
@@ -311,7 +312,7 @@ module fsm_annotated (
   end
 
   odd_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_state_regs (
       .clk(clk),
@@ -345,12 +346,12 @@ module fsm_non_simple (
   end
 
   my_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_state_regs (
       .clk_i(clk),
       .rst_ni(rst_n),
-      .state_i(state_t'(state_d)),
+      .state_i(state_d[1:0]),
       .state_o(state_q)
   );
 endmodule
@@ -378,7 +379,7 @@ module fsm_ambiguous (
     endcase
   end
 
-  ambiguous_fsm_flop #(.StateT(state_t)) u_state_regs (
+  ambiguous_fsm_flop u_state_regs (
       .clk_i(clk),
       .rst_ni(rst_n),
       .state_i(state_d),
@@ -411,7 +412,7 @@ module fsm_ignored (
   end
 
   odd_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_state_regs (
       .clk(clk),

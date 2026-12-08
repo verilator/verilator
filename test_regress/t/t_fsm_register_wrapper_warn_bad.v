@@ -4,14 +4,17 @@
 // SPDX-FileCopyrightText: 2026 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// Enum state registers connect to integral wrapper ports
+// verilator lint_off ENUMVALUE
+
 module odd_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk,
     input logic rst_n,
-    input StateT din,
-    output StateT dout
+    input logic [Width-1:0] din,
+    output logic [Width-1:0] dout
 );
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) dout <= ResetValue;
@@ -20,13 +23,13 @@ module odd_fsm_flop #(
 endmodule
 
 module missing_q_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk,
     input logic rst_n,
-    input StateT din,
-    output StateT dout
+    input logic [Width-1:0] din,
+    output logic [Width-1:0] dout
 );
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) dout <= ResetValue;
@@ -35,13 +38,13 @@ module missing_q_fsm_flop #(
 endmodule
 
 module missing_clock_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk,
     input logic rst_n,
-    input StateT din,
-    output StateT dout
+    input logic [Width-1:0] din,
+    output logic [Width-1:0] dout
 );
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) dout <= ResetValue;
@@ -50,13 +53,13 @@ module missing_clock_fsm_flop #(
 endmodule
 
 module partial_reset_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk,
     input logic rst_n,
-    input StateT din,
-    output StateT dout
+    input logic [Width-1:0] din,
+    output logic [Width-1:0] dout
 );
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) dout <= ResetValue;
@@ -65,13 +68,13 @@ module partial_reset_fsm_flop #(
 endmodule
 
 module missing_reset_value_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk,
     input logic rst_n,
-    input StateT din,
-    output StateT dout
+    input logic [Width-1:0] din,
+    output logic [Width-1:0] dout
 );
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) dout <= ResetValue;
@@ -80,13 +83,13 @@ module missing_reset_value_fsm_flop #(
 endmodule
 
 module value_no_reset_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk,
     input logic rst_n,
-    input StateT din,
-    output StateT dout
+    input logic [Width-1:0] din,
+    output logic [Width-1:0] dout
 );
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) dout <= ResetValue;
@@ -95,13 +98,13 @@ module value_no_reset_fsm_flop #(
 endmodule
 
 module sync_reset_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk,
     input logic rst,
-    input StateT din,
-    output StateT dout
+    input logic [Width-1:0] din,
+    output logic [Width-1:0] dout
 );
   always_ff @(posedge clk) begin
     if (rst) dout <= ResetValue;
@@ -110,13 +113,13 @@ module sync_reset_fsm_flop #(
 endmodule
 
 module missing_reset_connection_fsm_flop #(
-    parameter type StateT = logic,
-    parameter StateT ResetValue = StateT'(0)
+    parameter int Width = 1,
+    parameter logic [Width-1:0] ResetValue = '0
 ) (
     input logic clk,
     input logic rst_n,
-    input StateT din,
-    output StateT dout
+    input logic [Width-1:0] din,
+    output logic [Width-1:0] dout
 );
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) dout <= ResetValue;
@@ -151,7 +154,7 @@ module t (
   state_t missing_reset_connection_q;
 
   odd_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_bad_simple (
       .clk(clk),
@@ -161,7 +164,7 @@ module t (
   );
 
   missing_q_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_missing_q_port (
       .clk(clk),
@@ -171,7 +174,7 @@ module t (
   );
 
   missing_clock_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_missing_clock_port (
       .clk(clk),
@@ -181,7 +184,7 @@ module t (
   );
 
   partial_reset_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_partial_reset (
       .clk(clk),
@@ -191,7 +194,7 @@ module t (
   );
 
   missing_reset_value_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_missing_reset_value (
       .clk(clk),
@@ -201,7 +204,7 @@ module t (
   );
 
   value_no_reset_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_value_no_reset (
       .clk(clk),
@@ -211,7 +214,7 @@ module t (
   );
 
   sync_reset_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_sync_reset (
       .clk(clk),
@@ -221,7 +224,7 @@ module t (
   );
 
   missing_reset_connection_fsm_flop #(
-      .StateT(state_t),
+      .Width($bits(state_t)),
       .ResetValue(S0)
   ) u_missing_reset_connection (
       .clk(clk),
