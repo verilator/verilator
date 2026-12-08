@@ -15,12 +15,16 @@
                                    : ... note: In instance 't'
    26 |     f4 = @e 0;
       |          ^
-%Error: t/t_timing_func_bad.v:33:5: Wait statements are not legal in functions. Suggest use a task (IEEE 1800-2023 13.4.4)
+%Error: t/t_timing_func_bad.v:31:9: Timing controls are not legal in functions. Suggest use a task (IEEE 1800-2023 13.4.4)
                                   : ... note: In instance 't'
-   33 |     wait (i == 0) $stop;
+   31 |     ->> #1 e;
+      |         ^
+%Error: t/t_timing_func_bad.v:38:5: Wait statements are not legal in functions. Suggest use a task (IEEE 1800-2023 13.4.4)
+                                  : ... note: In instance 't'
+   38 |     wait (i == 0) $stop;
       |     ^~~~
-%Error: t/t_timing_func_bad.v:44:5: Delays are not legal in final blocks (IEEE 1800-2023 9.2.3)
+%Error: t/t_timing_func_bad.v:49:5: Delays are not legal in final blocks (IEEE 1800-2023 9.2.3)
                                   : ... note: In instance 't'
-   44 |     #1;
+   49 |     #1;
       |     ^
 %Error: Exiting due to

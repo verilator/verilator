@@ -174,6 +174,22 @@ module t (
   end
   net_output_port class_output (.pad(class_members[variable_pad[cyc[2:0]]].data));
   output_port #(.T(logic [6:0])) class_constant_output (.pad(class_members[0].data));
+
+  // A conditional expression is not a variable or net, even when its condition
+  // uses a generate loop variable (IEEE 1800-2023 23.3.3.2, 23.3.3.3).
+  output_port conditional_output (.pad(cyc[0] ? variable_pad[0] : variable_pad[1]));
+  inout_port conditional_inout (.pad(cyc[0] ? packed_pad[0] : packed_pad[1]));
+  output_port #(
+      .T(vector_t)
+  ) conditional_concat_output (
+      .pad({variable_pad[0], cyc[0] ? variable_pad[1] : variable_pad[2], variable_pad[3]})
+  );
+  logic cond_gen_pad[3][3];
+  for (genvar x = 0; x < 3; ++x) begin
+    for (genvar y = 0; y < 3; ++y) begin
+      output_port conditional_gen_output (.pad(y > 0 ? cond_gen_pad[x][y-1] : cond_gen_pad[x][y]));
+    end
+  end
 endmodule
 
 // Only the port direction and type matter to these elaboration-time diagnostics.

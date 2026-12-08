@@ -73,9 +73,6 @@ bool AstNode::isAllOnesV() const {
 bool AstNode::sameTree(const AstNode* node2p) const {
     return sameTreeIter(this, node2p, true, false);
 }
-bool AstNode::sameGateTree(const AstNode* node2p) const {
-    return sameTreeIter(this, node2p, true, true);
-}
 
 int AstNodeArrayDType::left() const VL_MT_STABLE { return rangep()->leftConst(); }
 int AstNodeArrayDType::right() const VL_MT_STABLE { return rangep()->rightConst(); }

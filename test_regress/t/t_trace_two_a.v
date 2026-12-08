@@ -22,13 +22,13 @@ module t (
   // verilator tracing_on
 
   initial begin
-    filename = {`STRINGIFY(`TEST_OBJ_DIR), "/simx.", `STRINGIFY(`TRACE_FMT)};
+    filename = {`STRINGIFY(`TEST_OBJ_DIR), "/simx.$VERILATOR_FORMAT"};
 
 `ifdef TEST_DUMP
     $dumpfile(filename);
-    $dumpvars(0);  // Intentionally no ", top" for parsing coverage with just (expr)
-    $dumpvars(1, top);  // Intentionally checking parsing coverage
-    $dumpvars(1, top, top);  // Intentionally checking parsing coverage
+    $dumpvars(0);  // Intentionally no ", t" for parsing coverage with just (expr)
+    $dumpvars(1, t);  // Intentionally checking parsing coverage
+    $dumpvars(1, t, t);  // Intentionally checking parsing coverage
     $dumplimit(10 * 1024 * 1024);
 `elsif TEST_DUMPPORTS
     $dumpports(top, filename);

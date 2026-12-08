@@ -127,13 +127,40 @@ module t;
   end
   initial #6 vif.trig();
 
+  // The event is triggered when the delay or event control expires (IEEE 1800-2023 15.5.1)
+  event e_ctl_dly;
+  event e_ctl_clk;
+  int ctl_dly_time = -1;
+  int ctl_clk_time = -1;
+  event e_ctl_arr[3];  // Not a power of two, so the index is bounds checked
+  int ctl_arr_time = -1;
+  int ctl_idx = 1;
+  Cls ctl_c;
+  always @e_ctl_dly ctl_dly_time = int'($time);
+  always @e_ctl_clk ctl_clk_time = int'($time);
+  always @(e_ctl_arr[1]) ctl_arr_time = int'($time);
+  initial begin
+    #1;
+    ->> #5 e_ctl_dly;
+    ->> @(posedge clk) e_ctl_clk;
+    // The event is the one selected when '->>' executes, not when the control expires
+    ->> #3 e_ctl_arr[ctl_idx];
+    ctl_idx = 0;
+    ctl_c = c1;
+    ->> #11 ctl_c.e;
+    ctl_c = c2;
+  end
+
   initial begin
     #22;
     `checkd(init_time, 0)
     `checkd(dly_time, 1)
     `checkd(clk_times, 2)
+    `checkd(ctl_dly_time, 6)
+    `checkd(ctl_clk_time, 5)
+    `checkd(ctl_arr_time, 4)
     `checks(log,
-            "c1.e@1 se@2 c1.ea[1]@3 e_arr[1]@4 i.e@5 i.e@6 c2.ea[0]@7 c2.e@8 c2.e@9 c2.ea[1]@10 ")
+            "c1.e@1 se@2 c1.ea[1]@3 e_arr[1]@4 i.e@5 i.e@6 c2.ea[0]@7 c2.e@8 c2.e@9 c2.ea[1]@10 c1.e@12 ")
     $write("*-* All Finished *-*\n");
     $finish;
   end

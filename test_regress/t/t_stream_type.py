@@ -11,9 +11,8 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-# Doesn't currently compile due to issue #6574
-test.compile(verilator_make_gmake=False)
+test.compile()
 
-# test.execute()
+test.execute()
 
 test.passes()

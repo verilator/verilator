@@ -135,6 +135,8 @@ class AstToDfgVisitor final : public VNVisitorConst {
             if (refp->access().isReadOnly()) return false;
             AstVarScope* const vscp = refp->varScopep();
             if (!V3Dfg::isSupported(vscp)) return true;
+            // Variables with unusual scheduling semantics
+            if (vscp->varp()->ignoreSchedWrite()) return true;
             if (!vscp->user3SetOnce()) resp->emplace_back(getVarVertex(vscp));
             return false;
         });
@@ -168,17 +170,15 @@ class AstToDfgVisitor final : public VNVisitorConst {
     // Return nullptr if any are not supported.
     std::unique_ptr<std::vector<DfgVertexVar*>> gatherLive(const CfgGraph& cfg) {
         // Run analysis
-        std::unique_ptr<std::vector<AstVarScope*>> varps = V3Cfg::liveVarScopes(cfg);
-        if (!varps) {
-            ++m_ctx.m_nonRepLive;
-            return nullptr;
-        }
+        const std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>> varps
+            = V3Cfg::liveVarScopes(cfg);
 
         // Convert to vertics
         const VNUser3InUse user3InUse;
         std::unique_ptr<std::vector<DfgVertexVar*>> resp{new std::vector<DfgVertexVar*>{}};
-        resp->reserve(varps->size());
-        for (AstVarScope* const varp : *varps) {
+        resp->reserve(varps.size());
+        for (const auto& pair : varps) {
+            AstVarScope* const varp = pair.first;
             if (!V3Dfg::isSupported(varp)) {
                 ++m_ctx.m_nonRepVar;
                 return nullptr;
@@ -232,18 +232,15 @@ class AstToDfgVisitor final : public VNVisitorConst {
         if (nodep->sentreep()) return false;
         if (kwd != VAlwaysKwd::ALWAYS  //
             && kwd != VAlwaysKwd::ALWAYS_COMB  //
+            && kwd != VAlwaysKwd::ALWAYS_STAR  //
             && kwd != VAlwaysKwd::CONT_ASSIGN) {
             return false;
         }
 
         // Potentially convertible block
         ++m_ctx.m_inputs;
-        // Attempt to build CFG of AstAlways, give up if failed
+        // Build CFG of AstAlways
         std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(nodep->stmtsp());
-        if (!cfgp) {
-            ++m_ctx.m_nonRepCfg;
-            return false;
-        }
         // Gather written variables, give up if any are not supported
         const std::unique_ptr<std::vector<DfgVertexVar*>> oVarpsp = gatherWritten(nodep);
         if (!oVarpsp) return false;

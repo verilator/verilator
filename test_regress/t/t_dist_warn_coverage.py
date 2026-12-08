@@ -55,7 +55,6 @@ for s in [
         'Unsupported: Creating tristate signal not underneath a module:',  # Earlier error or dead code
         'Unsupported: Non-constant default value in missing argument',  # Earlier error or dead code
         'Unsupported: Only one PSL clock allowed per assertion',  # Earlier error or dead code
-        'Unsupported: Slice of non-constant bounds',  # Earlier error or dead code
         'Unsupported: [] dimensions',  # Earlier error or dead code
         'Unsupported: don\'t know how to deal with',  # Earlier error or dead code
         'Unsupported: extern constraint definition with class-in-class',  # Earlier error or dead code

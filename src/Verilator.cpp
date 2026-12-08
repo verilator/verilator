@@ -681,7 +681,10 @@ static void process() {
 
     // Output DPI protected library files
     if (!v3Global.opt.libCreate().empty()) {
-        if (v3Global.rootp()->delaySchedulerp()) {
+        if (v3Global.usesReactiveTiming()) {
+            // Program threads are held by the delay scheduler
+            v3warn(E_UNSUPPORTED, "Unsupported: --lib-create with --timing and program blocks");
+        } else if (v3Global.rootp()->delaySchedulerp()) {
             v3warn(E_UNSUPPORTED, "Unsupported: --lib-create with --timing and delays");
         }
         V3ProtectLib::protect();

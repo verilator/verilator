@@ -56,11 +56,11 @@
    80 |                    => TEXT);
       |                       ^~~~
 %Error-UNSUPPORTED: t/t_covergroup_exclusions_unsup.v:112:25: Unsupported: non-integral value in a coverage bin of an integral coverpoint.
-                                                            : ... note: In instance 't.sub1'
+                                                            : ... note: In instance 't.sub0'
   112 |       bins text = (1 => TEXT);
       |                         ^~~~
 %Error: t/t_covergroup_exclusions_unsup.v:113:29: Non-constant expression in transition bin; values must be constants (IEEE 1800-2023 19.5)
-                                                : ... note: In instance 't.sub1'
+                                                : ... note: In instance 't.sub0'
   113 |       bins nonconst = (1 => variable);
       |                             ^~~~~~~~
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.

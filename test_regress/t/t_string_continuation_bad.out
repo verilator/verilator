@@ -1,0 +1,9 @@
+%Error: t/t_string_continuation_bad.v:11:5: Can't find definition of variable: 'missing_a'
+   11 | x", missing_a);
+      |     ^~~~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_string_continuation_bad.v:13:7: Can't find definition of variable: 'missing_b'
+                                          : ... Suggested alternative: 'missing_a'
+   13 | x""", missing_b);
+      |       ^~~~~~~~~
+%Error: Exiting due to

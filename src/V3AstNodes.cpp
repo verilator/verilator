@@ -2108,6 +2108,14 @@ void AstImplication::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isOverlapped);
     dumpJsonBoolFuncIf(str, isFollowedBy);
 }
+void AstInitial::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (inReactive()) str << " [REACTIVE]";
+}
+void AstInitial::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, inReactive);
+    Super::dumpJson(str);
+}
 AstNodeExpr* AstInsideRange::newAndFromInside(AstNodeExpr* exprp, AstNodeExpr* lhsp,
                                               AstNodeExpr* rhsp) {
     const bool lhsUnbounded = VN_IS(lhsp, Unbounded);
@@ -2265,6 +2273,19 @@ void AstMemberDType::dumpJson(std::ostream& str) const {
 void AstMemberDType::dumpSmall(std::ostream& str) const {
     Super::dumpSmall(str);
     str << "member";
+}
+uint64_t AstMemberDType::firstGrain() const {
+    if (m_firstGrain == std::numeric_limits<uint64_t>::max()) {
+        UASSERT_OBJ(VN_IS(parentp(), StructDType), this, "Member of union has no first grain");
+        UASSERT_OBJ(!parentp()->packed(), this, "Member of packed struct has no first grain");
+        // Compute for all members at once
+        uint64_t grain = 0;
+        for (const AstMemberDType* const memberp : parentp()->memberspList()) {
+            memberp->m_firstGrain = grain;
+            grain += memberp->grains();
+        }
+    }
+    return m_firstGrain;
 }
 AstNodeUOrStructDType* AstMemberDType::getChildStructp() {
     AstNodeDType* subdtp = skipRefp();
@@ -2911,6 +2932,25 @@ const AstNodeDType* AstNodeDType::elemDTypep(bool skipRef) const {
         }
     }
     return dtypep;
+}
+uint64_t AstNodeDType::grains() const {
+    if (!m_grains) {
+        const AstNodeDType* const dtypep = skipRefp();
+        if (dtypep != this) {
+            m_grains = dtypep->grains();
+        } else if (isIntegralOrPacked()) {
+            m_grains = std::max<uint64_t>(width(), 1);
+        } else if (const AstUnpackArrayDType* const adtypep = VN_CAST(this, UnpackArrayDType)) {
+            m_grains = adtypep->elementsConst() * adtypep->subDTypep()->grains();
+        } else if (const AstStructDType* const sdtypep = VN_CAST(this, StructDType)) {
+            for (const AstMemberDType* const memberp : sdtypep->memberspList()) {
+                m_grains += memberp->grains();
+            }
+        } else {
+            m_grains = 1;
+        }
+    }
+    return m_grains;
 }
 bool AstNodeDType::isDpiBitVec() const {
     const AstNodeDType* const dtypep = elemDTypep();
@@ -4183,6 +4223,13 @@ void AstSelBit::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "access", access().ascii());
     dumpJsonGen(str);
 }
+const char* AstSenItem::broken() const {
+    // V3Width makes items on events ET_EVENT
+    if (v3Global.assertDTypesResolved() && sensp()) {
+        BROKEN_RTN(sensp()->isEvent() != (edgeType() == VEdgeType::ET_EVENT));
+    }
+    return nullptr;
+}
 void AstSenItem::dump(std::ostream& str) const {
     Super::dump(str);
     str << " [" << edgeType().ascii() << "]";
@@ -4789,6 +4836,7 @@ void AstVar::dump(std::ostream& str) const {
     if (declDirection() != direction()) str << " dd=" << direction().ascii();
     if (constPoolEntry()) str << " [CONSTPOOL]";
     if (covergroupRefMember()) str << " [CGREF]";
+    if (isIndirect()) str << " [INDIRECT]";
     if (embeddedCovergroup()) str << " [EMBCG]";
     if (isSc()) str << " [SC]";
     if (isPrimaryIO()) str << (isInout() ? " [PIO]" : (isWritable() ? " [PO]" : " [PI]"));
@@ -4839,6 +4887,7 @@ void AstVar::dumpJson(std::ostream& str) const {
     dumpJsonStrFunc(str, verilogName);
     dumpJsonBoolFuncIf(str, constPoolEntry);
     dumpJsonBoolFuncIf(str, covergroupRefMember);
+    dumpJsonBoolFuncIf(str, isIndirect);
     dumpJsonBoolFuncIf(str, embeddedCovergroup);
     dumpJsonBoolFuncIf(str, isSc);
     dumpJsonBoolFuncIf(str, isPrimaryIO);

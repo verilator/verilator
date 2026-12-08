@@ -18,9 +18,9 @@
 #else
 
 #include "verilated.h"
-#include "verilated_vcd_c.h"
 #include "verilated_vpi.h"
 
+#include "TestTrace.h"
 #include "svdpi.h"
 
 #ifdef T_VPI_PARAM

@@ -82,7 +82,7 @@ inline void collectForceReadEdgeIgnores(const AstNodeProcedure* nodep, VarScopeS
 }
 
 // Compute the implicit sensitivities of the given combinational process
-std::unordered_set<const AstVarScope*> computeImplicitSensitivities(const AstNodeProcedure* procp);
+std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProcedure* procp);
 }  // namespace util
 
 //============================================================================
@@ -411,7 +411,7 @@ public:
     std::map<const AstVarScope*, std::vector<uint32_t>>
     externalTriggerIndices(const TriggerKit& trigKit) const VL_MT_DISABLED;
     // Get the delay scheduler variable
-    AstVarScope* getDelayScheduler(AstNetlist* const netlistp) VL_MT_DISABLED;
+    static AstVarScope* getDelayScheduler(AstNetlist* const netlistp) VL_MT_DISABLED;
     // Creates a timing resume call (if needed, else returns null)
     AstCCall* createResume(AstVarScope* trigVscp) VL_MT_DISABLED;
     // Creates a timing ready call (if needed, else returns null)

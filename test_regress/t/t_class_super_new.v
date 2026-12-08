@@ -106,6 +106,38 @@ class NewWithoutSuperParam #(
   endfunction
 endclass
 
+// Members written by a virtual method the base constructor calls
+class CfgBase;
+  function new;
+    set_cfg();
+  endfunction
+  virtual function void set_cfg();
+  endfunction
+endclass
+
+class CfgSuper extends CfgBase;
+  bit flag;
+  bit [127:0] wide;
+  int arr[2];
+  int init = 5;  // IEEE 1800-2023 8.7: set after super.new
+  function new;
+    super.new;
+  endfunction
+  virtual function void set_cfg();
+    flag = 1'b1;
+    wide = {64'h1, 64'h2};
+    arr[1] = 3;
+    init = 7;
+  endfunction
+endclass
+
+class CfgNoNew extends CfgBase;
+  bit flag;
+  virtual function void set_cfg();
+    flag = 1'b1;
+  endfunction
+endclass
+
 module t;
 
   class FooInModule;
@@ -132,6 +164,8 @@ module t;
   NoNewParam #(2) noNewParam;
   NewWithoutSuperParam #(1) newWithoutSuperParam;
   BarArgWithReturnInIf barIf1, barIf10;
+  CfgSuper cfgSuper;
+  CfgNoNew cfgNoNew;
 
   initial begin
     bar = new;
@@ -158,6 +192,13 @@ module t;
     `checkh(barIf1.x, 1);
     barIf10 = new(10);
     `checkh(barIf10.x, 20);
+    cfgSuper = new;
+    `checkh(cfgSuper.flag, 1'b1);
+    `checkh(cfgSuper.wide, {64'h1, 64'h2});
+    `checkh(cfgSuper.arr[1], 3);
+    `checkh(cfgSuper.init, 5);
+    cfgNoNew = new;
+    `checkh(cfgNoNew.flag, 1'b1);
 
     $write("*-* All Finished *-*\n");
     $finish;
