@@ -6,15 +6,12 @@
 // SPDX-FileCopyrightText: 2003-2020 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
-// clang-format off
 #include "verilatedos.h"
 #include VM_PREFIX_INCLUDE
-#include "Vt_trace_two_b.h"
 #include "verilated.h"
-#ifdef TEST_HDR_TRACE
-#  include VL_STRINGIFY(TRACE_HEADER_SC)
-#endif
-// clang-format on
+
+#include "TestTrace.h"
+#include "Vt_trace_two_b.h"
 
 // Compile in place
 #include "Vt_trace_two_b__ALL.cpp"
@@ -41,11 +38,20 @@ int sc_main(int argc, char** argv) {
     bp->clk(clk);
 
 #ifdef TEST_HDR_TRACE
-    VERILATED_TRACE_SC* tfp = new VERILATED_TRACE_SC;
+    std::unique_ptr<VerilatedFstC> tfFstp{new VerilatedFstC};
+    std::unique_ptr<VerilatedSaifC> tfSaifp{new VerilatedSaifC};
+    std::unique_ptr<VerilatedVcdC> tfVcdp{new VerilatedVcdC};
+
     sc_core::sc_start(sc_core::SC_ZERO_TIME);
-    ap->trace(tfp, 99);
-    bp->trace(tfp, 99);
-    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx." VL_STRINGIFY(TRACE_FMT));
+    ap->trace(tfFstp.get(), 99);
+    ap->trace(tfSaifp.get(), 99);
+    ap->trace(tfVcdp.get(), 99);
+    bp->trace(tfFstp.get(), 99);
+    bp->trace(tfSaifp.get(), 99);
+    bp->trace(tfVcdp.get(), 99);
+    tfFstp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
+    tfSaifp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
+    tfVcdp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
 #endif
     {
         clk = false;
@@ -61,7 +67,9 @@ int sc_main(int argc, char** argv) {
     ap->final();
     bp->final();
 #ifdef TEST_HDR_TRACE
-    if (tfp) tfp->close();
+    if (tfFstp) tfFstp->close();
+    if (tfSaifp) tfSaifp->close();
+    if (tfVcdp) tfVcdp->close();
 #endif
 
     VL_DO_DANGLING(delete ap, ap);

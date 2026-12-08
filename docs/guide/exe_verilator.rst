@@ -872,6 +872,12 @@ Summary:
    Rarely needed. Disable combining identical C++ functions into single
    copies.
 
+.. option:: -fno-combine-indirect
+
+   Rarely needed. Disable combining C++ functions of different instances
+   that differ only in the variables they reference outside their
+   instance.
+
 .. option:: -fno-const
 
    Rarely needed. Disable replacing references to constant nets with their
@@ -2217,12 +2223,11 @@ Summary:
    Deprecated; use :vlopt:`--trace-fst`, :vlopt:`--trace-saif` or
    :vlopt:`--trace-vcd` instead.
 
-   Using :vlopt:`--trace` without :vlopt:`--trace-fst` nor
-   :vlopt:`--trace-saif` requests VCD traces.
+   Using :vlopt:`--trace` without any of :vlopt:`--trace-fst`,
+   :vlopt:`--trace-saif` or :vlopt:`--trace-vcd` requests VCD traces.
 
-   Using :vlopt:`--trace` :vlopt:`--trace-fst` requests FST traces.
-
-   Using :vlopt:`--trace` :vlopt:`--trace-saif` requests SAIF traces.
+   Using :vlopt:`--trace` with one or more of those options requests traces
+   in each of the formats given.
 
 .. option:: --trace-coverage
 
@@ -2247,8 +2252,11 @@ Summary:
 
 .. option:: --trace-fst
 
-   Enable FST waveform tracing in the model. This overrides
-   :vlopt:`--trace`.
+   Enable FST waveform tracing in the model. This overrides the VCD traces
+   otherwise requested by :vlopt:`--trace`.
+
+   May be combined with the other ``--trace-*`` format options, to trace in
+   several formats at the same time.
 
 .. option:: --trace-max-array <depth>
 
@@ -2269,9 +2277,13 @@ Summary:
 
 .. option:: --trace-saif
 
-   Enable SAIF tracing in the model. This overrides :vlopt:`--trace`.
+   Enable SAIF tracing in the model. This overrides the VCD traces
+   otherwise requested by :vlopt:`--trace`.
    Specification of this format can be found in `IEEE 1801-2018
    <https://ieeexplore.ieee.org/document/8686430>`_ (see Annex I).
+
+   May be combined with the other ``--trace-*`` format options, to trace in
+   several formats at the same time.
 
 .. option:: --trace-structs
 
@@ -2328,6 +2340,9 @@ Summary:
 
    When using :vlopt:`--threads`, VCD tracing is parallelized, using the
    same number of threads as passed to :vlopt:`--threads`.
+
+   May be combined with the other ``--trace-*`` format options, to trace in
+   several formats at the same time.
 
 .. option:: -U<var>
 

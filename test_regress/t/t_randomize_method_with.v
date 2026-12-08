@@ -1,29 +1,31 @@
 // DESCRIPTION: Verilator: Verilog Test module
 //
 // This file ONLY is placed under the Creative Commons Public Domain.
-// SPDX-FileCopyrightText: 2024 Antmicro Ltd
+// SPDX-FileCopyrightText: 2026 Antmicro
 // SPDX-License-Identifier: CC0-1.0
 
 // verilog_format: off
 `define stop $stop
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
-// verilog_format: on
 
-`define check_rand(cl, field) \
+`define check_rand(cl, field, constr, cond) \
 begin \
    automatic longint prev_result; \
-   automatic int ok; \
-   void'(cl.randomize()); \
+   automatic int ok = 0; \
+   if (!bit'(cl.randomize() with { constr; })) `stop; \
    prev_result = longint'(field); \
-   repeat(9) begin \
+   if (!(cond)) `stop; \
+   repeat (10) begin \
       longint result; \
-      void'(cl.randomize()); \
+      if (!bit'(cl.randomize() with { constr; })) `stop; \
       result = longint'(field); \
+      if (!(cond)) `stop; \
       if (result != prev_result) ok = 1; \
       prev_result = result; \
    end \
-   if (ok != 1) $stop; \
+   if (ok != 1) `stop; \
 end
+// verilog_format: on
 
 class Boo;
   function new();
@@ -105,6 +107,24 @@ class Cls2 extends Cls;
   rand int c;
 endclass
 
+class StaticQueueOwner;
+  protected static int values[$];
+endclass
+
+class StaticCaller extends StaticQueueOwner;
+  static int limit;
+
+  function void check(Cls target, int bound, int count);
+    limit = bound;
+    values.delete();
+    repeat (count) values.push_back(bound);
+    `check_rand(target, target.a, a >= limit - 3 && a < limit,
+                target.a inside {[bound - 3 : bound - 1]});
+    `check_rand(target, target.b, b >= values.size() - 3 && b < values.size(),
+                (target.b inside {[count - 3 : count - 1]}) && values[target.b] == bound);
+  endfunction
+endclass
+
 class NoParen;
   int a = 4;  // Not rand, so constraints only read it
   rand int b;
@@ -150,8 +170,8 @@ module mwith ();
 
     if (cls.randomize() with {b == 1;} != 1) $stop;
     if (cls.b != 1) $stop;
-    `check_rand(cls2, cls2.a);
-    `check_rand(cls2, cls2.c);
+    `check_rand(cls2, cls2.a, 1'b1, 1'b1);
+    `check_rand(cls2, cls2.c, 1'b1, 1'b1);
 
     // Check randomize as a task
     // verilator lint_off IGNOREDRETURN
@@ -198,6 +218,13 @@ module mwith ();
       `checkd(np.b, 11);
       test_result = baz2.test_randomize_noparen();
       `checkd(test_result, 1'b1);
+    end
+
+    begin
+      automatic StaticCaller caller = new;
+      automatic Cls target = new;
+      caller.check(target, 43, 7);
+      caller.check(target, -17, 3);
     end
 
     $write("*-* All Finished *-*\n");

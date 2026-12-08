@@ -314,7 +314,7 @@ class PremitVisitor final : public VNVisitor {
             const AstNode* searchp = nodep->nextp();
             while (searchp && VN_IS(searchp, Comment)) searchp = searchp->nextp();
             if (searchp && VN_IS(searchp, Display)
-                && nodep->filep()->sameGateTree(VN_AS(searchp, Display)->filep())) {
+                && AstNode::sameGateTree(nodep->filep(), VN_AS(searchp, Display)->filep())) {
                 // There's another display next; we can just wait to flush
             } else {
                 UINFO(4, "Autoflush " << nodep);

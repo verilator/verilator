@@ -114,16 +114,13 @@ AstCCall* TimingKit::createResume(AstVarScope* trigVscp) {
     return callp;
 }
 
-AstVarScope* TimingKit::getDelayScheduler(AstNetlist* const /*netlistp*/) {
-    for (const Process& process : m_procList) {
-        AstStmtExpr* const resumeStmtp = VN_AS(process.m_procp->stmtsp(), StmtExpr);
-        AstVarRef* const schedrefp
-            = VN_AS(VN_AS(resumeStmtp->exprp(), CMethodHard)->fromp(), VarRef);
-        AstVarScope* const vscp = schedrefp->varScopep();
-        if (vscp->dtypep()->basicp()->isDelayScheduler()) return vscp;
+AstVarScope* TimingKit::getDelayScheduler(AstNetlist* const netlistp) {
+    const AstVar* const varp = netlistp->delaySchedulerp();
+    if (!varp) return nullptr;  // Design doesn't use any time delays
+    for (AstVarScope* const vscp : netlistp->topScopep()->scopep()->varspList()) {
+        if (vscp->varp() == varp) return vscp;
     }
-    // None found. Design doesn't use any time delays
-    return nullptr;
+    varp->v3fatalSrc("Delay scheduler not in the top scope");
 }
 
 //============================================================================

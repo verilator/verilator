@@ -3,4 +3,8 @@
    11 |   always_comb @(*) begin
       |   ^~~~~~~~~~~
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_lint_comb_bad.v:15:3: Event control statements not legal under always_latch (IEEE 1800-2023 9.2.2.3)
+                                : ... Suggest use a normal 'always'
+   15 |   always_latch @(*) begin
+      |   ^~~~~~~~~~~~
 %Error: Exiting due to

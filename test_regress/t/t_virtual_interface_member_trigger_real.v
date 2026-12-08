@@ -135,10 +135,4 @@ module t;
     $finish;
   end
 
-  // Dump waveforms
-  // initial begin
-  //   $dumpfile("t_virtual_interface_member_trigger.vcd");
-  //   $dumpvars(0, t_virtual_interface_member_trigger);
-  // end
-
 endmodule

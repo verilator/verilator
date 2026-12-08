@@ -161,4 +161,20 @@
                                        : ... note: In instance 't'
   176 |   output_port #(.T(logic [6:0])) class_constant_output (.pad(class_members[0].data));
       |                                                                               ^~~~
+%Error: t/t_assignment_pin_bad.v:180:47: Output port connection 'pad' cannot be a conditional expression, it must be a variable or net (IEEE 1800-2023 23.3.3.2, 23.3.3.3).
+                                       : ... note: In instance 't'
+  180 |   output_port conditional_output (.pad(cyc[0] ? variable_pad[0] : variable_pad[1]));
+      |                                               ^
+%Error: t/t_assignment_pin_bad.v:181:45: Inout port connection 'pad' cannot be a conditional expression, it must be a variable or net (IEEE 1800-2023 23.3.3.2, 23.3.3.3).
+                                       : ... note: In instance 't'
+  181 |   inout_port conditional_inout (.pad(cyc[0] ? packed_pad[0] : packed_pad[1]));
+      |                                             ^
+%Error: t/t_assignment_pin_bad.v:185:37: Output port connection 'pad' cannot be a conditional expression, it must be a variable or net (IEEE 1800-2023 23.3.3.2, 23.3.3.3).
+                                       : ... note: In instance 't'
+  185 |       .pad({variable_pad[0], cyc[0] ? variable_pad[1] : variable_pad[2], variable_pad[3]})
+      |                                     ^
+%Error: t/t_assignment_pin_bad.v:190:54: Output port connection 'pad' cannot be a conditional expression, it must be a variable or net (IEEE 1800-2023 23.3.3.2, 23.3.3.3).
+                                       : ... note: In instance 't'
+  190 |       output_port conditional_gen_output (.pad(y > 0 ? cond_gen_pad[x][y-1] : cond_gen_pad[x][y]));
+      |                                                      ^
 %Error: Exiting due to

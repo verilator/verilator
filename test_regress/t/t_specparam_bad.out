@@ -1,0 +1,26 @@
+%Error: t/t_specparam_bad.v:31:22: Parameter values and generate conditions cannot use specparam 'dhold' (IEEE 1800-2023 6.20.5, 27.3)
+                                 : ... note: In instance 't'
+   31 |   defparam u_def.P = dhold;   
+      |                      ^~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_specparam_bad.v:20:28: Parameter values and generate conditions cannot use specparam 'dhold' (IEEE 1800-2023 6.20.5, 27.3)
+                                 : ... note: In instance 't'
+   20 |   parameter real regsize = dhold + 1.0;   
+      |                            ^~~~~
+%Error: t/t_specparam_bad.v:21:30: Parameter values and generate conditions cannot use specparam 'dhold' (IEEE 1800-2023 6.20.5, 27.3)
+                                 : ... note: In instance 't'
+   21 |   localparam real LP = 2.0 * dhold;   
+      |                              ^~~~~
+%Error: t/t_specparam_bad.v:26:12: Parameter values and generate conditions cannot use specparam 'dhold' (IEEE 1800-2023 6.20.5, 27.3)
+                                 : ... note: In instance 't'
+   26 |   sub #(.P(dhold)) u_pin ();   
+      |            ^~~~~
+%Error: t/t_specparam_bad.v:27:12: Parameter values and generate conditions cannot use specparam 'dhold' (IEEE 1800-2023 6.20.5, 27.3)
+                                 : ... note: In instance 't'
+   27 |   Cls #(.P(dhold)) cls;   
+      |            ^~~~~
+%Error: t/t_specparam_bad.v:28:7: Parameter values and generate conditions cannot use specparam 'dhold' (IEEE 1800-2023 6.20.5, 27.3)
+                                : ... note: In instance 't'
+   28 |   if (dhold > 0.0) begin : gen_bad   
+      |       ^~~~~
+%Error: Exiting due to

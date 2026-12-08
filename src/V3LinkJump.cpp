@@ -606,8 +606,10 @@ class LinkJumpVisitor final : public VNVisitor {
                 // A disable wrapper runs part of the enclosing process
                 const AstForkItem* const itemp = VN_CAST(abovep, ForkItem);
                 if (VN_IS(abovep, NodeProcedure) || (itemp && !itemp->disableWrapper())) {
-                    beginp->addStmtsp(new AstDisableTargetBody{
-                        beginp->fileline(), beginp->stmtsp()->unlinkFrBackWithNext()});
+                    // Relinked, as the body may be under iteration
+                    VNRelinker relinker;
+                    AstNodeStmt* const stmtsp = beginp->stmtsp()->unlinkFrBackWithNext(&relinker);
+                    relinker.relink(new AstDisableTargetBody{beginp->fileline(), stmtsp});
                 }
             }
             if (existsBlockAbove(beginp->name())) {

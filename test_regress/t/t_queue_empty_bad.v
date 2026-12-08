@@ -32,4 +32,10 @@ module t;
     Cls cq[$];
     cq = {cq, {}};
   end
+
+  initial begin
+    int qa[2][$];
+    qa = {{}, {}};
+    qa = '{default: {}};
+  end
 endmodule

@@ -1181,6 +1181,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         AstVar* envarp = nullptr;
         AstVar* outvarp = nullptr;  // __out
         AstVar* lhsp = invarp;  // Variable to assign drive-value to (<in> or __out)
+        bool enFromParent = false;  // __en is driven by the instantiating module
         const bool isTopInout = !isIfaceTri && (invarp->direction() == VDirection::INOUT)
                                 && invarp->isIO() && nodep->isTop();
         if (!isIfaceTri) {
@@ -1197,6 +1198,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                 // Create an output enable port (__en)
                 // May already be created if have foo === 1'bz somewhere
                 envarp = getCreateEnVarp(invarp, isTopInout);  // dir set in visit(AstPin*)
+                enFromParent = !invarp->declDirection().isWritable();
                 outvarp->user1p(envarp);
                 m_varAux(outvarp).pullp = m_varAux(invarp).pullp;  // AstPull* propagation
                 m_varAux(outvarp).bitPulls
@@ -1361,10 +1363,12 @@ class TristateVisitor final : public TristateBaseVisitor {
             orp = orp ? new AstOr{invarp->fileline(), orp, undrivenp} : undrivenp;
         }
 
-        // Ensure enp is valid when envarp exists (pullup/pulldown only = no active driver)
-        if (envarp && !enp) enp = newAllZerosOrOnes(invarp, false);
-
-        if (envarp) {
+        if (enFromParent) {
+            // Only pullup/pulldown drivers exist, so the local enable is unused
+            VL_DO_DANGLING(enp->deleteTree(), enp);
+        } else if (envarp) {
+            // Ensure enp is valid (pullup/pulldown only = no active driver)
+            if (!enp) enp = newAllZerosOrOnes(invarp, false);
             AstAssignW* const enAssp = new AstAssignW{
                 enp->fileline(), new AstVarRef{envarp->fileline(), envarp, VAccess::WRITE}, enp};
             UINFOTREE(9, enAssp, "", "enAssp");

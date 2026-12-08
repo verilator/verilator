@@ -7,11 +7,13 @@
 // verilog_format: off
 `define stop $stop
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0x exp=%0x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 `define checks(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got=\"%s\" exp=\"%s\"\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
 interface tgt_if;
   int x, y, z, w;
+  int hd, he;
 endinterface
 
 module t;
@@ -170,6 +172,141 @@ module t;
     tgt_i = 0;
   end
 
+  // The handle selecting the target is evaluated as the NBA executes, not when the timing control
+  // completes, for virtual interfaces and class handles
+  class HndCls;
+    int d, e, f;
+    HndCls nxt;
+    HndCls aa[int];
+  endclass
+  virtual tgt_if hnd_vif;
+  HndCls hnd_ca = new, hnd_cb = new, hnd_c, hnd_n0 = new, hnd_n1 = new;
+  HndCls hnd_aa[int], hnd_wa[*], hnd_aa_def = new, hnd_wa_def = new;
+  HndCls hnd_holder = new, hnd_holder_def = new;
+  typedef struct {HndCls aa[int];} hnd_struct_t;
+  hnd_struct_t hnd_s;
+  HndCls hnd_s_def = new;
+  tgt_if hnd_vaa_if (), hnd_vwa_if ();
+  virtual tgt_if hnd_vaa[int], hnd_vwa[*];
+  initial begin
+    hnd_vif = tgt_ifs[0];
+    hnd_c = hnd_ca;
+    hnd_vif.hd <= #5 1;
+    hnd_vif.he <= @(cev) 2;
+    hnd_c.d <= #5 3;
+    hnd_c.e <= @(cev) 4;
+    hnd_ca.nxt = hnd_n0;
+    hnd_c.nxt.f <= #5 5;
+    hnd_ca.nxt = hnd_n1;
+    hnd_vif = tgt_ifs[1];
+    hnd_c = hnd_cb;
+    // Reading handles from associative arrays must not insert missing keys
+    hnd_aa = '{default: hnd_aa_def};
+    hnd_wa = '{default: hnd_wa_def};
+    hnd_holder.aa = '{default: hnd_holder_def};
+    hnd_s.aa = '{default: hnd_s_def};
+    hnd_vaa = '{default: hnd_vaa_if};
+    hnd_vwa = '{default: hnd_vwa_if};
+    hnd_aa[99].d <= #5 7;
+    hnd_wa[99].d <= #5 8;
+    hnd_holder.aa[99].d <= #5 9;
+    hnd_s.aa[99].d <= #5 10;
+    hnd_vaa[99].hd <= #5 11;
+    hnd_vwa[99].he <= #5 12;
+    `checkd(hnd_aa.exists(99), 0)
+    `checkd(hnd_wa.exists(99), 0)
+    `checkd(hnd_holder.aa.exists(99), 0)
+    `checkd(hnd_s.aa.exists(99), 0)
+    `checkd(hnd_vaa.exists(99), 0)
+    `checkd(hnd_vwa.exists(99), 0)
+  end
+
+  // Assignments to adjacent slices each use their own timing control
+  logic [14:0] slc_src = 0;
+  initial #1 slc_src = 15'h5a35;
+  // First delayed
+  logic [14:0] slc_a = '1;
+  initial begin
+    #2;
+    slc_a[14:6] <= #4 slc_src[14:6];
+    slc_a[5:0] <= slc_src[5:0];
+    #1 `checkh(slc_a, {9'h1ff, 6'h35})
+    #4 `checkh(slc_a, 15'h5a35)
+  end
+  // Second delayed
+  logic [14:0] slc_b = '1;
+  initial begin
+    #2;
+    slc_b[14:6] <= slc_src[14:6];
+    slc_b[5:0] <= #4 slc_src[5:0];
+    #1 `checkh(slc_b, {9'h168, 6'h3f})
+    #4 `checkh(slc_b, 15'h5a35)
+  end
+  // Different delays, lower slice first, nonzero lower bound
+  logic [15:1] slc_c = '1;
+  initial begin
+    #2;
+    slc_c[6:1] <= #3 slc_src[5:0];
+    slc_c[15:7] <= #6 slc_src[14:6];
+    #1 `checkh(slc_c, 15'h7fff)
+    #3 `checkh(slc_c, {9'h1ff, 6'h35})
+    #3 `checkh(slc_c, 15'h5a35)
+  end
+  // Same delay
+  logic [14:0] slc_d = '1;
+  initial begin
+    #2;
+    slc_d[14:6] <= #4 slc_src[14:6];
+    slc_d[5:0] <= #4 slc_src[5:0];
+    #1 `checkh(slc_d, 15'h7fff)
+    #4 `checkh(slc_d, 15'h5a35)
+  end
+  // Only last of three delayed
+  logic [22:0] slc_e = '1;
+  initial begin
+    #2;
+    slc_e[22:15] <= slc_src[7:0];
+    slc_e[14:6] <= slc_src[14:6];
+    slc_e[5:0] <= #4 slc_src[5:0];
+    #1 `checkh(slc_e, {8'h35, 9'h168, 6'h3f})
+    #4 `checkh(slc_e, {8'h35, 15'h5a35})
+  end
+  // Blocking, waits for each delay in turn
+  logic [14:0] slc_f = '1;
+  initial begin
+    #2;
+    slc_f[14:6] = #4 slc_src[14:6];
+    slc_f[5:0] = #4 slc_src[5:0];
+    `checkd($time, 10)
+    `checkh(slc_f, 15'h5a35)
+  end
+  initial #7 `checkh(slc_f, {9'h168, 6'h3f})
+  // Blocking, waits for each event in turn
+  logic [14:0] slc_g = '1;
+  event slc_ev;
+  initial begin
+    #2;
+    slc_g[14:6] = @(slc_ev) slc_src[14:6];
+    slc_g[5:0] = @(slc_ev) slc_src[5:0];
+    `checkd($time, 9)
+  end
+  initial begin
+    #5 ->slc_ev;
+    #2 `checkh(slc_g, {9'h168, 6'h3f})
+    #2 ->slc_ev;
+    #1 `checkh(slc_g, 15'h5a35)
+  end
+
+  // Nonblocking, same event control
+  logic [14:0] slc_h = '1;
+  initial begin
+    #2;
+    slc_h[14:6] <= @(slc_ev) slc_src[14:6];
+    slc_h[5:0] <= @(slc_ev) slc_src[5:0];
+    #2 `checkh(slc_h, 15'h7fff)
+  end
+  initial #6 `checkh(slc_h, 15'h5a35)
+
   initial begin
     #20;
     `checks(cat_log, "11@3 11@5 11@7 ")
@@ -192,6 +329,28 @@ module t;
     `checks(tgt_str, "0 0 0 0")
     tgt_str = $sformatf("%0d %0d %0d %0d", tgt_ifs[1].x, tgt_ifs[1].y, tgt_ifs[1].z, tgt_ifs[1].w);
     `checks(tgt_str, "99 10 20 30")
+    `checkd(tgt_ifs[0].hd, 1);
+    `checkd(tgt_ifs[0].he, 2);
+    `checkd(tgt_ifs[1].hd, 0);
+    `checkd(tgt_ifs[1].he, 0);
+    `checkd(hnd_ca.d, 3);
+    `checkd(hnd_ca.e, 4);
+    `checkd(hnd_cb.d, 0);
+    `checkd(hnd_cb.e, 0);
+    `checkd(hnd_n0.f, 5);
+    `checkd(hnd_n1.f, 0);
+    `checkd(hnd_aa.exists(99), 0)
+    `checkd(hnd_wa.exists(99), 0)
+    `checkd(hnd_holder.aa.exists(99), 0)
+    `checkd(hnd_s.aa.exists(99), 0)
+    `checkd(hnd_vaa.exists(99), 0)
+    `checkd(hnd_vwa.exists(99), 0)
+    `checkd(hnd_aa_def.d, 7)
+    `checkd(hnd_wa_def.d, 8)
+    `checkd(hnd_holder_def.d, 9)
+    `checkd(hnd_s_def.d, 10)
+    `checkd(hnd_vaa_if.hd, 11)
+    `checkd(hnd_vwa_if.he, 12)
     // Last, as VCS evaluates the delay of an NBA to a concatenation for each part
     `checkd(dly_calls, 3)
   end

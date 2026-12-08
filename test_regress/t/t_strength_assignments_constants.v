@@ -29,7 +29,7 @@ module t;
   wire (supply0, supply1) e = 1'bz;
   assign (weak0, weak1) e = 1;
 
-  always begin
+  always @* begin
     if (a !== 1'b1) $stop;
     if (b !== 1'b0) $stop;
     if (c !== 2'b11) $stop;

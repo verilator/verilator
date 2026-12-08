@@ -73,6 +73,17 @@
       var tval : time (no address)
       var ev : event (no address)
       var ch : chandle (no address)
+      var str : string (no address)
+      var strs : string _ [0:1] (no address)
+      enterUnpackedArray [0:1]
+        [0] : string (no address)
+        [1] : string (no address)
+      exitUnpackedArray
+      var strinfo : struct (no address)
+      enterUnpackedStruct, 2 members
+        s : string (no address)
+        i : int (no address)
+      exitUnpackedStruct
       var pmd : logic [1:3][4:1] (no address)
       enterPackedArray [1:3]
         [1] @8 : logic [4:1] (no address)
@@ -186,6 +197,17 @@
       var tval : time (no address)
       var ev : event (no address)
       var ch : chandle (no address)
+      var str : string (no address)
+      var strs : string _ [0:1] (no address)
+      enterUnpackedArray [0:1]
+        [0] : string (no address)
+        [1] : string (no address)
+      exitUnpackedArray
+      var strinfo : struct (no address)
+      enterUnpackedStruct, 2 members
+        s : string (no address)
+        i : int (no address)
+      exitUnpackedStruct
       var pmd : logic [1:3][4:1] (no address)
       enterPackedArray [1:3]
         [1] @8 : logic [4:1] (no address)
@@ -246,6 +268,7 @@
     endmodule : u_part
     genvar g : integer (no address)
     gen[0] : generate
+      localparam g : integer (no address)
       localparam OFFSET : int (no address)
       var q : logic [7:0] (no address)
       wire qoff : logic [7:0] (no address)
@@ -257,6 +280,7 @@
       endmodule : u_part
     endgenerate : gen[0]
     gen[1] : generate
+      localparam g : integer (no address)
       localparam OFFSET : int (no address)
       var q : logic [7:0] (no address)
       wire qoff : logic [7:0] (no address)

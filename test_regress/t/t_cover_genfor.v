@@ -28,6 +28,7 @@ module tb;
         if (a[i] == 0) a[i] <= 1;
         else a[i] <= 0;
         b[i] <= !a[i];
+        if (i == 0 && a[i]) $write("");
       end
     end
   endgenerate

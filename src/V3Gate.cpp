@@ -1160,6 +1160,8 @@ class GateMergeAssignments final {
             if (!alwaysp || !alwaysp->stmtsp() || alwaysp->stmtsp()->nextp()) return;
             AstAssignW* const assignp = VN_CAST(alwaysp->stmtsp(), AssignW);
             if (!assignp) continue;
+            // Merging would apply one assignment's delay to the other
+            if (assignp->timingControlp()) continue;
 
             if (!VN_IS(assignp->lhsp(), Sel)) continue;
 

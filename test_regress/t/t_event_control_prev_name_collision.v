@@ -62,7 +62,7 @@ module Test2 (
     input reset,
     input valid
 );
-  always begin
+  always_comb begin
     if (~reset & valid) begin
       $fatal;
     end

@@ -114,11 +114,7 @@ void EmitCFunc::emitOpName(AstNode* nodep, const string& format, AstNode* lhsp, 
                                            << " w/ no temp, perhaps missing op in V3EmitC?");
                     commaOut();
                     putOut();
-                    if (!m_wideTempRefp->selfPointer().isEmpty()) {
-                        emitDereference(m_wideTempRefp,
-                                        m_wideTempRefp->selfPointerProtect(m_useSelfForThis));
-                    }
-                    out += varName(m_wideTempRefp->varp());
+                    iterateConst(m_wideTempRefp);
                     m_wideTempRefp = nullptr;
                     needComma = true;
                 } else if (usesQueue) {
@@ -495,6 +491,7 @@ void EmitCFunc::emitConstantString(const AstConst* nodep) {
 void EmitCFunc::emitVarReset(const string& prefix, AstVar* varp, bool constructing) {
     // 'constructing' indicates that the object was just constructed, so if it is a string or
     // something that starts off clear already, no need to clear it again
+    UASSERT_OBJ(!varp->isIndirect(), varp, "Indirect variables are never reset");
     AstNodeDType* const dtypep = varp->dtypep()->skipRefp();
     const string vlSelf = VSelfPointerText::replaceThis(m_useSelfForThis, "this->");
     const string varNameProtected
@@ -585,6 +582,9 @@ string EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
         }
         return literal;
     } else if (basicp && basicp->keyword() == VBasicDTypeKwd::STRING) {
+        if (valuep) {
+            return varNameProtected + suffix + " = " + VN_AS(valuep, Const)->num().emitC() + ";\n";
+        }
         if (constructing) return "";  // String's constructor deals with it
         return varNameProtected + suffix + ".clear();\n";
     } else if (basicp && basicp->isForkSync()) {
@@ -652,8 +652,7 @@ string EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
                 // EmitCFunc::emitVarReset, EmitCFunc::emitConstant
                 const AstConst* const constp = VN_AS(valuep, Const);
                 UASSERT_OBJ(constp, varp, "non-const initializer for variable");
-                out += cvtToStr(constp->num().edataWord(0)) + "U;\n";
-                out += ";\n";
+                out += constp->num().emitC() + ";\n";
             } else if (zeroit) {
                 out += " = 0;\n";
             } else {

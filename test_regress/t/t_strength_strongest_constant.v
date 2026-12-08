@@ -22,7 +22,7 @@ module t (
   wire c = 1;
   assign (weak0, pull1) c = clk1 & clk2;
 
-  always begin
+  always_comb begin
     if (!a && b === '1 && c) begin
       $write("*-* All Finished *-*\n");
       $finish;

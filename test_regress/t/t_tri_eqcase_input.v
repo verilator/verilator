@@ -10,7 +10,7 @@ module t (
 
   wire a = 1'bz === clk;
 
-  always begin
+  always_comb begin
     if (a) begin
       $write("*-* All Finished *-*\n");
       $finish;

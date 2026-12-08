@@ -15,14 +15,14 @@ test.top_filename = "t/t_trace_ena.v"
 if not test.have_sc:
     test.skip("No SystemC installed")
 
-test.compile(verilator_flags2=['-trace -sc'])
+test.compile(verilator_flags2=['-trace-vcd -sc'])
 
 test.execute()
 
 if test.vlt_all:
     # Note more checks in _cc.py
-    test.file_grep(test.trace_filename, r'\$enddefinitions')
+    test.file_grep(test.trace_vcd_filename, r'\$enddefinitions')
 
-    test.vcd_identical(test.trace_filename, test.golden_filename)
+    test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
 
 test.passes()

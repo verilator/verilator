@@ -15,6 +15,6 @@ test.compile(v_flags2=[test.pli_filename], verilator_flags2=['--binary', '--stat
 
 test.execute()
 
-test.file_grep(test.stats, r'Optimizations, Combined CFuncs\s+(\d+)', 2)
+test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined\s+(\d+)', 2)
 
 test.passes()

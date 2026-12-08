@@ -104,7 +104,7 @@ class UdpVisitor final : public VNVisitor {
         }
         m_oFieldVarp = m_outputVars[0];
 
-        m_alwaysBlockp = new AstAlways{fl, VAlwaysKwd::ALWAYS, nullptr, nullptr};
+        m_alwaysBlockp = new AstAlways{fl, VAlwaysKwd::ALWAYS_STAR, nullptr, nullptr};
         fl->warnOff(V3ErrorCode::LATCH, true);
         iterateChildren(nodep);
 
@@ -208,7 +208,9 @@ class UdpVisitor final : public VNVisitor {
         if (!isSequentOutputSig(oValName)) {
             oNodep->nextp()->v3error("Illegal value for sequential UDP line output");
         }
-        m_alwaysBlockp->addNext(new AstAlways{fl, VAlwaysKwd::ALWAYS, edgetrigp, ifp});
+        // A line without an edge is level-sensitive, so combinational
+        const VAlwaysKwd kwd = edgetrigp ? VAlwaysKwd::ALWAYS : VAlwaysKwd::ALWAYS_STAR;
+        m_alwaysBlockp->addNext(new AstAlways{fl, kwd, edgetrigp, ifp});
     }
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
     void visit(AstLogAnd* nodep) override { iterateChildren(nodep); }
