@@ -385,7 +385,7 @@ double sc_time_stamp() { return main_time; }
 int main(int argc, char** argv) {
     const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};
 
-    uint64_t sim_time = 1100;
+    const uint64_t sim_time = 1100;
     contextp->debug(0);
     contextp->commandArgs(argc, argv);
 
