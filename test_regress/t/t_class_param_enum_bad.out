@@ -8,5 +8,11 @@
                                                   : ... Suggest use enum's mnemonic, or static cast
    26 |     conv1.toInt(0);
       |                 ^
+                  verilated_std.sv:45:30: ... Source data type: 'bit[31:0]'
+   45 |     function new(int bound = 0);
+      |                              ^
+                  t/t_class_param_enum_bad.v:7:9: ... Target enum data type: 'enum $unit::enum_t'
+    7 | typedef enum bit {
+      |         ^~~~
                   ... For error description see https://verilator.org/warn/ENUMVALUE?v=latest
 %Error: Exiting due to

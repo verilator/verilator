@@ -760,7 +760,8 @@ public:
                         "Modport not found under interface "
                         << ifacerefp->prettyNameQ(ifacerefp->ifaceName()) << ": "
                         << ifacerefp->prettyNameQ(ifacerefp->modportName()) << '\n'
-                        << (suggest.empty() ? "" : ifacerefp->warnMore() + suggest));
+                        << (suggest.empty() ? ""
+                                            : ifacerefp->modportFileline()->warnMore() + suggest));
                 }
             }
             // Alias won't expand until interfaces and modport names are known; see notes at top

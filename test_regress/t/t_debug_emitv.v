@@ -743,6 +743,16 @@ module t (/*AUTOARG*/
     ProcessKiller killer;
     killer = new(process::self());
   end
+
+  initial begin
+    fork
+      begin
+        automatic int snapshot = 1;
+        #1;
+        $display("fork snapshot %0d", snapshot);
+      end
+    join_none
+  end
 endmodule
 
 module param_mod #(
