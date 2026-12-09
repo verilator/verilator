@@ -68,6 +68,7 @@
 
 #include "V3LifePost.h"
 
+#include "V3CallTargets.h"
 #include "V3ExecGraph.h"
 #include "V3GraphPathChecker.h"
 #include "V3Stats.h"
@@ -75,6 +76,7 @@
 #include <algorithm>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
@@ -147,6 +149,9 @@ class LifePostDlyVisitor final : public VNVisitorConst {
     std::vector<std::unique_ptr<GraphPathChecker>> m_checkers;  // Storage for exec graph checkers
     const AstCFunc* const m_nbaFuncp;  // The 'nba' region entry point
     bool m_inEvalNba = false;  // Traversing under the 'nba' region entry point
+    // The functions a call may run, also through a virtual call
+    const std::unique_ptr<V3CallTargets> m_callTargetsp = V3CallTargets::build();
+    std::unordered_set<const AstCFunc*> m_tracingps;  // Functions being traced, to stop recursion
 
     // METHODS
     void narrowCopies(AstNodeAssign* postp, AstVarScope* dVscp,
@@ -238,9 +243,12 @@ class LifePostDlyVisitor final : public VNVisitorConst {
 
     // Trace code in the given function
     void trace(AstCFunc* nodep) {
+        // A recursive call reads and writes nothing beyond the call already being traced
+        if (!m_tracingps.insert(nodep).second) return;
         VL_RESTORER(m_inEvalNba);
         if (nodep == m_nbaFuncp) m_inEvalNba = true;
         iterateChildrenConst(nodep);
+        m_tracingps.erase(nodep);
     }
 
     // VISITORS
@@ -325,10 +333,12 @@ class LifePostDlyVisitor final : public VNVisitorConst {
     }
     void visit(AstNodeCCall* nodep) override {
         iterateChildrenConst(nodep);
-        // Entry points are roots of the trace, no need to do it here
-        if (nodep->funcp()->entryPoint()) return;
-        // Trace cellee
-        trace(nodep->funcp());
+        // Trace every function the call may run, also through a virtual call. Entry points are
+        // roots of the trace too, but their reads during the 'nba' region are only seen here.
+        for (AstCFunc* const funcp : m_callTargetsp->getTargets(nodep)) {
+            if (funcp->entryPoint() && !m_inEvalNba) continue;
+            trace(funcp);
+        }
     }
     void visit(AstExecGraph* nodep) override {
         UASSERT_OBJ(!m_execGraphp, nodep, "Nested AstExecGraph");

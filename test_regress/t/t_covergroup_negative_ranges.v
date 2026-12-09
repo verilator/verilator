@@ -34,11 +34,11 @@ module t (
     cyc <= cyc + 1;
 
     case (cyc)
-      0: value <= -50;  // Hit negative bin
-      1: value <= 0;  // Hit zero bin
-      2: value <= 50;  // Hit positive bin
-      3: value <= -5;  // Hit mixed bin (also negative)
-      4: value <= 5;  // Hit mixed bin (also positive)
+      0: value = -50;  // Hit negative bin
+      1: value = 0;  // Hit zero bin
+      2: value = 50;  // Hit positive bin
+      3: value = -5;  // Hit mixed bin (also negative)
+      4: value = 5;  // Hit mixed bin (also positive)
       5: begin
         $write("*-* All Finished *-*\n");
         $finish;
@@ -47,7 +47,7 @@ module t (
 
     cg_inst.sample();
 
-    // Coverage progression (NBA assignments committed before sample() within always block)
+    // Coverage progression (value is assigned before sample() within the always block)
     // cyc=0: value=-50 -> hits 'negative' only -> 1/4=25%
     // cyc=1: value=0   -> hits 'zero' + 'mixed' (both match) -> 3/4=75%
     // cyc=2: value=50  -> hits 'positive' -> 4/4=100%
