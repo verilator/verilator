@@ -22,7 +22,7 @@ Vt_trace_two_b* bp;
 int main(int argc, char** argv) {
     VerilatedContext context{};
 
-    uint64_t sim_time = 1100;
+    const uint64_t sim_time = 1100;
     context.debug(0);
     context.commandArgs(argc, argv);
     context.traceEverOn(true);

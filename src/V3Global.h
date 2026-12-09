@@ -107,6 +107,7 @@ class V3Global final {
     bool m_hasTable = false;  // Desgin has the UDP Table.
     bool m_hasVirtIfaces = false;  // Design uses virtual interfaces
     bool m_usesProbDist = false;  // Uses $dist_*
+    bool m_usesReactiveTiming = false;  // Design has suspendable processes in the Reactive region
     bool m_usesStdPackage = false;  // Design uses the std package
     bool m_usesSuspendableExports = false;  // Design uses timing constructs in suspendable exports
                                             // (implies m_usesTiming)
@@ -194,6 +195,8 @@ public:
     void setHasVirtIfaces() { m_hasVirtIfaces = true; }
     bool usesProbDist() const { return m_usesProbDist; }
     void setUsesProbDist() { m_usesProbDist = true; }
+    bool usesReactiveTiming() const { return m_usesReactiveTiming; }
+    void setUsesReactiveTiming() { m_usesReactiveTiming = true; }
     bool usesStdPackage() const { return m_usesStdPackage; }
     void setUsesStdPackage() { m_usesStdPackage = true; }
     bool usesSuspendableExports() const { return m_usesSuspendableExports; }
