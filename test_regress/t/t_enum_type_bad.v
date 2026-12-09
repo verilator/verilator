@@ -111,7 +111,11 @@ module t;
     bit_value = select ? BIT_A : (select ? raw_value : raw_value);
     other_value = select ? BIT_A : (select ? OTHER_A : OTHER_B);
   end
-<<<<<<< HEAD
+
+  // IEEE 1800-2023 6.22: each instance's typedef is a unique type
+  sub #(.P(0)) sub_a ();
+  sub #(.P(1)) sub_b ();
+  initial sub_a.e = sub_b.e;  // Bad
 
   enum_ifc ifc ();
   pkg::pe_t port_pe;
@@ -162,6 +166,16 @@ interface enum_ifc;
   modport mp(output st);
 endinterface
 
+module sub #(
+    parameter int P = 0
+);
+  typedef enum {
+    A,
+    B
+  } en_t;
+  en_t e;
+endmodule
+
 module port_ifc_mp (
     enum_ifc.mp p
 );
@@ -198,19 +212,4 @@ endmodule
 module port_enum_inout (
     inout wire pkg::pe_t io
 );
-||||||| 822dc1e5a
-=======
-
-  // IEEE 1800-2023 6.22: each instance's typedef is a unique type
-  sub #(.P(0)) sub_a ();
-  sub #(.P(1)) sub_b ();
-  initial sub_a.e = sub_b.e;  // Bad
-endmodule
-
-module sub #(
-    parameter int P = 0
-);
-  typedef enum {A, B} en_t;
-  en_t e;
->>>>>>> master
 endmodule
