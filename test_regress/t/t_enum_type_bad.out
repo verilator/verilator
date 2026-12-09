@@ -3,42 +3,90 @@
                                           : ... Suggest use enum's mnemonic, or static cast
    55 |     e = 1;   
       |         ^
+                  verilated_std.sv:45:30: ... Source data type: 'bit[31:0]'
+   45 |     function new(int bound = 0);
+      |                              ^
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
                   ... For error description see https://verilator.org/warn/ENUMVALUE?v=latest
 %Error-ENUMVALUE: t/t_enum_type_bad.v:56:9: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
                                           : ... note: In instance 't'
                                           : ... Suggest use enum's mnemonic, or static cast
    56 |     o = e;   
       |         ^
+                  t/t_enum_type_bad.v:45:5: ... Source data type: 'enum t.e_t'
+   45 |     e_t e;
+      |     ^~~
+                  t/t_enum_type_bad.v:15:11: ... Target enum data type: 'enum t.o_t'
+   15 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:62:13: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    62 |     o = str.m_e;   
       |             ^~~
+                  t/t_enum_type_bad.v:9:11: ... Source data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
+                  t/t_enum_type_bad.v:15:11: ... Target enum data type: 'enum t.o_t'
+   15 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:64:12: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    64 |     o = e_t'(1);   
       |            ^
+                  t/t_enum_type_bad.v:9:11: ... Source data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
+                  t/t_enum_type_bad.v:15:11: ... Target enum data type: 'enum t.o_t'
+   15 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:66:11: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    66 |     e = e + 1;   
       |           ^
+                  t/t_enum_type_bad.v:16:13: ... Source data type: 'bit[31:0]'
+   16 |     THREE = 3,
+      |             ^
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:66:13: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                            : ... Suggest use enum's mnemonic, or static cast
    66 |     e = e + 1;   
       |             ^
+                  verilated_std.sv:45:30: ... Source data type: 'bit[31:0]'
+   45 |     function new(int bound = 0);
+      |                              ^
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:67:12: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    67 |     e = int'(e);   
       |            ^
+                  t/t_enum_type_bad.v:67:9: ... Source data type: 'int'
+   67 |     e = int'(e);   
+      |         ^~~
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:68:12: Implicit conversion to enum 'enum t.e_t' from 'bit' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    68 |     e = (e == ONE);   
       |            ^~
+                  verilated_std.sv:122:16: ... Source data type: 'bit'
+  122 |       if (p == null) begin
+      |                ^~~~
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Warning-WIDTHEXPAND: t/t_enum_type_bad.v:68:7: Operator ASSIGN expects 32 bits on the Assign RHS, but Assign RHS's EQ generates 1 bits.
                                               : ... note: In instance 't'
    68 |     e = (e == ONE);   
@@ -47,92 +95,211 @@
                       ... Use "/* verilator lint_off WIDTHEXPAND */" and lint_on around source to disable this message.
 %Error-ENUMVALUE: t/t_enum_type_bad.v:69:11: Implicit conversion to enum 'enum t.o_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
-   69 |     o = e + 1;   
-      |           ^
-%Error-ENUMVALUE: t/t_enum_type_bad.v:69:9: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
-                                          : ... note: In instance 't'
                                            : ... Suggest use enum's mnemonic, or static cast
    69 |     o = e + 1;   
+      |           ^
+                  t/t_enum_type_bad.v:16:13: ... Source data type: 'bit[31:0]'
+   16 |     THREE = 3,
+      |             ^
+                  t/t_enum_type_bad.v:15:11: ... Target enum data type: 'enum t.o_t'
+   15 |   typedef enum {
+      |           ^~~~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:69:9: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
+                                          : ... note: In instance 't'
+                                          : ... Suggest use enum's mnemonic, or static cast
+   69 |     o = e + 1;   
       |         ^
+                  t/t_enum_type_bad.v:45:5: ... Source data type: 'enum t.e_t'
+   45 |     e_t e;
+      |     ^~~
+                  t/t_enum_type_bad.v:15:11: ... Target enum data type: 'enum t.o_t'
+   15 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:69:13: Implicit conversion to enum 'enum t.o_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                            : ... Suggest use enum's mnemonic, or static cast
    69 |     o = e + 1;   
       |             ^
+                  verilated_std.sv:45:30: ... Source data type: 'bit[31:0]'
+   45 |     function new(int bound = 0);
+      |                              ^
+                  t/t_enum_type_bad.v:15:11: ... Target enum data type: 'enum t.o_t'
+   15 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:70:12: Implicit conversion to enum 'enum t.e_t' from 'enum t.o_t' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    70 |     e = o_t'(e);   
       |            ^
+                  t/t_enum_type_bad.v:15:11: ... Source data type: 'enum t.o_t'
+   15 |   typedef enum {
+      |           ^~~~
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:71:17: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    71 |     e = e_t'(1) + 1;   
       |                 ^
+                  t/t_enum_type_bad.v:16:13: ... Source data type: 'bit[31:0]'
+   16 |     THREE = 3,
+      |             ^
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:71:19: Implicit conversion to enum 'enum t.e_t' from 'bit[31:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                            : ... Suggest use enum's mnemonic, or static cast
    71 |     e = e_t'(1) + 1;   
       |                   ^
+                  verilated_std.sv:45:30: ... Source data type: 'bit[31:0]'
+   45 |     function new(int bound = 0);
+      |                              ^
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:72:12: Implicit conversion to enum 'enum t.o_t' from 'enum t.e_t' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    72 |     o = e_t'(o_t'(e));   
       |            ^
+                  t/t_enum_type_bad.v:9:11: ... Source data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
+                  t/t_enum_type_bad.v:15:11: ... Target enum data type: 'enum t.o_t'
+   15 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:73:12: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    73 |     e = int'(o_t'(e));   
       |            ^
+                  t/t_enum_type_bad.v:73:9: ... Source data type: 'int'
+   73 |     e = int'(o_t'(e));   
+      |         ^~~
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:75:16: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    75 |     output_int(e);
       |                ^
+                  t/t_enum_type_bad.v:26:45: ... Source data type: 'int'
+   26 |   function automatic void output_int(output int status);
+      |                                             ^~~
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:76:15: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    76 |     inout_int(e);
       |               ^
+                  t/t_enum_type_bad.v:29:43: ... Source data type: 'int'
+   29 |   function automatic void inout_int(inout int status);
+      |                                           ^~~
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:77:13: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    77 |     ref_int(e);
       |             ^
+                  t/t_enum_type_bad.v:32:39: ... Source data type: 'int'
+   32 |   function automatic void ref_int(ref int status);
+      |                                       ^~~
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:79:16: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    79 |     input_enum(enum_int);
       |                ^~~~~~~~
+                  t/t_enum_type_bad.v:48:5: ... Source data type: 'int'
+   48 |     int enum_int;
+      |     ^~~
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:80:16: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    80 |     inout_enum(enum_int);
       |                ^~~~~~~~
+                  t/t_enum_type_bad.v:48:5: ... Source data type: 'int'
+   48 |     int enum_int;
+      |     ^~~
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:81:14: Implicit conversion to enum 'enum t.e_t' from 'int' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
-                                          : ... Suggest use enum's mnemonic, or static cast
+                                           : ... Suggest use enum's mnemonic, or static cast
    81 |     ref_enum(enum_int);
       |              ^~~~~~~~
+                  t/t_enum_type_bad.v:48:5: ... Source data type: 'int'
+   48 |     int enum_int;
+      |     ^~~
+                  t/t_enum_type_bad.v:9:11: ... Target enum data type: 'enum t.e_t'
+    9 |   typedef enum {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:98:26: Implicit conversion to enum 'enum t.other_bit_enum_t' from 'enum t.bit_enum_t' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                            : ... Suggest use enum's mnemonic, or static cast
    98 |     other_value = select ? BIT_A : BIT_B;
       |                          ^
+                  t/t_enum_type_bad.v:84:11: ... Source data type: 'enum t.bit_enum_t'
+   84 |   typedef enum bit [6:0] {
+      |           ^~~~
+                  t/t_enum_type_bad.v:88:11: ... Target enum data type: 'enum t.other_bit_enum_t'
+   88 |   typedef enum bit [6:0] {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:99:24: Implicit conversion to enum 'enum t.bit_enum_t' from 'logic[6:0]' (IEEE 1800-2023 6.19.3)
                                            : ... note: In instance 't'
                                            : ... Suggest use enum's mnemonic, or static cast
    99 |     bit_value = select ? BIT_A : (select ? OTHER_A : OTHER_B);
       |                        ^
+                  t/t_enum_type_bad.v:84:11: ... Source data type: 'logic[6:0]'
+   84 |   typedef enum bit [6:0] {
+      |           ^~~~
+                  t/t_enum_type_bad.v:84:11: ... Target enum data type: 'enum t.bit_enum_t'
+   84 |   typedef enum bit [6:0] {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:100:24: Implicit conversion to enum 'enum t.bit_enum_t' from 'logic[6:0]' (IEEE 1800-2023 6.19.3)
                                             : ... note: In instance 't'
                                             : ... Suggest use enum's mnemonic, or static cast
   100 |     bit_value = select ? BIT_A : (select ? raw_value : raw_value);
       |                        ^
+                  t/t_enum_type_bad.v:84:11: ... Source data type: 'logic[6:0]'
+   84 |   typedef enum bit [6:0] {
+      |           ^~~~
+                  t/t_enum_type_bad.v:84:11: ... Target enum data type: 'enum t.bit_enum_t'
+   84 |   typedef enum bit [6:0] {
+      |           ^~~~
 %Error-ENUMVALUE: t/t_enum_type_bad.v:101:26: Implicit conversion to enum 'enum t.other_bit_enum_t' from 'logic[6:0]' (IEEE 1800-2023 6.19.3)
                                             : ... note: In instance 't'
                                             : ... Suggest use enum's mnemonic, or static cast
   101 |     other_value = select ? BIT_A : (select ? OTHER_A : OTHER_B);
       |                          ^
+                  t/t_enum_type_bad.v:84:11: ... Source data type: 'logic[6:0]'
+   84 |   typedef enum bit [6:0] {
+      |           ^~~~
+                  t/t_enum_type_bad.v:88:11: ... Target enum data type: 'enum t.other_bit_enum_t'
+   88 |   typedef enum bit [6:0] {
+      |           ^~~~
+%Error-ENUMVALUE: t/t_enum_type_bad.v:107:27: Implicit conversion to enum 'enum sub.en_t' from 'enum sub.en_t' (IEEE 1800-2023 6.19.3)
+                                            : ... note: In instance 't'
+                                            : ... Suggest use enum's mnemonic, or static cast
+  107 |   initial sub_a.e = sub_b.e;   
+      |                           ^
+                  t/t_enum_type_bad.v:114:3: ... Source data type: 'enum sub.en_t'
+  114 |   en_t e;
+      |   ^~~~
+                  t/t_enum_type_bad.v:113:11: ... Target enum data type: 'enum sub.en_t'
+  113 |   typedef enum {A, B} en_t;
+      |           ^~~~
 %Error: Exiting due to

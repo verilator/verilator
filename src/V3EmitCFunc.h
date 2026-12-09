@@ -120,6 +120,8 @@ public:
     void reset() { m_emitted.clear(); }
 };
 
+class VarResetCode;
+
 // ######################################################################
 //  Emit statements and expressions
 
@@ -300,9 +302,9 @@ public:
     void emitConstant(AstConst* nodep);
     void emitConstantString(const AstConst* nodep);
     void emitVarReset(const string& prefix, AstVar* varp, bool constructing);
-    string emitVarResetRecurse(const AstVar* varp, bool constructing,
-                               const string& varNameProtected, AstNodeDType* dtypep, int depth,
-                               const string& suffix, const AstNode* valuep);
+    VarResetCode emitVarResetRecurse(const AstVar* varp, bool constructing,
+                                     const string& varNameProtected, AstNodeDType* dtypep,
+                                     int depth, const string& suffix, AstNode* valuep);
     void emitVarResetScopeHash();
     void emitChangeDet();
     void putCommaIterateNext(AstNode* nodep, bool comma = false) {
