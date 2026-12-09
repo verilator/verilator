@@ -34,13 +34,14 @@
 // drives, its other written variables temps. Its body is cloned into a cold
 // function writing "shadows", so the originals may be deleted; reads of another
 // group's targets read that group's shadows, and any other operand keeps its
-// storage. A group is claimed only if one ordered walk proves it pure and every
-// read of its variables preceded by a write on every path; a dependency cycle
-// merges into one group and is walked again. Otherwise its targets are
-// retained, and Bail records why for --stats. A group whose body is `t = u;`
-// becomes a copy row if u is stored, or shares u's shadow if u is another
-// cone's target: a copy keeps its own shadow so that, after a put into u, it
-// still reads u's last-eval value until the next eval, as --public-flat-rw does.
+// storage. A group is claimed only if it is pure, CFG liveness proves every read
+// of its variables preceded by a write on every path, and it writes its targets on
+// every path; a dependency cycle merges into one group and is analysed again.
+// Otherwise its targets are retained, and Bail records why for --stats. A group
+// whose body is `t = u;` becomes a copy row if u is stored, or shares u's shadow
+// if u is another cone's target: a copy keeps its own shadow so that, after a put
+// into u, it still reads u's last-eval value until the next eval, as
+// --public-flat-rw does.
 //
 // One function serves every instance of a module, so it reads variables, not
 // instance-specific drivers (AstCFunc::vpiLazyRemat). A group writing
@@ -71,6 +72,7 @@
 #include "V3VpiLazy.h"
 
 #include "V3Ast.h"
+#include "V3Cfg.h"
 #include "V3Global.h"
 #include "V3Graph.h"
 #include "V3Sched.h"
@@ -432,9 +434,8 @@ enum class Bail : uint8_t {
     PARTIAL_GAP,
     // Some bits of a group var are read before a write of them on every path
     READ_BEFORE_WRITE,
-    LATCH,  // A target is not written on every path through the block
+    LATCH,  // A target is not provably written on every path through the block
     IMPURE,  // The block has a side effect rematerialization must not repeat
-    UNSUPPORTED_STMT,  // A statement kind the ordered walk does not model
     UNSUPPORTED_LVALUE,  // A continuous write whose shape a shadow cannot mirror
     COMB_CYCLE,  // Member of a group cycle that does not merge into one provable group
     TRACED,  // Stored for tracing anyway, so VPI reads that storage
@@ -442,42 +443,27 @@ enum class Bail : uint8_t {
     _COUNT
 };
 
-// One ordered walk over a group's statements: see UNIT OF REMATERIALIZATION above. Per bit, so
-// `a[1] = f(a[0])` reads only what it already wrote. Without a group it walks one block for
-// WRITABILITY above: no reads are checked, and a write it cannot model is skipped, not bailed.
-class VpiLazyReadOrderVisitor final : public VNVisitorConst {
+// The bits each var is written on every path through some blocks in order, for UNIT OF
+// REMATERIALIZATION and WRITABILITY above. A write under a loop or jump block, or of a shape it
+// cannot model, may be skipped or reach any bit, so defines nothing.
+class VpiLazyDefinedVisitor final : public VNVisitorConst {
     using ArmDefs = std::vector<std::pair<AstVarScope*, Grains>>;
 
-    const Group* const m_groupp;  // Group whose statements are walked, or nullptr
     ArmDefs m_undo;  // Each var the current arm changed, as it was before the arm
     std::unordered_set<const AstVarScope*> m_undoSet;  // m_undo's vars, for lookup
-    const AstVarRef* m_skipp = nullptr;  // An assignment's LHS base ref, checked apart
-    bool m_inExpr = false;  // Scanning an expression's reads, not walking statements
 
 public:
-    // Var bits the prefix wrote on every path; conditionals intersect
+    // Var bits the blocks so far wrote on every path; conditionals intersect
     DefinedBits m_defined;
-    // Writes that set m_defined; a write under a loop, jump or unmodeled statement is not one
-    std::unordered_set<const AstVarRef*> m_modeled;
-    bool m_ok = true;  // No statement bailed
-    Bail m_why = Bail::UNSUPPORTED_STMT;  // Why the walk failed, its first failure only
+    std::unordered_set<const AstVarRef*> m_modeled;  // Writes that set m_defined
     std::vector<AstVarScope*> m_assembledps;  // Vars first defined in part, encounter order
 
 private:
-    // Records the first failure; returns 'cond', so a caller bails and returns in one line
-    bool bailIf(Bail why, bool cond) {
-        if (cond && m_ok && m_groupp) {
-            m_ok = false;
-            m_why = why;
-        }
-        return cond;
-    }
     Grains& changing(AstVarScope* vscp) {
         Grains& fp = m_defined[vscp];
         if (m_undoSet.insert(vscp).second) m_undo.emplace_back(vscp, fp);
         return fp;
     }
-    void defineWhole(AstVarScope* vscp) { changing(vscp) = allGrains(vscp); }
     void defineGrains(AstVarScope* vscp, const Grains& grains) {
         Grains& fp = changing(vscp);
         if (fp.empty()
@@ -485,88 +471,40 @@ private:
             m_assembledps.push_back(vscp);
         fp.add(grains);
     }
-    bool member(const AstVarRef* refp) const {
-        return m_groupp->m_members.count(refp->varScopep()) != 0;
-    }
-    void scanReads(AstNode* nodep) {
-        if (!m_groupp) return;
-        VL_RESTORER(m_inExpr);
-        m_inExpr = true;
-        iterateAndNextConstNull(nodep);
-    }
     // Walks the arm from what the prefix defined, then restores that and returns what the
     // arm left defined of each var it changed, so an if costs its arms' writes alone.
-    ArmDefs walkArm(AstNode* stmtsp, AstNode* contsp = nullptr) {
+    ArmDefs walkArm(AstNode* stmtsp) {
         VL_RESTORER_CLEAR(m_undo);
         VL_RESTORER_CLEAR(m_undoSet);
         iterateAndNextConstNull(stmtsp);
-        iterateAndNextConstNull(contsp);
         for (std::pair<AstVarScope*, Grains>& pr : m_undo)
             std::swap(m_defined[pr.first], pr.second);
         ArmDefs armDefs;
         armDefs.swap(m_undo);
         return armDefs;
     }
-    // A constant select of a group var reads only its own bits.
-    void visitSel(AstNodeExpr* nodep) {
-        if (!m_ok) return;
-        PartExtent ext;
-        Grains grains;
-        const AstVarRef* const refp = selBaseRef(nodep, ext);
-        if (refp && refp != m_skipp && !refp->access().isWriteOnly() && member(refp)
-            && selGrains(refp->varp(), ext, grains)) {
-            bailIf(Bail::READ_BEFORE_WRITE, !covers(m_defined[refp->varScopep()], grains));
-            return;
-        }
-        iterateChildrenConst(nodep);
-    }
 
     // VISITORS
     void visit(AstNodeAssign* nodep) override {
-        if (!m_ok) return;  // The first failure decides; the rest is not worth walking
-        UASSERT_OBJ(!m_inExpr, nodep,
-                    "--vpi-lazy: V3LiftExpr leaves no assignment in an expression");
         // V3Active rewrote '<=' and V3Force lowered AssignForce; only blocking/cont remain.
         UASSERT_OBJ(VN_IS(nodep, Assign) || VN_IS(nodep, AssignW), nodep,
                     "--vpi-lazy: unexpected assignment kind in a combinational block");
-        // Not predict-optimizable, so the gather bailed it as IMPURE
-        UASSERT_OBJ(!m_groupp || !nodep->timingControlp(), nodep,
-                    "--vpi-lazy: timing control in a block walked for read order");
         PartExtent ext;
-        AstVarRef* const baserefp = selBaseRef(nodep->lhsp(), ext);
-        if (bailIf(Bail::UNSUPPORTED_STMT, !baserefp)) return;
-        AstVarScope* const basep = baserefp->varScopep();
-        // The gather counted every write under this block, so its write set is members
-        UASSERT_OBJ(!m_groupp || m_groupp->m_members.count(basep), nodep,
-                    "--vpi-lazy: group members miss a write of their own block");
-        {
-            VL_RESTORER(m_skipp);
-            m_skipp = baserefp;
-            scanReads(nodep->rhsp());
-            scanReads(nodep->lhsp());
-        }
         Grains grains;
+        AstVarRef* const baserefp = selBaseRef(nodep->lhsp(), ext);
+        if (!baserefp) return;
+        AstVarScope* const basep = baserefp->varScopep();
         if (baserefp == nodep->lhsp()) {
             m_modeled.insert(baserefp);
-            defineWhole(basep);
+            changing(basep) = allGrains(basep);
         } else if (selGrains(basep->varp(), ext, grains)) {
             m_modeled.insert(baserefp);
             defineGrains(basep, grains);
-        }  // Else no bit is provably defined; the untouched ones keep what they had
+        }
     }
-    void visit(AstVarRef* nodep) override {
-        if (!m_ok || nodep == m_skipp || nodep->access().isWriteOnly() || !member(nodep)) return;
-        AstVarScope* const vscp = nodep->varScopep();
-        bailIf(Bail::READ_BEFORE_WRITE, !covers(m_defined[vscp], allGrains(vscp)));
-    }
-    void visit(AstSel* nodep) override { visitSel(nodep); }
-    void visit(AstArraySel* nodep) override { visitSel(nodep); }
     void visit(AstIf* nodep) override {
-        if (!m_ok) return;
-        scanReads(nodep->condp());
         const ArmDefs thenDefs = walkArm(nodep->thensp());
         const ArmDefs elseDefs = walkArm(nodep->elsesp());
-        // Both arms are walked, so a V3Const-folded branch reads the same
         const int truth = constTruth(nodep->condp());
         if (truth >= 0) {
             for (const auto& pr : truth ? thenDefs : elseDefs) changing(pr.first) = pr.second;
@@ -579,33 +517,10 @@ private:
             if (it != elseOf.end()) changing(pr.first) = intersect(pr.second, *it->second);
         }
     }
-    // May run zero times, so it defines nothing on exit.
-    void visit(AstLoop* nodep) override {
-        if (m_groupp) walkArm(nodep->stmtsp(), nodep->contsp());
-    }
-    void visit(AstLoopTest* nodep) override { scanReads(nodep->condp()); }
-    // A jump may skip the tail: define nothing
-    void visit(AstJumpBlock* nodep) override {
-        if (m_groupp) walkArm(nodep->stmtsp());
-    }
-    void visit(AstJumpGo*) override {}
-    void visit(AstComment*) override {}
-    void visit(AstNode* nodep) override {
-        // V3Table and friends may leave odd shapes
-        if (bailIf(Bail::UNSUPPORTED_STMT, !m_inExpr)) return;
-        iterateChildrenConst(nodep);
-    }
+    void visit(AstNode*) override {}
 
 public:
-    explicit VpiLazyReadOrderVisitor(const Group* groupp)
-        : m_groupp{groupp} {
-        for (const CombBlock* const bp : groupp->m_blockps)
-            iterateAndNextConstNull(bp->m_alwaysp->stmtsp());
-    }
-    explicit VpiLazyReadOrderVisitor(AstNode* stmtsp)
-        : m_groupp{nullptr} {
-        iterateAndNextConstNull(stmtsp);
-    }
+    void add(AstNode* stmtsp) { iterateAndNextConstNull(stmtsp); }
 };
 
 // See WRITABILITY above. Fed the gather's combinational blocks and instances, then finished.
@@ -695,7 +610,8 @@ class CombClassifier final {
     // proven: it takes every grain a write of it may reach, the safe direction.
     void addBlock(const CombBlock& block) {
         if (block.m_alwaysp->keyword() == VAlwaysKwd::ALWAYS_LATCH) return;
-        const VpiLazyReadOrderVisitor defs{block.m_alwaysp->stmtsp()};
+        VpiLazyDefinedVisitor defs;
+        defs.add(block.m_alwaysp->stmtsp());
         std::unordered_set<const AstVarScope*> unprovable;
         for (const AstVarRef* const refp : block.m_writeRefs)
             if (!defs.m_modeled.count(refp)) unprovable.insert(refp->varScopep());
@@ -773,19 +689,11 @@ class VpiLazyPreparer final {
         return cond;
     }
     static const char* bailName(Bail b) {
-        static const char* const names[] = {"multidriven",
-                                            "dtype",
-                                            "partial mixed write",
-                                            "partial overlap",
-                                            "partial gap",
-                                            "read before write",
-                                            "latch",
-                                            "impure",
-                                            "unsupported statement",
-                                            "unsupported lvalue",
-                                            "comb cycle",
-                                            "traced",
-                                            "completeness floor"};
+        static const char* const names[]
+            = {"multidriven",     "dtype",       "partial mixed write",
+               "partial overlap", "partial gap", "read before write",
+               "latch",           "impure",      "unsupported lvalue",
+               "comb cycle",      "traced",      "completeness floor"};
         static_assert(sizeof(names) / sizeof(names[0]) == static_cast<size_t>(Bail::_COUNT),
                       "Bail name table out of sync with enum");
         return names[static_cast<size_t>(b)];
@@ -1184,17 +1092,28 @@ private:
         return covers(fp, m_comb.footprintOf(vscp));
     }
 
-    // A var first defined in part is assembled into a zeroed shadow, but for its undriven bits.
+    // Each block may read only member bits the blocks before it wrote on every path. A var
+    // first defined in part is assembled into a zeroed shadow, but for its undriven bits.
     bool analyzeGroup(Group* g, Bail& whyr) const {
         for (const CombBlock* const bp : g->m_blockps)
             if (bailIf(whyr, Bail::IMPURE, bp->m_impure)) return false;
-        VpiLazyReadOrderVisitor walk{g};
-        if (bailIf(whyr, walk.m_why, !walk.m_ok)) return false;
+        VpiLazyDefinedVisitor defs;
+        for (const CombBlock* const bp : g->m_blockps) {
+            AstNodeStmt* const stmtsp = bp->m_alwaysp->stmtsp();
+            const std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(stmtsp);
+            for (const auto& pr : V3Cfg::liveVarScopes(*cfgp)) {
+                if (bailIf(whyr, Bail::READ_BEFORE_WRITE,
+                           g->m_members.count(pr.first)
+                               && !covers(defs.m_defined[pr.first], pr.second)))
+                    return false;
+            }
+            defs.add(stmtsp);
+        }
         for (AstVarScope* const t : g->m_targets) {
             // Not written on every path
-            if (bailIf(whyr, Bail::LATCH, !definesDriven(walk.m_defined[t], t))) return false;
+            if (bailIf(whyr, Bail::LATCH, !definesDriven(defs.m_defined[t], t))) return false;
         }
-        for (AstVarScope* const u : walk.m_assembledps)
+        for (AstVarScope* const u : defs.m_assembledps)
             if (!m_gapVars.count(u->varp())) g->m_zeroInitps.push_back(u);
         return true;
     }
@@ -1203,7 +1122,7 @@ private:
         for (const auto& ownp : m_groups) {
             Group* const g = ownp.get();
             if (!g->m_live) continue;
-            Bail why = Bail::UNSUPPORTED_STMT;
+            Bail why = Bail::IMPURE;
             if (!analyzeGroup(g, why)) killGroupsOfKey(g->m_keyp, why);
         }
     }

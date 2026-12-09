@@ -62,6 +62,7 @@ t.dlp_c 3f r
 t.dlp_t 40 W
 t.dus ? ?
 t.dus_c 42 r
+t.er_c 3d r
 t.fa 00123456789abcd3c W
 t.fb 00123456789abcd3c r
 t.ff_q 3c W

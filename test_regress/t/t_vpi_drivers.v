@@ -419,8 +419,8 @@ module t #(
   assign fyx1b_c = fy1.y + 8'h01;
 
   // Comb statement shapes: a read before its write; a dead store in a loop
-  // left by a break; an unpacked struct member lvalue, and one a flop holds; an impure continuous
-  // assign
+  // left by a break; a function's early return; an unpacked struct member lvalue, and one a flop
+  // holds; an impure continuous assign
   /* verilator lint_off UNOPTFLAT */
   logic [7:0] rbw_t, rbw_c, rbw_u, rbw_v, dlp_c, dus_c;
   /* verilator lint_on UNOPTFLAT */
@@ -448,6 +448,12 @@ module t #(
       dlp_t = dlp_c + 8'h1;
     end
   end
+  function automatic logic [7:0] er_f(input logic [7:0] v);
+    if (v[0]) return v ^ 8'h5;
+    return v + 8'h1;
+  endfunction
+  logic [7:0] er_c;
+  always_comb er_c = er_f(d);
   always_comb begin
     dus_c = d + 8'h6;
     dus.a = dus_c;

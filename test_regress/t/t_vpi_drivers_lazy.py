@@ -23,13 +23,13 @@ test.compile(make_top_shell=False,
                  "-CFLAGS -DT_VPI_DRIVERS_LAZY -CFLAGS -DVL_DEBUG=1", test.pli_filename
              ])
 
-test.file_grep(test.stats, r'VPI, lazy rematerialized\s+(\d+)', 191)
-test.file_grep(test.stats, r'VPI, lazy rematerialized members\s+(\d+)', 256)
-test.file_grep(test.stats, r'VPI, lazy groups\s+(\d+)', 161)
+test.file_grep(test.stats, r'VPI, lazy rematerialized\s+(\d+)', 192)
+test.file_grep(test.stats, r'VPI, lazy rematerialized members\s+(\d+)', 259)
+test.file_grep(test.stats, r'VPI, lazy groups\s+(\d+)', 162)
 test.file_grep(test.stats, r'VPI, lazy copy descriptors\s+(\d+)', 24)
 test.file_grep(test.stats, r'VPI, lazy fallback retained\s+(\d+)', 38)
 test.file_grep(test.stats, r'VPI, lazy floor retained\s+(\d+)', 50)
-test.file_grep(test.stats, r'VPI, lazy comb read-only\s+(\d+)', 184)
+test.file_grep(test.stats, r'VPI, lazy comb read-only\s+(\d+)', 185)
 test.file_grep(test.stats, r'VPI, lazy comb masked\s+(\d+)', 16)
 
 test.execute(all_run_flags=["+verilator+rand+reset+1"], expect_filename=test.golden_filename)
