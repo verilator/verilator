@@ -100,4 +100,16 @@ module t;
     bit_value = select ? BIT_A : (select ? raw_value : raw_value);
     other_value = select ? BIT_A : (select ? OTHER_A : OTHER_B);
   end
+
+  // IEEE 1800-2023 6.22: each instance's typedef is a unique type
+  sub #(.P(0)) sub_a ();
+  sub #(.P(1)) sub_b ();
+  initial sub_a.e = sub_b.e;  // Bad
+endmodule
+
+module sub #(
+    parameter int P = 0
+);
+  typedef enum {A, B} en_t;
+  en_t e;
 endmodule

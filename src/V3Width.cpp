@@ -11051,12 +11051,21 @@ class WidthVisitor final : public VNVisitor {
                 = AstNode::computeCastable(targetEnump, sourceDTypep, sourceExprp);
             if (!castable.isSameish() && !castable.isCompatible()
                 && castable != VCastable::ENUM_IMPLICIT) {
-                nodep->v3warn(ENUMVALUE, "Implicit conversion to enum "
-                                             << targetDTypep->prettyDTypeNameQ() << " from "
-                                             << sourceDTypep->prettyDTypeNameQ()
-                                             << " (IEEE 1800-2023 6.19.3)\n"
-                                             << nodep->warnMore()
-                                             << "... Suggest use enum's mnemonic, or static cast");
+                nodep->v3warn(
+                    ENUMVALUE,
+                    "Implicit conversion to enum "
+                        << targetDTypep->prettyDTypeNameQ() << " from "
+                        << sourceDTypep->prettyDTypeNameQ() << " (IEEE 1800-2023 6.19.3)\n"
+                        << nodep->warnMore() << "... Suggest use enum's mnemonic, or static cast\n"
+                        << nodep->warnContextPrimary() << '\n'  //
+                        << sourceDTypep->warnOther()
+                        << "... Source data type: " << sourceDTypep->prettyDTypeNameQ() << '\n'
+                        << sourceDTypep->warnContextSecondary()  //
+                        << targetEnump->warnOther()
+                        << "... Target enum data type: " << targetEnump->prettyDTypeNameQ() << '\n'
+                        << targetEnump->warnContextSecondary());
+                UINFO(9, "-targetDtp " << targetEnump);
+                UINFO(9, "-sourceDtp " << sourceDTypep);
             }
         }
     }
