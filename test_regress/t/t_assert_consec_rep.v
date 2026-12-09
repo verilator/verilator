@@ -355,7 +355,7 @@ module reject_shape_composite_test (input logic clk);
     b = 0;
     repeat (2) @(negedge clk);
 
-    // A completed sequence with c high must remain a passing composite case.
+    // A completed sequence with c high remains a passing composite case.
     start = 1;
     c = 1;
     a = 1;
@@ -377,9 +377,6 @@ module unbounded_rep_reject_test (input logic clk);
   logic psel = 0;
   logic paddr = 0;
   logic pready = 0;
-  logic psel_no_endpoint = 0;
-  logic paddr_no_endpoint = 0;
-  logic pready_no_endpoint = 0;
   logic range_start = 0;
   logic range_x = 0;
   logic range_a = 0;
@@ -393,7 +390,6 @@ module unbounded_rep_reject_test (input logic clk);
   logic direct_disable_b = 1;
   logic replay_a = 1;
   int failures = 0;
-  int no_endpoint_failures = 0;
   int range_passes = 0;
   int range_failures = 0;
   int disable_failures = 0;
@@ -403,7 +399,6 @@ module unbounded_rep_reject_test (input logic clk);
   int cycle = 0;
   int start_cycle = 0;
   int failure_cycle = 0;
-  int no_endpoint_failure_cycle = 0;
 
   always @(posedge clk) cycle <= cycle + 1;
 
@@ -413,15 +408,6 @@ module unbounded_rep_reject_test (input logic clk);
   else begin
     failures++;
     failure_cycle = $sampled(cycle);
-  end
-
-  assert property (@(posedge clk)
-    $rose(psel_no_endpoint) |->
-    ($rose(psel_no_endpoint) ##1 ((!$changed(paddr_no_endpoint))[*1:$]
-                                  ##0 (pready_no_endpoint == 1))))
-  else begin
-    no_endpoint_failures++;
-    no_endpoint_failure_cycle = $sampled(cycle);
   end
 
   assert property (@(posedge clk)
@@ -457,29 +443,22 @@ module unbounded_rep_reject_test (input logic clk);
     range_a = 1;
     range_b = 1;
     @(negedge clk);
-    `checkh(range_passes, 1);
+    // Attempts at t=5, 15, 35 and 45 pass vacuously. The attempt at t=25 has no match for
+    // delays 0 and 1 but matches for delay 2 at t=45, so it passes without failing first.
+    `checkh(range_passes, 5);
     `checkh(range_failures, 0);
-  end
-
-  initial begin
-    // Suppress vacuous pass actions for the count-based checks below.
-    $assertvacuousoff(0);
   end
 
   initial begin
     repeat (2) @(negedge clk);
     psel = 1;
-    psel_no_endpoint = 1;
     start_cycle = cycle;
     @(negedge clk);
     paddr = 1;
-    paddr_no_endpoint = 1;
     pready = 1;
     repeat (3) @(posedge clk);
     `checkh(failures, 1);
     `checkh(failure_cycle, start_cycle + 1);
-    `checkh(no_endpoint_failures, 1);
-    `checkh(no_endpoint_failure_cycle, start_cycle + 1);
   end
 
   initial begin
@@ -525,24 +504,24 @@ module sampled_disable_gate_test (input logic clk);
   int plainFailures = 0;
   int sampledFailures = 0;
 
-  // Compare current-value and sampled-value disable conditions on identical attempts.
+  // The disable condition uses current values (IEEE 1800-2023 16.12), so a pulse between
+  // clock edges aborts the attempts in progress. Its sampled value never sees the pulse.
   assert property (@(posedge clk) disable iff (dis) a[*1:$] ##0 1'b0)
   else plainFailures++;
 
-  // $sampled intentionally makes the disable operand use its sampled value, making the
-  // per-cycle count gate observable: the two earlier attempts must not replay while disabled.
   assert property (@(posedge clk) disable iff ($sampled(dis)) a[*1:$] ##0 1'b0)
   else sampledFailures++;
 
   initial begin
-    @(negedge clk);
-    @(negedge clk);
-    dis = 1;
+    // Attempts from t=5 and t=15 are pending when a drops and dis pulses at t=20.
+    repeat (2) @(negedge clk);
     a = 0;
-    @(negedge clk);
+    dis = 1;
+    #2;
     dis = 0;
     @(negedge clk);
+    // At t=25 only the new attempt fails the plain assertion; all three fail the sampled one.
     `checkh(plainFailures, 1);
-    `checkh(sampledFailures, 1);
+    `checkh(sampledFailures, 3);
   end
 endmodule

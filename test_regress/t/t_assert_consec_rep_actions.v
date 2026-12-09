@@ -1,8 +1,16 @@
-// DESCRIPTION: Verilator: preserve concurrent SVA pass and fail actions
+// DESCRIPTION: Verilator: Verilog Test module
+//
 // This file ONLY is placed under the Creative Commons Public Domain.
 // SPDX-FileCopyrightText: 2026 Madhusudan Kannan
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
+// Clock edges: posedge at 5, 15, 25, ...; negedge at 10, 20, 30, ...
+// Vacuous successes run the pass action (IEEE 1800-2023 16.14.7, no $assertvacuousoff).
 module t;
   logic clk = 0;
   logic s = 1;
@@ -26,8 +34,16 @@ module t;
   logic delayed_b = 0;
 
   live_rep_cover_test liveRepCoverTest (clk);
+  live_replay_action_test liveReplayActionTest (clk);
+  sequence_or_trigger_test sequenceOrTriggerTest (clk);
+  logical_or_trigger_test logicalOrTriggerTest (clk);
+  sequence_or_consequent_test sequenceOrConsequentTest (clk);
   simultaneous_fail_replay_test simultaneousFailReplayTest (clk);
   followed_by_live_rep_test followedByLiveRepTest (clk);
+  pass_action_vacuity_test passActionVacuityTest (clk);
+  sampled_disable_test sampledDisableTest (clk);
+  failure_action_disable_test failureActionDisableTest (clk);
+  fail_off_pass_action_test failOffPassActionTest (clk);
 
   always #5 clk = ~clk;
 
@@ -48,7 +64,7 @@ module t;
   assert property (@(posedge clk) live_pass_only_s |-> a[*1:$] ##0 b)
     pass_only_actions++;
 
-  // Exercise ordinary implication pass/fail action splitting independently of repetition.
+  // An ordinary implication fails when its antecedent is true and its consequent is false.
   assert property (@(posedge clk) simple_s |-> simple_a)
     simple_pass_actions++;
   else simple_fail_actions++;
@@ -59,17 +75,16 @@ module t;
   else delayed_fail_actions++;
 
   initial begin
-    // At the first posedge the assertion starts with s=1, a=1, b=0.
-    // At the next posedge the old attempt fails while s=0 gives a vacuous pass.
+    // At t=5 the assertion starts with s=1, a=1, b=0.
+    // At t=15 that attempt fails while s=0 gives a vacuous pass.
     @(negedge clk);
     s = 0;
     a = 0;
     @(negedge clk);
-    if (pass_actions != 1 || fail_actions != 1)
-      $fatal(1, "expected one pass and one failure, got %0d and %0d", pass_actions,
-             fail_actions);
-    if (pass_only_actions != 4)
-      $fatal(1, "unexpected pass-only count: %0d", pass_only_actions);
+    `checkh(pass_actions, 1);
+    `checkh(fail_actions, 1);
+    // Both pass-only assertions pass vacuously at t=5 and t=15.
+    `checkh(pass_only_actions, 4);
     delayed_s = 1;
     @(negedge clk);
     delayed_s = 0;
@@ -78,17 +93,17 @@ module t;
     @(negedge clk);
     delayed_mid = 0;
     delayed_b = 0;
-    // Three attempts pass vacuously and the delayed antecedent passes once.
-    if (delayed_pass_actions != 4 || delayed_fail_actions != 0)
-      $fatal(1, "unexpected delayed implication counts: %0d and %0d", delayed_pass_actions,
-             delayed_fail_actions);
+    // Attempts at t=5, 15 and 35 pass vacuously; the attempt at t=25 passes at t=35.
+    `checkh(delayed_pass_actions, 4);
+    `checkh(delayed_fail_actions, 0);
     simple_s = 1;
     simple_a = 0;
     @(negedge clk);
     simple_s = 0;
     @(negedge clk);
-    if (simple_fail_actions != 1)
-      $fatal(1, "expected one ordinary implication failure, got %0d", simple_fail_actions);
+    // Attempts at t=5..35 pass vacuously, t=45 fails, t=55 passes vacuously.
+    `checkh(simple_pass_actions, 5);
+    `checkh(simple_fail_actions, 1);
     repeat (5) @(negedge clk);
     $write("*-* All Finished *-*\n");
     $finish;
@@ -97,12 +112,174 @@ module t;
   // The true antecedent at t=5 requires b at t=15, so this attempt fails.
   initial begin
     repeat (3) @(negedge clk);
-    if (nonoverlap_fail_actions != 1)
-      $fatal(1, "expected one non-overlapped failure, got %0d", nonoverlap_fail_actions);
+    `checkh(nonoverlap_fail_actions, 1);
   end
 endmodule
 
-module followed_by_live_rep_test(input logic clk);
+// An alternative sequence antecedent may match through either sequence operand.
+module sequence_or_trigger_test (
+    input logic clk
+);
+  logic first = 1;
+  logic second = 0;
+  logic a = 1;
+  logic b = 1;
+  int passes = 0;
+  int failures = 0;
+
+  sequence first_seq;
+    first;
+  endsequence
+  sequence second_seq;
+    second;
+  endsequence
+
+  assert property (@(posedge clk) (first_seq or second_seq) |-> a[*1:$] ##0 b)
+    passes++;
+  else failures++;
+
+  initial begin
+    @(negedge clk);
+    first = 0;
+    a = 0;
+    @(negedge clk);
+    // t=5 matches once through first_seq; t=15 passes vacuously.
+    `checkh(passes, 2);
+    `checkh(failures, 0);
+  end
+endmodule
+
+// A logical-OR antecedent succeeds when either boolean operand is true.
+module logical_or_trigger_test (
+    input logic clk
+);
+  logic first = 1;
+  logic second = 0;
+  logic a = 1;
+  logic b = 1;
+  int passes = 0;
+  int failures = 0;
+
+  assert property (@(posedge clk) (first || second) |-> a[*1:$] ##0 b)
+    passes++;
+  else failures++;
+
+  initial begin
+    @(negedge clk);
+    first = 0;
+    a = 0;
+    @(negedge clk);
+    // t=5 matches once through first; t=15 passes vacuously.
+    `checkh(passes, 2);
+    `checkh(failures, 0);
+  end
+endmodule
+
+// A sequence disjunction in the consequent succeeds when either sequence matches.
+module sequence_or_consequent_test (
+    input logic clk
+);
+  logic s = 1;
+  logic a = 1;
+  logic b = 1;
+  logic c = 0;
+  int passes = 0;
+  int failures = 0;
+
+  assert property (@(posedge clk) s |-> ((a[*1:$] ##0 b) or c))
+    passes++;
+  else failures++;
+
+  initial begin
+    @(negedge clk);
+    s = 0;
+    a = 0;
+    @(negedge clk);
+    // t=5 matches once through the repetition; t=15 passes vacuously.
+    `checkh(passes, 2);
+    `checkh(failures, 0);
+  end
+endmodule
+
+// A pending failure and a vacuous pass on the same sample both run their actions.
+module live_replay_action_test (
+    input logic clk
+);
+  logic s = 1;
+  logic a = 1;
+  logic b = 0;
+  int pass_actions = 0;
+  int fail_actions = 0;
+  int pass_only_actions = 0;
+
+  assert property (@(posedge clk) s |-> a[*1:$] ##0 b) pass_actions++;
+  else fail_actions++;
+
+  assert property (@(posedge clk) s |-> a[*1:$] ##0 b) pass_only_actions++;
+
+  initial begin
+    @(negedge clk);
+    s = 0;
+    a = 0;
+    @(negedge clk);
+    // The t=5 attempt fails at t=15, where a new attempt passes vacuously.
+    `checkh(pass_actions, 1);
+    `checkh(fail_actions, 1);
+    `checkh(pass_only_actions, 1);
+  end
+endmodule
+
+// At t=15 a pending attempt fails while a new attempt passes vacuously; t=25 and t=35 also pass.
+module pass_action_vacuity_test (
+    input logic clk
+);
+  logic s = 1;
+  logic a = 1;
+  logic b = 0;
+  int passes = 0;
+
+  assert property (@(posedge clk) s |-> a[*1:$] ##0 b) passes++;
+
+  initial begin
+    #7;
+    s = 0;
+    a = 0;
+    #30;
+    `checkh(passes, 3);
+  end
+endmodule
+
+// A sampled disable at t=25 discards the two attempts pending since t=5 and t=15.
+module sampled_disable_test (
+    input logic clk
+);
+  logic s = 1;
+  logic a = 1;
+  logic b = 0;
+  logic d = 0;
+  int fails = 0;
+
+  assert property (@(posedge clk) disable iff ($sampled(d)) s |-> a[*3:$] ##0 b)
+  else fails++;
+
+  initial begin
+    #17;
+    s = 0;
+    a = 0;
+    d = 1;
+    #10;
+    d = 0;
+    a = 1;
+    #20;
+    `checkh(fails, 0);
+  end
+endmodule
+
+// s #-# p fails when s does not match (IEEE 1800-2023 16.12.9), so at t=15 the pending
+// consequent of the t=5 attempt and the new attempt both fail.
+module followed_by_live_rep_test (
+    input logic clk
+);
   logic s = 1;
   logic a = 1;
   logic b = 0;
@@ -113,21 +290,20 @@ module followed_by_live_rep_test(input logic clk);
   else failures++;
 
   initial begin
-    // The first antecedent succeeds at t=5; at t=15 its consequent fails while
-    // the new false antecedent also fails because #-# is non-vacuous.
     @(negedge clk);
     s = 0;
     a = 0;
     @(negedge clk);
-    if (passes != 0 || failures != 2)
-      $fatal(1, "expected zero followed-by passes and two failures, got %0d and %0d", passes,
-             failures);
+    `checkh(passes, 0);
+    `checkh(failures, 2);
   end
 endmodule
 
-// IEEE 1800-2023 16.12 requires an action block once per failed assertion attempt.
-// Two live consequent threads fail together while a new attempt passes vacuously.
-module simultaneous_fail_replay_test (input logic clk);
+// Each failed attempt runs the action block once (IEEE 1800-2023 16.12).
+// Two pending consequents fail together at t=65 while a new attempt passes vacuously.
+module simultaneous_fail_replay_test (
+    input logic clk
+);
   logic s = 0;
   logic a = 0;
   logic b = 0;
@@ -143,9 +319,8 @@ module simultaneous_fail_replay_test (input logic clk);
   else fail_only++;
 
   initial begin
-    // Start two attempts at t=45 and t=55, then fail both at t=65.
+    // Attempts at t=5..35 pass vacuously; t=45 and t=55 start pending attempts.
     repeat (4) @(negedge clk);
-    pass_with_fail = 0;
     s = 1;
     a = 1;
     @(negedge clk);
@@ -153,13 +328,42 @@ module simultaneous_fail_replay_test (input logic clk);
     s = 0;
     a = 0;
     @(negedge clk);
-    if (pass_with_fail != 1 || fail_with_pass != 2 || fail_only != 2)
-      $fatal(1, "expected pass/fail/fail-only counts 1/2/2, got %0d/%0d/%0d",
-             pass_with_fail, fail_with_pass, fail_only);
+    `checkh(pass_with_fail, 5);
+    `checkh(fail_with_pass, 2);
+    `checkh(fail_only, 2);
   end
 endmodule
 
-module live_rep_cover_test (input logic clk);
+// Both attempts finish in the Observed region before either failure action runs in the
+// Reactive region (IEEE 1800-2023 16.12), so disabling the assertion in the first action
+// does not cancel the second failure.
+module failure_action_disable_test (
+    input logic clk
+);
+  logic s = 1;
+  logic a = 1;
+  logic dis = 0;
+  int failures = 0;
+
+  assert property (@(posedge clk) disable iff (dis) s |-> a[*1:$] ##0 1'b0)
+  else begin
+    failures++;
+    dis = 1;
+  end
+
+  initial begin
+    repeat (2) @(negedge clk);
+    s = 0;
+    a = 0;
+    @(negedge clk);
+    `checkh(failures, 2);
+  end
+endmodule
+
+// A cover sequence reports every match of each attempt (IEEE 1800-2023 16.14.3).
+module live_rep_cover_test (
+    input logic clk
+);
   int cycle = 0;
   int hits = 0;
 
@@ -171,6 +375,37 @@ module live_rep_cover_test (input logic clk);
   initial begin
     repeat (6) @(posedge clk);
     @(negedge clk);
-    if (hits != 5) $fatal(1, "expected five sequence matches, got %0d", hits);
+    `checkh(hits, 5);
+  end
+endmodule
+
+// $assertfailoff suppresses only failure actions (IEEE 1800-2023 20.11). It applies to every
+// assertion, so it is issued at t=70, after all other checks in this file.
+module fail_off_pass_action_test (
+    input logic clk
+);
+  logic s = 0;
+  logic a = 0;
+  logic b = 0;
+  int passes = 0;
+  int failures = 0;
+
+  assert property (@(posedge clk) s |-> a[*1:$] ##0 b) passes++;
+  else failures++;
+
+  initial begin
+    // Attempts at t=5..65 pass vacuously.
+    repeat (7) @(negedge clk);
+    $assertfailoff;
+    s = 1;
+    a = 1;
+    @(negedge clk);
+    s = 0;
+    a = 0;
+    @(negedge clk);
+    // At t=85 the attempt pending since t=75 fails silently while a new attempt passes
+    // vacuously; that pass action still runs.
+    `checkh(passes, 8);
+    `checkh(failures, 0);
   end
 endmodule
