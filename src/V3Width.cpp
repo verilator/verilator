@@ -11055,7 +11055,7 @@ class WidthVisitor final : public VNVisitor {
                                              << targetDTypep->prettyDTypeNameQ() << " from "
                                              << sourceDTypep->prettyDTypeNameQ()
                                              << " (IEEE 1800-2023 6.19.3)\n"
-                                             << parentp->warnMore()
+                                             << nodep->warnMore()
                                              << "... Suggest use enum's mnemonic, or static cast");
             }
         }
