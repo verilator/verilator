@@ -24,6 +24,8 @@ module t (
 
   assign inc = 4'b0001;
 
+  // verilator lint_off ASCRANGE
+
   COUNTER UCOUNTER1[N-1:0] (
       .clk(clk),
       .inc(inc),
@@ -36,7 +38,6 @@ module t (
       .o(cval2)  // Matches
   );
 
-  // verilator lint_off ASCRANGE
   COUNTER UCOUNTER3[0:N-1] (
       .clk(clk),
       .inc(inc),
@@ -48,7 +49,6 @@ module t (
       .inc(inc),
       .o(cval4)  // Twisted
   );
-  // verilator lint_on ASCRANGE
 
   // Each instance drives the corresponding row of the connected slice, from left to right.
   logic [6:0] slice_count = '0;
