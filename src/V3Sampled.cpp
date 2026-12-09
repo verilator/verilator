@@ -18,6 +18,7 @@
 // Top Scope:
 //   Replace each variable reference under SAMPLED with a new variable.
 //   Capture whole-signal force reads by value, before sampling their children.
+//   Capture member reads through a virtual interface by value, zero while a handle is null.
 //   Assign the new variables in the 'sample' eval function.
 //   Remove SAMPLED.
 //
@@ -45,8 +46,10 @@ class SampledVisitor final : public VNVisitor {
     AstCFunc* const m_sampleFuncp;  // The 'sample' eval function assigning the sampled values
     V3SharedTmps m_sampledTmps{"__Vsampled", VVarType::MODULETEMP};  // Sampled variables
     V3SharedTmps m_forceTmps{"__VsampledForce", VVarType::MODULETEMP};  // Sampled force values
-    // Keys remain in the tree as the sampled variables' value expressions.
-    std::unordered_map<VNRef<AstNode>, AstVarScope*> m_forceSamples;
+    V3SharedTmps m_memberTmps{"__VsampledMember", VVarType::MODULETEMP};  // Sampled 'vif.sig'
+    // Expressions sampled whole -> their sampled variable. Keys remain in the tree as, or in,
+    // the sampled variables' value expressions.
+    std::unordered_map<VNRef<AstNode>, AstVarScope*> m_exprSamples;
 
     // STATE - for current visit position (use VL_RESTORER)
     AstScope* m_scopep = nullptr;  // Current scope
@@ -66,6 +69,52 @@ class SampledVisitor final : public VNVisitor {
         return vscp;
     }
 
+    // Replace the expression 'nodep' with a variable holding its sampled value, whose value
+    // expression 'newValuep' makes from 'nodep'. Equal expressions share the variable.
+    void replaceWithSampled(AstNodeExpr* nodep, V3SharedTmps& tmps,
+                            AstNodeExpr* (*newValuep)(AstNodeExpr*)) {
+        const auto pair = m_exprSamples.emplace(*nodep, nullptr);
+        AstVarScope*& vscp = pair.first->second;
+        FileLine* const flp = nodep->fileline();
+        VNRelinker relinker;
+        nodep->unlinkFrBack(&relinker);
+        if (pair.second) {
+            vscp = createSampledVar(tmps, newValuep(nodep), "");
+        } else {
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+        }
+        AstVarRef* const refp = new AstVarRef{flp, vscp, VAccess::READ};
+        refp->user1SetOnce();
+        relinker.relink(refp);
+    }
+    static AstNodeExpr* newSameValuep(AstNodeExpr* nodep) { return nodep; }
+    // The value of a member read through handles, or zero while any of the handles is null
+    static AstNodeExpr* newNotNullValuep(AstNodeExpr* nodep) {
+        AstMemberRef* const memberp = VN_AS(nodep, MemberRef);
+        FileLine* const flp = memberp->fileline();
+        AstNodeExpr* condp = newNotNullp(memberp->fromp());
+        for (const AstMemberRef* refp = VN_CAST(memberp->fromp(), MemberRef); refp;
+             refp = VN_CAST(refp->fromp(), MemberRef)) {
+            if (isNullableRef(refp->fromp())) {
+                condp = new AstLogAnd{flp, newNotNullp(refp->fromp()), condp};
+            }
+        }
+        AstCond* const valuep = new AstCond{
+            flp, condp, memberp, new AstConst{flp, AstConst::DTyped{}, memberp->dtypep()}};
+        valuep->dtypeFrom(memberp);
+        return valuep;
+    }
+    // Whether a reference may be null: a class reference or a virtual interface
+    static bool isNullableRef(const AstNodeExpr* refp) {
+        const AstNodeDType* const dtypep = refp->dtypep()->skipRefp();
+        const AstIfaceRefDType* const ifaceDtypep = VN_CAST(dtypep, IfaceRefDType);
+        return VN_IS(dtypep, ClassRefDType) || (ifaceDtypep && ifaceDtypep->isVirtual());
+    }
+    static AstNodeExpr* newNotNullp(AstNodeExpr* fromp) {
+        FileLine* const flp = fromp->fileline();
+        return new AstNeq{flp, fromp->cloneTreePure(false), new AstConst{flp, AstConst::Null{}}};
+    }
+
     // VISITORS
     void visit(AstScope* nodep) override {
         VL_RESTORER(m_scopep);
@@ -73,9 +122,15 @@ class SampledVisitor final : public VNVisitor {
         iterateChildren(nodep);
     }
     void visit(AstSampled* nodep) override {
-        VL_RESTORER(m_inSampled);
-        m_inSampled = true;
-        iterateChildren(nodep);
+        // A member read through a virtual interface, sampled whole by V3Assert: the handles
+        // select the member, so the whole read takes its value at the start of the evaluation
+        if (AstMemberRef* const memberp = VN_CAST(nodep->exprp(), MemberRef)) {
+            replaceWithSampled(memberp, m_memberTmps, newNotNullValuep);
+        } else {
+            VL_RESTORER(m_inSampled);
+            m_inSampled = true;
+            iterateChildren(nodep);
+        }
         nodep->replaceWith(nodep->exprp()->unlinkFrBack());
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
@@ -87,19 +142,7 @@ class SampledVisitor final : public VNVisitor {
         // Force vectors hold pointers to live RHS shadows. Copying the vector and base
         // separately would let later writes change the sampled value (IEEE 1800-2023 16.5.1).
         // Whole-signal reads have no user expressions to evaluate at the point of use.
-        const auto pair = m_forceSamples.emplace(*nodep, nullptr);
-        AstVarScope*& vscp = pair.first->second;
-        FileLine* const flp = nodep->fileline();
-        VNRelinker relinker;
-        nodep->unlinkFrBack(&relinker);
-        if (pair.second) {
-            vscp = createSampledVar(m_forceTmps, nodep, "");
-        } else {
-            VL_DO_DANGLING(pushDeletep(nodep), nodep);
-        }
-        AstVarRef* const refp = new AstVarRef{flp, vscp, VAccess::READ};
-        refp->user1SetOnce();
-        relinker.relink(refp);
+        replaceWithSampled(nodep, m_forceTmps, newSameValuep);
     }
     void visit(AstVarRef* nodep) override {
         iterateChildren(nodep);
