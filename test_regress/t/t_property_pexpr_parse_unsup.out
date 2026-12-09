@@ -32,10 +32,4 @@
 %Error-UNSUPPORTED: t/t_property_pexpr_unsup.v:102:26: Unsupported: sequence argument data type
   102 |   property p_arg_seqence(sequence inseq);
       |                          ^~~~~~~~
-%Error-UNSUPPORTED: t/t_property_pexpr_unsup.v:108:22: Unsupported: property argument data type
-  108 |   property p_control(property p = ((a, $asserton(0)) iff (a, $asserton(0, t))));
-      |                      ^~~~~~~~
-%Error-UNSUPPORTED: t/t_property_pexpr_unsup.v:108:33: Unsupported: property variable default value
-  108 |   property p_control(property p = ((a, $asserton(0)) iff (a, $asserton(0, t))));
-      |                                 ^
 %Error: Exiting due to
