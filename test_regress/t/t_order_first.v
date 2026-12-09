@@ -5,28 +5,28 @@
 // SPDX-License-Identifier: CC0-1.0
 
 module t (
-    input fastclk
+    input clk
 );
 
   t_netlist tnetlist (
-      .also_fastclk(fastclk),
+      .also_clk(clk),
       /*AUTOINST*/
       // Inputs
-      .fastclk(fastclk)
+      .clk(clk)
   );
 
 endmodule
 
 module t_netlist (  /*AUTOARG*/
     // Inputs
-    fastclk,
-    also_fastclk
+    clk,
+    also_clk
 );
 
   // surefire lint_off ASWEMB
 
-  input fastclk;
-  input also_fastclk;
+  input clk;
+  input also_clk;
   integer _mode;
   initial _mode = 0;
 
@@ -36,7 +36,7 @@ module t_netlist (  /*AUTOARG*/
 
   initial a = 5'd1;
 
-  always @(posedge fastclk) begin
+  always @(posedge clk) begin
     b <= a + 5'd1;
     c <= b + 5'd1;  // Better for ordering if this moves before previous statement
   end
@@ -47,7 +47,7 @@ module t_netlist (  /*AUTOARG*/
     d = c + 5'd1;  // Better for ordering if this moves before previous statement
   end
 
-  always @(posedge also_fastclk) begin
+  always @(posedge also_clk) begin
     if (_mode == 5) begin
       if (a2 != 5'd2) $stop;
       if (e != 5'd5) $stop;

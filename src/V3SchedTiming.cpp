@@ -273,8 +273,9 @@ class TransformForksVisitor final : public VNVisitor {
             resp = AstNode::addNext(resp, stmtsp->unlinkFrBackWithNext());
         }
         while (AstForkItem* const itemp = nodep->forksp()) {
-            if (AstNode* const declsp = itemp->declsp()) {
-                resp = AstNode::addNext(resp, declsp->unlinkFrBackWithNext());
+            // The locals of a branch run in place are locals of the function
+            if (AstVar* const declsp = itemp->declsp()) {
+                m_funcp->addVarsp(declsp->unlinkFrBackWithNext());
             }
             if (AstNode* const stmtsp = itemp->stmtsp()) {
                 resp = AstNode::addNext(resp, stmtsp->unlinkFrBackWithNext());

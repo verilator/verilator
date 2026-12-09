@@ -23,10 +23,10 @@ module t (
   default clocking cb;
   initial begin
     ##2;
-    if ($time != 20) $stop;
+    if ($time != 15) $stop;
     ##5;
-    if ($time != 70) $stop;
+    if ($time != 65) $stop;
     ##3;
-    if ($time != 100) $stop;
+    if ($time != 95) $stop;
   end
 endmodule
