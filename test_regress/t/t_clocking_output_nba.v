@@ -103,7 +103,7 @@ module t;
     @(negedge clk) `checkh(i.valid, 1'b1);  // t=50: the drive won over the toggle to 0
     @(negedge clk) `checkh(i.valid, 1'b0);  // t=60: toggled 1 -> 0 at t=55
     @(negedge clk) `checkh(i.valid, 1'b1);  // t=70
-    `checkd(partial_done, 11);
+    `checkd(partial_done, 13);
     $write("*-* All Finished *-*\n");
     $finish;
   end
@@ -283,6 +283,62 @@ module t;
     `checkh(unp[1], 3'h5);
     `checkh(unps[0], 3'h3);
     `checkh(unps[1], 3'h1);
+    ++partial_done;
+  end
+
+  // Unpacked clockvars driven in part assign only those parts: an element, some bits of an
+  // element with an output skew, an element of a two-dimensional array after a cycle delay
+  logic [2:0] upe[2] = '{3'h0, 3'h0};
+  logic [2:0] ups[2] = '{3'h0, 3'h0};
+  logic [3:0] upd[2][2] = '{'{4'h0, 4'h0}, '{4'h0, 4'h0}};
+  int upe_idx_calls = 0;
+  function automatic int upe_idx();
+    ++upe_idx_calls;
+    return 0;
+  endfunction
+  clocking cb_upp @(posedge clk);
+    output upe, upd;
+    output #2 ups;
+  endclocking
+  initial begin
+    @(posedge clk);  // t=5
+    cb_upp.upe[upe_idx()] <= 3'h5;
+    upe[1] <= 3'h2;
+    cb_upp.ups[1][1:0] <= 2'h3;  // applied at t=7
+    cb_upp.upd[1][0] <= ##1 4'h9;  // applied at t=15
+    #1;  // t=6
+    ups[0] = 3'h6;
+    ups[1][2] = 1'b1;
+    upd[0][1] = 4'h4;
+    @(negedge clk);  // t=10
+    `checkh(upe[0], 3'h5);
+    `checkh(upe[1], 3'h2);
+    `checkd(upe_idx_calls, 1);
+    `checkh(ups[0], 3'h6);
+    `checkh(ups[1], 3'h7);
+    @(negedge clk);  // t=20
+    `checkh(upd[1][0], 4'h9);
+    `checkh(upd[0][1], 4'h4);
+    `checkh(upd[0][0], 4'h0);
+    `checkh(upd[1][1], 4'h0);
+    ++partial_done;
+  end
+
+  // A clockvar whose drives are not recorded per bit, an unpacked struct, driven whole
+  typedef struct {
+    logic [2:0] a;
+    logic [2:0] b;
+  } us_t;
+  us_t us = '{3'h0, 3'h0};
+  clocking cb_us @(posedge clk);
+    output us;
+  endclocking
+  initial begin
+    @(posedge clk);  // t=5
+    cb_us.us <= '{3'h4, 3'h2};
+    @(negedge clk);  // t=10
+    `checkh(us.a, 3'h4);
+    `checkh(us.b, 3'h2);
     ++partial_done;
   end
 endmodule
