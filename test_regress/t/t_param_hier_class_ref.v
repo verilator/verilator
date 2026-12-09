@@ -33,6 +33,11 @@ module sub #(
     B
   } e_t;
   Obj obj = new;
+  int x;
+  covergroup cg;
+    coverpoint x {bins b[W] = {[0 : W - 1]};}
+  endgroup
+  cg cov = new;
   function int fn();
     return W * 3;
   endfunction
@@ -51,13 +56,21 @@ interface ifc #(
     coverpoint x {bins b[W] = {[0 : W - 1]};}
   endgroup
   cg cov = new;
+  typedef enum int {
+    IA = W,
+    IB
+  } ie_t;
+  typedef logic [W-1:0] w_t;
 endinterface
 
 module user (
     ifc i,
-    output int r
+    output int r,
+    output int rb
 );
+  typedef i.w_t w_t;
   initial r = i.C::f();
+  initial rb = $bits(w_t);
 endmodule
 
 class P #(
@@ -70,6 +83,13 @@ class P #(
     endfunction
   endclass
   typedef enum int {X = N} e_t;
+  int x;
+  covergroup cg;
+    coverpoint x {bins b[N] = {[0 : N - 1]};}
+  endgroup
+  function new;
+    cg = new;
+  endfunction
   static function int h();
     e_t e = X;
     return int'(e);
@@ -81,9 +101,11 @@ module t;
   sub #(7) s2 ();
   ifc i1 ();
   ifc #(7) i2 ();
-  int r1, r2;
-  user u1 (i1, r1);
-  user u2 (i2, r2);
+  int r1, r2, rb1, rb2;
+  user u1 (i1, r1, rb1);
+  user u2 (i2, r2, rb2);
+  P #() p1 = new;
+  P #(int, 9) p2 = new;
 
   initial begin
     #1;
@@ -106,11 +128,30 @@ module t;
     `checkd(i2.C.f(), 7);
     `checkd(r1, 3);
     `checkd(r2, 7);
-    // Covergroup in an interface
+    // Covergroups in an interface, a module and a class template, one bin of W hit
     i1.x = 1;
     i2.x = 5;
+    s1.x = 1;
+    s2.x = 5;
     i1.cov.sample();
     i2.cov.sample();
+    s1.cov.sample();
+    s2.cov.sample();
+    p1.x = 1;
+    p2.x = 5;
+    p1.cg.sample();
+    p2.cg.sample();
+    `checkd($rtoi(i1.cov.get_inst_coverage()), 33);
+    `checkd($rtoi(i2.cov.get_inst_coverage()), 14);
+    `checkd($rtoi(s1.cov.get_inst_coverage()), 33);
+    `checkd($rtoi(s2.cov.get_inst_coverage()), 14);
+    `checkd($rtoi(p1.cg.get_inst_coverage()), 33);
+    `checkd($rtoi(p2.cg.get_inst_coverage()), 11);
+    // Enum in an interface, and a typedef through an interface port
+    `checkd(i1.IA, 3);
+    `checkd(i2.IA, 7);
+    `checkd(rb1, 3);
+    `checkd(rb2, 7);
     // Members nested in a class template
     `checkd(P#()::Inner::g(), 32);
     `checkd(P#(byte)::Inner::g(), 8);
