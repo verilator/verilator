@@ -74,6 +74,7 @@
 #include "V3Global.h"
 #include "V3Graph.h"
 #include "V3Sched.h"
+#include "V3StaticPrefix.h"
 #include "V3Stats.h"
 
 #include <algorithm>
@@ -169,8 +170,6 @@ struct CombBlock final {
     std::unordered_map<const AstVarScope*, int> m_writeCount;  // Writes within this block
     std::vector<AstVarScope*> m_reads;  // Vars it reads, first-occurrence pre-order
     std::vector<const AstVarRef*> m_writeRefs;  // Its write refs, tree order
-    // Constant-select assigns' lhs base ref -> the bits it writes
-    std::unordered_map<const AstVarRef*, PartExtent> m_writeExts;
     bool m_impure = false;  // Some node in it is unsafeToReexecute
 };
 
@@ -248,99 +247,42 @@ bool unsafeToReexecute(AstNode* nodep) {
     return !nodep->isPredictOptimizable() && !VN_IS(nodep, NodeCCall);
 }
 
-// Some bits of one instance of a variable: flat element -> {lsb, width}
-struct CombFootprint final {
-    bool m_whole = false;  // Every bit; m_runsOf is then empty
-    std::map<int32_t, std::vector<std::pair<int, int>>> m_runsOf;  // Else the bits, per element
-    void setWhole() {
-        m_whole = true;
-        m_runsOf.clear();
-    }
-    bool empty() const { return !m_whole && m_runsOf.empty(); }
-};
+// Some grains (see AstNodeDType::grains()) of one instance of a variable
+using Grains = VIntervalSet<uint64_t>;
 
-// A mask names bits of a table row's integral elements; any other kind is all or nothing.
-bool combMaskable(const AstVar* varp, std::vector<int32_t>& dimsr, int& elemWidthr) {
+Grains allGrains(const AstVarScope* vscp) { return {0, vscp->dtypep()->grains()}; }
+
+bool covers(const Grains& grains, const Grains& subset) { return subset.minus(grains).empty(); }
+
+Grains intersect(const Grains& a, const Grains& b) { return a.minus(a.minus(b)); }
+
+// A mask names bits of a table row's integral elements, each one grain per bit; any other kind
+// is all or nothing. Returns the element width, or 0 if not maskable.
+int combElemWidth(const AstVar* varp) {
     const AstNodeDType* dtypep = varp->dtypeSkipRefp();
-    while (const AstUnpackArrayDType* const adtypep = VN_CAST(dtypep, UnpackArrayDType)) {
-        dimsr.push_back(adtypep->elementsConst());
+    while (const AstUnpackArrayDType* const adtypep = VN_CAST(dtypep, UnpackArrayDType))
         dtypep = adtypep->subDTypep()->skipRefp();
+    return dtypep->isIntegralOrPacked() ? dtypep->width() : 0;
+}
+
+// The grains of a constant select; false unless it names bits of one integral element.
+bool selGrains(const AstVar* varp, const PartExtent& ext, Grains& grainsr) {
+    if (!ext.m_width) return false;  // Not a constant select
+    const AstNodeDType* dtypep = varp->dtypeSkipRefp();
+    uint64_t first = 0;
+    for (auto it = ext.m_idxs.rbegin(); it != ext.m_idxs.rend(); ++it) {
+        const AstUnpackArrayDType* const adtypep = VN_AS(dtypep, UnpackArrayDType);
+        // V3Width and V3Unknown leave no other out-of-range constant select
+        UASSERT_OBJ(*it >= 0 && *it < adtypep->elementsConst(), varp,
+                    "--vpi-lazy constant index out of range");
+        dtypep = adtypep->subDTypep()->skipRefp();
+        first += static_cast<uint64_t>(*it) * dtypep->grains();
     }
     if (!dtypep->isIntegralOrPacked()) return false;
-    elemWidthr = dtypep->width();
-    return true;
-}
-
-// Row-major, as the storage is laid out; false unless the select names bits of one element.
-bool combElement(const AstVar* varp, const PartExtent& ext, int32_t& elemr) {
-    if (!ext.m_width) return false;  // Not a constant select
-    std::vector<int32_t> dims;
-    int elemWidth = 0;
-    if (!combMaskable(varp, dims, elemWidth)) return false;
-    if (ext.m_idxs.size() != dims.size()) return false;
-    if (ext.m_lsb + ext.m_width > elemWidth) return false;
-    // V3Width and V3Unknown leave no other out-of-range constant select
     UASSERT_OBJ(ext.m_lsb >= 0, varp, "--vpi-lazy negative constant select");
-    int64_t flat = 0;
-    for (size_t k = 0; k < dims.size(); ++k) {
-        const int32_t idx = ext.m_idxs[dims.size() - 1 - k];
-        UASSERT_OBJ(idx >= 0 && idx < dims[k], varp, "--vpi-lazy constant index out of range");
-        flat = flat * dims[k] + idx;
-        // Over 2^31 elements: the comb-mask index is an int32
-        if (VL_UNCOVERABLE(flat > std::numeric_limits<int32_t>::max()))
-            return false;  // LCOV_EXCL_LINE
-    }
-    elemr = static_cast<int32_t>(flat);
-    return true;
-}
-
-// Keeps an element's runs sorted, disjoint and non-adjacent, as intersectBits needs.
-void addBits(CombFootprint& fp, int32_t elem, int lsb, int width) {
-    if (fp.m_whole) return;
-    std::vector<std::pair<int, int>>& runs = fp.m_runsOf[elem];
-    int lo = lsb;
-    int hi = lsb + width;
-    // Disjoint runs have ascending ends too
-    const auto firstIt = std::lower_bound(
-        runs.begin(), runs.end(), lsb,
-        [](const std::pair<int, int>& run, int bit) { return run.first + run.second < bit; });
-    auto lastIt = firstIt;
-    for (; lastIt != runs.end() && lastIt->first <= hi; ++lastIt) {
-        lo = std::min(lo, lastIt->first);
-        hi = std::max(hi, lastIt->first + lastIt->second);
-    }
-    if (firstIt == lastIt) {
-        runs.emplace(firstIt, lo, hi - lo);
-        return;
-    }
-    *firstIt = {lo, hi - lo};
-    runs.erase(firstIt + 1, lastIt);
-}
-
-// addBits keeps runs disjoint and non-adjacent, so a defined range lies within one run.
-bool bitsDefined(const CombFootprint& fp, int32_t elem, int lsb, int width) {
-    if (fp.m_whole) return true;
-    const auto it = fp.m_runsOf.find(elem);
-    if (it == fp.m_runsOf.end()) return false;
-    return std::any_of(it->second.begin(), it->second.end(), [&](const std::pair<int, int>& run) {
-        return run.first <= lsb && lsb + width <= run.first + run.second;
-    });
-}
-
-// True if 'fp' names every bit of 'varp'; then remembered as whole, so decided once.
-bool fullyDefined(CombFootprint& fp, const AstVar* varp) {
-    if (fp.m_whole) return true;
-    std::vector<int32_t> dims;
-    int elemWidth = 0;
-    if (!combMaskable(varp, dims, elemWidth)) return false;
-    uint64_t elements = 1;
-    for (const int32_t d : dims) elements *= static_cast<uint64_t>(d);
-    if (fp.m_runsOf.size() != elements) return false;
-    for (const auto& pr : fp.m_runsOf) {
-        if (pr.second.size() != 1 || pr.second[0].first != 0 || pr.second[0].second != elemWidth)
-            return false;
-    }
-    fp.setWhole();
+    if (ext.m_lsb + ext.m_width > dtypep->width()) return false;
+    first += ext.m_lsb;
+    grainsr = Grains{first, first + ext.m_width};
     return true;
 }
 
@@ -359,13 +301,12 @@ public:
     std::unordered_map<const AstVarScope*, std::vector<AstVarRef*>> m_refsOf;  // Its refs
     // Every VarScope in tree-encounter order, for deterministic iteration
     std::vector<AstVarScope*> m_vscOrder;
-    // Bits of VPI candidates any read may reach
-    std::unordered_map<const AstVarScope*, CombFootprint> m_readBits;
+    // Grains of VPI candidates any read may reach
+    std::unordered_map<const AstVarScope*, Grains> m_readBits;
 
 private:
     AstScope* m_scopep = nullptr;  // Scope currently being descended
     CombBlock* m_blockp = nullptr;  // Block being gathered, while inside a combo always body
-    const AstVarRef* m_selRefp = nullptr;  // Read whose constant select is being visited
 
     void checkPure(AstNode* nodep) {
         if (m_blockp && unsafeToReexecute(nodep)) m_blockp->m_impure = true;
@@ -386,39 +327,8 @@ private:
                 m_combWritten.insert(vscp);
             }
         }
-        if (!nodep->access().isWriteOnly()) {
-            if (nodep != m_selRefp && vscp->varp()->isSigVpiLazyCandidate())
-                m_readBits[vscp].setWhole();
-            if (m_blockp && !vscp->user1SetOnce()) m_blockp->m_reads.push_back(vscp);
-        }
-        iterateChildrenConst(nodep);
-    }
-    void visitSel(AstNodeExpr* nodep) {
-        checkPure(nodep);
-        PartExtent ext;
-        const AstVarRef* const refp = selBaseRef(nodep, ext);
-        VL_RESTORER(m_selRefp);
-        // An inner select of the same chain reads no less than this one
-        if (refp && refp != m_selRefp && refp->access().isReadOnly()
-            && refp->varp()->isSigVpiLazyCandidate()) {
-            int32_t elem = 0;
-            if (combElement(refp->varp(), ext, elem)) {
-                m_selRefp = refp;
-                addBits(m_readBits[refp->varScopep()], elem, ext.m_lsb, ext.m_width);
-            }
-        }
-        iterateChildrenConst(nodep);
-    }
-    void visit(AstSel* nodep) override { visitSel(nodep); }
-    void visit(AstArraySel* nodep) override { visitSel(nodep); }
-    void visit(AstNodeAssign* nodep) override {
-        PartExtent ext;
-        if (m_blockp) {
-            if (const AstVarRef* const refp = selBaseRef(nodep->lhsp(), ext)) {
-                if (ext.m_width) m_blockp->m_writeExts.emplace(refp, std::move(ext));
-            }
-        }
-        checkPure(nodep);
+        if (!nodep->access().isWriteOnly() && m_blockp && !vscp->user1SetOnce())
+            m_blockp->m_reads.push_back(vscp);
         iterateChildrenConst(nodep);
     }
     void visit(AstActive* nodep) override {
@@ -453,6 +363,13 @@ private:
         }
     }
     void visit(AstScope* nodep) override {
+        const V3StaticPrefix prefixes{nodep};
+        for (const auto& pr : prefixes.varRefs()) {
+            if (!pr.first->varp()->isSigVpiLazyCandidate()) continue;
+            Grains& readr = m_readBits[pr.first];
+            readr.add(pr.second.m_mayRd);
+            readr.add(pr.second.m_mayRw);
+        }
         VL_RESTORER(m_scopep);
         m_scopep = nodep;
         iterateChildrenConst(nodep);
@@ -503,46 +420,7 @@ int constTruth(const AstNodeExpr* condp) {
     return -1;
 }
 
-void unionBits(CombFootprint& dst, const CombFootprint& src) {
-    if (dst.m_whole) return;
-    if (src.m_whole) {
-        dst.setWhole();
-        return;
-    }
-    for (const auto& pr : src.m_runsOf) {
-        for (const std::pair<int, int>& run : pr.second)
-            addBits(dst, pr.first, run.first, run.second);
-    }
-}
-
-CombFootprint intersectBits(const CombFootprint& a, const CombFootprint& b) {
-    if (a.m_whole) return b;
-    if (b.m_whole) return a;
-    CombFootprint both;
-    for (const auto& pr : a.m_runsOf) {
-        const auto it = b.m_runsOf.find(pr.first);
-        if (it == b.m_runsOf.end()) continue;
-        std::vector<std::pair<int, int>> runs;
-        auto xIt = pr.second.begin();
-        auto yIt = it->second.begin();
-        while (xIt != pr.second.end() && yIt != it->second.end()) {
-            const int xEnd = xIt->first + xIt->second;
-            const int yEnd = yIt->first + yIt->second;
-            const int lo = std::max(xIt->first, yIt->first);
-            const int hi = std::min(xEnd, yEnd);
-            if (lo < hi) runs.emplace_back(lo, hi - lo);
-            if (xEnd < yEnd) {
-                ++xIt;
-            } else {
-                ++yIt;
-            }
-        }
-        if (!runs.empty()) both.m_runsOf.emplace(pr.first, std::move(runs));
-    }
-    return both;
-}
-
-using DefinedBits = std::unordered_map<AstVarScope*, CombFootprint>;
+using DefinedBits = std::unordered_map<AstVarScope*, Grains>;
 
 // Why each retained signal missed rematerialization.
 enum class Bail : uint8_t {
@@ -568,7 +446,7 @@ enum class Bail : uint8_t {
 // `a[1] = f(a[0])` reads only what it already wrote. Without a group it walks one block for
 // WRITABILITY above: no reads are checked, and a write it cannot model is skipped, not bailed.
 class VpiLazyReadOrderVisitor final : public VNVisitorConst {
-    using ArmDefs = std::vector<std::pair<AstVarScope*, CombFootprint>>;
+    using ArmDefs = std::vector<std::pair<AstVarScope*, Grains>>;
 
     const Group* const m_groupp;  // Group whose statements are walked, or nullptr
     ArmDefs m_undo;  // Each var the current arm changed, as it was before the arm
@@ -594,18 +472,18 @@ private:
         }
         return cond;
     }
-    CombFootprint& changing(AstVarScope* vscp) {
-        CombFootprint& fp = m_defined[vscp];
+    Grains& changing(AstVarScope* vscp) {
+        Grains& fp = m_defined[vscp];
         if (m_undoSet.insert(vscp).second) m_undo.emplace_back(vscp, fp);
         return fp;
     }
-    void defineWhole(AstVarScope* vscp) { changing(vscp).setWhole(); }
-    void defineBits(AstVarScope* vscp, int32_t elem, int lsb, int width) {
-        CombFootprint& fp = changing(vscp);
+    void defineWhole(AstVarScope* vscp) { changing(vscp) = allGrains(vscp); }
+    void defineGrains(AstVarScope* vscp, const Grains& grains) {
+        Grains& fp = changing(vscp);
         if (fp.empty()
             && std::find(m_assembledps.begin(), m_assembledps.end(), vscp) == m_assembledps.end())
             m_assembledps.push_back(vscp);
-        addBits(fp, elem, lsb, width);
+        fp.add(grains);
     }
     bool member(const AstVarRef* refp) const {
         return m_groupp->m_members.count(refp->varScopep()) != 0;
@@ -623,7 +501,7 @@ private:
         VL_RESTORER_CLEAR(m_undoSet);
         iterateAndNextConstNull(stmtsp);
         iterateAndNextConstNull(contsp);
-        for (std::pair<AstVarScope*, CombFootprint>& pr : m_undo)
+        for (std::pair<AstVarScope*, Grains>& pr : m_undo)
             std::swap(m_defined[pr.first], pr.second);
         ArmDefs armDefs;
         armDefs.swap(m_undo);
@@ -633,12 +511,11 @@ private:
     void visitSel(AstNodeExpr* nodep) {
         if (!m_ok) return;
         PartExtent ext;
-        int32_t elem = 0;
+        Grains grains;
         const AstVarRef* const refp = selBaseRef(nodep, ext);
         if (refp && refp != m_skipp && !refp->access().isWriteOnly() && member(refp)
-            && combElement(refp->varp(), ext, elem)) {
-            bailIf(Bail::READ_BEFORE_WRITE,
-                   !bitsDefined(m_defined[refp->varScopep()], elem, ext.m_lsb, ext.m_width));
+            && selGrains(refp->varp(), ext, grains)) {
+            bailIf(Bail::READ_BEFORE_WRITE, !covers(m_defined[refp->varScopep()], grains));
             return;
         }
         iterateChildrenConst(nodep);
@@ -668,19 +545,19 @@ private:
             scanReads(nodep->rhsp());
             scanReads(nodep->lhsp());
         }
-        int32_t elem = 0;
+        Grains grains;
         if (baserefp == nodep->lhsp()) {
             m_modeled.insert(baserefp);
             defineWhole(basep);
-        } else if (combElement(basep->varp(), ext, elem)) {
+        } else if (selGrains(basep->varp(), ext, grains)) {
             m_modeled.insert(baserefp);
-            defineBits(basep, elem, ext.m_lsb, ext.m_width);
+            defineGrains(basep, grains);
         }  // Else no bit is provably defined; the untouched ones keep what they had
     }
     void visit(AstVarRef* nodep) override {
         if (!m_ok || nodep == m_skipp || nodep->access().isWriteOnly() || !member(nodep)) return;
-        bailIf(Bail::READ_BEFORE_WRITE,
-               !fullyDefined(m_defined[nodep->varScopep()], nodep->varp()));
+        AstVarScope* const vscp = nodep->varScopep();
+        bailIf(Bail::READ_BEFORE_WRITE, !covers(m_defined[vscp], allGrains(vscp)));
     }
     void visit(AstSel* nodep) override { visitSel(nodep); }
     void visit(AstArraySel* nodep) override { visitSel(nodep); }
@@ -695,11 +572,11 @@ private:
             for (const auto& pr : truth ? thenDefs : elseDefs) changing(pr.first) = pr.second;
             return;
         }
-        std::unordered_map<const AstVarScope*, const CombFootprint*> elseOf;
+        std::unordered_map<const AstVarScope*, const Grains*> elseOf;
         for (const auto& pr : elseDefs) elseOf.emplace(pr.first, &pr.second);
         for (const auto& pr : thenDefs) {
             const auto it = elseOf.find(pr.first);
-            if (it != elseOf.end()) changing(pr.first) = intersectBits(pr.second, *it->second);
+            if (it != elseOf.end()) changing(pr.first) = intersect(pr.second, *it->second);
         }
     }
     // May run zero times, so it defines nothing on exit.
@@ -735,7 +612,7 @@ public:
 class CombClassifier final {
     // STATE
     V3VpiLazyContext& m_ctx;  // Takes the PARTIAL variables' runs
-    std::unordered_map<const AstVarScope*, CombFootprint> m_combFootOf;  // Comb-written bits
+    std::unordered_map<const AstVarScope*, Grains> m_combFootOf;  // Comb-written grains
     std::unordered_set<const AstVar*> m_combFootVars;  // Variables of m_combFootOf keys
     std::vector<AstVar*> m_combFootOrder;  // m_combFootVars, encounter order
     // Each candidate variable's instances
@@ -746,31 +623,27 @@ class CombClassifier final {
         return varp->isSigVpiLazyCandidate() && !varp->isForceable() && !varp->isPrimaryInish();
     }
 
-    CombFootprint& combFootprint(const AstVarScope* vscp) {
+    void addCombWrite(const AstVarScope* vscp, const Grains& grains) {
         AstVar* const varp = vscp->varp();
-        const auto pr = m_combFootOf.emplace(vscp, CombFootprint{});
+        const auto pr = m_combFootOf.emplace(vscp, Grains{});
         if (pr.second && m_combFootVars.insert(varp).second) m_combFootOrder.push_back(varp);
-        return pr.first->second;
+        pr.first->second.add(grains);
     }
 
-    // Null 'extp': a write the footprint cannot narrow, so the whole variable.
-    void addCombWrite(const AstVarScope* vscp, const PartExtent* extp) {
-        CombFootprint& fp = combFootprint(vscp);
-        int32_t elem = 0;
-        if (extp && combElement(vscp->varp(), *extp, elem)) {
-            addBits(fp, elem, extp->m_lsb, extp->m_width);
-        } else {
-            fp.setWhole();
-        }
-    }
-
-    static InstComb mergedFootprint(const AstVar* varp, CombFootprint& fp) {
-        if (fullyDefined(fp, varp)) return InstComb{VVpiLazyComb::WHOLE, {}};
+    // The mask splits the grains into runs of bits within each element.
+    static InstComb mergedFootprint(const AstVarScope* vscp, const Grains& fp) {
+        const uint64_t width = combElemWidth(vscp->varp());
+        if (!width || covers(fp, allGrains(vscp))) return InstComb{VVpiLazyComb::WHOLE, {}};
         std::vector<V3VpiLazy::CombRun> runs;
-        for (const auto& pr : fp.m_runsOf) {
-            for (const std::pair<int, int>& run : pr.second)
-                runs.push_back({static_cast<uint32_t>(pr.first), static_cast<uint32_t>(run.first),
-                                static_cast<uint32_t>(run.second)});
+        for (const Grains::Interval& interval : fp) {
+            for (uint64_t lo = interval.m_lo; lo < interval.m_hi;) {
+                const uint64_t elem = lo / width;
+                const uint64_t hi = std::min(interval.m_hi, (elem + 1) * width);
+                runs.push_back({static_cast<uint32_t>(elem),
+                                static_cast<uint32_t>(lo - elem * width),
+                                static_cast<uint32_t>(hi - lo)});
+                lo = hi;
+            }
         }
         return InstComb{VVpiLazyComb::PARTIAL, std::move(runs)};
     }
@@ -787,7 +660,7 @@ class CombClassifier final {
         for (const AstVarScope* const vscp : vscps) {
             const auto it = m_combFootOf.find(vscp);
             insts.push_back(it == m_combFootOf.end() ? InstComb{VVpiLazyComb::NONE, {}}
-                                                     : mergedFootprint(varp, it->second));
+                                                     : mergedFootprint(vscp, it->second));
         }
         const InstComb& firstr = insts.front();
         if (std::all_of(insts.begin(), insts.end(), [&](const InstComb& ic) {
@@ -814,35 +687,40 @@ class CombClassifier final {
         m_vscpsOf[varp].push_back(vscp);
         // V3Const made 'assign v = CONST' an initial plus a decl value, but it still drives v
         if (varp->isContinuously() && varp->isConst() && varp->valuep() && !varp->isParam())
-            addCombWrite(vscp, nullptr);
+            addCombWrite(vscp, allGrains(vscp));
     }
 
     // Purity and read order do not matter here, so the answer does not depend on how V3Split
     // partitioned the block. A target written any other way, as under a loop or jump, is not
-    // proven: the safe direction.
+    // proven: it takes every grain a write of it may reach, the safe direction.
     void addBlock(const CombBlock& block) {
         if (block.m_alwaysp->keyword() == VAlwaysKwd::ALWAYS_LATCH) return;
         const VpiLazyReadOrderVisitor defs{block.m_alwaysp->stmtsp()};
         std::unordered_set<const AstVarScope*> unprovable;
         for (const AstVarRef* const refp : block.m_writeRefs)
             if (!defs.m_modeled.count(refp)) unprovable.insert(refp->varScopep());
-        std::unordered_set<const AstVarScope*> proven;
+        std::unique_ptr<const V3StaticPrefix> prefixesp;
+        std::unordered_set<const AstVarScope*> done;
         for (const AstVarRef* const refp : block.m_writeRefs) {
-            if (!combCandidate(refp->varp())) continue;
             AstVarScope* const vscp = refp->varScopep();
+            if (!combCandidate(refp->varp()) || !done.insert(vscp).second) continue;
             if (unprovable.count(vscp)) {
-                const auto it = block.m_writeExts.find(refp);
-                addCombWrite(vscp, it == block.m_writeExts.end() ? nullptr : &it->second);
+                if (!prefixesp) prefixesp.reset(new V3StaticPrefix{block.m_alwaysp});
+                const V3StaticPrefix::Refs& refs = prefixesp->varRefs().at(vscp);
+                addCombWrite(vscp, refs.m_mayWr);
+                addCombWrite(vscp, refs.m_mayRw);
                 continue;
             }
             // Every bit defined on every path has a write, so the union of writes is these
             const auto it = defs.m_defined.find(vscp);
-            if (it != defs.m_defined.end() && !it->second.empty() && proven.insert(vscp).second)
-                unionBits(combFootprint(vscp), it->second);
+            if (it != defs.m_defined.end() && !it->second.empty()) addCombWrite(vscp, it->second);
         }
     }
 
 public:
+    // The grains the combinational blocks drive of a variable with a footprint
+    const Grains& footprintOf(const AstVarScope* vscp) const { return m_combFootOf.at(vscp); }
+
     int m_combWhole = 0;  // Read-only variables, per instance
     int m_combPartial = 0;  // Masked variables, per instance
 
@@ -1243,21 +1121,9 @@ private:
         for (const auto& pr : m_gather.m_readBits) {
             const AstVar* const varp = pr.first->varp();
             if (!varp->isVpiLazyCombPartial() || readVars.count(varp)) continue;
-            const auto cit = m_ctx.m_combRuns.find(varKeyOf(pr.first->scopep(), varp));
-            if (cit == m_ctx.m_combRuns.end()) continue;  // Instances differ; formPartialGroup
-            if (pr.second.m_whole) {
-                readVars.insert(varp);
-                continue;
-            }
-            CombFootprint driven;
-            for (const V3VpiLazy::CombRun& combRun : cit->second)
-                addBits(driven, static_cast<int32_t>(combRun.elem), static_cast<int>(combRun.lsb),
-                        static_cast<int>(combRun.width));
-            for (const auto& epr : pr.second.m_runsOf) {
-                for (const std::pair<int, int>& bitRun : epr.second)
-                    if (!bitsDefined(driven, epr.first, bitRun.first, bitRun.second))
-                        readVars.insert(varp);
-            }
+            // Instances differ; formPartialGroup
+            if (!m_ctx.m_combRuns.count(varKeyOf(pr.first->scopep(), varp))) continue;
+            if (!covers(m_comb.footprintOf(pr.first), pr.second)) readVars.insert(varp);
         }
         return readVars;
     }
@@ -1313,14 +1179,9 @@ private:
 
     // METHODS - Group analysis
 
-    bool definesDriven(CombFootprint& fp, const AstVarScope* vscp) const {
-        const AstVar* const varp = vscp->varp();
-        if (!m_gapVars.count(varp)) return fullyDefined(fp, varp);
-        const std::vector<V3VpiLazy::CombRun>& runs = m_ctx.combRunsOf(vscp->scopep(), varp);
-        return std::all_of(runs.begin(), runs.end(), [&](const V3VpiLazy::CombRun& run) {
-            return bitsDefined(fp, static_cast<int32_t>(run.elem), static_cast<int>(run.lsb),
-                               static_cast<int>(run.width));
-        });
+    bool definesDriven(const Grains& fp, const AstVarScope* vscp) const {
+        if (!m_gapVars.count(vscp->varp())) return covers(fp, allGrains(vscp));
+        return covers(fp, m_comb.footprintOf(vscp));
     }
 
     // A var first defined in part is assembled into a zeroed shadow, but for its undriven bits.

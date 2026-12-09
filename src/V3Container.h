@@ -78,6 +78,7 @@ public:
 // Set of values, stored as sorted, disjoint, and non-adjacent [lo, hi) intervals
 template <typename T_Key>
 class VIntervalSet final {
+public:
     // TYPES
     // The values in [m_lo, m_hi)
     struct Interval final {
@@ -88,6 +89,7 @@ class VIntervalSet final {
         }
     };
 
+private:
     // STATE
     std::vector<Interval> m_intervals;  // The intervals
 
@@ -140,6 +142,12 @@ public:
     // ACCESSORS
     bool empty() const { return m_intervals.empty(); }
     bool operator==(const VIntervalSet& that) const { return m_intervals == that.m_intervals; }
+
+    // ITERATORS
+    // The intervals, in ascending order
+    using const_iterator = typename std::vector<Interval>::const_iterator;
+    const_iterator begin() const { return m_intervals.begin(); }
+    const_iterator end() const { return m_intervals.end(); }
 };
 
 #endif  // Guard
