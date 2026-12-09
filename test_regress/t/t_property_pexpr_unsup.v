@@ -110,10 +110,6 @@ module t (
   endproperty
   cover property (@(posedge clk) p_control());
 
-  assert property ((s_eventually a) implies (s_eventually a));
-
-  assert property ((s_eventually a) iff (s_eventually a));
-
   always @(posedge clk) begin
     if (cyc == 10) begin
       $write("*-* All Finished *-*\n");
