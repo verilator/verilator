@@ -9175,12 +9175,12 @@ class WidthVisitor final : public VNVisitor {
                                       << portDTypep->prettyDTypeNameQ() << " but connection is "
                                       << pinDTypep->prettyDTypeNameQ() << ".");
                     }
-                } else if (portp->isRef() && !pinp->getVAccessTargetRecurse()) {
-                    // Not variable storage, e.g. a function's returned value, so writes are lost
+                } else if ((portp->isRef() || portp->isConstRef())
+                           && !refArgOk(pinp, portp->isConstRef())) {
                     pinp->v3error("Ref argument " << portp->prettyNameQ()
                                                   << " requires a variable, or an element or "
                                                      "member of one, but connection is an "
-                                                     "expression");
+                                                     "expression (IEEE 1800-2023 13.5.2)");
                 } else if (portIfacep && portIfacep->isVirtual() && portp->isInput() && !pinIsNull
                            && !ifaceCastable.isAssignable()) {
                     pinp->v3error("Virtual interface argument "
@@ -10784,6 +10784,19 @@ class WidthVisitor final : public VNVisitor {
             relinker.relink(rhsp);
         }
         return rhsp;
+    }
+    // Whether a ref argument can bind to the expression. Legal options are a variable, a class
+    // property, or an element or member of one (IEEE 1800-2023 13.5.2). As an extension, a const
+    // ref may also read a function's returned value, as it cannot write it.
+    static bool refArgOk(const AstNodeExpr* exprp, bool constRef) {
+        if (VN_IS(exprp, NodeVarRef) || VN_IS(exprp, MemberRef)) return true;
+        if (const AstNodeSel* const selp = VN_CAST(exprp, NodeSel)) {
+            return refArgOk(selp->fromp(), constRef);
+        }
+        if (const AstStructSel* const selp = VN_CAST(exprp, StructSel)) {
+            return refArgOk(selp->fromp(), constRef);
+        }
+        return constRef && VN_IS(exprp, NodeFTaskRef);
     }
     static bool similarDTypeRecurse(const AstNodeDType* const node1p,
                                     const AstNodeDType* const node2p) {

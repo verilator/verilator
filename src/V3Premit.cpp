@@ -377,12 +377,18 @@ class PremitVisitor final : public VNVisitor {
         checkNode(nodep);
     }
     void visit(AstNodeCCall* nodep) override {
-        // An element select names stored data, so pass it uncopied: a ref port must bind to
-        // that element, and a by-value port copies it anyway (packed AstSel is not a NodeSel)
-        for (AstNode* const argp : nodep->argspList()) {
-            if (VN_IS(argp, NodeSel)) argp->user1(true);
+        if (AstCMethodCall* const mcallp = VN_CAST(nodep, CMethodCall)) {
+            iterateAndNextNull(mcallp->fromp());
         }
-        iterateChildren(nodep);
+        // An argument declared ref should be treated as an lvalue, as the callee must see the
+        // caller's storage, not a copy
+        const AstVar* portp = nodep->funcp()->argsp();
+        for (AstNodeExpr* const argp : nodep->argspList()) {
+            VL_RESTORER(m_assignLhs);
+            m_assignLhs = portp->declDirection().isRef() || portp->declDirection().isConstRef();
+            iterate(argp);
+            portp = VN_AS(portp->nextp(), Var);
+        }
     }
     void visit(AstCvtArrayToPacked* nodep) override {
         iterateChildren(nodep);
@@ -420,7 +426,7 @@ class PremitVisitor final : public VNVisitor {
         }
         // ArraySel are just pointer arithmetic and should never be replaced
     }
-    void visit(AstAssocSel* nodep) override {
+    void visit(AstNodeSel* nodep) override {
         iterateAndNextNull(nodep->fromp());
         {  // Only the 'from' is part of the assignment LHS
             VL_RESTORER(m_assignLhs);

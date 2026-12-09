@@ -1,5 +1,34 @@
-%Error: t/t_func_ref_bad.v:19:20: Function/task ref argument is not of allowed type
-   19 |     b = cls.get_x(a[1]);
+%Error: t/t_func_ref_bad.v:49:20: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression (IEEE 1800-2023 13.5.2)
+                                : ... note: In instance 't'
+   49 |     b = cls.get_x(a[1]);
       |                    ^
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_func_ref_bad.v:50:21: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression (IEEE 1800-2023 13.5.2)
+                                : ... note: In instance 't'
+   50 |     b = cls.cget_x(a[1]);
+      |                     ^
+%Error: t/t_func_ref_bad.v:51:27: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression (IEEE 1800-2023 13.5.2)
+                                : ... note: In instance 't'
+   51 |     cls.bump(cls.get_aa() [1]);
+      |                           ^
+%Error: t/t_func_ref_bad.v:52:27: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression (IEEE 1800-2023 13.5.2)
+                                : ... note: In instance 't'
+   52 |     cls.bump(cls.get_wc() [1]);
+      |                           ^
+%Error: t/t_func_ref_bad.v:53:26: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression (IEEE 1800-2023 13.5.2)
+                                : ... note: In instance 't'
+   53 |     cls.bump(cls.get_q() [0]);
+      |                          ^
+%Error: t/t_func_ref_bad.v:54:18: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression (IEEE 1800-2023 13.5.2)
+                                : ... note: In instance 't'
+   54 |     cls.bump(cls.get_v());
+      |                  ^~~~~
+%Error: t/t_func_ref_bad.v:55:16: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression (IEEE 1800-2023 13.5.2)
+                                : ... note: In instance 't'
+   55 |     cls.bump(c ? i : j);
+      |                ^
+%Error: t/t_func_ref_bad.v:56:20: Ref argument 'x' requires a variable, or an element or member of one, but connection is an expression (IEEE 1800-2023 13.5.2)
+                                : ... note: In instance 't'
+   56 |     r = cls.peek(c ? i : j);
+      |                    ^
 %Error: Exiting due to

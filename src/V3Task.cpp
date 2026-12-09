@@ -674,16 +674,11 @@ class TaskVisitor final : public VNVisitor {
                 VL_DO_DANGLING(argp->unlinkFrBack()->deleteTree(), argp);  // Args no longer needed
             }
             if (portp->isRef() || portp->isConstRef()) {
-                const bool refArgOk = VN_IS(pinp, VarRef) || VN_IS(pinp, MemberRef)
-                                      || VN_IS(pinp, StructSel) || VN_IS(pinp, ArraySel)
-                                      || VN_IS(pinp, DynArraySel) || VN_IS(pinp, QueueSel)
-                                      || VN_IS(pinp, AssocSel) || VN_IS(pinp, WildcardSel);
-                if (refArgOk) {
-                    if (AstVarRef* const varrefp = VN_CAST(pinp, VarRef)) {
-                        varrefp->access(VAccess::READWRITE);
-                    }
-                } else {
-                    pinp->v3error("Function/task ref argument is not of allowed type");
+                UASSERT_OBJ(VN_IS(pinp, VarRef) || VN_IS(pinp, MemberRef) || VN_IS(pinp, StructSel)
+                                || VN_IS(pinp, NodeSel),
+                            pinp, "Ref argument should have been rejected by V3Width");
+                if (AstVarRef* const varrefp = VN_CAST(pinp, VarRef)) {
+                    varrefp->access(VAccess::READWRITE);
                 }
                 if (inlineTask) {
                     if (AstVarRef* const varrefp = VN_CAST(pinp, VarRef)) {
