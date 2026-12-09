@@ -1406,16 +1406,10 @@ class AssertVisitor final : public VNVisitor {
         if (!nodep->propertyTiming()) {
             nodep->initp(nodep->exprp()->cloneTreePure(false));
             { DefaultSampledValueVisitor{nodep->initp()}; }
-            // The default is four-state and the history is two-state. Fold the default while
-            // its unknown bits still propagate, then resolve those of a constant result to 0.
-            // V3Unknown would take them for an explicit X assignment, which is always random
-            // with --x-assign unique.
-            if (AstConst* const constp = VN_CAST(V3Const::constifyEdit(nodep->initp()), Const)) {
-                if (constp->num().isAnyXZ()) {
-                    V3Number known{constp, constp->width()};
-                    known.opBitsOne(constp->num());
-                    constp->num().opAssign(known);
-                }
+            // Zero the X bits of a constant default, else V3Unknown would randomize them
+            if (!v3Global.opt.fourstate()) {
+                AstConst* const constp = VN_CAST(V3Const::constifyEdit(nodep->initp()), Const);
+                if (constp && constp->num().isAnyXZ()) constp->num().opBitsOne(constp->num());
             }
         }
         AstNodeExpr* const initp = nodep->initp() ? nodep->initp()->unlinkFrBack() : nullptr;
