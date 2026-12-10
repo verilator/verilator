@@ -60,6 +60,28 @@ module t (
       .member(variable_members[1+int'(crc[crc[19:14]])%3].data)
   );
 
+  // The selected row receives the output values or high impedance.
+  logic [6:0] tristate_slices[2][1:4];
+  wire tristate_row = cyc[0];
+  wire tristate_enable = cyc[1];
+  wire [6:0] tristate_value = crc[20:14];
+  tristate_slice_output tristate_output (
+      .enable(tristate_enable),
+      .value(tristate_value),
+      .pad(tristate_slices[tristate_row][2:3])
+  );
+  always @(negedge clk) begin
+    if (cyc > 1) begin
+      if (tristate_enable) begin
+        `checkh(tristate_slices[tristate_row][2], tristate_value);
+        `checkh(tristate_slices[tristate_row][3], ~tristate_value);
+      end else begin
+        `checkh(tristate_slices[tristate_row][2], 7'bz);
+        `checkh(tristate_slices[tristate_row][3], 7'bz);
+      end
+    end
+  end
+
   // Static class properties permit output connections, including access through a handle.
   output_entry static_member;
   selected_output class_output (
@@ -171,6 +193,14 @@ module selected_output (
   assign pad[1] = value;
   assign pad[2] = ~value;
   assign member = value;
+endmodule
+
+module tristate_slice_output (
+    input wire enable,
+    input wire [6:0] value,
+    output wire [6:0] pad[1:2]
+);
+  assign pad = enable ? '{value, ~value} : '{default: 7'bz};
 endmodule
 
 module aggregate_echo (
