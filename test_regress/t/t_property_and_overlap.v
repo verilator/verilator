@@ -79,6 +79,27 @@ module t (
   assert property (@(posedge clk) g3 |=> k and (m ##[1:2] n))
   else fail_impl_range = fail_impl_range + 1;
 
+  // Chained 'and': every operand starts together
+  int fail_chain_bools = 0, fail_chain_seqs = 0, fail_chain_seqs2 = 0, fail_chain_rep = 0;
+  int fail_impl_chain_bools = 0, fail_impl_chain_seqs = 0, fail_impl_chain_seqs2 = 0;
+  int fail_impl_chain_rep = 0;
+  assert property (@(posedge clk) (d ##1 e) and k and h)
+  else fail_chain_bools = fail_chain_bools + 1;
+  assert property (@(posedge clk) k and (d ##1 e) and (a ##1 b))
+  else fail_chain_seqs = fail_chain_seqs + 1;
+  assert property (@(posedge clk) (d ##1 e) and (a ##1 b) and k)
+  else fail_chain_seqs2 = fail_chain_seqs2 + 1;
+  assert property (@(posedge clk) (m [*2]) and k and h)
+  else fail_chain_rep = fail_chain_rep + 1;
+  assert property (@(posedge clk) g3 |=> (d ##1 e) and k and h)
+  else fail_impl_chain_bools = fail_impl_chain_bools + 1;
+  assert property (@(posedge clk) g3 |=> k and (d ##1 e) and (a ##1 b))
+  else fail_impl_chain_seqs = fail_impl_chain_seqs + 1;
+  assert property (@(posedge clk) g3 |=> (d ##1 e) and (a ##1 b) and k)
+  else fail_impl_chain_seqs2 = fail_impl_chain_seqs2 + 1;
+  assert property (@(posedge clk) g3 |=> (m [*2]) and k and h)
+  else fail_impl_chain_rep = fail_impl_chain_rep + 1;
+
   always @(posedge clk) begin
     cyc <= cyc + 1;
     q <= cyc[1];
@@ -115,6 +136,14 @@ module t (
       `checkd(fail_impl_unb, 3);
       `checkd(fail_range, 5);
       `checkd(fail_impl_range, 4);
+      `checkd(fail_chain_bools, 4);
+      `checkd(fail_chain_seqs, 6);
+      `checkd(fail_chain_seqs2, 6);
+      `checkd(fail_chain_rep, 7);
+      `checkd(fail_impl_chain_bools, 3);
+      `checkd(fail_impl_chain_seqs, 3);
+      `checkd(fail_impl_chain_seqs2, 3);
+      `checkd(fail_impl_chain_rep, 3);
       $write("*-* All Finished *-*\n");
       $finish;
     end

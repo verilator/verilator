@@ -1185,7 +1185,7 @@ class SvaNfaBuilder final {
 
     // Collect the boolean leaf checks of a fixed-length sequence keyed by their
     // clock offset from the start. Returns false for anything other than nested
-    // AstSExpr with fixed cycle delays over boolean leaves (e.g. throughout).
+    // AstSExpr with fixed cycle delays or 'and' over boolean leaves (e.g. throughout).
     static bool flattenFixedSeq(AstNodeExpr* nodep, int baseOffset,
                                 std::map<int, std::vector<AstNodeExpr*>>& out) {
         if (AstSExpr* const sexprp = VN_CAST(nodep, SExpr)) {
@@ -1201,6 +1201,11 @@ class SvaNfaBuilder final {
                 if (preLen < 0) return false;
             }
             return flattenFixedSeq(sexprp->exprp(), baseOffset + preLen + delayCycles, out);
+        }
+        // Both operands of 'and' start together, e.g. a chained q and (a ##1 b) and (c ##1 d)
+        if (AstSAnd* const andp = VN_CAST(nodep, SAnd)) {
+            return flattenFixedSeq(andp->lhsp(), baseOffset, out)
+                   && flattenFixedSeq(andp->rhsp(), baseOffset, out);
         }
         if (!isPlainBoolean(nodep)) return false;
         out[baseOffset].push_back(nodep);
