@@ -8496,7 +8496,16 @@ class WidthVisitor final : public VNVisitor {
                 nodep->exprp(elemp);
                 VL_DO_DANGLING(pushDeletep(fromp), fromp);
             } else {
-                AstArraySel* const selp = new AstArraySel{fromp->fileline(), fromp, bit};
+                FileLine* const flp = fromp->fileline();
+                AstNodeExpr* basep = fromp;
+                int index = bit;
+                if (AstSliceSel* const slicep = VN_CAST(fromp, SliceSel)) {
+                    // Index the original array so output connections write through to it.
+                    basep = slicep->fromp()->unlinkFrBack();
+                    index += slicep->declRange().lo();
+                    VL_DO_DANGLING(pushDeletep(slicep), slicep);
+                }
+                AstArraySel* const selp = new AstArraySel{flp, basep, index};
                 selp->didWidth(true);
                 nodep->exprp(selp);
             }
