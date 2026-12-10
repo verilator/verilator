@@ -1477,8 +1477,14 @@ class AssertVisitor final : public VNVisitor {
         // alone would still select the current value of the member (IEEE 1800-2023 16.5.1)
         const AstIfaceRefDType* const dtypep
             = VN_CAST(nodep->fromp()->dtypep()->skipRefp(), IfaceRefDType);
+        // A call or a temporary in the handle cannot move to the 'sample' function, so then
+        // the variables are sampled one by one instead
         if (!m_inSampled || !dtypep || !dtypep->isVirtual() || !nodep->access().isReadOnly()
-            || nodep->exists([](const AstNodeVarRef* refp) { return refp->user2(); })) {
+            || nodep->fromp()->exists([](const AstNode* np) {
+                   if (VN_IS(np, NodeFTaskRef)) return true;
+                   const AstNodeVarRef* const refp = VN_CAST(np, NodeVarRef);
+                   return refp && (refp->user2() || refp->varp()->isTemp());
+               })) {
             iterateChildren(nodep);
             return;
         }
