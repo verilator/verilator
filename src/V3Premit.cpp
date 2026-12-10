@@ -381,9 +381,12 @@ class PremitVisitor final : public VNVisitor {
             iterateAndNextNull(mcallp->fromp());
         }
         // An argument declared ref should be treated as an lvalue, as the callee must see the
-        // caller's storage, not a copy
+        // caller's storage, not a copy. Uses the declared direction, as DPI wrappers pass
+        // wide inputs as const ref without them being references. Arguments bind to the
+        // ports in order, as emitted.
         const AstVar* portp = nodep->funcp()->argsp();
         for (AstNodeExpr* const argp : nodep->argspList()) {
+            UASSERT_OBJ(portp, argp, "Call has more arguments than its function has ports");
             VL_RESTORER(m_assignLhs);
             m_assignLhs = portp->declDirection().isRef() || portp->declDirection().isConstRef();
             iterate(argp);
