@@ -9,6 +9,40 @@
 // verilog_format: off
 `define stop $stop
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define check_rand(cl, field, cond) \
+begin \
+   automatic longint prev_result; \
+   automatic int ok; \
+   if (!bit'(cl.randomize())) `stop; \
+   prev_result = longint'(field); \
+   if (!(cond)) `stop; \
+   repeat(9) begin \
+      longint result; \
+      if (!bit'(cl.randomize())) `stop; \
+      result = longint'(field); \
+      if (!(cond)) `stop; \
+      if (result != prev_result) ok = 1; \
+      prev_result = result; \
+   end \
+   if (ok != 1) `stop; \
+end
+`define check_rand_with(cl, field, constr, cond) \
+begin \
+   automatic longint prev_result; \
+   automatic int ok; \
+   if (!bit'(cl.randomize() with { constr; })) `stop; \
+   prev_result = longint'(field); \
+   if (!(cond)) `stop; \
+   repeat(9) begin \
+      longint result; \
+      if (!bit'(cl.randomize() with { constr; })) `stop; \
+      result = longint'(field); \
+      if (!(cond)) `stop; \
+      if (result != prev_result) ok = 1; \
+      prev_result = result; \
+   end \
+   if (ok != 1) `stop; \
+end
 // verilog_format: on
 
 typedef struct {
@@ -35,6 +69,15 @@ class Derived extends Base;
       items[(idx+1)%3].b inside {items[idx].b - 1, items[idx].b + 1};
     }
   }
+  function bit check();
+    automatic int unsigned next = (idx + 1) % 3;
+    if (items.size() != 3) return 0;
+    if (sel)
+      return items[idx].a > 0 && items[idx].a < 100
+          && (items[next].a == items[idx].a - 1 || items[next].a == items[idx].a + 1);
+    return items[idx].b > 0 && items[idx].b < 100
+        && (items[next].b == items[idx].b - 1 || items[next].b == items[idx].b + 1);
+  endfunction
 endclass
 
 typedef struct {
@@ -57,6 +100,17 @@ class Descending;
   rand int idx;
   constraint c_idx {idx inside {[1:3]};}
   constraint c_elems {(elems[idx].b == 7'd99) && (elems[idx].a == 15'(idx));}
+endclass
+
+// Fixed arrays with a negative bound
+class Negative;
+  rand elem_t elems[-1:1];
+  rand elem_t revs[1:-1];
+  rand int idx;
+  constraint c_elems {
+    elems[idx].a == 15'(idx + 2);
+    revs[idx].b == 7'(idx + 5);
+  }
 endclass
 
 typedef elem_t row_t[3];
@@ -160,6 +214,36 @@ class OutOfRange;
   }
 endclass
 
+// Members of nested structs, a struct array in an associative array
+typedef struct {rand int a;} inner_t;
+typedef struct {
+  rand inner_t s;
+  rand inner_t arr[2];
+} outer_t;
+
+class Nested;
+  rand outer_t arr[3];
+  rand outer_t dyn[];
+  rand pair_t m[int][3];
+  rand int idx;
+  rand int j;
+  constraint c_size {dyn.size() == 3;}
+  constraint c_idx {
+    idx inside {[0:2]};
+    j inside {[0:1]};
+  }
+  constraint c_items {
+    arr[idx].s.a == 1;
+    dyn[idx].s.a == 2;
+    arr[1].arr[j].a == 3;
+    arr[idx].arr[j].a == 4;
+    m[1][idx].b == 5;
+  }
+  function new();
+    for (int i = 0; i < 3; ++i) m[1][i] = '{0, 0};
+  endfunction
+endclass
+
 // Struct array of another object
 class Holder;
   rand pair_t items[3];
@@ -179,89 +263,61 @@ module t;
     automatic Derived d = new;
     automatic Ascending asc = new;
     automatic Descending desc = new;
+    automatic Negative neg = new;
     automatic Mixed mixed = new;
     automatic Bounds bounds = new;
     automatic OutOfRange outOfRange = new;
     automatic SoftConflict softConflict = new;
     automatic Unselected unselected = new;
     automatic Outer outer = new;
+    automatic Nested nested = new;
     automatic Grid grid = new;
     automatic pair_t lookup[3];
     automatic int unsigned k;
-    automatic int unsigned next;
     automatic int ok;
 
-    repeat (20) begin
-      ok = d.randomize();
-      `checkd(ok, 1);
-      `checkd(d.items.size(), 3);
-      next = (d.idx + 1) % 3;
-      if (d.sel) begin
-        `checkd(d.items[d.idx].a > 0 && d.items[d.idx].a < 100, 1'b1);
-        `checkd(d.items[next].a == d.items[d.idx].a - 1 || d.items[next].a == d.items[d.idx].a + 1,
-                1'b1);
-      end
-      else begin
-        `checkd(d.items[d.idx].b > 0 && d.items[d.idx].b < 100, 1'b1);
-        `checkd(d.items[next].b == d.items[d.idx].b - 1 || d.items[next].b == d.items[d.idx].b + 1,
-                1'b1);
-      end
+    `check_rand(d, d.idx, d.check());
 
-      ok = asc.randomize();
-      `checkd(ok, 1);
-      `checkd(asc.idx != 0, 1'b1);
-      `checkd(asc.elems[asc.idx].a, 15'h7ffe);
+    `check_rand(asc, asc.idx, asc.idx != 0 && asc.elems[asc.idx].a == 15'h7ffe);
+    `check_rand_with(asc, asc.idx, elems[idx].b == 7'd77,
+                     asc.elems[asc.idx].a == 15'h7ffe && asc.elems[asc.idx].b == 7'd77);
 
-      ok = asc.randomize() with {elems[idx].b == 7'd77;};
-      `checkd(ok, 1);
-      `checkd(asc.elems[asc.idx].a, 15'h7ffe);
-      `checkd(asc.elems[asc.idx].b, 7'd77);
+    `check_rand(desc, desc.idx,
+                desc.elems[desc.idx].b == 7'd99 && desc.elems[desc.idx].a == 15'(desc.idx));
 
-      ok = desc.randomize();
-      `checkd(ok, 1);
-      `checkd(desc.elems[desc.idx].b, 7'd99);
-      `checkd(desc.elems[desc.idx].a, 15'(desc.idx));
+    `check_rand_with(neg, neg.idx, idx inside {[-1:1]},
+                     neg.elems[neg.idx].a == 15'(neg.idx + 2)
+                     && neg.revs[neg.idx].b == 7'(neg.idx + 5));
 
-      ok = mixed.randomize();
-      `checkd(ok, 1);
-      `checkd(mixed.items[mixed.idx].a, int'(mixed.idx) + 5);
-      `checkd(mixed.others[mixed.idx].b, mixed.items[mixed.idx].a);
-      `checkd(mixed.single.a, mixed.items[mixed.idx].a);
-      `checkd(mixed.single.b, 12);
+    `check_rand(mixed, mixed.idx,
+                mixed.items[mixed.idx].a == int'(mixed.idx) + 5
+                && mixed.others[mixed.idx].b == mixed.items[mixed.idx].a
+                && mixed.single.a == mixed.items[mixed.idx].a && mixed.single.b == 12);
 
-      foreach (lookup[i]) lookup[i] = '{i * 10 + 1, 0};
-      ok = std::randomize(k) with {
-        k < 3;
-        lookup[k].a > 5;
-      };
-      `checkd(ok, 1);
-      `checkd(lookup[k].a > 5, 1'b1);
+    foreach (lookup[i]) lookup[i] = '{i * 10 + 1, 0};
+    ok = std::randomize(k) with {
+      k < 3;
+      lookup[k].a > 5;
+    };
+    `checkd(ok, 1);
+    `checkd(lookup[k].a > 5, 1'b1);
 
-      ok = bounds.randomize();
-      `checkd(ok, 1);
-      `checkd(bounds.idx >= 0 && bounds.idx < 3, 1'b1);
-      `checkd(bounds.items[bounds.idx].a, 1);
-      if (bounds.sel) begin
-        `checkd(bounds.items[bounds.idx].b, 2);
-      end
-      else begin
-        `checkd(bounds.other, 3);
-        `checkd(bounds.items[bounds.idx].b, 5);
-      end
+    `check_rand(bounds, bounds.idx,
+                bounds.idx >= 0 && bounds.idx < 3 && bounds.items[bounds.idx].a == 1
+                && (bounds.sel ? bounds.items[bounds.idx].b == 2
+                    : bounds.other == 3 && bounds.items[bounds.idx].b == 5));
 
-      ok = grid.randomize();
-      `checkd(ok, 1);
-      `checkd(grid.c < 3 && grid.k != 0 && grid.k < 3, 1'b1);
-      `checkd(grid.grid[grid.r][1].a, 15'd7);
-      `checkd(grid.grid[1][grid.c].b, 7'd8);
-      `checkd(grid.rows[grid.k][grid.c].a, 15'd9);
-      `checkd(grid.dyn[grid.c].b, 7'd10);
+    `check_rand(grid, grid.c,
+                grid.c < 3 && grid.k != 0 && grid.k < 3 && grid.grid[grid.r][1].a == 15'd7
+                && grid.grid[1][grid.c].b == 7'd8 && grid.rows[grid.k][grid.c].a == 15'd9
+                && grid.dyn[grid.c].b == 7'd10);
 
-      ok = outer.randomize();
-      `checkd(ok, 1);
-      `checkd(outer.idx < 3, 1'b1);
-      `checkd(outer.holder.items[outer.idx].a, 4);
-    end
+    `check_rand(nested, nested.idx,
+                nested.arr[nested.idx].s.a == 1 && nested.dyn[nested.idx].s.a == 2
+                && nested.arr[1].arr[nested.j].a == 3 && nested.arr[nested.idx].arr[nested.j].a == 4
+                && nested.m[1][nested.idx].b == 5);
+
+    `check_rand(outer, outer.idx, outer.idx < 3 && outer.holder.items[outer.idx].a == 4);
 
     ok = outOfRange.randomize();
     `checkd(ok, 0);
@@ -282,6 +338,14 @@ module t;
     `checkd(ok, 1);
     `checkd(asc.elems[1].a, 15'h7ffe);
     ok = asc.randomize() with {idx == 0;};
+    `checkd(ok, 0);
+    ok = neg.randomize() with {idx == -1;};
+    `checkd(ok, 1);
+    `checkd(neg.elems[-1].a, 15'd1);
+    `checkd(neg.revs[-1].b, 7'd4);
+    ok = neg.randomize() with {idx == 2;};
+    `checkd(ok, 0);
+    ok = neg.randomize() with {idx == -2;};
     `checkd(ok, 0);
 
     $write("*-* All Finished *-*\n");
