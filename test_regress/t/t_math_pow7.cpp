@@ -13,8 +13,9 @@
 int errors = 0;
 
 std::unique_ptr<VM_PREFIX> topp;
+
 int main(int argc, char** argv) {
-    vluint64_t sim_time = 1100;
+    const uint64_t sim_time = 1100;
     const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};
     contextp->commandArgs(argc, argv);
     topp.reset(new VM_PREFIX{"top"});

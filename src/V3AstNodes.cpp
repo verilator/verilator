@@ -3300,6 +3300,7 @@ const char* AstNodeFTask::broken() const {
 }
 void AstNodeFTask::dump(std::ostream& str) const {
     Super::dump(str);
+    if (forkTask()) str << " [FORKTASK]";
     if (classMethod()) str << " [METHOD]";
     if (dpiExport()) str << " [DPIX]";
     if (dpiImport()) str << " [DPII]";
@@ -3324,6 +3325,7 @@ void AstNodeFTask::dump(std::ostream& str) const {
     if (baseOverride().isAny()) str << " [" << baseOverride().ascii() << "]";
 }
 void AstNodeFTask::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, forkTask);
     dumpJsonBoolIf(str, "method", classMethod());
     dumpJsonBoolFuncIf(str, dpiExport);
     dumpJsonBoolFuncIf(str, dpiImport);

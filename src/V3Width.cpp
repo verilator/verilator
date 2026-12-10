@@ -8434,6 +8434,14 @@ class WidthVisitor final : public VNVisitor {
         iterateCheckBool(nodep, "Property", nodep->propp(), BOTH);  // it's like an if() condition.
     }
 
+    // Skip references of a port or connection data type, keeping enums so the connection is
+    // checked like an assignment (IEEE 1800-2023 6.19.3). Hierarchical block wrappers declare
+    // enum ports by their base type, so skip enums for them.
+    AstNodeDType* pinSkipRefp(AstNodeDType* const dtypep) const {
+        if (v3Global.opt.hierBlocks().count(m_cellp->modp()->name())) return dtypep->skipRefp();
+        return dtypep->skipRefToEnump();
+    }
+
     // Select the part of a pin connection that belongs to an element of an instance array,
     // one dimension at a time, starting with 'rangep'. 'idx' is the row-major position of the
     // element in the dimensions from 'rangep' inwards, each counted from the left. The
@@ -8441,11 +8449,11 @@ class WidthVisitor final : public VNVisitor {
     // selected connection matches the port, or there was an error), false if the pin still
     // needs the usual checks.
     bool pinInstArrayElement(AstPin* nodep, const AstRange* rangep, int idx) {
-        AstNodeDType* const modDTypep = nodep->modVarp()->dtypep()->skipRefp();
-        AstNodeDType* const conDTypep = nodep->exprp()->dtypep()->skipRefp();
+        AstNodeDType* const modDTypep = pinSkipRefp(nodep->modVarp()->dtypep());
+        AstNodeDType* const conDTypep = pinSkipRefp(nodep->exprp()->dtypep());
 
         // If types match, then nothing else to do
-        if (conDTypep == modDTypep || similarDTypeRecurse(conDTypep, modDTypep)) return true;
+        if (conDTypep == modDTypep || conDTypep->similarDType(modDTypep)) return true;
         // Types don't match, but all dimensions done, still need the usual checks
         if (!rangep) return false;
 
@@ -8488,7 +8496,16 @@ class WidthVisitor final : public VNVisitor {
                 nodep->exprp(elemp);
                 VL_DO_DANGLING(pushDeletep(fromp), fromp);
             } else {
-                AstArraySel* const selp = new AstArraySel{fromp->fileline(), fromp, bit};
+                FileLine* const flp = fromp->fileline();
+                AstNodeExpr* basep = fromp;
+                int index = bit;
+                if (AstSliceSel* const slicep = VN_CAST(fromp, SliceSel)) {
+                    // Index the original array so output connections write through to it.
+                    basep = slicep->fromp()->unlinkFrBack();
+                    index += slicep->declRange().lo();
+                    VL_DO_DANGLING(pushDeletep(slicep), slicep);
+                }
+                AstArraySel* const selp = new AstArraySel{flp, basep, index};
                 selp->didWidth(true);
                 nodep->exprp(selp);
             }
@@ -8589,8 +8606,8 @@ class WidthVisitor final : public VNVisitor {
             AstNodeDType* conDTypep = nodep->exprp()->dtypep();
             UASSERT_OBJ(modDTypep, nodep, "Unlinked pin data type");
             UASSERT_OBJ(conDTypep, nodep, "Unlinked pin data type");
-            modDTypep = modDTypep->skipRefp();
-            conDTypep = conDTypep->skipRefp();
+            modDTypep = pinSkipRefp(modDTypep);
+            conDTypep = pinSkipRefp(conDTypep);
             // An interface port, or an array of them, needs interface instances, not virtual
             // interfaces
             if (const AstIfaceRefDType* const modIrefp
@@ -8607,7 +8624,7 @@ class WidthVisitor final : public VNVisitor {
             const int modwidth = modDTypep->width();
             int conwidth = conDTypep->width();
             if (conDTypep == modDTypep  // If match, we're golden
-                || similarDTypeRecurse(conDTypep, modDTypep)) {
+                || conDTypep->similarDType(modDTypep)) {
                 userIterateAndNext(nodep->exprp(),
                                    WidthVP{subDTypep, FINAL, STREAM_USE_ASSIGN}.p());
             } else {
@@ -8618,7 +8635,7 @@ class WidthVisitor final : public VNVisitor {
                         if (nodep->modVarp()->isIfaceArraySplit()) expandIfaceArrayPin(nodep);
                         return;
                     }
-                    conDTypep = nodep->exprp()->dtypep()->skipRefp();
+                    conDTypep = pinSkipRefp(nodep->exprp()->dtypep());
                     conwidth = conDTypep->width();
                 }
                 if (nodep->modVarp()->direction() == VDirection::REF) {
@@ -11051,12 +11068,21 @@ class WidthVisitor final : public VNVisitor {
                 = AstNode::computeCastable(targetEnump, sourceDTypep, sourceExprp);
             if (!castable.isSameish() && !castable.isCompatible()
                 && castable != VCastable::ENUM_IMPLICIT) {
-                nodep->v3warn(ENUMVALUE, "Implicit conversion to enum "
-                                             << targetDTypep->prettyDTypeNameQ() << " from "
-                                             << sourceDTypep->prettyDTypeNameQ()
-                                             << " (IEEE 1800-2023 6.19.3)\n"
-                                             << parentp->warnMore()
-                                             << "... Suggest use enum's mnemonic, or static cast");
+                nodep->v3warn(
+                    ENUMVALUE,
+                    "Implicit conversion to enum "
+                        << targetDTypep->prettyDTypeNameQ() << " from "
+                        << sourceDTypep->prettyDTypeNameQ() << " (IEEE 1800-2023 6.19.3)\n"
+                        << nodep->warnMore() << "... Suggest use enum's mnemonic, or static cast\n"
+                        << nodep->warnContextPrimary() << '\n'  //
+                        << sourceDTypep->warnOther()
+                        << "... Source data type: " << sourceDTypep->prettyDTypeNameQ() << '\n'
+                        << sourceDTypep->warnContextSecondary()  //
+                        << targetEnump->warnOther()
+                        << "... Target enum data type: " << targetEnump->prettyDTypeNameQ() << '\n'
+                        << targetEnump->warnContextSecondary());
+                UINFO(9, "-targetDtp " << targetEnump);
+                UINFO(9, "-sourceDtp " << sourceDTypep);
             }
         }
     }
