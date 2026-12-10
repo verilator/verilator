@@ -11,6 +11,9 @@
 %Error: t/t_class_param_inherit_bad.v:28:3: Can't find typedef/interface: 'missing_t'
    28 |   missing_t value;
       |   ^~~~~~~~~
+%Error: t/t_class_param_inherit_bad.v:46:17: Can't find typedef/interface: 'missing_t'
+   46 |   self_missing::missing_t value;
+      |                 ^~~~~~~~~
 %Error: t/t_class_param_inherit_bad.v:33:11: Attempting to extend class 'cycle_a#(2)' from 'cycle_b#(2)', which circularly inherits from it
    33 | ) extends cycle_b #(N);
       |           ^~~~~~~
@@ -20,7 +23,4 @@
 %Error: t/t_class_param_inherit_bad.v:34:3: Can't find typedef/interface: 'missing_t'
    34 |   missing_t value;
       |   ^~~~~~~~~
-%Error: t/t_class_param_inherit_bad.v:46:17: Can't find typedef/interface: 'missing_t'
-   46 |   self_missing::missing_t value;
-      |                 ^~~~~~~~~
 %Error: Exiting due to

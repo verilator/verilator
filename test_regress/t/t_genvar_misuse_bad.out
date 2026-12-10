@@ -8,4 +8,10 @@
 %Error: t/t_genvar_misuse_bad.v:22:11: Genvar 'c' used outside generate for loop (IEEE 1800-2023 27.4)
    22 |       if (c);   
       |           ^
+%Error: t/t_genvar_misuse_bad.v:28:10: Storing to parameter variable 'n' in a context that is determined only at runtime
+   28 |     for (n = 0; n < 2; ++n) begin   
+      |          ^
+%Error: t/t_genvar_misuse_bad.v:28:26: Storing to parameter variable 'n' in a context that is determined only at runtime
+   28 |     for (n = 0; n < 2; ++n) begin   
+      |                          ^
 %Error: Exiting due to

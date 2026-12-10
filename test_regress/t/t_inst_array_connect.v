@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2019 Julien Margetts
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkh(gotv, expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d: got=%0x exp=%0x\n", `__FILE__, `__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
 module t (
     input clk
 );
@@ -45,6 +50,28 @@ module t (
       .o(cval4)  // Twisted
   );
 
+  // Each instance drives the corresponding row of the connected slice, from left to right.
+  logic [6:0] slice_count = '0;
+  always @(posedge clk) slice_count <= slice_count + 7'd1;
+  wire [6:0] slice_data [2] = '{7'd23 + slice_count, 7'd61 - slice_count};
+  wire [6:0] slice_asc [1:4][2];
+  wire [6:0] slice_desc [8:5][2];
+  wire [6:0] slice_offset [12:8][2];
+  slice_source asc [1:0] (.data(slice_data), .value(slice_asc[2:3]));
+  slice_source desc [1:0] (.data(slice_data), .value(slice_desc[7:6]));
+  slice_source asc_offset [4:5] (.data(slice_data), .value(slice_offset[11:10]));
+  for (genvar i = 0; i < 2; ++i) begin
+    always @(negedge clk) begin
+      `checkh(slice_asc[2+i][0], slice_data[i]);
+      `checkh(slice_asc[2+i][1], ~slice_data[i]);
+      `checkh(slice_desc[7-i][0], slice_data[i]);
+      `checkh(slice_desc[7-i][1], ~slice_data[i]);
+      `checkh(asc_offset[4+i].data, slice_data[i]);
+      `checkh(slice_offset[11-i][0], slice_data[i]);
+      `checkh(slice_offset[11-i][1], ~slice_data[i]);
+    end
+  end
+
   always @(posedge clk) begin
     if ((cval1[3] != cval2[0]) || (cval3[3] != cval4[0])) $stop;
 
@@ -76,4 +103,11 @@ module COUNTER (
 
   always @(posedge clk) if (inc) o <= o + 1;
 
+endmodule
+
+module slice_source (
+    input [6:0] data,
+    output wire [6:0] value [2]
+);
+  assign value = '{data, ~data};
 endmodule

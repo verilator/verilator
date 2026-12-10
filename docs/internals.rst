@@ -40,7 +40,13 @@ The main flow of Verilator can be followed by reading the Verilator.cpp
 #. Functions, variable, and other references are linked to their
    definitions.
 
-#. Parameters are resolved, and the design is elaborated.
+#. Parameters are resolved, and the design is elaborated. ``V3Param``
+   elaborates copies of modules, interfaces and parameterized classes,
+   including the top module and instances that use all default parameters.
+   Matching instances share a copy, never the source definition.
+   Hierarchical references that still point into a source definition are
+   unlinked for the next linking pass. After that pass, a check reports an
+   internal error if a live AST link still points into a source definition.
 
 #. Verilator then performs additional edits and optimizations on the
    hierarchical design. This includes coverage, assertions, X elimination,
@@ -792,6 +798,28 @@ features enabled, the 'act' region entry point takes this form:
      }
      return execute;
    }
+
+Program threads run in the Reactive region instead (IEEE 1800-2023 24.3.1).
+Each ``initial`` in a program (``AstInitial::inReactive()``) is made
+suspendable, and first awaits the delay scheduler's ``reactive`` method.
+That marks the thread's ``VlCoroutineHandle`` with the delay scheduler, and
+every handle created while the thread runs inherits the mark, including in
+the tasks it calls and the processes it forks. When a marked coroutine
+would be resumed other than by a program thread, such as by a delay or
+trigger scheduler in the 'act' region, it is deferred to the delay
+scheduler instead. The 'react' region resumes these deferred coroutines
+(``VlDelayScheduler::resumeReactive()``). Likewise, an unmarked coroutine
+resumed by a program thread is deferred to the delay scheduler's queue for
+the current time, which the 'act' region resumes. A ``#0`` in a program
+thread, and the start of processes it forks, also go to the delay
+scheduler's Reactive queue, in order, approximating the Re-Inactive region.
+
+Program threads write variables after the triggers they awaited fired in
+'act', so the 'react' region also sets an extra "program threads resumed"
+trigger, used for all variables written by suspendable code. Logic reading
+those variables is then re-evaluated in the following 'act' region. Program
+threads waking other program threads also pass through the 'act' region, as
+triggers are only evaluated there.
 
 Forks
 ~~~~~

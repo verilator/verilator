@@ -92,4 +92,31 @@ module t3 (
     for (i = 0; i < 4; i = i + 1) q3[i] = d[i] ^ q1[i];
   end
 
+  t4 u4 (
+      .clk(clk),
+      .d(d[0])
+  );
+
+endmodule
+
+// Members of an unpacked struct: different members written by each should not
+// warn, the same member written by both is reported by MULTIDRIVENPROC.
+module t4 (
+    input wire clk,
+    input wire d
+);
+
+  typedef struct {
+    logic val1;
+    logic val2;
+  } str_t;
+
+  str_t differ;
+  always @(posedge clk) differ.val1 <= d;
+  always @(posedge clk) differ.val2 <= ~d;
+
+  str_t same;
+  always @(posedge clk) same.val1 <= d;
+  always @(posedge clk) same.val1 <= ~d;
+
 endmodule

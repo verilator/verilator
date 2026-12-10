@@ -2,5 +2,11 @@
                                                        : ... Suggest use enum's mnemonic, or static cast
    19 |   localparam foo_t FOO0 = '{a: 0, b: 1'b1, u: 1'b1};
       |                                ^
+                  verilated_std.sv:45:30: ... Source data type: 'bit[31:0]'
+   45 |     function new(int bound = 0);
+      |                              ^
+                  t/t_enum_enumvalue_struct_bad.v:11:11: ... Target enum data type: 'enum Pkg::mode_t'
+   11 |   typedef enum int unsigned {MODE10 = 10} mode_t;
+      |           ^~~~
                   ... For error description see https://verilator.org/warn/ENUMVALUE?v=latest
 %Error: Exiting due to

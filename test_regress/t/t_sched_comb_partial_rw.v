@@ -4,8 +4,8 @@
 // SPDX-FileCopyrightText: 2026 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
-// An always_comb or always_latch driving some parts of a variable, and reading
-// other parts of the same variable that are driven elsewhere.
+// An always_comb, always_latch or always @* driving some parts of a variable,
+// and reading other parts of the same variable that are driven elsewhere.
 
 // verilog_format: off
 `define stop $stop
@@ -112,5 +112,60 @@ module t;
     `checkh(st.a, crc[45] ? 4'h9 : 4'h0);
     `checkh(st.b[1], ~{2'b00, crc[45:40]});
   end
+
+  // always @*, reading bits driven elsewhere after writing others
+  // verilator lint_off UNOPTFLAT
+  logic [8:0] r;
+  // verilator lint_on UNOPTFLAT
+  assign r[8] = ^crc[51:48];
+  always @* begin
+    r[7:0] = '0;
+    if (r[8]) r[7:0] = 8'h5A;
+  end
+  always @(posedge clk) `checkh(r, {^crc[51:48], (^crc[51:48]) ? 8'h5A : 8'h00});
+
+  // always @*, reading an element driven elsewhere after writing others
+  // verilator lint_off UNOPTFLAT
+  logic [7:0] ub[3];
+  // verilator lint_on UNOPTFLAT
+  assign ub[2] = crc[63:56];
+  always @* begin
+    ub[0] = '0;
+    ub[1] = ~ub[2];
+    if (ub[2][0]) ub[0] = 8'hA5;
+  end
+  always @(posedge clk) begin
+    `checkh(ub[0], crc[56] ? 8'hA5 : 8'h00);
+    `checkh(ub[1], ~crc[63:56]);
+  end
+
+  // always @*, reading a string after formatting it
+  string fmt;
+  int fmt_len;
+  always @* begin
+    fmt = $sformatf("%0d", crc[39:32]);
+    fmt_len = fmt.len();
+  end
+  always @(posedge clk) `checkh(fmt_len, (crc[39:32] >= 100) ? 3 : (crc[39:32] >= 10) ? 2 : 1);
+
+  // always @*, with a loop that never runs, after a branch that always jumps
+  function automatic int ctz8(bit [7:0] val);
+    for (int i = 0; i < 8; ++i) if (val[i]) return i;
+    return 8;
+  endfunction
+  int tz;
+  always @* begin
+    tz = 0;
+    for (int i = 0; i < 8; ++i) begin
+      if (crc[32 + i]) begin
+        break;
+      end else begin
+        tz = tz + 1;
+        continue;
+      end
+      while (tz < 32'(crc[15:8])) tz = tz + 1;
+    end
+  end
+  always @(posedge clk) `checkh(tz, ctz8(crc[39:32]));
 
 endmodule

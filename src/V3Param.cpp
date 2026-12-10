@@ -294,22 +294,36 @@ static AstVarXRef* unlinkedGenBlockPinRef(AstNode* exprp) {
 //######################################################################
 // Remove parameters from cells and build new modules
 
+// True if every use of this definition elaborates a clone, leaving it a template.
+static bool elaboratesOnClones(const AstNodeModule* modp) {
+    if (const AstClass* const classp = VN_CAST(modp, Class)) return classp->hasGParam();
+    return VN_IS(modp, Module) || VN_IS(modp, Iface);
+}
+
+// The same-named member of the default clone of the class template declaring memberp
+template <typename T>
+static T* defaultCloneMember(VMemberMap& memberMap, const T* memberp) {
+    const AstClass* const templatep = AstNode::cast<AstClass>(memberp->aboveLoopp());
+    if (!templatep || !templatep->hasGParam()) return nullptr;
+    const AstClass* const clonep = AstNode::cast<AstClass>(templatep->user4p());
+    if (!clonep) return nullptr;
+    T* const newp = AstNode::cast<T>(memberMap.findMember(clonep, memberp->name()));
+    UASSERT_OBJ(newp, memberp, "Default clone lacks member");
+    return newp;
+}
+
 class ParamProcessor final {
     // NODE STATE - Local
     //   AstVar::user3()        // int    Global parameter number (for naming new module)
     //                          //        (0=not processed, 1=iterated, but no number,
     //                          //         65+ parameter numbered)
     // NODE STATE - Shared with ParamVisitor
-    //   AstNodeModule::user3p()  // AstNodeModule* Unaltered copy of the parameterized module.
-    //                               The module/class node may be modified according to parameter
-    //                               values and an unchanged copy is needed to instantiate
-    //                               modules/classes with different parameters.
     //   AstNodeModule::user2() // bool   True if processed
     //   AstGenFor::user2()     // bool   True if processed
     //   AstVar::user2()        // bool   True if constant propagated
     //   AstIfaceRefDType::user2()      // bool   True if visited
     //   AstClassRefDType::user2()      // bool   True if visited
-    //   AstNodeModule:user4p() // AstNodeModule* Parametrized copy with default parameters
+    //   AstNodeModule:user4p() // AstNodeModule* Class template's default specialization
     const VNUser2InUse m_inuser2;
     const VNUser3InUse m_inuser3;
     const VNUser4InUse m_inuser4;
@@ -338,9 +352,6 @@ class ParamProcessor final {
     // All module names that are loaded from source code
     // Generated modules by this visitor is not included
     VStringSet m_allModuleNames;
-
-    CloneMap m_originalParams;  // Map between parameters of copied parameteized classes and their
-                                // original nodes
 
     std::map<const std::string, std::string> m_valueNames;  // Parameter value text to its name
     std::set<std::string> m_valueSuffixes;  // Digest suffixes used by m_valueNames
@@ -618,6 +629,8 @@ class ParamProcessor final {
         UINFO(4, "Name: " << srcModp->name() << "->" << longname << "->" << newname);
         return newname;
     }
+
+public:
     static AstNodeDType* arraySubDTypep(AstNodeDType* nodep) {
         // If an unpacked array, return the subDTypep under it
         if (const AstUnpackArrayDType* const adtypep = VN_CAST(nodep, UnpackArrayDType)) {
@@ -637,12 +650,14 @@ class ParamProcessor final {
         while (AstNodeDType* const subp = arraySubDTypep(nodep)) nodep = subp;
         return nodep;
     }
+
+private:
     static bool isString(AstNodeDType* nodep) {
         if (AstBasicDType* const basicp = VN_CAST(nodep->skipRefToNonRefp(), BasicDType))
             return basicp->isString();
         return false;
     }
-    void collectPins(CloneMap* clonemapp, AstNodeModule* modp, bool originalIsCopy) {
+    void collectPins(CloneMap* clonemapp, AstNodeModule* modp) {
         // Grab all I/O so we can remap our pins later
         for (AstNode* const stmtp : modp->stmtspList()) {
             const AstNode* originalParamp = nullptr;
@@ -654,7 +669,6 @@ class ParamProcessor final {
             } else if (AstParamTypeDType* const ptp = VN_CAST(stmtp, ParamTypeDType)) {
                 if (ptp->isGParam()) originalParamp = ptp->clonep();
             }
-            if (originalIsCopy) originalParamp = m_originalParams[originalParamp];
             if (originalParamp) clonemapp->emplace(originalParamp, stmtp);
         }
     }
@@ -746,6 +760,11 @@ class ParamProcessor final {
     static std::pair<const AstNodeModule*, string> modFlavorKey(const AstNodeModule* srcModp,
                                                                 const string& name) {
         return {VN_IS(srcModp, Class) ? srcModp : nullptr, name};
+    }
+    // Whether 'modp' is the clone that elaborates the default parameters of 'srcModp'
+    bool isDefaultClone(const AstNodeModule* modp, const AstNodeModule* srcModp) const {
+        const auto it = m_modNameMap.find(modFlavorKey(srcModp, srcModp->name()));
+        return it != m_modNameMap.end() && it->second.m_modp == modp;
     }
     bool moduleExists(const AstNodeModule* srcModp, const string& modName) const {
         if (m_allModuleNames.find(modName) != m_allModuleNames.end()) return true;
@@ -1103,31 +1122,31 @@ class ParamProcessor final {
         static void apply(AstNodeModule* modp) { PinRelinkVisitor{modp}; }
     };
 
-    // Return true on success, false on error
-    bool deepCloneModule(AstNodeModule* srcModp, AstNode* ifErrorp, AstPin* paramsp,
-                         const string& newname, const IfaceRefRefs& ifaceRefRefs) {
+    // Return the clone elaborating this request, creating it if needed; nullptr on error
+    const ModInfo* moduleFindOrClone(AstNodeModule* srcModp, AstNode* ifErrorp, AstPin* paramsp,
+                                     const std::string& longname, const IfaceRefRefs& ifaceRefRefs,
+                                     bool useDefaults) {
+        // A default request is keyed by the definition's name; it still gets a clone.
+        const std::string newname = useDefaults            ? srcModp->name()
+                                    : srcModp->hierBlock() ? longname
+                                                           : moduleCalcName(srcModp, longname);
+        const auto it = m_modNameMap.find(modFlavorKey(srcModp, newname));
+        if (it != m_modNameMap.end()) return &it->second;
         // Deep clone of new module
         // Note all module internal variables will be re-linked to the new modules by clone
         // However links outside the module (like on the upper cells) will not.
-        AstNodeModule* newModp;
-        if (srcModp->user3p()) {
-            newModp = VN_CAST(srcModp->user3p()->cloneTree(false), NodeModule);
-        } else {
-            newModp = srcModp->cloneTree(false);
-        }
+        AstNodeModule* const newModp = srcModp->cloneTree(false);
+        V3Stats::addStatSum("Param, Specializations cloned", 1);
         // AstPin normally retains links to external module formals across cloning. For a cloned
         // module nodes, relink parameter pins whose formals were cloned with that module node
         // while clonep() is still valid, so nested parameterized classes link to original
         // module node's parameter formals.
         PinRelinkVisitor::apply(newModp);
 
-        // Mark the source module as a parameterized template now that a specialized
-        // clone exists.  This suppresses width/type errors on the unresolved template
-        // during widthParamsEdit (which runs before V3LinkDot sets dead()).
+        // Cloned from a template, which also suppresses width errors on it in widthParamsEdit.
         srcModp->parameterizedTemplate(true);
-        // The clone is a specialized instance, not a template.  Clear the flag in
-        // case it was inherited from a prior cloneTree (when srcModp was already
-        // marked by an earlier specialization).
+        // The clone is a specialized instance, not a template, so clear the flag it
+        // inherited from srcModp
         newModp->parameterizedTemplate(false);
 
         newModp->name(newname);
@@ -1136,12 +1155,14 @@ class ParamProcessor final {
         newModp->recursiveClone(false);
         newModp->hasGParam(false);
         // Recursion may need level cleanups
-        if (newModp->level() <= m_modp->level()) newModp->level(m_modp->level() + 1);
+        if (!useDefaults && newModp->level() <= m_modp->level()) {
+            newModp->level(m_modp->level() + 1);
+        }
         if ((newModp->level() - srcModp->level()) >= (v3Global.opt.moduleRecursionDepth() - 2)) {
             ifErrorp->v3error("Exceeded maximum --module-recursion-depth of "
                               << v3Global.opt.moduleRecursionDepth());
             VL_DO_DANGLING(newModp->deleteTree(), newModp);
-            return false;
+            return nullptr;
         }
 
         if (AstClass* const newClassp = VN_CAST(newModp, Class)) {
@@ -1153,25 +1174,21 @@ class ParamProcessor final {
         // know up front how recursive modules are expanded, and a later expansion might re-use an
         // earlier expansion (see t_recursive_module_bug_2).
         AstNode* insertp = srcModp;
-        while (VN_IS(insertp->nextp(), NodeModule)
+        while (!useDefaults && VN_IS(insertp->nextp(), NodeModule)
                && VN_AS(insertp->nextp(), NodeModule)->level() <= newModp->level()) {
             insertp = insertp->nextp();
         }
         insertp->addNextHere(newModp);
 
-        m_modNameMap.emplace(modFlavorKey(srcModp, newModp->name()), ModInfo{newModp});
-        const auto iter = m_modNameMap.find(modFlavorKey(srcModp, newname));
+        const auto iter
+            = m_modNameMap.emplace(modFlavorKey(srcModp, newname), ModInfo{newModp}).first;
         CloneMap* const clonemapp = &(iter->second.m_cloneMap);
         UINFO(4, "     De-parameterize to new: " << newModp);
 
         // Grab all I/O so we can remap our pins later
         // Note we allow multiple users of a parameterized model,
         // thus we need to stash this info.
-        collectPins(clonemapp, newModp, srcModp->user3p());
-        // Relink parameter vars to the new module
-        // For interface ports (e.g., l3_if #(W, L0A_W) l3), the parameter pins may
-        // reference variables from the enclosing module rather than from the interface
-        // being cloned. In such cases, use relinkPinsByName to match by variable name.
+        collectPins(clonemapp, newModp);
         // Check if any parameter pins reference variables outside the cloned interface.
         // This is O(n) but acceptable since parameter pin lists are typically small (<10 pins).
         bool needRelinkByName = false;
@@ -1199,6 +1216,10 @@ class ParamProcessor final {
             UASSERT_OBJ(cloneIrefp, portIrefp, "parameter clone didn't hit AstIfaceRefDType");
             UINFO(8, "     IfaceClo " << cloneIrefp);
             cloneIrefp->ifacep(pinIrefp->ifaceViaCellp());
+            // The connection now selects the specialization, so the port's parameters are done.
+            if (AstPin* const pinsp = cloneIrefp->paramsp()) {
+                VL_DO_DANGLING(m_deleter.pushDeletep(pinsp->unlinkFrBackWithNext()), pinsp);
+            }
             UINFO(8, "     IfaceNew " << cloneIrefp);
         }
 
@@ -1239,23 +1260,13 @@ class ParamProcessor final {
             }
         }
 
-        return true;
+        return &iter->second;
     }
-    const ModInfo* moduleFindOrClone(AstNodeModule* srcModp, AstNode* ifErrorp, AstPin* paramsp,
-                                     const string& newname, const IfaceRefRefs& ifaceRefRefs) {
-        // Already made this flavor?
-        auto it = m_modNameMap.find(modFlavorKey(srcModp, newname));
-        if (it != m_modNameMap.end()) {
-            UINFO(4, "     De-parameterize to prev: " << it->second.m_modp);
-        } else {
-            if (!deepCloneModule(srcModp, ifErrorp, paramsp, newname, ifaceRefRefs)) {
-                return nullptr;
-            }
-            it = m_modNameMap.find(modFlavorKey(srcModp, newname));
-            UASSERT(it != m_modNameMap.end(), "should find just-made module");
-        }
-        const ModInfo* const modInfop = &(it->second);
-        return modInfop;
+    // Return the clone elaborating the default parameters of 'srcModp'
+    AstNodeModule* defaultClone(AstNodeModule* srcModp) {
+        const ModInfo* const infop = moduleFindOrClone(srcModp, srcModp, nullptr, "", {}, true);
+        UASSERT_OBJ(infop, srcModp, "A default clone does not add a recursion level");
+        return infop->m_modp;
     }
 
     void convertToStringp(AstNode* nodep) {
@@ -1502,7 +1513,7 @@ class ParamProcessor final {
     }
 
     // Check if exprp's class matches origp's class after deparameterization.
-    // Handles both the simple case (user4p link from defaultsResolved) and the
+    // Handles both the simple case (user4p link to the default clone) and the
     // nested case where the default's inner class has non-default sub-parameters
     // (e.g., uvm_sequence#(uvm_reg_item) where uvm_reg_item != default uvm_sequence_item).
     bool classTypeMatchesDefaultClone(const AstNodeDType* exprp, const AstNodeDType* origp) {
@@ -1511,7 +1522,7 @@ class ParamProcessor final {
         const auto* const exprClassRefp = VN_CAST(exprp, ClassRefDType);
         const auto* const origClassRefp = VN_CAST(origp, ClassRefDType);
         if (!exprClassRefp || !origClassRefp) return false;
-        // Fast path: check user4p link (set when template was deparameterized with defaults)
+        // Fast path: the template's default clone
         const AstNodeModule* const defaultClonep
             = VN_CAST(origClassRefp->classp()->user4p(), Class);
         if (defaultClonep && defaultClonep == exprClassRefp->classp()) return true;
@@ -1720,6 +1731,35 @@ class ParamProcessor final {
         return normedp;
     }
 
+    bool sameScalarDefault(AstConst* exprp, AstVar* varp) {
+        AstNode* const valuep = varp->valuep();
+        if (!valuep) return false;
+        AstVar* holderp = nullptr;
+        AstConst* origp = VN_CAST(valuep, Const);
+        if (!origp) {
+            if (!VN_IS(valuep, Cast) && !VN_IS(valuep, CastSize)) return false;
+            if (valuep->exists(
+                    [](AstNode* np) { return VN_IS(np, VarRef) || VN_IS(np, RefDType); }))
+                return false;
+            // Fold only the copied expression; its declaration may depend on other parameters.
+            holderp = varp->cloneTree(false);
+            V3Const::constifyParamsEdit(holderp->valuep());
+            origp = VN_CAST(holderp->valuep(), Const);
+        }
+        bool same = false;
+        if (origp && exprp->num().isString() && !origp->num().isString()
+            && isString(varp->subDTypep())) {
+            same = exprp->num().toString() == origp->num().toString();
+        } else if (origp) {
+            same = exprp->sameTree(origp)
+                   || (exprp->num().width() == origp->num().width()
+                       && ParameterizedHierBlocks::areSame(exprp, origp))
+                   || paramConstsEqualAtMaxWidth(exprp, origp);
+        }
+        if (holderp) VL_DO_DANGLING(holderp->deleteTree(), holderp);
+        return same;
+    }
+
     // Name the specialization by a value pin, or prepare a type pin, noting in
     // overridingTypePinsr whether it differs from the default
     void cellPinCleanup(AstNode* nodep, AstPin* pinp, AstPin* paramsp, AstNodeModule* srcModp,
@@ -1734,7 +1774,6 @@ class ParamProcessor final {
             } else if (VN_IS(pinp->exprp(), Pattern)
                        || (VN_IS(pinp->exprp(), ConsArray)
                            && arraySubDTypep(modvarp->subDTypep()))) {
-                // A pattern or array value is named by its contents
                 nameByPinValue(pinp, srcModp, modvarp, longnamer, any_overridesr);
             } else {
                 UINFO(9, "cellPinCleanup: before constify " << pinp << " " << modvarp);
@@ -1743,34 +1782,13 @@ class ParamProcessor final {
                     nameByPinValue(pinp, srcModp, modvarp, longnamer, any_overridesr);
                     return;
                 }
-                // Cast/CastSize default values are not yet folded by V3Width.
-                // Constify here so the comparison below sees a Const node.
-                // Other node kinds are handled in the branches above.
-                //
-                // Only fold when the cast is self-contained.  modvarp is the
-                // parameter on the shared module template and constifyParamsEdit
-                // is destructive: a default that reads another parameter
-                // (VarRef) or a type parameter (RefDType) must be evaluated per
-                // instance, and folding it here would evaluate it against the
-                // template's own defaults and bake that in for every later
-                // instance that relies on the default.
-                if (modvarp->valuep()
-                    && (VN_IS(modvarp->valuep(), Cast) || VN_IS(modvarp->valuep(), CastSize))) {
-                    const bool dependent = modvarp->valuep()->exists(
-                        [](AstNode* np) { return VN_IS(np, VarRef) || VN_IS(np, RefDType); });
-                    if (!dependent) V3Const::constifyParamsEdit(modvarp->valuep());
-                }
                 UINFO(9, "cellPinCleanup: after constify " << pinp);
                 // String constants are parsed as logic arrays and converted to strings in V3Const.
                 // At this moment, some constants may have been already converted.
                 // To correctly compare constants, both should be of the same type,
                 // so they need to be converted.
-                if (isString(modvarp->subDTypep())) {
-                    convertToStringp(pinp->exprp());
-                    convertToStringp(modvarp->valuep());
-                }
+                if (isString(modvarp->subDTypep())) convertToStringp(pinp->exprp());
                 AstConst* const exprp = VN_CAST(pinp->exprp(), Const);
-                AstConst* const origp = VN_CAST(modvarp->valuep(), Const);
                 // Width the pin to the port's type so equal values hash the same (#5479).
                 AstConst* normedNamep = nullptr;
                 if (exprp && !exprp->num().isDouble() && !exprp->num().isString()) {
@@ -1788,11 +1806,7 @@ class ParamProcessor final {
                     pinExprp->replaceWith(new AstConst{pinp->fileline(), AstConst::WidthedValue{},
                                                        modvarp->width(), 0});
                     VL_DO_DANGLING(pinExprp->deleteTree(), pinExprp);
-                } else if (origp
-                           && (exprp->sameTree(origp)
-                               || (exprp->num().width() == origp->num().width()
-                                   && ParameterizedHierBlocks::areSame(exprp, origp))
-                               || paramConstsEqualAtMaxWidth(exprp, origp))) {
+                } else if (sameScalarDefault(exprp, modvarp)) {
                     // Setting parameter to its default value.  Just ignore it.
                     // This prevents making additional modules, and makes coverage more
                     // obvious as it won't show up under a unique module page name.
@@ -1833,9 +1847,7 @@ class ParamProcessor final {
                 if (resolvedp && (VN_IS(resolvedp, StructDType) || VN_IS(resolvedp, UnionDType))) {
                     AstNodeModule* const ownerModp
                         = V3LinkDotIfaceCapture::findOwnerModule(resolvedp);
-                    // Skip if owned by a parameterized interface (template or not
-                    // yet cloned).  hasGParam() covers interfaces that haven't
-                    // been cloned yet (parameterizedTemplate() not set).
+                    // Skip if owned by a parameterized interface
                     if (ownerModp && VN_IS(ownerModp, Iface) && ownerModp->hasGParam()) {
                         skipWidthForTemplateStruct = true;
                         V3Stats::addStatSum("Param, Template struct width skips", 1);
@@ -2003,9 +2015,14 @@ class ParamProcessor final {
                     UINFO(9, "     pinIfaceRef " << pinIrefp);
                     if (portIrefp->ifaceViaCellp() != pinIrefp->ifaceViaCellp()) {
                         UINFO(9, "     IfaceRefDType needs reconnect  " << pinIrefp);
-                        longnamer += ("_" + paramSmallName(srcModp, pinp->modVarp())
-                                      + paramValueNumber(pinIrefp));
-                        any_overridesr = true;
+                        // A pin connected to the interface's default clone does not change
+                        // the module's specialization
+                        if (!isDefaultClone(pinIrefp->ifaceViaCellp(),
+                                            portIrefp->ifaceViaCellp())) {
+                            longnamer += ("_" + paramSmallName(srcModp, pinp->modVarp())
+                                          + paramValueNumber(pinIrefp));
+                            any_overridesr = true;
+                        }
                         ifaceRefRefs.emplace_back(portIrefp, pinIrefp);
                         if (portIrefp->ifacep() != pinIrefp->ifacep()
                             // Might be different only due to param cloning, so check names too
@@ -2019,18 +2036,6 @@ class ParamProcessor final {
                     }
                 }
             }
-        }
-    }
-
-    void storeOriginalParams(AstNodeModule* const classp) {
-        for (AstNode* const stmtp : classp->stmtspList()) {
-            AstNode* originalParamp = nullptr;
-            if (AstVar* const varp = VN_CAST(stmtp, Var)) {
-                if (varp->isGParam()) originalParamp = varp->clonep();
-            } else if (AstParamTypeDType* const ptp = VN_CAST(stmtp, ParamTypeDType)) {
-                if (ptp->isGParam()) originalParamp = ptp->clonep();
-            }
-            if (originalParamp) m_originalParams[stmtp] = originalParamp;
         }
     }
 
@@ -2250,22 +2255,6 @@ class ParamProcessor final {
         cellInterfaceCleanup(pinsp, srcModp, longname /*ref*/, any_overrides /*ref*/,
                              ifaceRefRefs /*ref*/);
 
-        // Template classes with type parameters need specialization even when types match
-        // defaults. This is required for UVM parameterized classes. However, interfaces should NOT
-        // be specialized when type params match defaults (needed for nested interface ports).
-        // Already-specialized clones (hasGParam=false) must not be re-cloned, otherwise
-        // nested class type parameters cause unbounded re-deparameterization (Holder_ ->
-        // Holder__).
-        bool defaultsResolved = false;
-        if (!any_overrides && !VN_IS(srcModp, Iface) && srcModp->hasGParam()) {
-            for (AstPin* const pinp : VNList<AstPin>{paramsp}) {
-                if (pinp->modPTypep()) {
-                    any_overrides = true;
-                    defaultsResolved = true;
-                    break;
-                }
-            }
-        }
         if (VN_IS(nodep, Cell) && nestedDefparamp(srcModp)) {
             // Defparams may give each instance different values (see nodeDeparam)
             longname += "__Vdefparam" + V3Hash{srcModp->someInstanceName()}.toString();
@@ -2287,31 +2276,19 @@ class ParamProcessor final {
             AstNodeModule* const paramedModp
                 = m_hierBlocks.findByParams(srcModp->origName(), paramsp, m_modp);
             if (!paramedModp) return nullptr;  // Unsupported, already reported
-            paramedModp->dead(false);
-            // We need to relink the pins to the new module
-            relinkPinsByName(pinsp, paramedModp);
-            newModp = paramedModp;
-            // any_overrides = true;  // Unused later, so not needed
-        } else if (!any_overrides) {
+            // The library wrapper already represents the selected parameter values.
+            newModp = defaultClone(paramedModp);
+            relinkPinsByName(pinsp, newModp);
+        } else if (!any_overrides && !elaboratesOnClones(srcModp)) {
             UINFO(9, "nodeDeparamCommon: no overrides, reusing " << srcModp);
             UINFO(8, "Cell parameters all match original values, skipping expansion.");
-            // If it's the first use of the default instance, create a copy and store it in user3p.
-            // user3p will also be used to check if the default instance is used.
-            if (!srcModp->user3p() && (VN_IS(srcModp, Class) || VN_IS(srcModp, Iface))) {
-                AstNodeModule* nodeCopyp = srcModp->cloneTree(false);
-                // It is a temporary copy of the original class node, stored in order to create
-                // another instances. It is needed only during class instantiation.
-                UINFO(8, "    Created clone " << nodeCopyp);
-                m_deleter.pushDeletep(nodeCopyp);  // nodeCopyp used past here
-                srcModp->user3p(nodeCopyp);
-                storeOriginalParams(nodeCopyp);
-            }
             newModp = srcModp;
         } else {
-            const string newname
-                = srcModp->hierBlock() ? longname : moduleCalcName(srcModp, longname);
+            // A class default clone takes its resolved default type pins explicitly.
+            const bool applyPins = any_overrides || VN_IS(srcModp, Class);
             const ModInfo* const modInfop
-                = moduleFindOrClone(srcModp, nodep, paramsp, newname, ifaceRefRefs);
+                = moduleFindOrClone(srcModp, nodep, applyPins ? paramsp : nullptr, longname,
+                                    ifaceRefRefs, !any_overrides);
             if (!modInfop) return nullptr;
             // We need to relink the pins to the new module
             relinkPinsByName(pinsp, modInfop->m_modp);
@@ -2330,8 +2307,8 @@ class ParamProcessor final {
         AstClass* const newClassp = VN_CAST(newModp, Class);
         if (newClassp && !newClassp->user2()) m_specializedClassps.push_back(newClassp);
 
-        // Link source class to its specialized version for later relinking of method references
-        if (defaultsResolved) srcModp->user4p(newModp);
+        // Link a class template to its default clone for later relinking of references
+        if (!any_overrides && VN_IS(srcModp, Class) && cloned) { srcModp->user4p(newModp); }
 
         for (AstNode* const stmtp : newModp->stmtspList()) {
             if (AstParamTypeDType* dtypep = VN_CAST(stmtp, ParamTypeDType)) {
@@ -2488,7 +2465,7 @@ class ParamProcessor final {
             if (!m_scopeModp) m_scopeModp = V3LinkDotIfaceCapture::findOwnerModule(m_scopep);
             AstClass* const classp = VN_CAST(m_scopeModp, Class);
             // Only resolve in specializations, as each is copied from its template
-            if (!classp || (classp->hasGParam() && !classp->user3p())) return nullptr;
+            if (!classp || classp->hasGParam()) return nullptr;
             return classp;
         }
 
@@ -2649,6 +2626,8 @@ public:
     // reference the old template's types so that $bits(iface_typedef)
     // evaluates with the clone's widths.
     void retargetIfaceRefs(AstNodeModule* parentModp, const string& cellName) {
+        // Skip the walk when no captured reference uses this cell path
+        if (!V3LinkDotIfaceCapture::hasCellPath(cellName)) return;
         AstNodeModule* const correctModp
             = V3LinkDotIfaceCapture::followCellPath(parentModp, cellName);
         if (!correctModp || correctModp->dead() || correctModp->parameterizedTemplate()) return;
@@ -2782,11 +2761,34 @@ public:
         return taken;
     }
 
+    VMemberMap& memberMap() { return m_memberMap; }
+
+    // Clone every root, keeping its specialization as the live root.
+    void cloneRoots(AstNetlist* netlistp) {
+        std::vector<AstNodeModule*> rootps;
+        for (AstNodeModule* const modp : netlistp->modulespList()) {
+            if (VN_IS(modp, Module) && !modp->dead() && modp->isTop()) rootps.push_back(modp);
+        }
+        for (AstNodeModule* const srcModp : rootps) {
+            AstNodeModule* const newModp = defaultClone(srcModp);
+            // Not a top, so elaboration starts at the specialization only
+            srcModp->level(newModp->level() + 1);
+        }
+    }
+
+    // Retire every source module, including unused ones; only clones stay live.
+    void retireSourceModules(AstNetlist* netlistp) {
+        for (AstNodeModule* const modp : netlistp->modulespList()) {
+            if (modp->parameterizedTemplate()) modp->dead(true);
+        }
+    }
     // CONSTRUCTORS
     explicit ParamProcessor(AstNetlist* nodep)
         : m_hierBlocks{v3Global.opt.hierBlocks(), nodep} {
         for (AstNodeModule* const modp : nodep->modulespList()) {
             m_allModuleNames.insert(modp->name());
+            // Every source module is a template; elaboration uses its clones.
+            if (elaboratesOnClones(modp)) modp->parameterizedTemplate(true);
         }
     }
     ~ParamProcessor() = default;
@@ -2803,7 +2805,7 @@ public:
     void visit(AstClassOrPackageRef* nodep) override {
         if (nodep->paramsp()) {
             if (AstClass* const classp = VN_CAST(nodep->classOrPackageSkipp(), Class)) {
-                if (!classp->user3p()) {
+                if (classp->hasGParam()) {  // Template, removed below
                     // Check if this ClassOrPackageRef is the lhsp of a DOT node
                     AstDot* const dotp = VN_CAST(nodep->backp(), Dot);
                     if (dotp && dotp->lhsp() == nodep) {
@@ -2827,8 +2829,6 @@ public:
 class ParamClassRefDTypeRelinkVisitor final : public VNVisitor {
 
     ParamProcessor& m_processor;  // Finds members through bases, knows inherited links
-    AstClass* m_classp = nullptr;  // Current class
-    std::unordered_map<const AstParamTypeDType*, AstClass*> m_paramTypeClassMap;
 
     // Owner-tracking state for the post-clone REFDTYPE typedef retargeting
     // (see retargetRefDType()). m_ownerModp is the most recently entered
@@ -2885,7 +2885,7 @@ class ParamClassRefDTypeRelinkVisitor final : public VNVisitor {
     }
 
     // Re-resolve REFDTYPE.typedefp/refDTypep using the containing module's
-    // own resolved typedef chain. The eager retargeting in deepCloneModule
+    // own resolved typedef chain. The eager retargeting in moduleFindOrClone
     // blindly retargets every captured entry to whichever sibling clone is
     // being created, so when a referenced parameterized class is cloned more
     // than once (e.g. driver -> driver__I5 + driver__I6), the second sibling
@@ -2994,46 +2994,14 @@ public:
         m_ownerModp = nodep;
         iterateChildren(nodep);
     }
-    void visit(AstClass* nodep) override {
-        VL_RESTORER(m_classp);
-        VL_RESTORER(m_ownerModp);
-        m_classp = nodep;
-        m_ownerModp = nodep;
-        for (AstNode* const stmtp : nodep->memberspList()) {
-            if (AstParamTypeDType* const ptp = VN_CAST(stmtp, ParamTypeDType)) {
-                m_paramTypeClassMap[ptp] = nodep;
-            }
-        }
-        iterateChildren(nodep);
-    }
     void visit(AstRefDType* nodep) override {
         iterateChildren(nodep);
-        // Redirect refs whose refDTypep points at a stale ParamTypeDType in
-        // a generic class template that has been replaced by a parametrized
-        // clone.
+        // Redirect a reference to a class template's type parameter to its default clone
         if (AstParamTypeDType* const paramtypep = VN_CAST(nodep->refDTypep(), ParamTypeDType)) {
-            const auto it = m_paramTypeClassMap.find(paramtypep);
-            if (it != m_paramTypeClassMap.end()) {
-                AstClass* const origClassp = it->second;
-                if (origClassp->hasGParam() && !origClassp->user3p()) {
-                    if (AstClass* const parametrizedClassp
-                        = VN_CAST(origClassp->user4p(), Class)) {
-                        const string paramName = paramtypep->name();
-                        AstParamTypeDType* newParamTypep = nullptr;
-                        for (AstNode* const stmtp : parametrizedClassp->memberspList()) {
-                            if (AstParamTypeDType* const ptp = VN_CAST(stmtp, ParamTypeDType)) {
-                                if (ptp->name() == paramName) {
-                                    newParamTypep = ptp;
-                                    break;
-                                }
-                            }
-                        }
-                        if (newParamTypep) {
-                            nodep->refDTypep(newParamTypep);
-                            nodep->classOrPackagep(parametrizedClassp);
-                        }
-                    }
-                }
+            if (AstParamTypeDType* const newp
+                = defaultCloneMember(m_processor.memberMap(), paramtypep)) {
+                nodep->refDTypep(newp);
+                nodep->classOrPackagep(VN_AS(newp->aboveLoopp(), Class));
             }
         }
         // Retarget REFDTYPE.typedefp using the current owner's own
@@ -3140,7 +3108,6 @@ class ParamVisitor final : public VNVisitor {
                              << modp->name() << "' orig='" << modp->origName() << "'"
                              << " someInstanceName='" << modp->someInstanceName() << "'"
                              << " hasGParam=" << (modp->hasGParam() ? "yes" : "no")
-                             << " user3p=" << (modp->user3p() ? "set" : "null")
                              << " dead=" << (modp->dead() ? "yes" : "no"));
 
                 // TODO: this really should be an assert, but classes and hier_blocks are
@@ -3322,8 +3289,10 @@ class ParamVisitor final : public VNVisitor {
         // LCOV_EXCL_STOP
     }
 
-    // Flag hierarchical refs in a parameter value. Single top-down pass.
-    void checkParamNotHierRecurse(AstNode* nodesp, bool underTypeQuery = false) {
+    // Flag hierarchical refs, and specparam refs unless allowed, in a parameter value.
+    // Single top-down pass.
+    void checkParamNotHierRecurse(AstNode* nodesp, bool specparamOk = false,
+                                  bool underTypeQuery = false) {
         for (AstNode* const nodep : VNList<AstNode>{nodesp}) {
             // Refs read only for their type ($bits etc.) are allowed
             const AstAttrOf* const attrp = VN_CAST(nodep, AttrOf);
@@ -3343,6 +3312,14 @@ class ParamVisitor final : public VNVisitor {
                     refp->v3warn(HIERPARAM, "Parameter values cannot use hierarchical values"
                                             " (IEEE 1800-2023 6.20.2)");
                 }
+            } else if (AstVarRef* const refp = VN_CAST(nodep, VarRef)) {
+                if (!specparamOk && refp->varp()->varType() == VVarType::SPECPARAM) {
+                    refp->v3error("Parameter values and generate conditions cannot use specparam "
+                                  << refp->prettyNameQ() << " (IEEE 1800-2023 6.20.5, 27.3)");
+                    refp->replaceWith(new AstConst{refp->fileline(), AstConst::Unsized32{}, 1});
+                    VL_DO_DANGLING(pushDeletep(refp), refp);
+                    continue;
+                }
             } else if (AstNodeFTaskRef* const refp = VN_CAST(nodep, NodeFTaskRef)) {
                 if (refp->dotted() != "") {
                     refp->v3error("Parameter values cannot call hierarchical functions"
@@ -3353,10 +3330,10 @@ class ParamVisitor final : public VNVisitor {
                     continue;
                 }
             }
-            checkParamNotHierRecurse(nodep->op1p(), childUnderQuery);
-            checkParamNotHierRecurse(nodep->op2p(), childUnderQuery);
-            checkParamNotHierRecurse(nodep->op3p(), childUnderQuery);
-            checkParamNotHierRecurse(nodep->op4p(), childUnderQuery);
+            checkParamNotHierRecurse(nodep->op1p(), specparamOk, childUnderQuery);
+            checkParamNotHierRecurse(nodep->op2p(), specparamOk, childUnderQuery);
+            checkParamNotHierRecurse(nodep->op3p(), specparamOk, childUnderQuery);
+            checkParamNotHierRecurse(nodep->op4p(), specparamOk, childUnderQuery);
         }
     }
 
@@ -3420,6 +3397,7 @@ class ParamVisitor final : public VNVisitor {
         // Base case: add the element variable when no dimensions left
         if (!arrp) {
             AstVar* const varp = portp->cloneTree(false);
+            varp->user2(false);  // Not visited yet; the clone copied the port's mark
             varp->name(portp->name() + suffix);
             varp->origName(portp->origName() + suffix);
             if (AstNodeDType* const oldp = varp->childDTypep()) {
@@ -3532,7 +3510,6 @@ class ParamVisitor final : public VNVisitor {
                                                << nodep->origName() << "' someInstanceName='"
                                                << nodep->someInstanceName() << "' hasGParam="
                                                << (nodep->hasGParam() ? "yes" : "no")
-                                               << " user3p=" << (nodep->user3p() ? "set" : "null")
                                                << " dead=" << (nodep->dead() ? "yes" : "no"));
         if (AstClass* const classp = VN_CAST(nodep, Class)) {
             if (classp->hasGParam()) {
@@ -3729,12 +3706,16 @@ class ParamVisitor final : public VNVisitor {
             V3Width::widthParamsEdit(nodep->subDTypep());
             expandIfaceArrayPortDimensions(nodep, nodep->subDTypep(), "");
             nodep->isIfaceArraySplit(true);
+            // A top port has no pin to relink the array element type, so specialize it here
+            if (m_modp->isTop()) {
+                iterate(ParamProcessor::arraySubDTypeDeepp(nodep->subDTypep()));
+            }
         }
         // Build cache of interface port names as we encounter them
         if (nodep->isIfaceRef()) { m_ifacePortNames.insert(nodep->name()); }
         iterateChildren(nodep);
         if (nodep->isParam()) {
-            checkParamNotHierRecurse(nodep->valuep());
+            checkParamNotHierRecurse(nodep->valuep(), nodep->varType() == VVarType::SPECPARAM);
             if (!nodep->valuep() && !VN_IS(m_modp, Class)) {
                 nodep->v3error("Parameter without default value is never given value"
                                << " (IEEE 1800-2023 6.20.1): " << nodep->prettyNameQ());
@@ -3989,6 +3970,7 @@ class ParamVisitor final : public VNVisitor {
     void visit(AstGenIf* nodep) override {
         UINFO(9, "  GENIF " << nodep);
         iterateGenerateCond(nodep->condp());
+        checkParamNotHierRecurse(nodep->condp());
         // We suppress errors when widthing params since short-circuiting in
         // the conditional evaluation may mean these error can never occur. We
         // then make sure that short-circuiting is used by constifyParamsEdit.
@@ -4126,6 +4108,8 @@ public:
         : m_state{state}
         , m_processor{netlistp} {
 
+        // Roots become specializations before their bodies are elaborated.
+        m_processor.cloneRoots(netlistp);
         // Relies on modules already being in top-down-order
         iterate(netlistp);
     }
@@ -4161,6 +4145,18 @@ class ParamTop final : VNDeleter {
         }
     }
 
+    static bool needsHierRelink(AstNetlist* rootp, AstNode* refp, AstNode* targetp) {
+        if (!targetp) return false;
+        const AstNodeModule* ownerp = rootp->containingModule(targetp);
+        // A class nested in a module belongs to that module's specialization
+        while (VN_IS(ownerp, Class) && ownerp->aboveLoopp()) {
+            ownerp = rootp->containingModule(ownerp->aboveLoopp());
+        }
+        if (!ownerp || !ownerp->dead() || !ownerp->parameterizedTemplate()) return false;
+        const AstNodeModule* const refOwnerp = rootp->containingModule(refp);
+        return !refOwnerp || !refOwnerp->dead();
+    }
+
     void fixLevel(AstNodeModule* modp) {
         // Fix up level of module, based on who instantiates it
         if (modp->user1SetOnce()) return;  // Already fixed
@@ -4191,9 +4187,13 @@ class ParamTop final : VNDeleter {
         const VNUser1InUse user1InUse;
         for (AstNodeModule* const modp : modps) fixLevel(modp);
 
-        // Sort by level
+        // Sort by level, retired module templates last
+        const auto retired = [](const AstNodeModule* modp) {
+            return modp->dead() && modp->parameterizedTemplate();
+        };
         std::stable_sort(modps.begin(), modps.end(),
-                         [](const AstNodeModule* ap, const AstNodeModule* bp) {
+                         [&](const AstNodeModule* ap, const AstNodeModule* bp) {
+                             if (retired(ap) != retired(bp)) return retired(bp);
                              return ap->level() < bp->level();
                          });
 
@@ -4221,10 +4221,10 @@ public:
         // Mark classes which cannot be removed because they are still referenced
         const ClassRefUnlinkerVisitor classUnlinkerVisitor{netlistp};
 
-        netlistp->foreach([](AstNodeFTaskRef* ftaskrefp) {
+        VMemberMap& memberMap = paramVisitor.processor().memberMap();
+        netlistp->foreach([&memberMap](AstNodeFTaskRef* ftaskrefp) {
             AstNodeFTask* ftaskp = ftaskrefp->taskp();
             if (!ftaskp || !ftaskp->classMethod()) return;
-            const std::string funcName = ftaskp->name();
             // Find the nearest containing (ancestor) class for a node.
             // Uses aboveLoopp() which correctly skips sibling links
             // (e.g. covergroup classes) to find the true parent.
@@ -4246,21 +4246,10 @@ public:
                 ftaskrefp->classOrPackagep(refClassp);
                 return;
             }
-            if (classp->user3p()) return;  // will not get removed, no need to relink
-            AstClass* const parametrizedClassp = VN_CAST(classp->user4p(), Class);
-            if (!parametrizedClassp) return;
-            AstNodeFTask* newFuncp = nullptr;
-            parametrizedClassp->exists([&newFuncp, funcName](AstNodeFTask* ftaskp) {
-                if (ftaskp->name() == funcName) {
-                    newFuncp = ftaskp;
-                    return true;
-                }
-                return false;
-            });
-            if (newFuncp) {
-                // v3error(ftaskp <<"->" << newFuncp);
-                ftaskrefp->taskp(newFuncp);
-                ftaskrefp->classOrPackagep(parametrizedClassp);
+            // A call to a class template's method uses its default clone
+            if (AstNodeFTask* const newp = defaultCloneMember(memberMap, ftaskp)) {
+                ftaskrefp->taskp(newp);
+                ftaskrefp->classOrPackagep(VN_AS(newp->aboveLoopp(), Class));
             }
         });
 
@@ -4269,27 +4258,28 @@ public:
 
         relinkDots();
 
+        // Retire every definition; only specializations reach later passes.
+        paramVisitor.processor().retireSourceModules(netlistp);
+
         resortNetlistModules(netlistp);
 
         // For occasional debug only; this will upset VL_LEAK_CHECKS
         // V3Global::dumpCheckGlobalTree("param-predel", 0, dumpTreeEitherLevel() >= 9);
 
-        // Remove defaulted classes
+        // Remove class templates; every use elaborated a specialization.
         // Unlike modules, which we keep around and mark dead() for later V3Dead
         std::unordered_set<AstClass*> removedClassps;
         for (AstClass* const classp : m_state.m_paramClasses) {
-            if (!classp->user3p()) {
-                // If there was an error, don't remove classes as they might
-                // have remained referenced, and  will crash in V3Broken or
-                // other locations. This is fine, we will abort imminently.
-                if (V3Error::errorCount()) continue;
-                removedClassps.emplace(classp);
-                VL_DO_DANGLING(pushDeletep(classp->unlinkFrBack()), classp);
-            } else {
-                // Referenced. classp became a specialized class with the default
-                // values of parameters and is not a parameterized class anymore
-                classp->hasGParam(false);
+            // If there was an error, don't remove classes as they might
+            // have remained referenced, and  will crash in V3Broken or
+            // other locations. This is fine, we will abort imminently.
+            // Mark them dead so their default clone keeps the name.
+            if (V3Error::errorCount()) {
+                classp->dead(true);
+                continue;
             }
+            removedClassps.emplace(classp);
+            VL_DO_DANGLING(pushDeletep(classp->unlinkFrBack()), classp);
         }
         // Remove references to defaulted classes
         // Reuse user3 to mark all nodes being deleted
@@ -4297,8 +4287,23 @@ public:
         for (AstClass* classp : removedClassps) {
             classp->foreach([](AstNode* const nodep) { nodep->user3(true); });
         }
-        // Set all links pointing to a user3 (deleting) node as null
-        netlistp->foreach([](AstNode* const nodep) {
+        // Drop stale hierarchical bindings before handing the live design to LinkDot.
+        netlistp->clearContainingModules();
+        netlistp->foreach([netlistp](AstNode* const nodep) {
+            // LinkDot resolves dotted names against the selected instance in the next pass.
+            if (AstVarXRef* const refp = VN_CAST(nodep, VarXRef)) {
+                if (needsHierRelink(netlistp, refp, refp->varp())) refp->varp(nullptr);
+            } else if (AstNodeFTaskRef* const refp = VN_CAST(nodep, NodeFTaskRef)) {
+                if (!refp->dotted().empty() && needsHierRelink(netlistp, refp, refp->taskp())) {
+                    refp->taskp(nullptr);
+                    refp->classOrPackagep(nullptr);
+                }
+            } else if (AstEnumItemRef* const refp = VN_CAST(nodep, EnumItemRef)) {
+                if (!refp->dotted().empty() && needsHierRelink(netlistp, refp, refp->itemp()))
+                    refp->itemp(nullptr);
+            } else if (AstModportVarRef* const refp = VN_CAST(nodep, ModportVarRef)) {
+                if (needsHierRelink(netlistp, refp, refp->varp())) refp->varp(nullptr);
+            }
             nodep->foreachLink([&](AstNode** const linkpp, const char* namep) {
                 if (*linkpp && (*linkpp)->user3()) {
                     UINFO(9, "clear   link " << namep << " on " << nodep);
@@ -4335,4 +4340,27 @@ void V3Param::finalizeDeferredParams(AstNetlist* rootp) {
         cleanTwoStateParamValue(varp);
     }
     rootp->clearDeferredParamVarps();
+}
+
+void V3Param::checkTemplateIsolation(AstNetlist* rootp) {
+    const VNUser1InUse user1InUse;  // Marks nodes owned by original modules
+    for (AstNodeModule* const modp : rootp->modulespList()) {
+        if (!modp->parameterizedTemplate()) continue;
+        modp->foreach([](AstNode* nodep) { nodep->user1(true); });
+    }
+    const auto checkNode = [](AstNode* nodep) {
+        const auto check = [nodep](const AstNode* targetp, const char* field) {
+            UASSERT_OBJ(!targetp || !targetp->user1(), nodep,
+                        "Live " << field << " points into an original module: " << targetp);
+        };
+        check(nodep->dtypep(), "dtypep");
+        nodep->foreachLink([&](AstNode** linkpp, const char* field) { check(*linkpp, field); });
+    };
+    UASSERT_OBJ(!rootp->topModulep() || !rootp->topModulep()->user1(), rootp,
+                "Original module used as top");
+    for (AstNodeModule* const modp : rootp->modulespList()) {
+        if (!modp->dead()) modp->foreach(checkNode);
+    }
+    if (rootp->filesp()) rootp->filesp()->foreachAndNext(checkNode);
+    if (rootp->miscsp()) rootp->miscsp()->foreachAndNext(checkNode);
 }

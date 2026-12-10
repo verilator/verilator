@@ -51,6 +51,8 @@
 // - for each event control:
 //     - if there is no corresponding trigger scheduler (see verilated_timing.{h,cpp}), create it
 //     - replace with a CAwait statement waiting on the corresponding trigger scheduler
+// - for each initial in a program (always suspendable):
+//     - start it with a CAwait moving it to the Reactive region of the delay scheduler
 // - for each wait(cond) statement:
 //     - replace it with a loop like: while (!cond) @(<vars from cond>)
 // - for each fork:
@@ -284,6 +286,14 @@ class TimingSuspendableVisitor final : public VNVisitor {
         }
         iterateChildren(nodep);
     }
+    void visit(AstInitial* nodep) override {
+        visit(static_cast<AstNodeProcedure*>(nodep));
+        // Suspends to start in the Reactive region, see TimingControlVisitor
+        if (nodep->inReactive()) {
+            v3Global.setUsesTiming();
+            addFlags(nodep, T_SUSPENDEE | T_SUSPENDER);
+        }
+    }
     void visit(AstDisableFork* nodep) override {
         visit(static_cast<AstNode*>(nodep));
         addFlags(m_procp, T_FORCES_PROC | T_NEEDS_PROC);
@@ -447,9 +457,7 @@ public:
     // CONSTRUCTORS
     explicit TimingSuspendableVisitor(AstNetlist* nodep) {
         iterate(nodep);
-        m_suspGraph.removeTransitiveEdges();
-        m_procGraph.removeTransitiveEdges();
-        // Opaque DPI calls may introduce cycles, so add them after transitive pruning.
+        // Opaque DPI calls may introduce cycles; flag propagation visits each vertex once.
         for (AstCFunc* const dpiExportp : m_dpiExports) {
             new V3GraphEdge{&m_suspGraph, getSuspendDepVtx(dpiExportp), getSuspendDepVtx(nodep),
                             P_CALL};
@@ -592,8 +600,9 @@ class TimingControlVisitor final : public VNVisitor {
                                  const std::string& name, bool pending) {
         FileLine* const flp = nodep->fileline();
         AstVarScope* const newvscp = createTemp(flp, name, valuep->dtypep());
-        if (!m_underProcedure) {
-            // The new vars are locals if we're in a function.
+        if (!m_underProcedure || (!pending && VN_IS(m_procp, ForkItem))) {
+            // The new vars are locals if we're in a function, or in a forked process that holds
+            // the value over the delay, as more than one call or process can be running them.
             // These intra-assignment vars will later be passed to forked processes by value.
             localizeVars(m_procp, {newvscp->varp()});
         } else if (pending) {
@@ -971,6 +980,20 @@ class TimingControlVisitor final : public VNVisitor {
         VL_RESTORER(m_underProcedure);
         m_underProcedure = true;
         iterateChildren(nodep);
+        const AstInitial* const initialp = VN_CAST(nodep, Initial);
+        if (initialp && initialp->inReactive()) {
+            // Start in the Reactive region, where the thread then keeps resuming
+            FileLine* const flp = nodep->fileline();
+            AstCMethodHard* const reactivep = new AstCMethodHard{
+                flp, new AstVarRef{flp, getCreateDelayScheduler(), VAccess::WRITE},
+                VCMethod::SCHED_REACTIVE};
+            reactivep->dtypeSetVoid();
+            addProcessInfo(reactivep);
+            addDebugInfo(reactivep);
+            // The delay trigger also resumes design processes deferred by program threads
+            nodep->prependStmtsp(new AstCAwait{flp, reactivep, getCreateDelaySenTree()});
+            v3Global.setUsesReactiveTiming();
+        }
         if (hasFlags(nodep, T_SUSPENDEE)) {
             nodep->setSuspendable();
             ++m_statSuspendableProcs;

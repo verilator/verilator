@@ -146,6 +146,7 @@ class AstNodeFTask VL_NOT_FINAL : public AstNode {
     bool m_needsSyms : 1;  // Requires vlSymsp argument
     bool m_pureVirtual : 1;  // Pure virtual
     bool m_recursive : 1;  // Recursive or part of recursion
+    bool m_forkTask : 1;  // Made by V3Fork from a fork branch
     bool m_static : 1;  // Static method in class
     bool m_underGenerate : 1;  // Under generate (for warning)
     bool m_verilogFunction : 1;  // Declared by user as function (versus internal-made)
@@ -181,6 +182,7 @@ protected:
         , m_needsSyms{true}
         , m_pureVirtual{false}
         , m_recursive{false}
+        , m_forkTask{false}
         , m_static{false}
         , m_underGenerate{false}
         , m_verilogFunction{false}
@@ -254,6 +256,8 @@ public:
     void pureVirtual(bool flag) { m_pureVirtual = flag; }
     bool recursive() const { return m_recursive; }
     void recursive(bool flag) { m_recursive = flag; }
+    bool forkTask() const { return m_forkTask; }
+    void forkTask(bool flag) { m_forkTask = flag; }
     bool isStatic() const { return m_static; }
     void isStatic(bool flag) { m_static = flag; }
     bool underGenerate() const { return m_underGenerate; }
@@ -1497,6 +1501,19 @@ public:
     }
     ASTGEN_MEMBERS_AstImplicit;
 };
+class AstIndirect final : public AstNode {
+    // Points an indirect variable of an instance at its target (see V3Combine)
+    // Parents: SCOPE
+    // @astgen op1 := indirectp : AstVarRef  // The indirect variable of the instance
+    // @astgen op2 := targetp : AstVarRef  // The variable it points to
+public:
+    AstIndirect(FileLine* fl, AstVarRef* indirectp, AstVarRef* targetp)
+        : ASTGEN_SUPER_Indirect(fl) {
+        this->indirectp(indirectp);
+        this->targetp(targetp);
+    }
+    ASTGEN_MEMBERS_AstIndirect;
+};
 class AstIntfRef final : public AstNode {
     // An interface reference
     string m_name;  // Hierarchical path of the reference
@@ -2443,6 +2460,7 @@ class AstVar final : public AstNode {
     VFsmExpandType::en m_attrFsmStateExpand : 2;  // FSM expansion type for FSM coverage
     bool m_constPoolEntry : 1;  // Constant pool variable
     bool m_covergroupRefMember : 1;  // Persistent covergroup ref/const ref argument
+    bool m_isIndirect : 1;  // Is a pointer to a variable in a different instance (V3Combine)
     bool m_embeddedCovergroup : 1;  // Instance variable an embedded covergroup declares
     bool m_attrFileDescr : 1;  // File descriptor
     bool m_gotNansiType : 1;  // Linker saw Non-ANSI type declaration
@@ -2512,6 +2530,7 @@ class AstVar final : public AstNode {
         m_attrFsmStateExpand = VFsmExpandType::DEFAULT;
         m_constPoolEntry = false;
         m_covergroupRefMember = false;
+        m_isIndirect = false;
         m_embeddedCovergroup = false;
         m_attrFileDescr = false;
         m_gotNansiType = false;
@@ -2676,6 +2695,8 @@ public:
     void setConstPoolEntry() { m_constPoolEntry = true; }
     bool covergroupRefMember() const { return m_covergroupRefMember; }
     void covergroupRefMember(bool flag) { m_covergroupRefMember = flag; }
+    bool isIndirect() const { return m_isIndirect; }
+    void setIndirect() { m_isIndirect = true; }
     // Instance variable an embedded covergroup declares, of the covergroup's anonymous type
     // (IEEE 1800-2023 19.4)
     bool embeddedCovergroup() const { return m_embeddedCovergroup; }
@@ -2823,7 +2844,7 @@ public:
     }
     // Variable needs no C++ constructor/destructor function run when default initialized/deleted
     bool isTriviallyConstructible() const {
-        return !isSc() && dtypep()->isTriviallyConstructible();
+        return isIndirect() || (!isSc() && dtypep()->isTriviallyConstructible());
     }
     bool isBitLogic() const {
         const AstBasicDType* const bdtypep = basicp();
@@ -2896,8 +2917,8 @@ public:
     }
     void combineType(const AstVar* otherp);
     bool needsCReset() const {
-        return !isIfaceParent() && !isIfaceRef() && !noReset() && !isParam() && !isStatementTemp()
-               && !noCReset() && !(basicp() && basicp()->isEvent());
+        return !isIfaceParent() && !isIfaceRef() && !isIndirect() && !noReset() && !isParam()
+               && !isStatementTemp() && !noCReset() && !(basicp() && basicp()->isEvent());
     }
     static AstVar* scVarRecurse(AstNode* nodep);
 };
@@ -3692,10 +3713,18 @@ public:
     ASTGEN_MEMBERS_AstFinal;
 };
 class AstInitial final : public AstNodeProcedure {
+    bool m_inReactive = false;  // In reactive region (in a 'program')
 public:
     AstInitial(FileLine* fl, AstNodeStmt* stmtsp)
         : ASTGEN_SUPER_Initial(fl, stmtsp) {}
     ASTGEN_MEMBERS_AstInitial;
+    void dump(std::ostream& str) const override;
+    void dumpJson(std::ostream& str) const override;
+    bool sameNode(const AstNode* samep) const override {
+        return inReactive() == VN_DBG_AS(samep, Initial)->inReactive();
+    }
+    bool inReactive() const { return m_inReactive; }
+    void inReactive(bool flag) { m_inReactive = flag; }
 };
 class AstInitialAutomatic final : public AstNodeProcedure {
     // Automatic variable initialization

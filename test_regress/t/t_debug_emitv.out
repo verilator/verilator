@@ -87,8 +87,8 @@ module t;
                 $write("");
             end
             $display("%p", $_EXPRSTMT(
-                    __Venum_ha0f45658__0 = in;
-                    , __Venum_ha0f45658__0);
+                    __Venum_ha0f452be__0 = in;
+                    , __Venum_ha0f452be__0);
             );
             if ((| $value$plusargs("TEST=%d", i1))) begin
                 $display("value was %d", i1);
@@ -1585,11 +1585,25 @@ module t;
             killer = new(self());
         end
     end
+    initial begin
+        begin
+            fork
+            begin
+                begin : unnamedblk6
+                    int snapshot;
+                    snapshot = 32'sh1;
+                    #1;
+                    $display("fork snapshot %0d", snapshot);
+                end
+            end
+            join_none
+        end
+    end
     Iface bound_iface ();
     enum logic [2:0] {
         ZERO = 3'h0,
         ONE = 3'h1
-    } __Venum_ha0f45658__0;
+    } __Venum_ha0f452be__0;
 endmodule
 class Cls;
     bit cg_clk;
@@ -1897,6 +1911,11 @@ module seq_event;
         ???? // FIREEVENT
         __VseqEvent_h9d9f741d__0end
 endmodule
+program pgm_reactive;
+initial begin
+    #1;
+end
+endprogram
 package escapes;
     typedef enum int{
         ESC_A = 32'h0,

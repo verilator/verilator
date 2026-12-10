@@ -8436,6 +8436,14 @@ class WidthVisitor final : public VNVisitor {
         iterateCheckBool(nodep, "Property", nodep->propp(), BOTH);  // it's like an if() condition.
     }
 
+    // Skip references of a port or connection data type, keeping enums so the connection is
+    // checked like an assignment (IEEE 1800-2023 6.19.3). Hierarchical block wrappers declare
+    // enum ports by their base type, so skip enums for them.
+    AstNodeDType* pinSkipRefp(AstNodeDType* const dtypep) const {
+        if (v3Global.opt.hierBlocks().count(m_cellp->modp()->name())) return dtypep->skipRefp();
+        return dtypep->skipRefToEnump();
+    }
+
     // Select the part of a pin connection that belongs to an element of an instance array,
     // one dimension at a time, starting with 'rangep'. 'idx' is the row-major position of the
     // element in the dimensions from 'rangep' inwards, each counted from the left. The
@@ -8443,11 +8451,11 @@ class WidthVisitor final : public VNVisitor {
     // selected connection matches the port, or there was an error), false if the pin still
     // needs the usual checks.
     bool pinInstArrayElement(AstPin* nodep, const AstRange* rangep, int idx) {
-        AstNodeDType* const modDTypep = nodep->modVarp()->dtypep()->skipRefp();
-        AstNodeDType* const conDTypep = nodep->exprp()->dtypep()->skipRefp();
+        AstNodeDType* const modDTypep = pinSkipRefp(nodep->modVarp()->dtypep());
+        AstNodeDType* const conDTypep = pinSkipRefp(nodep->exprp()->dtypep());
 
         // If types match, then nothing else to do
-        if (conDTypep == modDTypep || similarDTypeRecurse(conDTypep, modDTypep)) return true;
+        if (conDTypep == modDTypep || conDTypep->similarDType(modDTypep)) return true;
         // Types don't match, but all dimensions done, still need the usual checks
         if (!rangep) return false;
 
@@ -8490,7 +8498,16 @@ class WidthVisitor final : public VNVisitor {
                 nodep->exprp(elemp);
                 VL_DO_DANGLING(pushDeletep(fromp), fromp);
             } else {
-                AstArraySel* const selp = new AstArraySel{fromp->fileline(), fromp, bit};
+                FileLine* const flp = fromp->fileline();
+                AstNodeExpr* basep = fromp;
+                int index = bit;
+                if (AstSliceSel* const slicep = VN_CAST(fromp, SliceSel)) {
+                    // Index the original array so output connections write through to it.
+                    basep = slicep->fromp()->unlinkFrBack();
+                    index += slicep->declRange().lo();
+                    VL_DO_DANGLING(pushDeletep(slicep), slicep);
+                }
+                AstArraySel* const selp = new AstArraySel{flp, basep, index};
                 selp->didWidth(true);
                 nodep->exprp(selp);
             }
@@ -8591,8 +8608,8 @@ class WidthVisitor final : public VNVisitor {
             AstNodeDType* conDTypep = nodep->exprp()->dtypep();
             UASSERT_OBJ(modDTypep, nodep, "Unlinked pin data type");
             UASSERT_OBJ(conDTypep, nodep, "Unlinked pin data type");
-            modDTypep = modDTypep->skipRefp();
-            conDTypep = conDTypep->skipRefp();
+            modDTypep = pinSkipRefp(modDTypep);
+            conDTypep = pinSkipRefp(conDTypep);
             // An interface port, or an array of them, needs interface instances, not virtual
             // interfaces
             if (const AstIfaceRefDType* const modIrefp
@@ -8609,7 +8626,7 @@ class WidthVisitor final : public VNVisitor {
             const int modwidth = modDTypep->width();
             int conwidth = conDTypep->width();
             if (conDTypep == modDTypep  // If match, we're golden
-                || similarDTypeRecurse(conDTypep, modDTypep)) {
+                || conDTypep->similarDType(modDTypep)) {
                 userIterateAndNext(nodep->exprp(),
                                    WidthVP{subDTypep, FINAL, STREAM_USE_ASSIGN}.p());
             } else {
@@ -8620,7 +8637,7 @@ class WidthVisitor final : public VNVisitor {
                         if (nodep->modVarp()->isIfaceArraySplit()) expandIfaceArrayPin(nodep);
                         return;
                     }
-                    conDTypep = nodep->exprp()->dtypep()->skipRefp();
+                    conDTypep = pinSkipRefp(nodep->exprp()->dtypep());
                     conwidth = conDTypep->width();
                 }
                 if (nodep->modVarp()->direction() == VDirection::REF) {
@@ -11053,12 +11070,21 @@ class WidthVisitor final : public VNVisitor {
                 = AstNode::computeCastable(targetEnump, sourceDTypep, sourceExprp);
             if (!castable.isSameish() && !castable.isCompatible()
                 && castable != VCastable::ENUM_IMPLICIT) {
-                nodep->v3warn(ENUMVALUE, "Implicit conversion to enum "
-                                             << targetDTypep->prettyDTypeNameQ() << " from "
-                                             << sourceDTypep->prettyDTypeNameQ()
-                                             << " (IEEE 1800-2023 6.19.3)\n"
-                                             << parentp->warnMore()
-                                             << "... Suggest use enum's mnemonic, or static cast");
+                nodep->v3warn(
+                    ENUMVALUE,
+                    "Implicit conversion to enum "
+                        << targetDTypep->prettyDTypeNameQ() << " from "
+                        << sourceDTypep->prettyDTypeNameQ() << " (IEEE 1800-2023 6.19.3)\n"
+                        << nodep->warnMore() << "... Suggest use enum's mnemonic, or static cast\n"
+                        << nodep->warnContextPrimary() << '\n'  //
+                        << sourceDTypep->warnOther()
+                        << "... Source data type: " << sourceDTypep->prettyDTypeNameQ() << '\n'
+                        << sourceDTypep->warnContextSecondary()  //
+                        << targetEnump->warnOther()
+                        << "... Target enum data type: " << targetEnump->prettyDTypeNameQ() << '\n'
+                        << targetEnump->warnContextSecondary());
+                UINFO(9, "-targetDtp " << targetEnump);
+                UINFO(9, "-sourceDtp " << sourceDTypep);
             }
         }
     }
@@ -11785,24 +11811,21 @@ class WidthVisitor final : public VNVisitor {
         pushDeletep(cachedpr);  // Deleted with the visitor - always cloned
         return cachedpr->cloneTree(false);
     }
-    static uint64_t enumMaxValue(const AstNode* errNodep, const AstEnumDType* adtypep) {
+    static uint64_t enumMaxValue(const AstEnumDType* adtypep) {
         // Most enums unless overridden are 32 bits, so we size array
         // based on max enum value used.
         // Ideally we would have a fast algorithm when a number is
         // of small width and complete and so can use an array, and
         // a map for when the value is many bits and sparse.
+        // Wide enums have no 64-bit max, any value > 2^ENUM_LOOKUP_BITS works
+        if (adtypep->isWide()) return std::numeric_limits<uint64_t>::max();
         uint64_t maxval = 0;
         adtypep = adtypep->originalOrThisDTypep();
         for (const AstEnumItem* const itemp : adtypep->itemspList()) {
             const AstConst* const vconstp = VN_CAST(itemp->valuep(), Const);
-            UASSERT_OBJ(vconstp, errNodep, "Enum item without constified value");
+            UASSERT_OBJ(vconstp, adtypep, "Enum item without constified value");
             if (!vconstp->num().isAnyXZ() && vconstp->toUQuad() >= maxval)
                 maxval = vconstp->toUQuad();
-        }
-        if (adtypep->itemsp()->width() > 64) {
-            errNodep->v3warn(E_UNSUPPORTED,
-                             "Unsupported: enum next/prev method on enum with > 64 bits");
-            return 64;
         }
         return maxval;
     }
@@ -11866,26 +11889,26 @@ class WidthVisitor final : public VNVisitor {
         }
 
         // Find valid values and populate
-        std::map<uint64_t, AstNodeExpr*> values;
+        std::map<V3Number, AstNodeExpr*> values;
         {
-            uint64_t ordinal = 0;
             size_t idx = 0;
             for (const AstEnumItem* const itemp : nodep->originalOrThisDTypep()->itemspList()) {
                 const AstConst* const vconstp = VN_AS(itemp->valuep(), Const);
                 UASSERT_OBJ(vconstp, nodep, "Enum item without constified value");
                 if (!vconstp->num().isAnyXZ()) {  // Can 2-state runtime decode
-                    const uint64_t i = nodep->isWide() ? ++ordinal : vconstp->toUQuad();
+                    AstNodeExpr* itemValuep;
                     if (attrType == VAttrType::ENUM_NAME) {
-                        values[i] = new AstConst{flp, AstConst::String{},
-                                                 V3Number::displayedEnumName(itemp)};
+                        itemValuep = new AstConst{flp, AstConst::String{},
+                                                  V3Number::displayedEnumName(itemp)};
                     } else if (attrType == VAttrType::ENUM_NEXT) {
-                        values[i]
+                        itemValuep
                             = items[(idx + offset) % items.size()]->valuep()->cloneTree(false);
                     } else if (attrType == VAttrType::ENUM_VALID) {
-                        values[i] = new AstConst{flp, AstConst::BitTrue{}};
+                        itemValuep = new AstConst{flp, AstConst::BitTrue{}};
                     } else {
                         nodep->v3fatalSrc("Bad case");
                     }
+                    values.emplace(vconstp->num(), itemValuep);
                 }
                 ++idx;
             }
@@ -11897,16 +11920,13 @@ class WidthVisitor final : public VNVisitor {
             AstConsAssoc* const consp = new AstConsAssoc{flp, defaultp};
             consp->dtypep(vardtypep);
             for (const auto& itr : values) {
-                V3Number key{nodep, nodep->width()};
-                key.setQuad(itr.first);
-                consp->addItemsp(new AstConsAssocItem{flp, new AstConst{flp, key}, itr.second});
+                consp->addItemsp(
+                    new AstConsAssocItem{flp, new AstConst{flp, itr.first}, itr.second});
             }
             valuep = consp;
         } else {
             AstConsArray* const consp = new AstConsArray{flp, vardtypep, defaultp};
-            for (uint64_t i = 0; i < (msbdim + 1); ++i) {
-                if (values[i]) consp->valuep(i, values[i]);
-            }
+            for (const auto& itr : values) consp->valuep(itr.first.toUQuad(), itr.second);
             valuep = consp;
         }
 
@@ -11940,25 +11960,7 @@ class WidthVisitor final : public VNVisitor {
             capturep->dtypeSetString();
             return capturep;
         }
-        if (attrType == VAttrType::ENUM_NAME && adtypep->isWide()) {
-            // Wide values select an ordinal in the shared name table.
-            AstNodeExpr* indexp = new AstConst{nodep->fileline(), 0};
-            uint32_t ordinal = 0;
-            for (const AstEnumItem* const itemp : adtypep->originalOrThisDTypep()->itemspList()) {
-                const AstConst* const constp = VN_AS(itemp->valuep(), Const);
-                if (constp->num().isAnyXZ()) continue;
-                indexp = new AstCond{nodep->fileline(),
-                                     new AstEq{nodep->fileline(), nodep->cloneTree(false),
-                                               itemp->valuep()->cloneTree(false)},
-                                     new AstConst{nodep->fileline(), ++ordinal}, indexp};
-            }
-            AstVarRef* const tabRefp = enumVarRefp(adtypep, attrType, false, ordinal);
-            AstNodeExpr* const newp = new AstArraySel{nodep->fileline(), tabRefp, indexp};
-            newp->dtypeSetString();
-            VL_DO_DANGLING(pushDeletep(nodep), nodep);
-            return newp;
-        }
-        const uint64_t msbdim = enumMaxValue(nodep, adtypep);
+        const uint64_t msbdim = enumMaxValue(adtypep);
         const bool assoc = msbdim > ENUM_LOOKUP_BITS;
         AstNodeExpr* newp;
         if (assoc) {
@@ -11997,7 +11999,7 @@ class WidthVisitor final : public VNVisitor {
         return newp;
     }
     AstNodeExpr* enumTestValid(AstNodeExpr* valp, AstEnumDType* enumDtp) {
-        const uint64_t maxval = enumMaxValue(valp, enumDtp);
+        const uint64_t maxval = enumMaxValue(enumDtp);
         const bool assoc = maxval > ENUM_LOOKUP_BITS;
         AstNodeExpr* testp = nullptr;
         FileLine* const fl_novalue = new FileLine{valp->fileline()};
