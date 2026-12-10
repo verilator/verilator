@@ -140,11 +140,15 @@ public:
 };
 
 class GateEdge final : public V3GraphEdge {
+    const bool m_sense;  // Variable read in a sensitivity, also of an event control
     std::string dotLabel() const override { return std::to_string(weight()); }
 
 public:
-    GateEdge(V3Graph* graphp, V3GraphVertex* fromp, V3GraphVertex* top, int weight)
-        : V3GraphEdge{graphp, fromp, top, weight} {}
+    GateEdge(V3Graph* graphp, V3GraphVertex* fromp, V3GraphVertex* top, int weight,
+             bool sense = false)
+        : V3GraphEdge{graphp, fromp, top, weight}
+        , m_sense{sense} {}
+    bool sense() const { return m_sense; }
 };
 
 class GateGraph final : public V3Graph {
@@ -183,8 +187,8 @@ public:
         return vVtxp;
     }
 
-    void addEdge(GateVarVertex* srcp, GateLogicVertex* dstp, int weight) {
-        new GateEdge{this, srcp, dstp, weight};
+    void addEdge(GateVarVertex* srcp, GateLogicVertex* dstp, int weight, bool sense = false) {
+        new GateEdge{this, srcp, dstp, weight, sense};
     }
 
     void addEdge(GateLogicVertex* srcp, GateVarVertex* dstp, int weight) {
@@ -319,7 +323,9 @@ class GateBuildVisitor final : public VNVisitorConst {
         // We use weight of one; if we ref the var more than once, when we simplify,
         // the weight will increase
         if (nodep->access().isWriteOrRW()) m_graphp->addEdge(m_logicVertexp, vVtxp, 1);
-        if (nodep->access().isReadOrRW()) m_graphp->addEdge(vVtxp, m_logicVertexp, 1);
+        if (nodep->access().isReadOrRW()) {
+            m_graphp->addEdge(vVtxp, m_logicVertexp, 1, m_inSenItem);
+        }
     }
     void visit(AstConcat* nodep) override {
         UASSERT_OBJ(!(VN_IS(nodep->backp(), NodeAssign)
@@ -745,17 +751,25 @@ class GateInline final {
             const std::unordered_set<AstVarScope*> readVscps{readVscpsVec.begin(),
                                                              readVscpsVec.end()};
 
+            // Do not inline anything other than buffers and inverters into sensitivities,
+            // including those of event controls. If the signal becomes constant, an edge or
+            // change at initialization could be gained or lost. All references in a logic
+            // block are substituted together, so skip every block that senses the variable.
+            std::unordered_set<const GateLogicVertex*> sensingps;
+            const AstNode* bufferp = substp;
+            if (const AstNot* const notp = VN_CAST(substp, Not)) bufferp = notp->lhsp();
+            if (!VN_IS(bufferp, VarRef)) {
+                for (const V3GraphEdge& edge : vVtxp->outEdges()) {
+                    if (static_cast<const GateEdge&>(edge).sense()) {
+                        sensingps.emplace(edge.top()->as<GateLogicVertex>());
+                    }
+                }
+            }
+
             for (V3GraphEdge* const edgep : vVtxp->outEdges().unlinkable()) {
                 GateLogicVertex* const dstVtxp = edgep->top()->as<GateLogicVertex>();
 
-                // Do not inline anything other than buffers and inverters into
-                // sensitivity lists. If the signal becomes constant, we might
-                // miss an initialization time edge.
-                if (VN_IS(dstVtxp->nodep(), SenItem)) {
-                    AstNode* nodep = substp;
-                    if (AstNot* const notp = VN_CAST(nodep, Not)) nodep = notp->lhsp();
-                    if (!VN_IS(nodep, VarRef)) continue;
-                }
+                if (sensingps.count(dstVtxp)) continue;
 
                 // If the consumer logic writes one of the variables that the substitution
                 // is reading, then we would get a cycles, so we cannot do that.
@@ -795,7 +809,8 @@ class GateInline final {
                 // Correct the graph to point to this new generating variable
                 for (AstVarScope* const newVscp : okVisitor.readVscps()) {
                     GateVarVertex* const varvertexp = m_graph.makeVarVertex(newVscp);
-                    m_graph.addEdge(varvertexp, dstVtxp, 1);
+                    m_graph.addEdge(varvertexp, dstVtxp, 1,
+                                    static_cast<GateEdge*>(edgep)->sense());
                     // Propagate clock attribute onto generating node
                     varvertexp->propagateAttrFrom(vVtxp);
                 }
