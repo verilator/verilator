@@ -1661,6 +1661,9 @@ public:
                                 wantBoolLeaf);
         }
         if (AstSAnd* const andp = VN_CAST(nodep, SAnd)) {
+            // An operand of a body conjunction is a body leaf too, so that a boolean
+            // disjunction there can reject, e.g. p and (q || c)
+            m_wantBoolLeaf = wantBoolLeaf;
             return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline());
         }
         if (AstSIntersect* const intp = VN_CAST(nodep, SIntersect)) {
