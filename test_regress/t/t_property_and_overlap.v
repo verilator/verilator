@@ -50,6 +50,35 @@ module t (
   assert property (@(posedge clk) g2 |=> (a ##1 b) and (u ##2 v))
   else fail_impl_seq = fail_impl_seq + 1;
 
+  // A boolean operand next to a sequence that is not of fixed length. k is false in cycles 3
+  // and 12, m in cycles 6 and 15, n in cycles 8, 9 and 17, h in cycle 19
+  logic k = 1, m = 1, n = 1, h = 1;
+  int fail_rep = 0, fail_goto = 0, fail_unb = 0, fail_range = 0;
+  assert property (@(posedge clk) (m [*2]) and k)
+  else fail_rep = fail_rep + 1;
+  assert property (@(posedge clk) k and (n [-> 1]))
+  else fail_goto = fail_goto + 1;
+  assert property (@(posedge clk) (m ##[1:$] n) and k)
+  else fail_unb = fail_unb + 1;
+  assert property (@(posedge clk) (m ##[1:2] n) and k)
+  else fail_range = fail_range + 1;
+  // Isolated attempts as implication bodies, started in cycles 3, 7, 12, 15 and 18
+  logic g3 = 0;
+  int fail_impl_rep = 0, fail_impl_rep_range = 0, fail_impl_goto = 0;
+  int fail_impl_throughout = 0, fail_impl_unb = 0, fail_impl_range = 0;
+  assert property (@(posedge clk) g3 |=> (m [*2]) and k)
+  else fail_impl_rep = fail_impl_rep + 1;
+  assert property (@(posedge clk) g3 |=> (n [*2:3]) and k)
+  else fail_impl_rep_range = fail_impl_rep_range + 1;
+  assert property (@(posedge clk) g3 |=> k and (n [-> 1]))
+  else fail_impl_goto = fail_impl_goto + 1;
+  assert property (@(posedge clk) g3 |=> (h throughout (m ##1 n)) and k)
+  else fail_impl_throughout = fail_impl_throughout + 1;
+  assert property (@(posedge clk) g3 |=> (m ##[1:$] n) and k)
+  else fail_impl_unb = fail_impl_unb + 1;
+  assert property (@(posedge clk) g3 |=> k and (m ##[1:2] n))
+  else fail_impl_range = fail_impl_range + 1;
+
   always @(posedge clk) begin
     cyc <= cyc + 1;
     q <= cyc[1];
@@ -62,6 +91,11 @@ module t (
     v <= (cyc != 12 && cyc != 15);
     g <= (cyc == 2 || cyc == 4 || cyc == 7 || cyc == 10 || cyc == 13);
     g2 <= (cyc == 0 || cyc == 4 || cyc == 8 || cyc == 12);
+    k <= (cyc != 2 && cyc != 11);
+    m <= (cyc != 5 && cyc != 14);
+    n <= (cyc != 7 && cyc != 8 && cyc != 16);
+    h <= (cyc != 18);
+    g3 <= (cyc == 1 || cyc == 5 || cyc == 10 || cyc == 13 || cyc == 16);
     if (cyc == 21) begin
       `checkd(fail_q, 14);
       `checkd(fail_bor, 10);
@@ -71,6 +105,16 @@ module t (
       `checkd(fail_impl_bor, 3);
       `checkd(fail_impl_lor, 3);
       `checkd(fail_impl_seq, 3);
+      `checkd(fail_rep, 6);
+      `checkd(fail_goto, 2);
+      `checkd(fail_unb, 4);
+      `checkd(fail_impl_rep, 3);
+      `checkd(fail_impl_rep_range, 3);
+      `checkd(fail_impl_goto, 2);
+      `checkd(fail_impl_throughout, 5);
+      `checkd(fail_impl_unb, 3);
+      `checkd(fail_range, 5);
+      `checkd(fail_impl_range, 4);
       $write("*-* All Finished *-*\n");
       $finish;
     end

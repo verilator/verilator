@@ -1251,6 +1251,43 @@ class SvaNfaBuilder final {
         return resultp;
     }
 
+    // True if the expression is a sequence of plain booleans, not a property
+    static bool isSequence(const AstNodeExpr* nodep) {
+        if (isPlainBoolean(nodep)) return true;
+        if (const AstSExpr* const sexprp = VN_CAST(nodep, SExpr)) {
+            return (!sexprp->preExprp() || isSequence(sexprp->preExprp()))
+                   && isSequence(sexprp->exprp());
+        }
+        if (const AstSConsRep* const repp = VN_CAST(nodep, SConsRep)) {
+            return isSequence(repp->exprp());
+        }
+        if (const AstSGotoRep* const repp = VN_CAST(nodep, SGotoRep)) {
+            return isSequence(repp->exprp());
+        }
+        if (VN_IS(nodep, SAnd) || VN_IS(nodep, SOr) || VN_IS(nodep, SIntersect)
+            || VN_IS(nodep, SThroughout) || VN_IS(nodep, SWithin)) {
+            const AstNodeBiop* const biopp = VN_AS(nodep, NodeBiop);
+            return isSequence(biopp->lhsp()) && isSequence(biopp->rhsp());
+        }
+        return false;
+    }
+
+    // A boolean operand of 'and' only constrains the first cycle of the other operand, so
+    // 'b and s' is 'b ##0 s' (IEEE 1800-2023 16.9.5). Returns null unless the other operand
+    // is a sequence that cannot match empty.
+    static AstNodeExpr* fuseBooleanAnd(AstSAnd* andp) {
+        AstNodeExpr* boolp = andp->lhsp();
+        AstNodeExpr* seqp = andp->rhsp();
+        if (!isPlainBoolean(boolp)) std::swap(boolp, seqp);
+        if (!isPlainBoolean(boolp) || !isSequence(seqp) || hasZeroMinRep(seqp)) return nullptr;
+        FileLine* const flp = andp->fileline();
+        AstDelay* const delayp = new AstDelay{flp, new AstConst{flp, 0U}, /*isCycle=*/true};
+        AstSExpr* const fusedp
+            = new AstSExpr{flp, boolp->cloneTreePure(false), delayp, seqp->cloneTreePure(false)};
+        fusedp->dtypeSetBit();
+        return fusedp;
+    }
+
     // `seq` is a simple ranged sequence `start ##[m:n] end` (start/end boolean,
     // start may be absent). Used to collapse a both-variable intersect to one
     // ranged delay.
@@ -1666,6 +1703,9 @@ public:
             if (AstNodeExpr* const conjp
                 = conjoinFixedSeqs(andp->lhsp(), andp->rhsp(), andp->fileline())) {
                 return buildFromLoweringTree(conjp, entryVtxp, isTopLevelStep);
+            }
+            if (AstNodeExpr* const fusedp = fuseBooleanAnd(andp)) {
+                return buildFromLoweringTree(fusedp, entryVtxp, isTopLevelStep);
             }
             return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline());
         }
