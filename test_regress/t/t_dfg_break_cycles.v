@@ -597,17 +597,19 @@ module t (
   `signal(MATCH_MASKED_2, 32);
   assign MATCH_MASKED_2 = match_masked[95:64];
 
-  // Wide shift amount (>= 2^32) coverage folded from t_dfg_shift_wide_amount
-  logic [63:0] wide_sh_crc = 64'h5aef0c8d_d70a4497;
-  logic [64:0] wide_sh_amt;
-  assign wide_sh_amt[63:0] = 64'h100000000;
-  logic [63:0] wide_sh_r;
-  logic signed [63:0] wide_sh_rs;
-  assign wide_sh_r = wide_sh_crc >> wide_sh_amt[63:0];
-  assign wide_sh_rs = signed'(wide_sh_crc) >>> wide_sh_amt[63:0];
-  logic [63:0] wide_sh_comb;
-  always_comb begin
-    wide_sh_comb = (wide_sh_amt[63:0] == 64'h0) ? wide_sh_crc : wide_sh_r;
-  end
+  // Shifts with constant amount >= 2^32 (partial assigns keep constant for DFG)
+  logic [64:0] wide_shift_amt;
+  assign wide_shift_amt[64] = rand_a[0];
+  assign wide_shift_amt[63:0] = 64'h1_0000_0004;
+
+  `signal(SHIFTL_WIDE_AMT, 10);  // UNOPTFLAT
+  assign SHIFTL_WIDE_AMT = rand_a[9:0] ^ (SHIFTL_WIDE_AMT << wide_shift_amt[63:0]);
+
+  `signal(SHIFTR_WIDE_AMT, 10);  // UNOPTFLAT
+  assign SHIFTR_WIDE_AMT = rand_a[9:0] ^ (SHIFTR_WIDE_AMT >> wide_shift_amt[63:0]);
+
+  `signal(SHIFTRS_WIDE_AMT, 10);  // UNOPTFLAT
+  wire logic [9:0] shiftrs_wide_amt_b = signed'(SHIFTRS_WIDE_AMT) >>> wide_shift_amt[63:0];
+  assign SHIFTRS_WIDE_AMT = {rand_a[1:0], shiftrs_wide_amt_b[9:2]};
 
 endmodule

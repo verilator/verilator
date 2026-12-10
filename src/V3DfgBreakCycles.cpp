@@ -727,8 +727,7 @@ class TraceDriver final : public DfgVisitor {
     void visit(DfgShiftRS* vtxp) override {
         DfgVertex* const lhsp = vtxp->lhsp();
         if (const DfgConst* const rConstp = vtxp->rhsp()->cast<DfgConst>()) {
-            const uint32_t shiftAmnt
-                = rConstp->toU32Sat();
+            const uint32_t shiftAmnt = rConstp->toU32Sat();
             // Width of lower half of result
             const uint32_t lowerWidth = shiftAmnt > vtxp->width() ? 0 : vtxp->width() - shiftAmnt;
             // If the traced bits are wholly in the input
@@ -762,8 +761,7 @@ class TraceDriver final : public DfgVisitor {
     void visit(DfgShiftR* vtxp) override {
         DfgVertex* const lhsp = vtxp->lhsp();
         if (const DfgConst* const rConstp = vtxp->rhsp()->cast<DfgConst>()) {
-            const uint32_t shiftAmnt
-                = rConstp->toU32Sat();
+            const uint32_t shiftAmnt = rConstp->toU32Sat();
             // Width of lower half of result
             const uint32_t lowerWidth = shiftAmnt > vtxp->width() ? 0 : vtxp->width() - shiftAmnt;
             // If the traced bits are wholly in the input
@@ -791,8 +789,7 @@ class TraceDriver final : public DfgVisitor {
     void visit(DfgShiftL* vtxp) override {
         DfgVertex* const lhsp = vtxp->lhsp();
         if (const DfgConst* const rConstp = vtxp->rhsp()->cast<DfgConst>()) {
-            const uint32_t shiftAmnt
-                = rConstp->toU32Sat();
+            const uint32_t shiftAmnt = rConstp->toU32Sat();
             // Width of lower half of result
             const uint32_t lowerWidth = shiftAmnt > vtxp->width() ? vtxp->width() : shiftAmnt;
             // If the traced bits are wholly in the input
@@ -1260,7 +1257,7 @@ class IndependentBits final : public DfgVisitor {
 
         // Constant shift can be computed precisely
         if (DfgConst* const rConstp = rhsp->cast<DfgConst>()) {
-            const uint32_t shiftAmount = rConstp->num().fitsInUInt() ? rConstp->toU32() : width;
+            const uint32_t shiftAmount = rConstp->toU32Sat();
             if (shiftAmount >= width) {
                 MASK(vtxp).setOnes();
             } else {
@@ -1288,7 +1285,7 @@ class IndependentBits final : public DfgVisitor {
 
         // Constant shift can be computed precisely
         if (DfgConst* const rConstp = rhsp->cast<DfgConst>()) {
-            const uint32_t shiftAmount = rConstp->num().fitsInUInt() ? rConstp->toU32() : width;
+            const uint32_t shiftAmount = rConstp->toU32Sat();
             if (shiftAmount >= width) {
                 MASK(vtxp).setOnes();
             } else {

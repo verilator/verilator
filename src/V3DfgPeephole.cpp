@@ -2837,7 +2837,7 @@ class V3DfgPeephole final : public DfgVisitor {
 
         if (DfgConst* const rConstp = rhsp->cast<DfgConst>()) {
             const uint32_t width = vtxp->width();
-            const uint32_t shiftAmount = rConstp->num().fitsInUInt() ? rConstp->toU32() : width;
+            const uint32_t shiftAmount = rConstp->toU32Sat();
 
             if (shiftAmount == 0) {
                 APPLYING(REMOVE_SHIFTL_ZERO) {
@@ -2934,7 +2934,7 @@ class V3DfgPeephole final : public DfgVisitor {
 
         if (DfgConst* const rConstp = rhsp->cast<DfgConst>()) {
             const uint32_t width = vtxp->width();
-            const uint32_t shiftAmount = rConstp->num().fitsInUInt() ? rConstp->toU32() : width;
+            const uint32_t shiftAmount = rConstp->toU32Sat();
 
             if (shiftAmount == 0) {
                 APPLYING(REMOVE_SHIFTR_ZERO) {

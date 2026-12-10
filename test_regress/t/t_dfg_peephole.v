@@ -542,6 +542,20 @@ module t (
   // verilator lint_on UNOPTFLAT
   `signal(DFG_PREV_KEEPS_DRIVER, break_hi);
 
+  // Shifts with constant amount >= 2^32 (partial assigns keep constant for DFG)
+  logic [64:0] wide_shift_amt;
+  assign wide_shift_amt[64] = rand_a[0];
+  assign wide_shift_amt[63:0] = 64'h1_0000_0004;
+  logic [64:0] wide_shift_msb;
+  assign wide_shift_msb[64] = rand_a[0];
+  assign wide_shift_msb[63:0] = 64'h1_0000_003f;
+  `signal(SHIFTL_WIDE_AMT, rand_a << wide_shift_amt[63:0]);
+  `signal(SHIFTR_WIDE_AMT, rand_a >> wide_shift_amt[63:0]);
+  `signal(SHIFTRS_WIDE_AMT, srand_a >>> wide_shift_amt[63:0]);
+  `signal(SHIFTR_WIDE_AMT_MSB, (rand_a >> wide_shift_msb[63:0]) & 64'h1);
+  `signal(SHIFTL_CAT_WIDE_AMT, {rand_a[31:0], rand_b[31:0]} << wide_shift_amt[63:0]);
+  `signal(SHIFTR_CAT_WIDE_AMT, {rand_a[31:0], rand_b[31:0]} >> wide_shift_amt[63:0]);
+
   // Assigned at the end to avoid inlining by other passes
   assign const_a  = 64'h0123456789abcdef;
   assign const_b  = 64'h98badefc10325647;
@@ -581,13 +595,4 @@ module ffs(
       default:                  o = 32'hffffffff;
     endcase
   end
-  // Wide shift constant (>= 2^32) peephole coverage folded from t_dfg_shift_wide_amount
-  logic [63:0] peep_sh_in = 64'h5aef0c8d_d70a4497;
-  logic [64:0] peep_sh_c64;
-  assign peep_sh_c64[63:0] = 64'h100000000;
-  logic [63:0] peep_sh_l_out;
-  logic [63:0] peep_sh_r_out;
-  assign peep_sh_l_out = peep_sh_in << peep_sh_c64[63:0];
-  assign peep_sh_r_out = peep_sh_in >> peep_sh_c64[63:0];
-
 endmodule
