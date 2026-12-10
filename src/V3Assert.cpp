@@ -1688,6 +1688,21 @@ class AssertVisitor final : public VNVisitor {
     void visit(AstAssertCtl* nodep) override {
         iterateChildren(nodep);
 
+        AstNodeExpr* const levelp
+            = nodep->levelp() ? V3Const::constifyEdit(nodep->levelp()) : nullptr;
+        if (levelp && !levelp->isZero()) {
+            if (!VN_IS(levelp, Const)) {
+                levelp->v3warn(E_UNSUPPORTED,
+                               "Unsupported: assertion control level did not fold to a constant");
+            } else {
+                levelp->v3warn(E_UNSUPPORTED,
+                               "Unsupported: assertion control level other than zero");
+            }
+        }
+        if (nodep->scoped()) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: scoped assertion control");
+        }
+
         if (!nodep->assertTypesp()) {
             nodep->assertTypes(VAssertType{ALL_ASSERT_TYPES});
         } else if (const AstConst* const assertTypesp = VN_CAST(nodep->assertTypesp(), Const)) {

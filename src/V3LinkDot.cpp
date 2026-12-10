@@ -329,6 +329,8 @@ public:
         // Look at all modules, and store pointers to all module names
         for (AstNodeModule* const nodep : v3Global.rootp()->modulespList()) {
             if (VN_IS(nodep, Package)) continue;
+            // The default specialization keeps the original definition name.
+            if (nodep->dead() && nodep->parameterizedTemplate()) continue;
             m_mods.rootp()->insert(nodep->name(), new VSymEnt{&m_mods, nodep});
         }
     }
@@ -1468,7 +1470,7 @@ class LinkDotFindVisitor final : public VNVisitor {
                     m_statep->insertIfaceModSym(ifacep, m_curSymp);
                 }
             }
-        } else if (isHierBlockWrapper(nodep->name())) {
+        } else if (!nodep->dead() && isHierBlockWrapper(nodep->name())) {
             UINFO(5, "Module is hierarchical block, must not be dead: " << nodep);
             m_scope = nodep->name();
             VSymEnt* const upperSymp = m_curSymp ? m_curSymp : m_statep->rootEntp();
@@ -1513,8 +1515,9 @@ class LinkDotFindVisitor final : public VNVisitor {
             VSymEnt* const upperSymp = m_curSymp;
             m_scope = m_scope + "." + nodep->name();
             m_classOrPackagep = nodep;
-            m_curSymp = m_modSymp
-                = m_statep->insertBlock(upperSymp, nodep->name(), nodep, m_classOrPackagep);
+            // A template V3Param kept after an error must not hide its default clone.
+            m_curSymp = m_modSymp = m_statep->insertBlock(
+                upperSymp, nodep->dead() ? "" : nodep->name(), nodep, m_classOrPackagep);
             m_statep->insertMap(m_curSymp, m_scope);
             UINFO(9, "New module scope " << m_curSymp);
             //
@@ -2881,6 +2884,7 @@ class LinkDotScopeVisitor final : public VNVisitor {
     VSymEnt* m_modSymp = nullptr;  // Symbol entry for current module
     // Deferred AliasScope processing - must be done outer-to-inner for correct alias resolution
     std::vector<std::pair<AstAliasScope*, VSymEnt*>> m_deferredAliasScopes;
+    bool m_aliasDropped = false;  // An interface alias could not be resolved
     std::vector<AstRtmdIfaceRef*> m_rtmdIfaceRefs;  // RtmdIfaceRefs to resolve at the end
     std::vector<AstScope*> m_scopesWithRtmdp;  // Scopes with a rtmdp() set
 
@@ -3098,7 +3102,15 @@ private:
                 if (inl == "") break;
                 inl = LinkDotState::removeLastInlineScope(inl);
             }
-            UASSERT_OBJ(symp, nodep, "No symbol for interface alias rhs");
+            if (!symp) {
+                // Issue #5066: the alias chain through a port is not followed into arrays
+                nodep->rhsp()->v3warn(E_UNSUPPORTED, "Unsupported: Interface port connected to an "
+                                                     "element of an interface array inside an "
+                                                     "interface port");
+                m_aliasDropped = true;
+                VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+                return;
+            }
             UINFO(5, "       Found a linked scope RHS: " << scopename << "  se" << cvtToHex(symp)
                                                          << " " << symp->nodep());
             rhsSymp = symp;
@@ -3168,6 +3180,8 @@ private:
         // Process in sorted order
         for (auto& pair : m_deferredAliasScopes) { processAliasScope(pair.first, pair.second); }
         m_deferredAliasScopes.clear();
+        // References through a dropped alias would only report misleading errors
+        if (m_aliasDropped) V3Error::abortIfErrors();
     }
     void visit(AstNodeGen* nodep) override {  // ScopeVisitor::  // LCOV_EXCL_LINE
         nodep->v3fatalSrc("Generate constructs should have been reduced out");
@@ -5317,16 +5331,20 @@ class LinkDotResolveVisitor final : public VNVisitor {
             } else if (AstClass* const defp = VN_CAST(foundp->nodep(), Class)) {
                 if (allowVar) {
                     if (m_ds.m_dotPos == DP_SCOPE && !staticAccess) {
-                        // Continue hierarchical lookup in the class scope.
+                        // Continue hierarchical lookup in the class scope, keeping the cell
+                        // path so V3Param can relink members to the cell's specialization
                         m_ds.m_dotSymp = foundp;
+                        if (!m_ds.m_dotText.empty()) {
+                            m_ds.m_dotText = VString::dot(m_ds.m_dotText, ".", nodep->name());
+                        }
                     } else {
                         AstRefDType* const newp
                             = new AstRefDType{nodep->fileline(), nodep->name()};
                         replaceWithCheckBreak(nodep, newp);
                         VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                        m_ds.m_dotText = "";
                     }
                     ok = true;
-                    m_ds.m_dotText = "";
                 } else {
                     (void)defp;  // Prevent unused variable warning
                 }
@@ -5975,6 +5993,15 @@ class LinkDotResolveVisitor final : public VNVisitor {
             // 'Class::method()' names that class's implementation, so like 'super.' it is
             // not dispatched virtually (IEEE 1800-2023 8.23)
             if (VN_IS(nodep->classOrPackagep(), Class)) nodep->superReference(true);
+            // Keep the cell path, so V3Param can relink the call to the cell's specialization
+            if (!m_ds.m_dotText.empty() && VN_IS(nodep->classOrPackagep(), Class)) {
+                std::string path;
+                for (const AstNode* np = nodep->classOrPackagep(); VN_IS(np, Class);
+                     np = np->aboveLoopp()) {
+                    path = path.empty() ? np->name() : np->name() + "." + path;
+                }
+                nodep->dotted(m_ds.m_dotText + "." + path);
+            }
             // Class/package :: HERE function() . method_called_on_function_return_value()
             m_ds.m_dotPos = DP_MEMBER;
         } else if (m_ds.m_dotp && m_ds.m_dotPos == DP_FINAL) {
