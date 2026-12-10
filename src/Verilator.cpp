@@ -490,8 +490,8 @@ static void process() {
             if (v3Global.hasSampled()) V3Sampled::sampledAll(v3Global.rootp());
 
             // Run the logic only computing values read by the run time model descriptors on demand
-            if (v3Global.opt.rtmd() && v3Global.opt.fRtmdOndemand()) {
-                V3Rtmd::ondemandAll(v3Global.rootp());
+            if (v3Global.opt.rtmd() && v3Global.opt.fRtmdOnDemand()) {
+                V3Rtmd::onDemandAll(v3Global.rootp());
             }
 
             if (v3Global.opt.stats()) V3Stats::statsStageAll(v3Global.rootp(), "PreOrder");

@@ -13,7 +13,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 //
 //*************************************************************************
-// V3RtmdOndemand's Transformations:
+// V3RtmdOnDemand's Transformations:
 //
 // Finds logic that only computes values read via the run time model
 // descriptors. Such logic can be evaluated on demand.
@@ -55,7 +55,7 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 //######################################################################
 // Runs the logic only computing values read through the RTMD on demand
 
-class RtmdOndemandVisitor final : public VNVisitorConst {
+class RtmdOnDemandVisitor final : public VNVisitorConst {
     // TYPES
     // Grains of some variables (see AstNodeDType::grains())
     using VarGrains = std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>;
@@ -316,7 +316,7 @@ class RtmdOndemandVisitor final : public VNVisitorConst {
     }
 
     // CONSTRUCTORS
-    explicit RtmdOndemandVisitor(AstNetlist* netlistp) {
+    explicit RtmdOnDemandVisitor(AstNetlist* netlistp) {
         // Build the graph
         iterateConst(netlistp);
         // Variables accessed through a handle, in any instance, are not optimizable
@@ -385,11 +385,11 @@ class RtmdOndemandVisitor final : public VNVisitorConst {
     }
 
 public:
-    static void apply(AstNetlist* netlistp) { RtmdOndemandVisitor{netlistp}; }
+    static void apply(AstNetlist* netlistp) { RtmdOnDemandVisitor{netlistp}; }
 };
 
-void V3Rtmd::ondemandAll(AstNetlist* nodep) {
+void V3Rtmd::onDemandAll(AstNetlist* nodep) {
     UINFO(2, __FUNCTION__ << ":");
-    RtmdOndemandVisitor::apply(nodep);
+    RtmdOnDemandVisitor::apply(nodep);
     V3Global::dumpCheckGlobalTree("rtmdondemand", 0, dumpTreeEitherLevel() >= 3);
 }

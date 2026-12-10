@@ -339,7 +339,7 @@ RAW_OBJS_PCH_ASTNOMT = \
   V3Reloop.o \
   V3Reorder.o \
   V3Rtmd.o \
-  V3RtmdOndemand.o \
+  V3RtmdOnDemand.o \
   V3RtmdScoped.o \
   V3Sampled.o \
   V3Sched.o \

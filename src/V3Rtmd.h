@@ -33,7 +33,7 @@ public:
     // constants from the constant pool. Must run after V3Scope.
     static void scopedAll(AstNetlist* nodep) VL_MT_DISABLED;
     // Transform logic only computing values read by the descriptors to be run on demand.
-    static void ondemandAll(AstNetlist* nodep) VL_MT_DISABLED;
+    static void onDemandAll(AstNetlist* nodep) VL_MT_DISABLED;
 };
 
 #endif  // Guard
