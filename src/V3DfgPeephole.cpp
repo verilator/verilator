@@ -2836,7 +2836,6 @@ class V3DfgPeephole final : public DfgVisitor {
         }
 
         if (DfgConst* const rConstp = rhsp->cast<DfgConst>()) {
-            const uint32_t width = vtxp->width();
             const uint32_t shiftAmount = rConstp->toU32Sat();
 
             if (shiftAmount == 0) {
@@ -2846,52 +2845,51 @@ class V3DfgPeephole final : public DfgVisitor {
                 }
             }
 
-            if (shiftAmount >= width) {
+            if (shiftAmount >= vtxp->width()) {
                 APPLYING(REPLACE_SHIFTL_OVER) {
-                    replace(makeZero(vtxp->fileline(), width));
+                    replace(makeZero(vtxp->fileline(), vtxp->width()));
                     return;
                 }
-            } else {
-                if (DfgConcat* const lConcatp = lhsp->cast<DfgConcat>()) {
-                    if (!lConcatp->hasMultipleSinks()) {
-                        APPLYING(REPLACE_SHIFTL_CAT) {
-                            DfgVertex* const lRhsp = lConcatp->rhsp();
-                            DfgVertex* const lLhsp = lConcatp->lhsp();
-                            // Compute widths of 3 possible result parts
-                            const uint32_t rW = shiftAmount;
-                            const uint32_t mW = std::min(lRhsp->width(), width - shiftAmount);
-                            const uint32_t lW = width - mW - rW;
-                            // Construct the result
-                            FileLine* const flp = lConcatp->fileline();
-                            DfgVertex* const rp = makeZero(flp, shiftAmount);
-                            DfgVertex* const mp
-                                = make<DfgSel>(flp, DfgDataType::packed(mW), lRhsp, 0U);
-                            DfgVertex* np
-                                = make<DfgConcat>(flp, DfgDataType::packed(mW + rW), mp, rp);
-                            if (!lW) {
-                                replace(np);
-                                return;
-                            }
-                            DfgVertex* const lp
-                                = make<DfgSel>(flp, DfgDataType::packed(lW), lLhsp, 0U);
-                            np = make<DfgConcat>(vtxp, lp, np);
+            }
+
+            if (DfgConcat* const lConcatp = lhsp->cast<DfgConcat>()) {
+                if (shiftAmount < vtxp->width() && !lConcatp->hasMultipleSinks()) {
+                    APPLYING(REPLACE_SHIFTL_CAT) {
+                        DfgVertex* const lRhsp = lConcatp->rhsp();
+                        DfgVertex* const lLhsp = lConcatp->lhsp();
+                        // Compute widths of 3 possible result parts
+                        const uint32_t rW = shiftAmount;
+                        const uint32_t mW = std::min(lRhsp->width(), vtxp->width() - shiftAmount);
+                        const uint32_t lW = vtxp->width() - mW - rW;
+                        // Construct the result
+                        FileLine* const flp = lConcatp->fileline();
+                        DfgVertex* const rp = makeZero(flp, shiftAmount);
+                        DfgVertex* const mp
+                            = make<DfgSel>(flp, DfgDataType::packed(mW), lRhsp, 0U);
+                        DfgVertex* np = make<DfgConcat>(flp, DfgDataType::packed(mW + rW), mp, rp);
+                        if (!lW) {
                             replace(np);
                             return;
                         }
+                        DfgVertex* const lp
+                            = make<DfgSel>(flp, DfgDataType::packed(lW), lLhsp, 0U);
+                        np = make<DfgConcat>(vtxp, lp, np);
+                        replace(np);
+                        return;
                     }
                 }
+            }
 
-                if (DfgSel* const lSelp = lhsp->cast<DfgSel>()) {
-                    if (!lSelp->hasMultipleSinks()) {
-                        APPLYING(REPLACE_SHIFTL_SEL) {
-                            const uint32_t nSelWidth = lSelp->width() - shiftAmount;
-                            DfgVertex* const nSelp
-                                = make<DfgSel>(lSelp->fileline(), DfgDataType::packed(nSelWidth),
-                                               lSelp->fromp(), lSelp->lsb());
-                            replace(make<DfgConcat>(vtxp, nSelp,
-                                                    makeZero(vtxp->fileline(), shiftAmount)));
-                            return;
-                        }
+            if (DfgSel* const lSelp = lhsp->cast<DfgSel>()) {
+                if (shiftAmount < vtxp->width() && !lSelp->hasMultipleSinks()) {
+                    APPLYING(REPLACE_SHIFTL_SEL) {
+                        const uint32_t nSelWidth = lSelp->width() - shiftAmount;
+                        DfgVertex* const nSelp
+                            = make<DfgSel>(lSelp->fileline(), DfgDataType::packed(nSelWidth),
+                                           lSelp->fromp(), lSelp->lsb());
+                        replace(
+                            make<DfgConcat>(vtxp, nSelp, makeZero(vtxp->fileline(), shiftAmount)));
+                        return;
                     }
                 }
             }
@@ -2933,7 +2931,6 @@ class V3DfgPeephole final : public DfgVisitor {
         }
 
         if (DfgConst* const rConstp = rhsp->cast<DfgConst>()) {
-            const uint32_t width = vtxp->width();
             const uint32_t shiftAmount = rConstp->toU32Sat();
 
             if (shiftAmount == 0) {
@@ -2943,52 +2940,51 @@ class V3DfgPeephole final : public DfgVisitor {
                 }
             }
 
-            if (shiftAmount >= width) {
+            if (shiftAmount >= vtxp->width()) {
                 APPLYING(REPLACE_SHIFTR_OVER) {
-                    replace(makeZero(vtxp->fileline(), width));
+                    replace(makeZero(vtxp->fileline(), vtxp->width()));
                     return;
                 }
-            } else {
-                if (DfgConcat* const lConcatp = lhsp->cast<DfgConcat>()) {
-                    if (!lConcatp->hasMultipleSinks()) {
-                        APPLYING(REPLACE_SHIFTR_CAT) {
-                            DfgVertex* const lRhsp = lConcatp->rhsp();
-                            DfgVertex* const lLhsp = lConcatp->lhsp();
-                            // Compute widths of 3 possible result parts
-                            const uint32_t lW = shiftAmount;
-                            const uint32_t mW = std::min(lLhsp->width(), width - shiftAmount);
-                            const uint32_t rW = width - mW - lW;
-                            // Construct the result
-                            FileLine* const flp = lConcatp->fileline();
-                            DfgVertex* const lp = makeZero(flp, shiftAmount);
-                            DfgVertex* const mp = make<DfgSel>(flp, DfgDataType::packed(mW), lLhsp,
-                                                               lLhsp->width() - mW);
-                            DfgVertex* np
-                                = make<DfgConcat>(flp, DfgDataType::packed(lW + mW), lp, mp);
-                            if (!rW) {
-                                replace(np);
-                                return;
-                            }
-                            DfgVertex* const rp = make<DfgSel>(flp, DfgDataType::packed(rW), lRhsp,
-                                                               lRhsp->width() - rW);
-                            np = make<DfgConcat>(vtxp, np, rp);
+            }
+
+            if (DfgConcat* const lConcatp = lhsp->cast<DfgConcat>()) {
+                if (shiftAmount < vtxp->width() && !lConcatp->hasMultipleSinks()) {
+                    APPLYING(REPLACE_SHIFTR_CAT) {
+                        DfgVertex* const lRhsp = lConcatp->rhsp();
+                        DfgVertex* const lLhsp = lConcatp->lhsp();
+                        // Compute widths of 3 possible result parts
+                        const uint32_t lW = shiftAmount;
+                        const uint32_t mW = std::min(lLhsp->width(), vtxp->width() - shiftAmount);
+                        const uint32_t rW = vtxp->width() - mW - lW;
+                        // Construct the result
+                        FileLine* const flp = lConcatp->fileline();
+                        DfgVertex* const lp = makeZero(flp, shiftAmount);
+                        DfgVertex* const mp = make<DfgSel>(flp, DfgDataType::packed(mW), lLhsp,
+                                                           lLhsp->width() - mW);
+                        DfgVertex* np = make<DfgConcat>(flp, DfgDataType::packed(lW + mW), lp, mp);
+                        if (!rW) {
                             replace(np);
                             return;
                         }
+                        DfgVertex* const rp = make<DfgSel>(flp, DfgDataType::packed(rW), lRhsp,
+                                                           lRhsp->width() - rW);
+                        np = make<DfgConcat>(vtxp, np, rp);
+                        replace(np);
+                        return;
                     }
                 }
+            }
 
-                if (DfgSel* const lSelp = lhsp->cast<DfgSel>()) {
-                    if (!lSelp->hasMultipleSinks()) {
-                        APPLYING(REPLACE_SHIFTR_SEL) {
-                            const uint32_t nSelWidth = lSelp->width() - shiftAmount;
-                            DfgVertex* const nSelp
-                                = make<DfgSel>(lSelp->fileline(), DfgDataType::packed(nSelWidth),
-                                               lSelp->fromp(), lSelp->lsb() + shiftAmount);
-                            replace(make<DfgConcat>(vtxp, makeZero(vtxp->fileline(), shiftAmount),
-                                                    nSelp));
-                            return;
-                        }
+            if (DfgSel* const lSelp = lhsp->cast<DfgSel>()) {
+                if (shiftAmount < vtxp->width() && !lSelp->hasMultipleSinks()) {
+                    APPLYING(REPLACE_SHIFTR_SEL) {
+                        const uint32_t nSelWidth = lSelp->width() - shiftAmount;
+                        DfgVertex* const nSelp
+                            = make<DfgSel>(lSelp->fileline(), DfgDataType::packed(nSelWidth),
+                                           lSelp->fromp(), lSelp->lsb() + shiftAmount);
+                        replace(
+                            make<DfgConcat>(vtxp, makeZero(vtxp->fileline(), shiftAmount), nSelp));
+                        return;
                     }
                 }
             }

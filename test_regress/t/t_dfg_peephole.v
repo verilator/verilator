@@ -542,19 +542,15 @@ module t (
   // verilator lint_on UNOPTFLAT
   `signal(DFG_PREV_KEEPS_DRIVER, break_hi);
 
-  // Shifts with constant amount >= 2^32 (partial assigns keep constant for DFG)
-  logic [64:0] wide_shift_amt;
-  assign wide_shift_amt[64] = rand_a[0];
-  assign wide_shift_amt[63:0] = 64'h1_0000_0004;
-  logic [64:0] wide_shift_msb;
-  assign wide_shift_msb[64] = rand_a[0];
-  assign wide_shift_msb[63:0] = 64'h1_0000_003f;
-  `signal(SHIFTL_WIDE_AMT, rand_a << wide_shift_amt[63:0]);
-  `signal(SHIFTR_WIDE_AMT, rand_a >> wide_shift_amt[63:0]);
-  `signal(SHIFTRS_WIDE_AMT, srand_a >>> wide_shift_amt[63:0]);
-  `signal(SHIFTR_WIDE_AMT_MSB, (rand_a >> wide_shift_msb[63:0]) & 64'h1);
-  `signal(SHIFTL_CAT_WIDE_AMT, {rand_a[31:0], rand_b[31:0]} << wide_shift_amt[63:0]);
-  `signal(SHIFTR_CAT_WIDE_AMT, {rand_a[31:0], rand_b[31:0]} >> wide_shift_amt[63:0]);
+  // Shifts with constant amount >= 2^32
+  `signal(SHIFTL_WIDE_AMT, rand_a << 64'h1_0000_0004);
+  `signal(SHIFTR_WIDE_AMT, rand_a >> 64'h1_0000_0004);
+  `signal(SHIFTRS_WIDE_AMT, srand_a >>> 64'h1_0000_0004);
+  `signal(SHIFTR_WIDE_AMT_MSB, (rand_a >> 64'h1_0000_003f) + 64'(rand_a[62]));
+  `signal(SHIFTL_CAT_WIDE_AMT, {rand_a[31:0], rand_b[31:0]} << 64'h1_0000_0004);
+  `signal(SHIFTR_CAT_WIDE_AMT, {rand_a[31:0], rand_b[31:0]} >> 64'h1_0000_0004);
+  `signal(SHIFTL_SEL_WIDE_AMT, rand_a[31:0] << 64'h1_0000_0004);
+  `signal(SHIFTR_SEL_WIDE_AMT, rand_a[31:0] >> 64'h1_0000_0004);
 
   // Assigned at the end to avoid inlining by other passes
   assign const_a  = 64'h0123456789abcdef;
