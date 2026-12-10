@@ -21,7 +21,7 @@ module t (clk1, clk2);
   assign (weak0, supply1) c = '0;
   assign (weak0, pull1) c = 'z;
 
-  always begin
+  always_comb begin
     if (a === clk1 && b === clk1 ^ clk2 && c[0] === clk1) begin
       $write("*-* All Finished *-*\n");
       $finish;

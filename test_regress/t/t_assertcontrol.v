@@ -24,11 +24,15 @@ module t;
   let FAIL_OFF = 9;
 
   let SIMPLE_IMMEDIATE = 2;
+  let UNIQUE = 32;
+  let UNIQUE0 = 64;
+  let PRIORITY = 128;
   let ASSERT = 1;
 
   int pass_count = 0;
   int fail_count = 0;
   int ctl_type = 0;
+  int viol_run_count = 0;
 
   task automatic run_pass();
     assert (1) begin
@@ -42,6 +46,37 @@ module t;
     else begin
       fail_count++;
     end
+  endtask
+
+  // Each task reports a violation when its assertion_type is enabled
+  task automatic run_unique(int a, int b);
+    unique if (a == 1) ;
+    else if (b == 1) ;
+    unique case (1'b1)
+      a == 1: ;
+      b == 1: ;
+    endcase
+    viol_run_count++;
+  endtask
+
+  task automatic run_unique0(int a, int b);
+    unique0 if (a == 1) ;
+    else if (b == 1) ;
+    unique0 case (1'b1)
+      a == 1: ;
+      b == 1: ;
+    endcase
+    viol_run_count++;
+  endtask
+
+  task automatic run_priority(int a, int b);
+    priority if (a == 1) ;
+    else if (b == 1) ;
+    priority case (1'b1)
+      a == 1: ;
+      b == 1: ;
+    endcase
+    viol_run_count++;
   endtask
 
   initial begin
@@ -105,6 +140,27 @@ module t;
     $assertcontrol(FAIL_ON, SIMPLE_IMMEDIATE, ASSERT);
     run_fail();
     `checkd(fail_count, 3);
+
+    // Violation reports of unique, unique0 and priority are selected by assertion_type
+    $assertcontrol(OFF, UNIQUE);
+    run_unique(1, 1);
+    `checkd(viol_run_count, 1);
+
+    $assertcontrol(OFF, UNIQUE0);
+    run_unique0(1, 1);
+    `checkd(viol_run_count, 2);
+
+    $assertcontrol(OFF, PRIORITY);
+    run_priority(0, 0);
+    `checkd(viol_run_count, 3);
+
+    // The default assertion_type is all types, including violation reports
+    $assertcontrol(ON);
+    $assertcontrol(OFF);
+    run_unique(1, 1);
+    run_unique0(1, 1);
+    run_priority(0, 0);
+    `checkd(viol_run_count, 6);
 
     $write("*-* All Finished *-*\n");
     $finish;

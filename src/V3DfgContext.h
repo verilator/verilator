@@ -63,8 +63,6 @@ public:
     // STATE
     VDouble0 m_inputs;  // Number of input processes (logic constructs)
     VDouble0 m_representable;  // Number of combinational equations representable
-    VDouble0 m_nonRepCfg;  // Non-representable due to failing to build CFG
-    VDouble0 m_nonRepLive;  // Non-representable due to failing liveness analysis
     VDouble0 m_nonRepVar;  // Non-representable due to unsupported variable properties
 
 private:
@@ -73,12 +71,9 @@ private:
     ~V3DfgAstToDfgContext() {
         addStat("input processes", m_inputs);
         addStat("representable", m_representable);
-        addStat("non-representable (cfg)", m_nonRepCfg);
-        addStat("non-representable (live)", m_nonRepLive);
         addStat("non-representable (var)", m_nonRepVar);
         // Check the stats are consistent
-        UASSERT(m_representable + m_nonRepCfg + m_nonRepLive + m_nonRepVar == m_inputs,
-                "Inconsistent statistics");
+        UASSERT(m_representable + m_nonRepVar == m_inputs, "Inconsistent statistics");
     }
 };
 class V3DfgBinToOneHotContext final : public V3DfgSubContext {

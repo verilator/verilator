@@ -11,7 +11,7 @@ import vltest_bootstrap
 
 test.scenarios("simulator_st")
 
-test.compile(timing_loop=True, verilator_flags2=["--timing"])
+test.compile(verilator_flags2=["--binary"])
 
 filename = test.obj_dir + "/bits.log"
 

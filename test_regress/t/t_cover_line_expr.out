@@ -5,8 +5,14 @@
         // SPDX-FileCopyrightText: 2024 Wilson Snyder
         // SPDX-License-Identifier: CC0-1.0
         
+        package coverage_pkg;
+          localparam int LIMIT = 3;
+        endpackage
+        
         // verilog_format: off
         `define stop $stop
+        `define COVER_PAIR(a, b) ((a) && \
+                                 (b))
         // verilog_format: on
         
 %000001 class cls;
@@ -603,6 +609,114 @@
               .q(t4)
           );
         
+          typedef struct packed {
+            logic flag;
+            logic [2:0] value;
+          } payload_t;
+          typedef struct packed {
+            logic [2:0] padding;
+            payload_t payload;
+          } record_t;
+          typedef union packed {
+            payload_t primary;
+            payload_t alternate;
+            logic [3:0] raw;
+          } overlay_t;
+        
+          record_t record;
+          record_t records[2];
+          overlay_t overlay;
+%000001   always_comb begin
+-000001  point: type=line comment=block hier=top.t
+%000001     record = record_t'(cyc);
+-000001  point: type=line comment=block hier=top.t
+%000001     records[0] = record_t'(cyc);
+-000001  point: type=line comment=block hier=top.t
+%000001     records[1] = record_t'(~cyc);
+-000001  point: type=line comment=block hier=top.t
+%000001     overlay = overlay_t'(cyc);
+-000001  point: type=line comment=block hier=top.t
+          end
+%000009   always @(posedge clk) begin
+-000009  point: type=line comment=block hier=top.t
+%000008     if (record.payload.flag && record.payload.value == 3'b001) $write("");
+-000007  point: type=expr comment=((record[3:0][2:0] == 3'h1)==0) => 0 hier=top.t
+-000007  point: type=expr comment=(record[3:0][3]==0) => 0 hier=top.t
+-000001  point: type=expr comment=(record[3:0][3]==1 && (record[3:0][2:0] == 3'h1)==1) => 1 hier=top.t
+-000001  point: type=branch comment=if hier=top.t
+-000001  point: type=line comment=if hier=top.t
+-000008  point: type=branch comment=else hier=top.t
+-000008  point: type=line comment=else hier=top.t
+%000005     if (records[t1].payload.flag || records[t2].payload.value[1]) $write("");
+-000004  point: type=expr comment=((records[t1])[3:0][3]==0 && (records[t2])[3:0][2:0][1]==0) => 0 hier=top.t
+-000005  point: type=expr comment=((records[t1])[3:0][3]==1) => 1 hier=top.t
+-000000  point: type=expr comment=((records[t2])[3:0][2:0][1]==1) => 1 hier=top.t
+-000005  point: type=branch comment=if hier=top.t
+-000005  point: type=line comment=if hier=top.t
+-000004  point: type=branch comment=else hier=top.t
+-000004  point: type=line comment=else hier=top.t
+%000008     if (overlay.primary.flag && t1) $write("");
+-000007  point: type=expr comment=(overlay[3:0][3]==0) => 0 hier=top.t
+-000001  point: type=expr comment=(overlay[3:0][3]==1 && t1==1) => 1 hier=top.t
+-000004  point: type=expr comment=(t1==0) => 0 hier=top.t
+-000001  point: type=branch comment=if hier=top.t
+-000001  point: type=line comment=if hier=top.t
+-000008  point: type=branch comment=else hier=top.t
+-000008  point: type=line comment=else hier=top.t
+%000008     if (overlay.alternate.flag && t1) $write("");
+-000007  point: type=expr comment=(overlay[3:0][3]==0) => 0 hier=top.t
+-000001  point: type=expr comment=(overlay[3:0][3]==1 && t1==1) => 1 hier=top.t
+-000004  point: type=expr comment=(t1==0) => 0 hier=top.t
+-000001  point: type=branch comment=if hier=top.t
+-000001  point: type=line comment=if hier=top.t
+-000008  point: type=branch comment=else hier=top.t
+-000008  point: type=line comment=else hier=top.t
+%000009     if (overlay.primary.flag && !overlay.alternate.flag) $write("");
+-000007  point: type=expr comment=(overlay[3:0][3]==0) => 0 hier=top.t
+-000002  point: type=expr comment=(overlay[3:0][3]==1) => 0 hier=top.t
+-000000  point: type=branch comment=if hier=top.t
+-000000  point: type=line comment=if hier=top.t
+-000009  point: type=branch comment=else hier=top.t
+-000009  point: type=line comment=else hier=top.t
+%000009     if (overlay.raw[3] && !overlay.primary.flag) $write("");
+-000007  point: type=expr comment=(overlay[3:0][3]==0) => 0 hier=top.t
+-000002  point: type=expr comment=(overlay[3:0][3]==1) => 0 hier=top.t
+-000000  point: type=branch comment=if hier=top.t
+-000000  point: type=line comment=if hier=top.t
+-000009  point: type=branch comment=else hier=top.t
+-000009  point: type=line comment=else hier=top.t
+%000006     if (records[cyc % 2].payload.flag && 32'(cyc[2:0]) <= coverage_pkg::LIMIT) $write("");
+-000004  point: type=expr comment=((cyc[2:0] <= LIMIT)==0) => 0 hier=top.t
+-000004  point: type=expr comment=((records[$unsigned(1'((cyc % 32'sh2)))])[3:0][3]==0) => 0 hier=top.t
+-000003  point: type=expr comment=((records[$unsigned(1'((cyc % 32'sh2)))])[3:0][3]==1 && (cyc[2:0] <= LIMIT)==1) => 1 hier=top.t
+-000003  point: type=branch comment=if hier=top.t
+-000003  point: type=line comment=if hier=top.t
+-000006  point: type=branch comment=else hier=top.t
+-000006  point: type=line comment=else hier=top.t
+%000008     if ((record.payload.flag && t1) || (record.payload.flag && t2)) $write("");
+-000003  point: type=expr comment=(record[3:0][3]==0 && t2==0) => 0 hier=top.t
+-000007  point: type=expr comment=(record[3:0][3]==0) => 0 hier=top.t
+-000001  point: type=expr comment=(record[3:0][3]==1 && t1==1) => 1 hier=top.t
+-000000  point: type=expr comment=(record[3:0][3]==1 && t2==1) => 1 hier=top.t
+-000003  point: type=expr comment=(t1==0 && record[3:0][3]==0) => 0 hier=top.t
+-000002  point: type=expr comment=(t1==0 && t2==0) => 0 hier=top.t
+-000001  point: type=branch comment=if hier=top.t
+-000001  point: type=line comment=if hier=top.t
+-000008  point: type=branch comment=else hier=top.t
+-000008  point: type=line comment=else hier=top.t
+%000008     if (`COVER_PAIR(record.payload.flag, record.payload.value == 3'b001)) $write("");
+-000007  point: type=expr comment=((record[3:0][2:0] == 3'h1)==0) => 0 hier=top.t
+-000007  point: type=expr comment=(record[3:0][3]==0) => 0 hier=top.t
+-000001  point: type=expr comment=(record[3:0][3]==1 && (record[3:0][2:0] == 3'h1)==1) => 1 hier=top.t
+-000001  point: type=branch comment=if hier=top.t
+-000001  point: type=line comment=if hier=top.t
+-000008  point: type=branch comment=else hier=top.t
+-000008  point: type=line comment=else hier=top.t
+          end
+        
+          expr_params #(.LIMIT(3)) params_3 (clk, cyc);
+          expr_params #(.LIMIT(5)) params_5 (clk, cyc);
+        
           // TODO
           // pragma for expr coverage off / on
           // investigate cover point sorting in annotated source
@@ -639,4 +753,125 @@
         interface intf ();
           logic t;
         endinterface
+        
+        module expr_params #(
+            parameter int LIMIT = 2
+        ) (
+            input clk,
+            input int value
+        );
+          localparam int ALIAS = LIMIT;
+          localparam string LABEL = "active";
+          localparam real SCALE = 0.5;
+          for (genvar lane = 0; lane < 2; lane++) begin : g_lane
+ 000018     always @(posedge clk) begin
++000018  point: type=line comment=block hier=top.t.params_3
++000018  point: type=line comment=block hier=top.t.params_5
+~000016       if (lane == 0 && value < LIMIT) $write("");
+-000000  point: type=expr comment=((32'sh0 == 32'sh0)==0) => 0 hier=top.t.params_3
+-000002  point: type=expr comment=((32'sh0 == 32'sh0)==1 && (value < LIMIT)==1) => 1 hier=top.t.params_3
+-000009  point: type=expr comment=((32'sh1 == 32'sh0)==0) => 0 hier=top.t.params_3
+-000000  point: type=expr comment=((32'sh1 == 32'sh0)==1 && (value < LIMIT)==1) => 1 hier=top.t.params_3
++000014  point: type=expr comment=((value < LIMIT)==0) => 0 hier=top.t.params_3
+-000000  point: type=expr comment=((32'sh0 == 32'sh0)==0) => 0 hier=top.t.params_5
+-000004  point: type=expr comment=((32'sh0 == 32'sh0)==1 && (value < LIMIT)==1) => 1 hier=top.t.params_5
+-000009  point: type=expr comment=((32'sh1 == 32'sh0)==0) => 0 hier=top.t.params_5
+-000000  point: type=expr comment=((32'sh1 == 32'sh0)==1 && (value < LIMIT)==1) => 1 hier=top.t.params_5
++000010  point: type=expr comment=((value < LIMIT)==0) => 0 hier=top.t.params_5
+-000002  point: type=branch comment=if hier=top.t.params_3
+-000004  point: type=branch comment=if hier=top.t.params_5
+-000002  point: type=line comment=if hier=top.t.params_3
+-000004  point: type=line comment=if hier=top.t.params_5
++000016  point: type=branch comment=else hier=top.t.params_3
++000014  point: type=branch comment=else hier=top.t.params_5
++000016  point: type=line comment=else hier=top.t.params_3
++000014  point: type=line comment=else hier=top.t.params_5
+~000018       if (value == lane && value == ALIAS) $write("");
+-000009  point: type=expr comment=((value == 32'sh0)==0) => 0 hier=top.t.params_3
+-000000  point: type=expr comment=((value == 32'sh0)==1 && (value == ALIAS)==1) => 1 hier=top.t.params_3
+-000008  point: type=expr comment=((value == 32'sh1)==0) => 0 hier=top.t.params_3
+-000000  point: type=expr comment=((value == 32'sh1)==1 && (value == ALIAS)==1) => 1 hier=top.t.params_3
++000016  point: type=expr comment=((value == ALIAS)==0) => 0 hier=top.t.params_3
+-000009  point: type=expr comment=((value == 32'sh0)==0) => 0 hier=top.t.params_5
+-000000  point: type=expr comment=((value == 32'sh0)==1 && (value == ALIAS)==1) => 1 hier=top.t.params_5
+-000008  point: type=expr comment=((value == 32'sh1)==0) => 0 hier=top.t.params_5
+-000000  point: type=expr comment=((value == 32'sh1)==1 && (value == ALIAS)==1) => 1 hier=top.t.params_5
++000016  point: type=expr comment=((value == ALIAS)==0) => 0 hier=top.t.params_5
+-000000  point: type=branch comment=if hier=top.t.params_3
+-000000  point: type=branch comment=if hier=top.t.params_5
+-000000  point: type=line comment=if hier=top.t.params_3
+-000000  point: type=line comment=if hier=top.t.params_5
++000018  point: type=branch comment=else hier=top.t.params_3
++000018  point: type=branch comment=else hier=top.t.params_5
++000018  point: type=line comment=else hier=top.t.params_3
++000018  point: type=line comment=else hier=top.t.params_5
+~000027       if (value == lane && value == 0) $write("");
++000027  point: type=expr comment=((value == 32'sh0)==0) => 0 hier=top.t.params_3
+-000000  point: type=expr comment=((value == 32'sh0)==1) => 1 hier=top.t.params_3
+-000008  point: type=expr comment=((value == 32'sh1)==0) => 0 hier=top.t.params_3
+-000000  point: type=expr comment=((value == 32'sh1)==1 && (value == 32'sh0)==1) => 1 hier=top.t.params_3
++000027  point: type=expr comment=((value == 32'sh0)==0) => 0 hier=top.t.params_5
+-000000  point: type=expr comment=((value == 32'sh0)==1) => 1 hier=top.t.params_5
+-000008  point: type=expr comment=((value == 32'sh1)==0) => 0 hier=top.t.params_5
+-000000  point: type=expr comment=((value == 32'sh1)==1 && (value == 32'sh0)==1) => 1 hier=top.t.params_5
+-000000  point: type=branch comment=if hier=top.t.params_3
+-000000  point: type=branch comment=if hier=top.t.params_5
+-000000  point: type=line comment=if hier=top.t.params_3
+-000000  point: type=line comment=if hier=top.t.params_5
++000018  point: type=branch comment=else hier=top.t.params_3
++000018  point: type=branch comment=else hier=top.t.params_5
++000018  point: type=line comment=else hier=top.t.params_3
++000018  point: type=line comment=else hier=top.t.params_5
+            end
+          end
+%000009   always @(posedge clk) begin
+-000009  point: type=line comment=block hier=top.t.params_3
+-000009  point: type=line comment=block hier=top.t.params_5
+%000007     if (value < LIMIT && value < ALIAS) $write("");
+-000007  point: type=expr comment=((value < ALIAS)==0) => 0 hier=top.t.params_3
+-000007  point: type=expr comment=((value < LIMIT)==0) => 0 hier=top.t.params_3
+-000002  point: type=expr comment=((value < LIMIT)==1 && (value < ALIAS)==1) => 1 hier=top.t.params_3
+-000005  point: type=expr comment=((value < ALIAS)==0) => 0 hier=top.t.params_5
+-000005  point: type=expr comment=((value < LIMIT)==0) => 0 hier=top.t.params_5
+-000004  point: type=expr comment=((value < LIMIT)==1 && (value < ALIAS)==1) => 1 hier=top.t.params_5
+-000002  point: type=branch comment=if hier=top.t.params_3
+-000004  point: type=branch comment=if hier=top.t.params_5
+-000002  point: type=line comment=if hier=top.t.params_3
+-000004  point: type=line comment=if hier=top.t.params_5
+-000007  point: type=branch comment=else hier=top.t.params_3
+-000005  point: type=branch comment=else hier=top.t.params_5
+-000007  point: type=line comment=else hier=top.t.params_3
+-000005  point: type=line comment=else hier=top.t.params_5
+%000007     if (LABEL == "active" && value < LIMIT) $write("");
+-000000  point: type=expr comment=((LABEL == "active")==0) => 0 hier=top.t.params_3
+-000002  point: type=expr comment=((LABEL == "active")==1 && (value < LIMIT)==1) => 1 hier=top.t.params_3
+-000007  point: type=expr comment=((value < LIMIT)==0) => 0 hier=top.t.params_3
+-000000  point: type=expr comment=((LABEL == "active")==0) => 0 hier=top.t.params_5
+-000004  point: type=expr comment=((LABEL == "active")==1 && (value < LIMIT)==1) => 1 hier=top.t.params_5
+-000005  point: type=expr comment=((value < LIMIT)==0) => 0 hier=top.t.params_5
+-000002  point: type=branch comment=if hier=top.t.params_3
+-000004  point: type=branch comment=if hier=top.t.params_5
+-000002  point: type=line comment=if hier=top.t.params_3
+-000004  point: type=line comment=if hier=top.t.params_5
+-000007  point: type=branch comment=else hier=top.t.params_3
+-000005  point: type=branch comment=else hier=top.t.params_5
+-000007  point: type=line comment=else hier=top.t.params_3
+-000005  point: type=line comment=else hier=top.t.params_5
+%000007     if (SCALE < real'(value) && value < LIMIT) $write("");
+-000000  point: type=expr comment=((SCALE < $itor($signed(value)))==0) => 0 hier=top.t.params_3
+-000002  point: type=expr comment=((SCALE < $itor($signed(value)))==1 && (value < LIMIT)==1) => 1 hier=top.t.params_3
+-000007  point: type=expr comment=((value < LIMIT)==0) => 0 hier=top.t.params_3
+-000000  point: type=expr comment=((SCALE < $itor($signed(value)))==0) => 0 hier=top.t.params_5
+-000004  point: type=expr comment=((SCALE < $itor($signed(value)))==1 && (value < LIMIT)==1) => 1 hier=top.t.params_5
+-000005  point: type=expr comment=((value < LIMIT)==0) => 0 hier=top.t.params_5
+-000002  point: type=branch comment=if hier=top.t.params_3
+-000004  point: type=branch comment=if hier=top.t.params_5
+-000002  point: type=line comment=if hier=top.t.params_3
+-000004  point: type=line comment=if hier=top.t.params_5
+-000007  point: type=branch comment=else hier=top.t.params_3
+-000005  point: type=branch comment=else hier=top.t.params_5
+-000007  point: type=line comment=else hier=top.t.params_3
+-000005  point: type=line comment=else hier=top.t.params_5
+          end
+        endmodule
         

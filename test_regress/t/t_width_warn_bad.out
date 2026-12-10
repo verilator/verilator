@@ -1,0 +1,22 @@
+%Warning-PINCONNECTEMPTY: t/t_width_warn_bad.v:20:8: Instance pin connected by name with empty reference: 'a'
+   20 |       .a(),
+      |        ^
+                          ... For warning description see https://verilator.org/warn/PINCONNECTEMPTY?v=latest
+                          ... Use "/* verilator lint_off PINCONNECTEMPTY */" and lint_on around source to disable this message.
+%Warning-WIDTH: t/t_width_warn_bad.v:14:17: Assigning >32 bit to unranged parameter (defaults to 32 bits)
+                                          : ... note: In instance 't'
+   14 |   parameter P = 'h1_0000_0000;
+      |                 ^~~~~~~~~~~~~
+                ... For warning description see https://verilator.org/warn/WIDTH?v=latest
+                ... Use "/* verilator lint_off WIDTH */" and lint_on around source to disable this message.
+%Warning-WIDTHCONCAT: t/t_width_warn_bad.v:26:13: Unsized numbers/parameters not allowed in streams.
+                                                : ... note: In instance 't'
+   26 |     x = {<<{Q}};
+      |             ^
+                      ... For warning description see https://verilator.org/warn/WIDTHCONCAT?v=latest
+                      ... Use "/* verilator lint_off WIDTHCONCAT */" and lint_on around source to disable this message.
+%Warning-WIDTHCONCAT: t/t_width_warn_bad.v:27:13: Unsized numbers/parameters not allowed in streams.
+                                                : ... note: In instance 't'
+   27 |     x = {>>{'h5}};
+      |             ^~~
+%Error: Exiting due to

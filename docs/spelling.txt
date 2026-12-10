@@ -960,6 +960,7 @@ lubc
 lvalue
 lvalues
 lxt
+macOS
 macromodule
 makefile
 makefiles

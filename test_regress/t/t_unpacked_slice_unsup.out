@@ -1,0 +1,14 @@
+%Error-UNSUPPORTED: t/t_unpacked_slice_unsup.v:13:23: Unsupported: Slice of non-constant bounds
+                                                    : ... note: In instance 't'
+   13 |     $display("%p", mem[idx+:2]);
+      |                       ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_unpacked_slice_unsup.v:14:23: Unsupported: Slice of non-constant bounds
+                                                    : ... note: In instance 't'
+   14 |     $display("%p", mem[idx-:2]);
+      |                       ^
+%Error-UNSUPPORTED: t/t_unpacked_slice_unsup.v:15:14: Unsupported: Slice of non-constant bounds
+                                                    : ... note: In instance 't'
+   15 |     dst = mem[idx+:2];
+      |              ^
+%Error: Exiting due to

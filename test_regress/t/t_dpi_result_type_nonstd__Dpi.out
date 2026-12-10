@@ -16,13 +16,28 @@ extern "C" {
 
 
 // DPI EXPORTS
-extern void e_bit65(svBitVecVal* e_bit65__Vfuncrtn, const svBitVecVal* in);
-extern void e_bit95_t(svBitVecVal* e_bit95_t__Vfuncrtn, const svBitVecVal* in);
-extern void e_integer(svLogicVecVal* e_integer__Vfuncrtn, int in);
-extern void e_logic56(svLogicVecVal* e_logic56__Vfuncrtn, const svLogicVecVal* in);
-extern void e_logic_8_2(svLogicVecVal* e_logic_8_2__Vfuncrtn, const svLogicVecVal* in);
-extern void e_struct_4_state_9(svLogicVecVal* e_struct_4_state_9__Vfuncrtn, const svLogicVecVal* in);
-extern void e_union_2_state_65(svBitVecVal* e_union_2_state_65__Vfuncrtn, const svBitVecVal* in);
+// Define VL_API_EXPORT or VL_API_IMPORT to override these defaults
+#ifndef VL_API_EXPORT
+# if defined(_MSC_VER) || defined(__MINGW32__) || defined(__CYGWIN__)
+#  define VL_API_EXPORT __declspec(dllexport)
+# else
+#  define VL_API_EXPORT
+# endif
+#endif
+#ifndef VL_API_IMPORT
+# if defined(_MSC_VER) || defined(__MINGW32__) || defined(__CYGWIN__)
+#  define VL_API_IMPORT __declspec(dllimport)
+# else
+#  define VL_API_IMPORT
+# endif
+#endif
+extern VL_API_IMPORT void e_bit65(svBitVecVal* e_bit65__Vfuncrtn, const svBitVecVal* in);
+extern VL_API_IMPORT void e_bit95_t(svBitVecVal* e_bit95_t__Vfuncrtn, const svBitVecVal* in);
+extern VL_API_IMPORT void e_integer(svLogicVecVal* e_integer__Vfuncrtn, int in);
+extern VL_API_IMPORT void e_logic56(svLogicVecVal* e_logic56__Vfuncrtn, const svLogicVecVal* in);
+extern VL_API_IMPORT void e_logic_8_2(svLogicVecVal* e_logic_8_2__Vfuncrtn, const svLogicVecVal* in);
+extern VL_API_IMPORT void e_struct_4_state_9(svLogicVecVal* e_struct_4_state_9__Vfuncrtn, const svLogicVecVal* in);
+extern VL_API_IMPORT void e_union_2_state_65(svBitVecVal* e_union_2_state_65__Vfuncrtn, const svBitVecVal* in);
 
 // DPI IMPORTS
 extern int check_exports();

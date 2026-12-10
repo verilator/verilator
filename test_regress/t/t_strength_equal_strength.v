@@ -35,7 +35,7 @@ module t (clk1, clk2);
   wire d;
   inter #(.W(32)) i(.cond(1'b1), .a(d));
 
-  always begin
+  always_comb begin
     if (a === 1 && b === 3'b011 && c === 0 && d === 0) begin
       $write("*-* All Finished *-*\n");
       $finish;

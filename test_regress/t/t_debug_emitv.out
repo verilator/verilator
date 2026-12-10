@@ -67,6 +67,14 @@ module t;
     Iface the_ifaces[1] ();
     Iface the_ifaces[0] ();
     localparam int CP_SCOPE_PARAM = 32'sh2;
+    /* generate */ begin : iface_scope
+        Iface nested_iface ();
+        initial begin
+            if (nested_iface.ifsig) begin
+                $write("");
+            end
+        end
+    end : iface_scope
     initial begin
         begin
             if ((| $test$plusargs("HELLO"))) begin
@@ -79,8 +87,8 @@ module t;
                 $write("");
             end
             $display("%p", $_EXPRSTMT(
-                    __Venum_ha0f45658__0 = in;
-                    , __Venum_ha0f45658__0);
+                    __Venum_ha0f452be__0 = in;
+                    , __Venum_ha0f452be__0);
             );
             if ((| $value$plusargs("TEST=%d", i1))) begin
                 $display("value was %d", i1);
@@ -387,7 +395,7 @@ module t;
                 if ((SUB_B !== 2'h1)) begin
                     begin
                         $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", "t/t_debug_emitv.v", 
-                               32'sh19d, SUB_B, 2'h1);
+                               32'sh1a2, SUB_B, 2'h1);
                         $stop;
                     end
                 end
@@ -450,6 +458,9 @@ module t;
                 $write("");
             end
             if (after_struct_packed) begin
+                $write("");
+            end
+            if (((ps[2'h0])[2:0] == ONE)) begin
                 $write("");
             end
             if (ascending_packed[$unsigned(2'((32'h3 
@@ -1574,11 +1585,25 @@ module t;
             killer = new(self());
         end
     end
+    initial begin
+        begin
+            fork
+            begin
+                begin : unnamedblk6
+                    int snapshot;
+                    snapshot = 32'sh1;
+                    #1;
+                    $display("fork snapshot %0d", snapshot);
+                end
+            end
+            join_none
+        end
+    end
     Iface bound_iface ();
     enum logic [2:0] {
         ZERO = 3'h0,
         ONE = 3'h1
-    } __Venum_ha0f45658__0;
+    } __Venum_ha0f452be__0;
 endmodule
 class Cls;
     bit cg_clk;
@@ -1876,7 +1901,7 @@ module seq_event;
         begin
 
             ???? // EVENTCONTROL
-            @( __VseqEvent_h9d9f741d__0)end
+            @([event] __VseqEvent_h9d9f741d__0)end
     end
     event __VseqEvent_h9d9f741d__0;
     cover property (@() @(posedge clk) a##1 b##1 c
@@ -1886,6 +1911,11 @@ module seq_event;
         ???? // FIREEVENT
         __VseqEvent_h9d9f741d__0end
 endmodule
+program pgm_reactive;
+initial begin
+    #1;
+end
+endprogram
 package escapes;
     typedef enum int{
         ESC_A = 32'h0,

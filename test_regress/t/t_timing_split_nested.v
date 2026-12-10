@@ -60,6 +60,35 @@ module t;
       end
       total = acc;
     endtask
+
+    // Narrow arguments that the moved statements only read, after another argument
+    task narrow(input int n, input bit flag, input bit [6:0] lo, input bit [14:0] mask,
+                inout int acc);
+      automatic int loc = 0;
+      for (int i = 0; i < n; i++) begin
+        if (i == 1) begin
+          @(posedge clk);
+          loc += int'(mask);
+          acc += loc;
+          if (flag) acc += 1;
+          if (acc > 1000) acc = 1000;
+          loc = loc * 3 + 1;
+          acc += loc % 7;
+          @(posedge clk);
+          acc += int'(mask) + int'(lo);
+        end
+        else begin
+          #1;
+          acc += n;
+          loc += 1;
+          if (flag) loc += int'(lo);
+          if (loc > 3) @(posedge clk);
+          acc += loc * 2;
+          #1;
+          acc ^= i;
+        end
+      end
+    endtask
   endclass
 
   initial begin
@@ -154,6 +183,9 @@ module t;
       cls.run(4, lim, acc);
       `checkd(acc, 168);
       `checkd(cls.total, 168);
+      acc = 0;
+      cls.narrow(4, 1'b1, 7'h55, 15'h1234, acc);
+      `checkd(acc, 63231);
     end
     $write("*-* All Finished *-*\n");
     $finish;

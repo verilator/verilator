@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 from typing import NamedTuple
+from urllib.parse import quote
 
 # The CI app, which posts the reviews
 BOT = "verilator-bot[bot]"
@@ -33,6 +34,9 @@ Click "Resolve conversation" on each item in GitHub and avoid commentary that \
 only describes how it was resolved. \
 When you think the pull request is ready to merge, and all tests are passing, \
 make a comment to "Request a human review or merge"."""
+
+# Ends every comment, as each is a conversation to resolve
+FOOTER = '(Reminder to eventually click "Resolve conversation" and do not reply unless needs human attention.)'
 
 # GraphQL, as REST does not tell whether a thread is resolved
 THREADS_QUERY = """
@@ -130,6 +134,19 @@ def fetch_threads(pr_author):
     return threads
 
 
+def fetch_head_files(diff, head_sha):
+    # The files that the pull request adds or changes, as they are at 'head_sha'
+    files = {}
+    for path in {x.path for x in diff_lines(diff) if x.side == "RIGHT"}:
+        # Claude Code loads instructions from these, which must not come from the pull request
+        parts = path.split("/")
+        if parts[-1] in ("AGENTS.md", "CLAUDE.md", "CLAUDE.local.md") or ".claude" in parts:
+            continue
+        files["head/" + path] = gh("api", "-H", "Accept: application/vnd.github.raw+json",
+                                   f"repos/{ARGS.repo}/contents/{quote(path)}?ref={head_sha}")
+    return files
+
+
 def fetch():
     pr = json.loads(gh("api", f"repos/{ARGS.repo}/pulls/{ARGS.pr}"))
     pr_author = pr["user"]["login"]
@@ -139,15 +156,18 @@ def fetch():
     # of the author, of members and of Claude's earlier reviews, so that others
     # cannot steer the review. The comments are JSON, so that the text of one
     # cannot pass for another, or for someone else's.
+    diff = compare(head_sha)
     contents = {
         "description.md": f"# {pr['title']}\n\n{pr['body'] or ''}\n",
-        "diff.patch": compare(head_sha),
+        "diff.patch": diff,
         "comments.json": json.dumps(fetch_comments(pr_author), indent=2, ensure_ascii=False),
         "threads.json": json.dumps(fetch_threads(pr_author), indent=2, ensure_ascii=False),
+        **fetch_head_files(diff, head_sha),
     }
-    os.mkdir(".pr")
     for name, text in contents.items():
-        with open(os.path.join(".pr", name), "w", encoding="utf-8") as fd:
+        path = os.path.join(".pr", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fd:
             fd.write(text)
 
     # The head of the diff reviewed, for the 'post' job
@@ -212,6 +232,7 @@ def place(comment, lines):
     body = comment["body"]
     if (at.path, at.side, at.line) != (path, side, line):
         body = f"`{path}:{line}`: {body}"
+    body += "\n\n" + FOOTER
     return {"path": at.path, "side": at.side, "line": at.line, "body": body}
 
 

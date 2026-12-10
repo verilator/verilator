@@ -619,32 +619,29 @@ const char* AstArraySel::broken() const {
 }
 AstAssertCtl::AstAssertCtl(FileLine* fl, VAssertCtlType ctlType, uint32_t assertType,
                            uint32_t directiveType, AstNodeExpr* levelp, AstNodeExpr* itemsp)
-    : ASTGEN_SUPER_AssertCtl(fl)
-    , m_ctlType{VAssertCtlType::_TO_BE_EVALUATED}
-    , m_assertTypes{VAssertType::INTERNAL}
-    , m_directiveTypes{VAssertDirectiveType::INTERNAL} {
-    this->controlTypep(new AstConst{fl, ctlType});
-    this->assertTypesp(new AstConst{fl, assertType});
-    this->directiveTypesp(new AstConst{fl, directiveType});
-    // Parser creates these but are unused, nuke them
-    if (levelp) VL_DO_DANGLING(levelp->deleteTree(), levelp);
-    if (itemsp) VL_DO_DANGLING(itemsp->deleteTree(), itemsp);
-}
+    : AstAssertCtl{fl,
+                   new AstConst{fl, ctlType},
+                   new AstConst{fl, assertType},
+                   new AstConst{fl, directiveType},
+                   levelp,
+                   itemsp} {}
 AstAssertCtl::AstAssertCtl(FileLine* fl, AstNodeExpr* controlTypep, AstNodeExpr* assertTypesp,
                            AstNodeExpr* directiveTypep, AstNodeExpr* levelp, AstNodeExpr* itemsp)
     : ASTGEN_SUPER_AssertCtl(fl)
     , m_ctlType{VAssertCtlType::_TO_BE_EVALUATED}
     , m_assertTypes{VAssertType::INTERNAL}
-    , m_directiveTypes{VAssertDirectiveType::INTERNAL} {
+    , m_directiveTypes{VAssertDirectiveType::INTERNAL}
+    , m_scoped{itemsp != nullptr} {
     this->controlTypep(controlTypep);
     this->assertTypesp(assertTypesp);
     this->directiveTypesp(directiveTypep);
-    // Parser creates these but are unused, nuke them
-    if (levelp) VL_DO_DANGLING(levelp->deleteTree(), levelp);
+    this->levelp(levelp);
+    // Parser creates this but is unused
     if (itemsp) VL_DO_DANGLING(itemsp->deleteTree(), itemsp);
 }
 void AstAssertCtl::dump(std::ostream& str) const {
     Super::dump(str);
+    if (scoped()) str << " [SCOPED]";
     if (ctlType() != VAssertCtlType::_TO_BE_EVALUATED) {
         str << " [" << ctlType().ascii() << "]";
         str << " [" << assertTypes().ascii() << "]";
@@ -657,6 +654,7 @@ void AstAssertCtl::dumpJson(std::ostream& str) const {
         dumpJsonStr(str, "assertTypes", assertTypes().ascii());
         dumpJsonStr(str, "directiveTypes", directiveTypes().ascii());
     }
+    dumpJsonBoolFuncIf(str, scoped);
     dumpJsonGen(str);
 }
 void AstAssignW::dump(std::ostream& str) const {
@@ -2113,6 +2111,14 @@ void AstImplication::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isOverlapped);
     dumpJsonBoolFuncIf(str, isFollowedBy);
 }
+void AstInitial::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (inReactive()) str << " [REACTIVE]";
+}
+void AstInitial::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, inReactive);
+    Super::dumpJson(str);
+}
 AstNodeExpr* AstInsideRange::newAndFromInside(AstNodeExpr* exprp, AstNodeExpr* lhsp,
                                               AstNodeExpr* rhsp) {
     const bool lhsUnbounded = VN_IS(lhsp, Unbounded);
@@ -2270,6 +2276,19 @@ void AstMemberDType::dumpJson(std::ostream& str) const {
 void AstMemberDType::dumpSmall(std::ostream& str) const {
     Super::dumpSmall(str);
     str << "member";
+}
+uint64_t AstMemberDType::firstGrain() const {
+    if (m_firstGrain == std::numeric_limits<uint64_t>::max()) {
+        UASSERT_OBJ(VN_IS(parentp(), StructDType), this, "Member of union has no first grain");
+        UASSERT_OBJ(!parentp()->packed(), this, "Member of packed struct has no first grain");
+        // Compute for all members at once
+        uint64_t grain = 0;
+        for (const AstMemberDType* const memberp : parentp()->memberspList()) {
+            memberp->m_firstGrain = grain;
+            grain += memberp->grains();
+        }
+    }
+    return m_firstGrain;
 }
 AstNodeUOrStructDType* AstMemberDType::getChildStructp() {
     AstNodeDType* subdtp = skipRefp();
@@ -2919,6 +2938,25 @@ const AstNodeDType* AstNodeDType::elemDTypep(bool skipRef) const {
     }
     return dtypep;
 }
+uint64_t AstNodeDType::grains() const {
+    if (!m_grains) {
+        const AstNodeDType* const dtypep = skipRefp();
+        if (dtypep != this) {
+            m_grains = dtypep->grains();
+        } else if (isIntegralOrPacked()) {
+            m_grains = std::max<uint64_t>(width(), 1);
+        } else if (const AstUnpackArrayDType* const adtypep = VN_CAST(this, UnpackArrayDType)) {
+            m_grains = adtypep->elementsConst() * adtypep->subDTypep()->grains();
+        } else if (const AstStructDType* const sdtypep = VN_CAST(this, StructDType)) {
+            for (const AstMemberDType* const memberp : sdtypep->memberspList()) {
+                m_grains += memberp->grains();
+            }
+        } else {
+            m_grains = 1;
+        }
+    }
+    return m_grains;
+}
 bool AstNodeDType::isDpiBitVec() const {
     const AstNodeDType* const dtypep = elemDTypep();
     if (VN_IS(dtypep, PackArrayDType)) {
@@ -3269,6 +3307,7 @@ const char* AstNodeFTask::broken() const {
 }
 void AstNodeFTask::dump(std::ostream& str) const {
     Super::dump(str);
+    if (forkTask()) str << " [FORKTASK]";
     if (classMethod()) str << " [METHOD]";
     if (dpiExport()) str << " [DPIX]";
     if (dpiImport()) str << " [DPII]";
@@ -3293,6 +3332,7 @@ void AstNodeFTask::dump(std::ostream& str) const {
     if (baseOverride().isAny()) str << " [" << baseOverride().ascii() << "]";
 }
 void AstNodeFTask::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, forkTask);
     dumpJsonBoolIf(str, "method", classMethod());
     dumpJsonBoolFuncIf(str, dpiExport);
     dumpJsonBoolFuncIf(str, dpiImport);
@@ -4198,6 +4238,13 @@ void AstSelBit::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "access", access().ascii());
     dumpJsonGen(str);
 }
+const char* AstSenItem::broken() const {
+    // V3Width makes items on events ET_EVENT
+    if (v3Global.assertDTypesResolved() && sensp()) {
+        BROKEN_RTN(sensp()->isEvent() != (edgeType() == VEdgeType::ET_EVENT));
+    }
+    return nullptr;
+}
 void AstSenItem::dump(std::ostream& str) const {
     Super::dump(str);
     str << " [" << edgeType().ascii() << "]";
@@ -4813,6 +4860,7 @@ void AstVar::dump(std::ostream& str) const {
     if (declDirection() != direction()) str << " dd=" << direction().ascii();
     if (constPoolEntry()) str << " [CONSTPOOL]";
     if (covergroupRefMember()) str << " [CGREF]";
+    if (isIndirect()) str << " [INDIRECT]";
     if (embeddedCovergroup()) str << " [EMBCG]";
     if (isSc()) str << " [SC]";
     if (isPrimaryIO()) str << (isInout() ? " [PIO]" : (isWritable() ? " [PO]" : " [PI]"));
@@ -4868,6 +4916,7 @@ void AstVar::dumpJson(std::ostream& str) const {
     dumpJsonStrFunc(str, verilogName);
     dumpJsonBoolFuncIf(str, constPoolEntry);
     dumpJsonBoolFuncIf(str, covergroupRefMember);
+    dumpJsonBoolFuncIf(str, isIndirect);
     dumpJsonBoolFuncIf(str, embeddedCovergroup);
     dumpJsonBoolFuncIf(str, isSc);
     dumpJsonBoolFuncIf(str, isPrimaryIO);
@@ -5197,6 +5246,7 @@ void AstVarXRef::dump(std::ostream& str) const {
     if (readOnlyModport()) str << " [ROMODPORT]";
     str << ".=" << dotted() << " ";
     if (inlinedDots() != "") str << " inline.=" << inlinedDots() << " - ";
+    if (!resolvedDotted().empty()) str << " resolved.=" << resolvedDotted() << " - ";
     if (varScopep()) {
         varScopep()->dump(str);
     } else if (varp()) {
@@ -5210,6 +5260,7 @@ void AstVarXRef::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, readOnlyModport);
     dumpJsonStrFunc(str, dotted);
     dumpJsonStrFunc(str, inlinedDots);
+    dumpJsonStrFunc(str, resolvedDotted);
     dumpJsonGen(str);
 }
 void AstVoidDType::dumpSmall(std::ostream& str) const {

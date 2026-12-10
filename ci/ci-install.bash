@@ -33,6 +33,15 @@ STAGE="$1"
 # Install dependencies
 
 if [ "$HOST_OS" = "macOS" ]; then
+  # Check out only the homebrew/core commit pinned in ci/macos-deps.conf, not
+  # its full history. The install-deps action makes brew use this checkout.
+  source ci/macos-deps.conf
+  CORE_REPO=$(brew --repository homebrew/core)
+  rm -rf "$CORE_REPO"
+  git init -q "$CORE_REPO"
+  git -C "$CORE_REPO" remote add origin https://github.com/Homebrew/homebrew-core
+  git -C "$CORE_REPO" fetch -q --depth=1 origin "$HOMEBREW_CORE_SHA"
+  git -C "$CORE_REPO" checkout -q FETCH_HEAD
   # The macos runner image ships an untrusted third-party tap we don't use;
   # untap it so brew stops emitting a tap-trust warning. Force + '|| true' since
   # untap fails if a formula was installed from it, which is harmless here.
@@ -60,6 +69,45 @@ brew-retry() {
   fatal "'brew $*' failed on all attempts"
 }
 
+# Print the given Homebrew formulae that are not installed at only the version
+# in the pinned homebrew/core commit. With 'installed', skip formulae not installed.
+brew-unpinned() {
+  local _mode="$1"
+  shift
+  brew info --json=v2 "$@" | jq -r --arg mode "$_mode" '
+    .formulae[]
+    | (.versions.stable + (if .revision > 0 then "_\(.revision)" else "" end)) as $pinned
+    | select(if $mode == "installed" then any(.installed[]; .version != $pinned)
+             else [.installed[].version] != [$pinned] end)
+    | .name'
+}
+
+# Install Homebrew formulae at the versions in the homebrew/core commit pinned by
+# the install-deps action. 'brew install' keeps a newer version that the runner
+# image preinstalled, so remove those first.
+brew-install-pinned() {
+  local _stale
+  _stale=$(brew-unpinned installed "$@")
+  if [ -n "$_stale" ]; then
+    brew uninstall --force --ignore-dependencies $_stale
+  fi
+  brew-retry install "$@"
+  _stale=$(brew-unpinned all "$@")
+  if [ -n "$_stale" ]; then
+    fatal "Homebrew formulae not at the pinned version: $_stale"
+  fi
+}
+
+# Run 'wget', retrying if failed, including on transient HTTP errors
+wget-retry() {
+  local _attempt
+  for _attempt in 1 2 3; do
+    [ "$_attempt" -eq 1 ] || sleep $((15 * _attempt))
+    wget --retry-connrefused --retry-on-host-error --timeout=15 --waitretry=5 -q "$@" && return 0
+  done
+  fatal "'wget $*' failed on all attempts"
+}
+
 install-wavetools() {
   source ci/docker/buildenv/wavetools.conf
   local _base_url="https://github.com/hudson-trading/wavetools/releases/download/${WAVETOOLS_VERSION}"
@@ -75,7 +123,7 @@ install-wavetools() {
   local _tmpdir
   _tmpdir=$(mktemp -d)
   local _archive="wavetools-${WAVETOOLS_VERSION}-${_platform}"
-  wget --retry-connrefused --retry-on-host-error --timeout=15 --waitretry=5 -q -O "${_tmpdir}/${_archive}.tar.gz" "${_base_url}/${_archive}.tar.gz"
+  wget-retry -O "${_tmpdir}/${_archive}.tar.gz" "${_base_url}/${_archive}.tar.gz"
   tar -xzf "${_tmpdir}/${_archive}.tar.gz" -C "${_tmpdir}"
   sudo cp "${_tmpdir}/${_archive}/"* /usr/local/bin/
   rm -rf "${_tmpdir}"
@@ -113,8 +161,7 @@ if [ "$STAGE" = "build" ]; then
       help2man
       perl
     )
-    brew-retry update
-    brew-retry install "${PACKAGES[@]}"
+    brew-install-pinned "${PACKAGES[@]}"
   else
     fatal "Unknown HOST_OS: '$HOST_OS'"
   fi
@@ -147,8 +194,7 @@ elif [ "$STAGE" = "test" ]; then
       perl
       z3
     )
-    brew-retry update
-    brew-retry install "${PACKAGES[@]}"
+    brew-install-pinned "${PACKAGES[@]}"
   else
     fatal "Unknown HOST_OS: '$HOST_OS'"
   fi

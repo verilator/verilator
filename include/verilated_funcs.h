@@ -836,7 +836,7 @@ inline IData VL_REDXOR_2(IData r) VL_PURE {
 }
 inline IData VL_REDXOR_4(IData r) VL_PURE {
 #if defined(__GNUC__) && (__GNUC__ >= 4) && !defined(VL_NO_BUILTINS)
-    return __builtin_parityl(r);
+    return VL_BUILTIN_PARITYL(r);
 #else
     r = (r ^ (r >> 1));
     r = (r ^ (r >> 2));
@@ -845,7 +845,7 @@ inline IData VL_REDXOR_4(IData r) VL_PURE {
 }
 inline IData VL_REDXOR_8(IData r) VL_PURE {
 #if defined(__GNUC__) && (__GNUC__ >= 4) && !defined(VL_NO_BUILTINS)
-    return __builtin_parityl(r);
+    return VL_BUILTIN_PARITYL(r);
 #else
     r = (r ^ (r >> 1));
     r = (r ^ (r >> 2));
@@ -855,7 +855,7 @@ inline IData VL_REDXOR_8(IData r) VL_PURE {
 }
 inline IData VL_REDXOR_16(IData r) VL_PURE {
 #if defined(__GNUC__) && (__GNUC__ >= 4) && !defined(VL_NO_BUILTINS)
-    return __builtin_parityl(r);
+    return VL_BUILTIN_PARITYL(r);
 #else
     r = (r ^ (r >> 1));
     r = (r ^ (r >> 2));
@@ -866,7 +866,7 @@ inline IData VL_REDXOR_16(IData r) VL_PURE {
 }
 inline IData VL_REDXOR_32(IData r) VL_PURE {
 #if defined(__GNUC__) && (__GNUC__ >= 4) && !defined(VL_NO_BUILTINS)
-    return __builtin_parityl(r);
+    return VL_BUILTIN_PARITYL(r);
 #else
     r = (r ^ (r >> 1));
     r = (r ^ (r >> 2));
@@ -878,7 +878,7 @@ inline IData VL_REDXOR_32(IData r) VL_PURE {
 }
 inline IData VL_REDXOR_64(QData r) VL_PURE {
 #if defined(__GNUC__) && (__GNUC__ >= 4) && !defined(VL_NO_BUILTINS)
-    return __builtin_parityll(r);
+    return VL_BUILTIN_PARITYLL(r);
 #else
     r = (r ^ (r >> 1));
     r = (r ^ (r >> 2));
@@ -898,7 +898,7 @@ inline IData VL_REDXOR_W(int words, WDataInP const lwp) VL_PURE {
 // EMIT_RULE: VL_COUNTONES_II:  oclean = false; lhs clean
 inline IData VL_COUNTONES_I(IData lhs) VL_PURE {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(VL_NO_BUILTINS)
-    return static_cast<IData>(__builtin_popcount(lhs));
+    return static_cast<IData>(VL_BUILTIN_POPCOUNT(lhs));
 #else
     IData r = lhs - ((lhs >> 1) & 033333333333) - ((lhs >> 2) & 011111111111);
     r = (r + (r >> 3)) & 030707070707;
@@ -909,7 +909,7 @@ inline IData VL_COUNTONES_I(IData lhs) VL_PURE {
 }
 inline IData VL_COUNTONES_Q(QData lhs) VL_PURE {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(VL_NO_BUILTINS)
-    return static_cast<IData>(__builtin_popcountll(lhs));
+    return static_cast<IData>(VL_BUILTIN_POPCOUNTLL(lhs));
 #else
     return VL_COUNTONES_I(static_cast<IData>(lhs)) + VL_COUNTONES_I(static_cast<IData>(lhs >> 32));
 #endif
@@ -939,9 +939,8 @@ inline IData VL_COUNTBITS_Q(int lbits, QData lhs, IData ctrl0, IData ctrl1, IDat
 inline IData VL_COUNTBITS_W(int lbits, int words, WDataInP const lwp, IData ctrl0, IData ctrl1,
                             IData ctrl2) VL_MT_SAFE {
     EData r = 0;
-    IData wordLbits = 32;
     for (int i = 0; i < words; ++i) {
-        if (i == words - 1) wordLbits = VL_BITBIT_I(lbits);
+        const IData wordLbits = (i == words - 1) ? lbits - i * VL_EDATASIZE : VL_EDATASIZE;
         r += VL_COUNTBITS_E(wordLbits, lwp[i], ctrl0, ctrl1, ctrl2);
     }
     return r;
@@ -1015,7 +1014,7 @@ inline IData VL_CLOG2_W(int words, WDataInP const lwp) VL_PURE {
 inline IData VL_MOSTSETBITP1_I(IData lhs) VL_PURE {
     if (VL_UNLIKELY(!lhs)) return 0;  // __builtin_clz is undefined for 0
 #if defined(__GNUC__) && (__GNUC__ >= 4) && !defined(VL_NO_BUILTINS)
-    return VL_EDATASIZE - __builtin_clz(lhs);
+    return VL_EDATASIZE - VL_BUILTIN_CLZ(lhs);
 #else
     for (int bit = VL_EDATASIZE - 1; bit >= 0; --bit) {
         if (VL_BITISSET_E(lhs, bit)) return bit + 1;
@@ -1026,7 +1025,7 @@ inline IData VL_MOSTSETBITP1_I(IData lhs) VL_PURE {
 inline IData VL_MOSTSETBITP1_Q(QData lhs) VL_PURE {
     if (VL_UNLIKELY(!lhs)) return 0;
 #if defined(__GNUC__) && (__GNUC__ >= 4) && !defined(VL_NO_BUILTINS)
-    return 64 - __builtin_clzll(static_cast<unsigned long long>(lhs));
+    return 64 - VL_BUILTIN_CLZLL(static_cast<unsigned long long>(lhs));
 #else
     const IData hi = static_cast<IData>(lhs >> 32ULL);
     return hi ? (VL_EDATASIZE + VL_MOSTSETBITP1_I(hi))
@@ -1360,7 +1359,7 @@ inline WDataOutP VL_MULS_WWW(int lbits, WDataOutP owp, WDataInP lwp, WDataInP rw
 inline IData VL_DIVS_III(int lbits, IData lhs, IData rhs) VL_PURE {
     if (VL_UNLIKELY(rhs == 0)) return 0;
     // -MAX / -1 cannot be represented in twos complement, and will cause SIGFPE
-    if (VL_UNLIKELY(lhs == 0x80000000 && rhs == 0xffffffff)) return 0;
+    if (VL_UNLIKELY(lhs == 0x80000000 && rhs == 0xffffffff)) return lhs;
     const int32_t lhs_signed = VL_EXTENDS_II(VL_IDATASIZE, lbits, lhs);
     const int32_t rhs_signed = VL_EXTENDS_II(VL_IDATASIZE, lbits, rhs);
     return lhs_signed / rhs_signed;
@@ -1368,7 +1367,7 @@ inline IData VL_DIVS_III(int lbits, IData lhs, IData rhs) VL_PURE {
 inline QData VL_DIVS_QQQ(int lbits, QData lhs, QData rhs) VL_PURE {
     if (VL_UNLIKELY(rhs == 0)) return 0;
     // -MAX / -1 cannot be represented in twos complement, and will cause SIGFPE
-    if (VL_UNLIKELY(lhs == 0x8000000000000000ULL && rhs == 0xffffffffffffffffULL)) return 0;
+    if (VL_UNLIKELY(lhs == 0x8000000000000000ULL && rhs == 0xffffffffffffffffULL)) return lhs;
     const int64_t lhs_signed = VL_EXTENDS_QQ(VL_QUADSIZE, lbits, lhs);
     const int64_t rhs_signed = VL_EXTENDS_QQ(VL_QUADSIZE, lbits, rhs);
     return lhs_signed / rhs_signed;
@@ -2814,7 +2813,7 @@ inline IData VL_SHIFTRS_IIW(int obits, int lbits, int rbits, IData lhs,
                             WDataInP const rwp) VL_PURE {
     EData overshift = 0;  // Huge shift 1>>32 or more
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) overshift |= rwp[i];
-    if (VL_UNLIKELY(overshift || rwp[0] >= static_cast<IData>(obits))) {
+    if (VL_UNLIKELY(overshift || rwp[0] >= static_cast<IData>(lbits))) {
         const IData sign = -(lhs >> (lbits - 1));  // ffff_ffff if negative
         return VL_CLEAN_II(obits, obits, sign);
     }
@@ -2824,7 +2823,7 @@ inline QData VL_SHIFTRS_QQW(int obits, int lbits, int rbits, QData lhs,
                             WDataInP const rwp) VL_PURE {
     EData overshift = 0;  // Huge shift 1>>32 or more
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) overshift |= rwp[i];
-    if (VL_UNLIKELY(overshift || rwp[0] >= static_cast<IData>(obits))) {
+    if (VL_UNLIKELY(overshift || rwp[0] >= static_cast<IData>(lbits))) {
         const QData sign = -(lhs >> (lbits - 1));  // ffff_ffff if negative
         return VL_CLEAN_QQ(obits, obits, sign);
     }

@@ -5,8 +5,7 @@
 // SPDX-License-Identifier: CC0-1.0
 
 module t (
-    input clk,
-    input fastclk
+    input clk
 );
 
   genvar unused;
@@ -86,7 +85,7 @@ module t (
   // surefire lint_off STMINI
   initial _mode = 0;
 
-  always @(posedge fastclk) begin
+  always @(posedge clk) begin
     if (_mode == 1) begin
       if (o_com !== ~i_com) $stop;
       if (o2_comhigh !== {~i_com, i_com}) $stop;

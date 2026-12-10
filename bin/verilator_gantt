@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# mypy: disallow-untyped-defs
 # pylint: disable=C0103,C0114,C0116,C0209,C0301,R0914,R0912,R0915,W0511,W0603,eval-used
 ######################################################################
 
@@ -9,26 +10,33 @@ import math
 import re
 import statistics
 from collections import OrderedDict
+from typing import Any
 # from pprint import pprint
 
-Sections = OrderedDict()
+Sections: dict[int, list[tuple[int, tuple[str, ...]]]] = OrderedDict()
 LongestVcdStrValueLength = 0
-Threads = collections.defaultdict(lambda: [])  # List of records per thread id
-Mtasks = collections.defaultdict(lambda: {'elapsed': 0, 'end': 0})
-Cpus = collections.defaultdict(lambda: {'mtask_time': 0})
-Global = {
+Threads: collections.defaultdict[int, list[dict[str, Any]]] = collections.defaultdict(
+    list)  # List of records per thread id
+Mtasks: collections.defaultdict[tuple[str, int], dict[str,
+                                                      int]] = collections.defaultdict(lambda: {
+                                                          'elapsed': 0,
+                                                          'end': 0
+                                                      })
+Cpus: collections.defaultdict[int, dict[str,
+                                        int]] = collections.defaultdict(lambda: {'mtask_time': 0})
+Global: dict[str, Any] = {
     'args': {},
-    'cpuinfo': collections.defaultdict(lambda: {}),
+    'cpuinfo': collections.defaultdict(dict),
     'info': {
         'numa': 'no data'
     },
     'stats': {}
 }
-ElapsedTime = None  # total elapsed time
+ElapsedTime = 0  # total elapsed time
 ExecGraphTime = 0  # total elapsed time executing an exec graph
 WaitingTime = 0  # total elapsed time waiting for mtasks
-ExecGraphIntervals = []  # list of (start, end) pairs
-ThreadScheduleWaitIntervals = []  # list of (start, tick, ecpu) pairs
+ExecGraphIntervals: list[tuple[int, int]] = []  # list of (start, end) pairs
+ThreadScheduleWaitIntervals: list[tuple[int, int, int]] = []  # list of (start, tick, ecpu) pairs
 
 ######################################################################
 
@@ -77,8 +85,9 @@ def read_data(filename: str) -> None:
                     SectionStack.pop()
                     Sections[thread].append((tick, tuple(SectionStack)))
                 elif kind == "MTASK_BEGIN":
-                    mtask, predict_start, ecpu, hier_block = re_payload_mtaskBegin.match(
-                        payload).groups()
+                    beginMatch = re_payload_mtaskBegin.match(payload)
+                    assert beginMatch, "Bad MTASK_BEGIN payload"
+                    mtask, predict_start, ecpu, hier_block = beginMatch.groups()
                     hier_block = "" if hier_block is None else hier_block
                     mtask = int(mtask)
                     predict_start = int(predict_start)
@@ -96,7 +105,9 @@ def read_data(filename: str) -> None:
                     Mtasks[(hier_block, mtask)]['thread'] = thread
                     MtasksStack.append((hier_block, mtask, records[-1]))
                 elif kind == "MTASK_END":
-                    predict_cost, = re_payload_mtaskEnd.match(payload).groups()
+                    endMatch = re_payload_mtaskEnd.match(payload)
+                    assert endMatch, "Bad MTASK_END payload"
+                    predict_cost, = endMatch.groups()
                     mtask = int(mtask)
                     hier_block, mtask, record = MtasksStack.pop()
                     predict_cost = int(predict_cost)
@@ -109,7 +120,9 @@ def read_data(filename: str) -> None:
                     Mtasks[(hier_block, mtask)]['end'] = max(Mtasks[(hier_block, mtask)]['end'],
                                                              tick)
                 elif kind == "THREAD_SCHEDULE_WAIT_BEGIN":
-                    ecpu = int(re_payload_wait.match(payload).groups()[0])
+                    waitMatch = re_payload_wait.match(payload)
+                    assert waitMatch, "Bad THREAD_SCHEDULE_WAIT_BEGIN payload"
+                    ecpu = int(waitMatch.group(1))
                     thread_last_ecpu = ecpu
                     ThreadScheduleWait[ecpu].append(tick)
                 elif kind == "THREAD_SCHEDULE_WAIT_END":
@@ -129,28 +142,22 @@ def read_data(filename: str) -> None:
                     ExecGraphIntervals.append((execGraphStart, tick))
                 elif Args.debug:
                     print("-Unknown execution trace record: %s" % line)
-            elif re_thread.match(line):
-                thread = int(re_thread.match(line).group(1))
+            elif match := re_thread.match(line):
+                thread = int(match.group(1))
                 Sections[thread] = []
             elif re.match(r'^VLPROF(THREAD|VERSION)', line):
                 pass
-            elif re_arg1.match(line):
-                match = re_arg1.match(line)
+            elif match := re_arg1.match(line):
                 Global['args'][match.group(1)] = match.group(2)
-            elif re_arg2.match(line):
-                match = re_arg2.match(line)
+            elif match := re_arg2.match(line):
                 Global['args'][match.group(1)] = match.group(2)
-            elif re_info.match(line):
-                match = re_info.match(line)
+            elif match := re_info.match(line):
                 Global['info'][match.group(1)] = match.group(2)
-            elif re_stat.match(line):
-                match = re_stat.match(line)
+            elif match := re_stat.match(line):
                 Global['stats'][match.group(1)] = match.group(2)
-            elif re_proc_cpu.match(line):
-                match = re_proc_cpu.match(line)
+            elif match := re_proc_cpu.match(line):
                 cpu = int(match.group(1))
-            elif cpu is not None and re_proc_dat.match(line):
-                match = re_proc_dat.match(line)
+            elif cpu is not None and (match := re_proc_dat.match(line)):
                 term = match.group(1)
                 value = match.group(2)
                 term = re.sub(r'\s+$', '', term)
@@ -161,14 +168,6 @@ def read_data(filename: str) -> None:
                 pass
             elif Args.debug:
                 print("-Unk: %s" % line)
-
-
-def re_match_result(regexp, line, result_to):
-    result_to = re.match(regexp, line)
-    return result_to
-
-
-######################################################################
 
 
 def report() -> None:
@@ -240,7 +239,7 @@ def report_mtasks() -> None:
     # which will show up in the total elapsed time. (Overhead
     # of synchronization and scheduling should not.)
     total_mtask_time = 0
-    thread_mtask_time = collections.defaultdict(lambda: 0)
+    thread_mtask_time: collections.defaultdict[int, int] = collections.defaultdict(lambda: 0)
     long_mtask_time = 0
     long_mtask = None
     long_mtask_hier_block = None
@@ -261,7 +260,7 @@ def report_mtasks() -> None:
 
     serialTime = ElapsedTime - ExecGraphTime
 
-    def subReport(elapsed, work):
+    def subReport(elapsed: float, work: float) -> None:
         print("  Thread utilization = {:7.2%}".format(work / (elapsed * nthreads)))
         print("  Speedup            = {:6.3}x".format(work / elapsed))
 
@@ -280,13 +279,13 @@ def report_mtasks() -> None:
     subReport(scaledElapsed, serialTime + total_mtask_time)
 
     p2e_ratios = []
-    min_p2e = 1000000
-    min_mtask = None
-    max_p2e = -1000000
-    max_mtask = None
+    min_p2e = 1000000.0
+    min_mtask = 0
+    max_p2e = -1000000.0
+    max_mtask = 0
 
-    min_hier_block = None
-    max_hier_block = None
+    min_hier_block = ""
+    max_hier_block = ""
 
     for (hier_block, mtask_id) in sorted(Mtasks.keys()):
         mtask = Mtasks[(hier_block, mtask_id)]
@@ -384,13 +383,13 @@ def report_sections() -> None:
             report_section(section)
 
 
-def report_section(section) -> None:
-    totalTime = collections.defaultdict(lambda: 0)
-    selfTime = collections.defaultdict(lambda: 0)
+def report_section(section: list[tuple[int, tuple[str, ...]]]) -> None:
+    totalTime: collections.defaultdict[str, int] = collections.defaultdict(lambda: 0)
+    selfTime: collections.defaultdict[str, int] = collections.defaultdict(lambda: 0)
 
-    sectionTree = [0, {}, 1]  # [selfTime, childTrees, numberOfTimesEntered]
+    sectionTree: list[Any] = [0, {}, 1]  # [selfTime, childTrees, numberOfTimesEntered]
     prevTime = 0
-    prevStack = ()
+    prevStack: tuple[str, ...] = ()
     for time, stack in section:
         if len(stack) > len(prevStack):
             scope = sectionTree
@@ -411,8 +410,8 @@ def report_section(section) -> None:
         prevTime = time
         prevStack = stack
 
-    def treeSum(tree):
-        n = tree[0]
+    def treeSum(tree: list[Any]) -> int:
+        n: int = tree[0]
         for subTree in tree[1].values():
             n += treeSum(subTree)
         return n
@@ -420,7 +419,7 @@ def report_section(section) -> None:
     # Make sure the tree sums to the elapsed time
     sectionTree[0] += ElapsedTime - treeSum(sectionTree)
 
-    def printTree(prefix, name, entries, tree):
+    def printTree(prefix: str, name: str, entries: int, tree: list[Any]) -> None:
         print("  {:7.2%} | {:7.2%} | {:8} | {:10.2f} | {}".format(
             treeSum(tree) / ElapsedTime, tree[0] / ElapsedTime, tree[2], tree[2] / entries,
             prefix + name))
@@ -440,11 +439,11 @@ def write_vcd(filename: str) -> None:
     print("Writing %s" % filename)
     with open(filename, "w", encoding="utf8") as fh:
         # dict of dicts of hierarchy elements/signal name  -> (code, width)
-        scopeSigs = {}
+        scopeSigs: dict[str, Any] = {}
         # map from time -> code -> value
-        values = collections.defaultdict(lambda: {})
+        values: collections.defaultdict[int, dict[int, Any]] = collections.defaultdict(dict)
 
-        parallelism = {
+        parallelism: dict[str, collections.defaultdict[int, int]] = {
             'measured': collections.defaultdict(lambda: 0),
             'predicted': collections.defaultdict(lambda: 0)
         }
@@ -453,19 +452,20 @@ def write_vcd(filename: str) -> None:
 
         nextFreeCode = 0
 
-        def getCode(width, *names):
+        def getCode(width: int, *names: str) -> int:
             nonlocal nextFreeCode
             scope = scopeSigs
             *path, name = names
             for item in path:
                 scope = scope.setdefault(item, {})
+            code: int
             code, oldWidth = scope.setdefault(name, (nextFreeCode, width))
             assert oldWidth == width
             if code == nextFreeCode:
                 nextFreeCode += 1
             return code
 
-        def addValue(code, time, val):
+        def addValue(code: int, time: int, val: Any) -> None:
             if isinstance(val, str):
                 buf = ""
                 for c in val:
@@ -473,7 +473,7 @@ def write_vcd(filename: str) -> None:
                 val = buf.ljust(LongestVcdStrValueLength * 8, "0")
             values[time][code] = val
 
-        def addXValue(code, time):
+        def addXValue(code: int, time: int) -> None:
             values[time][code] = 'x'
 
         # Measured graph
@@ -557,10 +557,9 @@ def write_vcd(filename: str) -> None:
         fh.write("$timescale 1ns $end\n")
         fh.write("\n")
 
-        all_codes = set()
+        all_codes: set[int] = set()
 
-        def writeScope(scope):
-            assert isinstance(scope, dict)
+        def writeScope(scope: dict[str, Any]) -> None:
             for key in sorted(scope):
                 val = scope[key]
                 if isinstance(val, dict):

@@ -1,0 +1,32 @@
+%Error: t/t_link_bad.v:25:17: Package/class for 'External definition :: reference' not found: 'Nope'
+   25 |   function void Nope::f();
+      |                 ^~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_link_bad.v:25:17: Extern declaration's scope is not a defined class
+   25 |   function void Nope::f();
+      |                 ^~~~
+%Error: t/t_link_bad.v:27:17: Package/class for 'External definition :: reference' not found: 'i'
+   27 |   function void i::g();
+      |                 ^
+%Error: t/t_link_bad.v:27:17: Extern declaration's scope is not a defined class
+   27 |   function void i::g();
+      |                 ^
+%Error: t/t_link_bad.v:13:21: Modport item is not a function/task: 'a'
+   13 |   modport m2(import a);
+      |                     ^
+%Error: t/t_link_bad.v:14:20: Modport item is not a variable: 'fn'
+   14 |   modport m3(input fn);
+      |                    ^~
+%Error: t/t_link_bad.v:17:9: Modport not referenced as <interface>.'m'
+   17 |     x = m;
+      |         ^
+%Error: t/t_link_bad.v:17:9: Found definition of 'm' as a MODPORT but expected a variable
+   17 |     x = m;
+      |         ^
+%Error: t/t_link_bad.v:25:17: Package/class for ':: reference' not found: 'Nope'
+   25 |   function void Nope::f();
+      |                 ^~~~
+%Error: t/t_link_bad.v:27:17: Package/class for ':: reference' not found: 'i'
+   27 |   function void i::g();
+      |                 ^
+%Error: Exiting due to

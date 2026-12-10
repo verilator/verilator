@@ -24,6 +24,15 @@ module GenericModule (
   end
 endmodule
 
+module TypedArrayModule (
+    ifc p[2]
+);
+  GenericModule genericModule (
+      .a(p),
+      .b(p)
+  );
+endmodule
+
 module t;
   int inf_inst;
   inf2 inf_inst2 ();
@@ -36,6 +45,8 @@ module t;
       .b(inf_inst2),
       .lv(inf_inst2)
   );
+  ifc inf_arr[2] ();
+  TypedArrayModule typedArrayModule (.p(inf_arr));
   initial begin
     inf_inst.v = 7;
     inf_inst2.k = 9;

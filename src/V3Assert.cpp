@@ -228,6 +228,12 @@ class AssertDeFutureVisitor final : public VNVisitor {
                                  "__Vnotfuture" + cvtToStr(m_pastNum) + "_" + nodep->name(),
                                  nodep->dtypep()};
             m_modp->addStmtsp(outvarp);
+            // Until the first tick writes it, the delayed copy holds the variable's initial value
+            m_modp->addStmtsp(new AstInitialStatic{
+                nodep->fileline(),
+                new AstAssign{nodep->fileline(),
+                              new AstVarRef{nodep->fileline(), outvarp, VAccess::WRITE},
+                              nodep->cloneTree(false)}});
             AstVarRef* varRefAWritep = new AstVarRef{nodep->fileline(), outvarp, VAccess::WRITE};
             varRefAWritep->user1(true);
             AstNodeVarRef* varRefAReadp = nodep->cloneTree(false);
@@ -413,16 +419,27 @@ class AssertVisitor final : public VNVisitor {
             = {"ASSERT_CTL_PASS_ON_NONVACUOUS", "ASSERT_CTL_PASS_ON_VACUOUS"};
         return queries[vacuous];
     }
+    static AstNodeExpr* assertCtlOnCond(FileLine* fl, VAssertType type,
+                                        VAssertDirectiveType directiveType) {
+        return new AstCExpr{fl, AstCExpr::Pure{},
+                            V3AssertCommon::assertCtlGetCall("ASSERT_CTL_ON", type, directiveType),
+                            1};
+    }
+    static AstNodeExpr* violationOnCond(FileLine* fl, VAssertType type) {
+        // Violation reports are enabled per assertion_type, sharing the ASSERT directive bit
+        // (IEEE 1800-2023 20.11). The INTERNAL type is only turned off globally.
+        if (type == VAssertType::INTERNAL) {
+            return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()", 1};
+        }
+        return assertCtlOnCond(fl, type, VAssertDirectiveType::ASSERT);
+    }
     static AstNodeExpr* assertOnCond(FileLine* fl, VAssertType type,
                                      VAssertDirectiveType directiveType) {
         // cppcheck-suppress missingReturn
         switch (directiveType) {
         case VAssertDirectiveType::INTRINSIC: return new AstConst{fl, AstConst::BitTrue{}};
         case VAssertDirectiveType::VIOLATION_CASE: {
-            if (v3Global.opt.assertCase()) {
-                return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()",
-                                    1};
-            }
+            if (v3Global.opt.assertCase()) return violationOnCond(fl, type);
             // If assertions are off, have constant propagation rip them out later
             // This allows syntax errors and such to be detected normally.
             return new AstConst{fl, AstConst::BitFalse{}};
@@ -430,15 +447,14 @@ class AssertVisitor final : public VNVisitor {
         case VAssertDirectiveType::ASSERT:
         case VAssertDirectiveType::COVER:
         case VAssertDirectiveType::ASSUME: {
-            if (v3Global.opt.assertOn()) {
-                return new AstCExpr{
-                    fl, AstCExpr::Pure{},
-                    V3AssertCommon::assertCtlGetCall("ASSERT_CTL_ON", type, directiveType), 1};
-            }
+            if (v3Global.opt.assertOn()) return assertCtlOnCond(fl, type, directiveType);
+            return new AstConst{fl, AstConst::BitFalse{}};
+        }
+        case VAssertDirectiveType::VIOLATION_IF: {
+            if (v3Global.opt.assertOn()) return violationOnCond(fl, type);
             return new AstConst{fl, AstConst::BitFalse{}};
         }
         case VAssertDirectiveType::INTERNAL:
-        case VAssertDirectiveType::VIOLATION_IF:
         case VAssertDirectiveType::RESTRICT: {
             if (v3Global.opt.assertOn()) {
                 return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()",
@@ -1262,6 +1278,7 @@ class AssertVisitor final : public VNVisitor {
                 varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
                 m_ftaskp->prependDeclsp(varp);
             } else {
+                varp->lifetime(VLifetime::STATIC_EXPLICIT);
                 m_modp->prependStmtsp(varp);
             }
             VIsCached::clearCacheTree();
@@ -1493,6 +1510,33 @@ class AssertVisitor final : public VNVisitor {
         }
     }
 
+    // Give a $strobe/$monitor that is under a function/task its own module-level copies of the
+    // function's variables. The display is moved out of the function, and the variables of an
+    // inlined function do not exist there. Returns the statements that update the copies.
+    AstNodeStmt* shadowFuncLocals(AstDisplay* nodep, const string& prefix) {
+        AstNodeStmt* assignsp = nullptr;
+        AstNode* const exprsp = nodep->fmtp()->exprsp();
+        if (!exprsp) return nullptr;
+        FileLine* const fl = nodep->fileline();
+        std::unordered_map<AstVar*, AstVar*> shadowps;  // Function variable -> module copy
+        exprsp->foreachAndNext([&](AstVarRef* refp) {
+            AstVar* const varp = refp->varp();
+            if (!varp->isFuncLocal()) return;
+            AstVar*& shadowpr = shadowps[varp];
+            if (!shadowpr) {
+                shadowpr = new AstVar{fl, VVarType::MODULETEMP, prefix + "_" + varp->name(),
+                                      varp->dtypep()};
+                m_modp->addStmtsp(shadowpr);
+                AstAssign* const copyp
+                    = new AstAssign{fl, new AstVarRef{fl, shadowpr, VAccess::WRITE},
+                                    new AstVarRef{fl, varp, VAccess::READ}};
+                assignsp = AstNode::addNextNull(assignsp, copyp);
+            }
+            refp->varp(shadowpr);
+        });
+        return assignsp;
+    }
+
     //========== Statements
     void visit(AstDisplay* nodep) override {
         iterateChildren(nodep);
@@ -1510,18 +1554,21 @@ class AssertVisitor final : public VNVisitor {
             FileLine* const fl = nodep->fileline();
 
             const auto monNum = ++m_monitorNum;
+            AstNodeStmt* const copiesp = shadowFuncLocals(nodep, "__Vmonitor" + cvtToStr(monNum));
             // Where $monitor was we do "__VmonitorNum = N; __VmonitorPending = '1;", so it is
             // displayed when invoked
             AstAssign* const newsetp = new AstAssign{
                 fl, newMonitorNumVarRefp(nodep, VAccess::WRITE), new AstConst{fl, monNum}};
             newsetp->addNext(newMonitorPendingSetp(nodep));
-            nodep->replaceWith(newsetp);
+            nodep->replaceWith(AstNode::addNextNull(copiesp, newsetp));
             // Add "always @(args) if (__VmonitorNum == N) __VmonitorPending = '1;"
             AstSenItem* monSenItemsp = nullptr;
             if (AstNode* const monExprsp = nodep->fmtp()->exprsp()) {
-                monExprsp->foreachAndNext([&](AstVarRef* varrefp) {
+                monExprsp->foreachAndNext([&](AstNodeVarRef* varrefp) {
+                    const VEdgeType edgeType
+                        = varrefp->isEvent() ? VEdgeType::ET_EVENT : VEdgeType::ET_CHANGED;
                     AstSenItem* const senItemp
-                        = new AstSenItem{fl, VEdgeType::ET_CHANGED,
+                        = new AstSenItem{fl, edgeType,
                                          // Clone so get VarRef or VarXRef as needed
                                          varrefp->cloneTree(false)};
                     monSenItemsp = AstNode::addNextNull(monSenItemsp, senItemp);
@@ -1560,10 +1607,11 @@ class AssertVisitor final : public VNVisitor {
                 = new AstVar{fl, VVarType::MODULETEMP, "__Vstrobe" + cvtToStr(m_modStrobeNum++),
                              nodep->findBitDType()};
             m_modp->addStmtsp(varp);
+            AstNodeStmt* const copiesp = shadowFuncLocals(nodep, varp->name());
             // Where $strobe was we do "__Vstrobe = '1;"
             AstAssign* const newsetp = new AstAssign{fl, new AstVarRef{fl, varp, VAccess::WRITE},
                                                      new AstConst{fl, AstConst::BitTrue{}}};
-            nodep->replaceWith(newsetp);
+            nodep->replaceWith(AstNode::addNextNull(copiesp, newsetp));
             // Add "always_comb if (__Vstrobe) begin $display(...); __Vstrobe = '0; end"
             AstNodeStmt* const stmtsp = nodep;
             AstIf* const ifp = new AstIf{fl, new AstVarRef{fl, varp, VAccess::READ}, stmtsp};
@@ -1640,13 +1688,25 @@ class AssertVisitor final : public VNVisitor {
     void visit(AstAssertCtl* nodep) override {
         iterateChildren(nodep);
 
-        bool assertTypeConst = true;
+        AstNodeExpr* const levelp
+            = nodep->levelp() ? V3Const::constifyEdit(nodep->levelp()) : nullptr;
+        if (levelp && !levelp->isZero()) {
+            if (!VN_IS(levelp, Const)) {
+                levelp->v3warn(E_UNSUPPORTED,
+                               "Unsupported: assertion control level did not fold to a constant");
+            } else {
+                levelp->v3warn(E_UNSUPPORTED,
+                               "Unsupported: assertion control level other than zero");
+            }
+        }
+        if (nodep->scoped()) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: scoped assertion control");
+        }
+
         if (!nodep->assertTypesp()) {
             nodep->assertTypes(VAssertType{ALL_ASSERT_TYPES});
         } else if (const AstConst* const assertTypesp = VN_CAST(nodep->assertTypesp(), Const)) {
             nodep->assertTypes(VAssertType{assertTypesp->toSInt()});
-        } else {
-            assertTypeConst = false;
         }
 
         bool controlTypeConst = false;
@@ -1664,14 +1724,6 @@ class AssertVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
             return;
         }
-        if (assertTypeConst && nodep->assertTypes() != ALL_ASSERT_TYPES
-            && nodep->assertTypes().containsAny(VAssertType::UNIQUE | VAssertType::UNIQUE0
-                                                | VAssertType::PRIORITY)) {
-            nodep->v3warn(E_UNSUPPORTED, "Unsupported: assert control assertion_type");
-            VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
-            return;
-        }
-
         bool directiveTypeConst = true;
         if (!nodep->directiveTypesp()) {
             nodep->directiveTypes(VAssertDirectiveType::ASSERT | VAssertDirectiveType::ASSUME

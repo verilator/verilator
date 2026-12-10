@@ -1,5 +1,8 @@
 [110] cyc=11
 [110] cyc=11 also
+[140] task di=d dout=f2 loc=e
+[140] task2 di=e dout=11
+[150] func di=14 twice=28
 00000000000000000000000000010010b
 00000013h
 00000000024o

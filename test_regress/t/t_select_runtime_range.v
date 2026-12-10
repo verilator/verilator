@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2003 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d: got=%0d exp=%0d\n", `__FILE__, `__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
 module t (
     input clk
 );
@@ -55,6 +60,36 @@ module t (
     end
     // verilator lint_on SELRANGE
 `endif
+  end
+
+  // Out-of-range read of a 2-state vector is 0, never x or a random value (IEEE 1800-2023 11.5.1)
+  initial begin
+    bit [6:0] vec;
+    bit [2:0] idx;
+    bit b1;
+    bit b2;
+    vec = 7'h55;
+    for (int i = 0; i < 8; ++i) begin
+      idx = 3'(i);
+      b1 = vec[idx];
+      b2 = vec[idx];
+      `checkd(b1, i < 7 ? 1'(7'h55 >> i) : 1'b0);
+      `checkd(b2, b1);
+    end
+  end
+
+  initial begin
+    bit [8:2] vec;
+    integer idx;
+    bit b1;
+    bit b2;
+    vec = 7'h55;
+    for (idx = -2; idx < 12; ++idx) begin
+      b1 = vec[idx];
+      b2 = vec[idx];
+      `checkd(b1, (idx >= 2 && idx <= 8) ? 1'(7'h55 >> (idx - 2)) : 1'b0);
+      `checkd(b2, b1);
+    end
   end
 
   integer cyc;

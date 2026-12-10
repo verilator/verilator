@@ -102,6 +102,7 @@ class SeqEventLowerVisitor final : public VNVisitor {
             v3Global.setHasEvents();
             schemaRefp->unlinkFrBack();
             nodep->sensp(new AstVarRef{flp, eventp, VAccess::READ});
+            nodep->edgeType(VEdgeType::ET_EVENT);
             AstFireEvent* const firep
                 = new AstFireEvent{flp, new AstVarRef{flp, eventp, VAccess::WRITE}, false};
             AstCover* const coverp

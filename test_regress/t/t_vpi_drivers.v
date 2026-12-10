@@ -558,7 +558,7 @@ module t #(
   // Written whole by one block and in part by another
   logic [3:0] vbx;
   always @* vbx[sel] = en;
-  always_comb vbx[3:2] = d[1:0];
+  always @* vbx[3:2] = d[1:0];
 
   // A cycle between whole vectors, not their bits, through a function's temporaries
   /* verilator lint_off UNOPTFLAT */
@@ -725,12 +725,12 @@ module t #(
   assign fb = fa;
 
   // Submodules over the clock and inputs above
-  lz_multi u_mi (
+  sub_multi u_mi (
       .clk,
       .rst,
       .din(d)
   );
-  lz_order u_po (
+  sub_order u_po (
       .clk,
       .fo(out_f)
   );
@@ -818,7 +818,7 @@ module child (
   assign cpart[3:0] = din[3:0];
 endmodule
 
-// Driven only by cross-scope assigns in lz_multi
+// Driven only by cross-scope assigns in sub_multi
 module bcell;
   /*verilator no_inline_module*/
   logic [7:0] bc;
@@ -838,7 +838,7 @@ module parent (
   assign xali = uc.cflop;
 endmodule
 
-module lz_multi (
+module sub_multi (
     input logic clk,
     input logic rst,
     input logic [7:0] din
@@ -883,7 +883,7 @@ module lz_multi (
 endmodule
 
 // Puts into real, string and forceable sources, and mid-eval puts
-module lz_order (
+module sub_order (
     input logic clk,
     output logic [7:0] fo
 );

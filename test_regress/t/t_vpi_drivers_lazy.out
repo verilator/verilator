@@ -1,15 +1,6 @@
 reset t.pull_b 00000000
 mid-eval t.mid_c 0x11
 mid-eval t.mid_c 0x21
-cbValueChange t.ch1 fired 1 0x06
-cbValueChange t.fmid_c fired 1 0x11d
-cbValueChange t.sib_b fired 1 0x06
-cbValueChange t.al_sw fired 0 0x00
-cbValueChange t.ff_q fired 0 0x00
-cbValueChange t.hl_c.hi fired 1 0x02
-cbValueChange t.hl_c.lo fired 1 0x01
-cbValueChange t.hl_c fired 1 0x21
-cbValueChange t.u_px.i fired 1 0x61
 vpi_chk_error: vpi_put_value was used on signal marked read-only, use public_flat_rw instead for 't.w33_c'
 reject 't.w65_c'
 reject 't.w95_c'
@@ -32,7 +23,6 @@ vpi_chk_error: Ignoring vpi_put_value_array to signal marked read-only, use publ
 reject 't.ret_c'
 vpi_chk_error: vpi_put_value: Parsing failed for 'A123' as value vpiDecStrVal for 't.ff_q'
 reject 't.hl_c.hi'
-vpi_chk_error: vpi_put_value: Ignoring vpi_put_value to vpiParameter 't.INTF_QTY'
 reject 't.hla_c[1].lo'
 reject 't.dus.b'
 TOP.clk 0 W

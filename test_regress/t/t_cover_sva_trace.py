@@ -16,6 +16,6 @@ test.compile(verilator_flags2=['--assert --cc --coverage-user --trace-vcd --trac
 
 test.execute()
 
-test.vcd_identical(test.trace_filename, test.golden_filename)
+test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
 
 test.passes()

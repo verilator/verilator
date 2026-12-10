@@ -14,7 +14,7 @@ module t (  /*AUTOARG*/
   input i1a2[1:0];
   output logic o1a2[1:0];
 
-  always o1a2 = i1a2;
+  always_comb o1a2 = i1a2;
 
   initial begin
     $write("*-* All Finished *-*\n");

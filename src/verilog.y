@@ -3584,12 +3584,15 @@ stmtList<nodeStmtp>:
         |       stmtList error ';'                      { $$ = $1; }  // LCOV_EXCL_LINE
         ;
 
-stmt<nodeStmtp>:                    // IEEE: statement + statement_or_null + seq_block + par_block
+stmt<nodeStmtp>:                    // IEEE: statement_or_null
+                stmtNonNull                             { $$ = $1; }
+        |       ';'                                     { $$ = nullptr; }
+        ;
+
+stmtNonNull<nodeStmtp>:             // IEEE: statement + seq_block + par_block
                 statement_item                          { $$ = $1; }
         //                      // S05 block creation rule
         |       id/*block_identifier*/ ':' statement_item       { $$ = new AstBegin{$<fl>1, *$1, $3, false}; }
-        //                      // from _or_null
-        |       ';'                                     { $$ = nullptr; }
         //                      // labeled par_block/seq_block with leading ':'
         |       seq_blockPreId                          { $$ = $1; }
         |       par_blockPreId                          { $$ = $1; }
@@ -3709,7 +3712,7 @@ statement_item<nodeStmtp>:          // IEEE: statement_item
         |       yP_MINUSGT expr ';'
                         { $$ = new AstFireEvent{$1, $2, false}; }
         |       yP_MINUSGTGT delay_or_event_controlE expr ';'
-                        { $$ = new AstFireEvent{$1, $3, true}; }
+                        { $$ = new AstFireEvent{$1, $3, true, $2}; }
         //
         // do/for/forever/while loops all modelled as AstLoop
         |       yDO stmt yWHILE '(' expr ')' ';'
@@ -3774,9 +3777,11 @@ statement_item<nodeStmtp>:          // IEEE: statement_item
         |       yWAIT '(' expr ')' stmt            { $$ = new AstWait{$1, $3, $5}; }
         |       yWAIT yFORK ';'                         { $$ = new AstWaitFork{$1}; }
         //                      // action_block expanded here
-        |       yWAIT_ORDER '(' vrdList ')' stmt %prec prLOWER_THAN_ELSE
+        |       yWAIT_ORDER '(' vrdList ')' ';'
+                        { $$ = nullptr; BBUNSUP($4, "Unsupported: wait_order"); DEL($3); }
+        |       yWAIT_ORDER '(' vrdList ')' stmtNonNull %prec prLOWER_THAN_ELSE
                         { $$ = nullptr; BBUNSUP($4, "Unsupported: wait_order"); DEL($3, $5); }
-        |       yWAIT_ORDER '(' vrdList ')' stmt yELSE stmt
+        |       yWAIT_ORDER '(' vrdList ')' stmtNonNull yELSE stmt
                         { $$ = nullptr; BBUNSUP($4, "Unsupported: wait_order"); DEL($3, $5, $7);}
         |       yWAIT_ORDER '(' vrdList ')' yELSE stmt
                         { $$ = nullptr; BBUNSUP($4, "Unsupported: wait_order"); DEL($3, $6); }
@@ -3791,9 +3796,11 @@ statement_item<nodeStmtp>:          // IEEE: statement_item
         //
         //                      // IEEE: expect_property_statement
         //                      // action_block expanded here
-        |       yEXPECT '(' property_spec ')' stmt %prec prLOWER_THAN_ELSE
+        |       yEXPECT '(' property_spec ')' ';'
+                        { $$ = nullptr; BBUNSUP($1, "Unsupported: expect"); DEL($3); }
+        |       yEXPECT '(' property_spec ')' stmtNonNull %prec prLOWER_THAN_ELSE
                         { $$ = nullptr; BBUNSUP($1, "Unsupported: expect"); DEL($3, $5); }
-        |       yEXPECT '(' property_spec ')' stmt yELSE stmt
+        |       yEXPECT '(' property_spec ')' stmtNonNull yELSE stmt
                         { $$ = nullptr; BBUNSUP($1, "Unsupported: expect"); DEL($3, $5, $7); }
         |       yEXPECT '(' property_spec ')' yELSE stmt
                         { $$ = nullptr; BBUNSUP($1, "Unsupported: expect"); DEL($3, $6); }
@@ -4530,7 +4537,7 @@ system_f_or_t_expr_call<nodeExprp>:  // IEEE: part of system_tf_call (can be tas
         |       yD_FREWIND '(' expr ')'                 { $$ = new AstFRewind{$1, $3}; }
         |       yD_FUTURE_GCLK '(' expr ')'             { $$ = new AstFuture{$1, $3, nullptr}; }
         |       yD_FLOOR '(' expr ')'                   { $$ = new AstFloorD{$1, $3}; }
-        |       yD_FSCANF '(' expr ',' str commaVRDListE ')'    { $$ = new AstFScanF{$1, *$5, $3, $6}; }
+        |       yD_FSCANF '(' expr ',' expr commaVRDListE ')'   { $$ = new AstFScanF{$1, $5, $3, $6}; }
         |       yD_FSEEK '(' expr ',' expr ',' expr ')' { $$ = new AstFSeek{$1, $3, $5, $7}; }
         |       yD_FTELL '(' expr ')'                   { $$ = new AstFTell{$1, $3}; }
         |       yD_GET_INITIAL_RANDOM_SEED parenE      { $$ = new AstGetInitialRandomSeed{$1}; }
@@ -4585,7 +4592,7 @@ system_f_or_t_expr_call<nodeExprp>:  // IEEE: part of system_tf_call (can be tas
         |       yD_SIZE '(' exprOrDataType ')'          { $$ = new AstAttrOf{$1, VAttrType::DIM_SIZE, $3, nullptr}; }
         |       yD_SIZE '(' exprOrDataType ',' expr ')' { $$ = new AstAttrOf{$1, VAttrType::DIM_SIZE, $3, $5}; }
         |       yD_SQRT '(' expr ')'                    { $$ = new AstSqrtD{$1, $3}; }
-        |       yD_SSCANF '(' expr ',' str commaVRDListE ')'    { $$ = new AstSScanF{$1, *$5, $3, $6}; }
+        |       yD_SSCANF '(' expr ',' expr commaVRDListE ')'   { $$ = new AstSScanF{$1, $5, $3, $6}; }
         |       yD_STABLE '(' expr ')'                  { $$ = new AstStable{$1, $3, nullptr}; }
         |       yD_STABLE '(' expr ',' expr ')'         { $$ = new AstStable{$1, $3, GRAMMARP->createSenTreeChanged($1, $5)}; }
         |       yD_STABLE_GCLK '(' expr ')'             { $$ = new AstStable{$1, $3, GRAMMARP->createGlobalClockSenTree($1)}; }
@@ -5129,11 +5136,11 @@ expr<nodeExprp>:                // IEEE: part of expression/constant_expression/
         |       ~l~expr yP_NOR ~r~expr
                         { $$ = new AstNot{$2, new AstOr{$2, $1, $3}};
                           $2->v3error("Syntax error: '~|' is not a 'nor' binary operator, but a unary '~ |'"
-                                      << YYNEWLINE << $<fl>1->warnMore() << "... Suggest '~ (... | ...)'"); }
+                                      << YYNEWLINE << $2->warnMore() << "... Suggest '~ (... | ...)'"); }
         |       ~l~expr yP_NAND ~r~expr
                         { $$ = new AstNot{$2, new AstAnd{$2, $1, $3}};
                           $2->v3error("Syntax error: '~&' is not a 'nand' binary operator, but a unary '~ &'"
-                                      << YYNEWLINE << $<fl>1->warnMore() << "... Suggest '~ (... & ...)'"); }
+                                      << YYNEWLINE << $2->warnMore() << "... Suggest '~ (... & ...)'"); }
         |       ~l~expr yP_SLEFT ~r~expr                { $$ = new AstShiftL{$2, $1, $3}; }
         |       ~l~expr yP_SRIGHT ~r~expr               { $$ = new AstShiftR{$2, $1, $3}; }
         |       ~l~expr yP_SSRIGHT ~r~expr              { $$ = new AstShiftRS{$2, $1, $3}; }
@@ -6510,11 +6517,13 @@ immediate_assertion_statement<nodeStmtp>:   // ==IEEE: immediate_assertion_state
 
 simple_immediate_assertion_statement<nodeStmtp>:    // ==IEEE: simple_immediate_assertion_statement
         //                      // action_block expanded here, for compatibility with AstAssert
-                assertOrAssume '(' expr ')' stmt %prec prLOWER_THAN_ELSE
+                assertOrAssume '(' expr ')' ';'
+                        { $$ = new AstAssert{$<fl>1, $3, nullptr, nullptr, VAssertType::SIMPLE_IMMEDIATE, $1}; }
+        |       assertOrAssume '(' expr ')' stmtNonNull %prec prLOWER_THAN_ELSE
                         { $$ = new AstAssert{$<fl>1, $3, $5, nullptr, VAssertType::SIMPLE_IMMEDIATE, $1}; }
         |       assertOrAssume '(' expr ')'           yELSE stmt
                         { $$ = new AstAssert{$<fl>1, $3, nullptr, $6, VAssertType::SIMPLE_IMMEDIATE, $1}; }
-        |       assertOrAssume '(' expr ')' stmt yELSE stmt
+        |       assertOrAssume '(' expr ')' stmtNonNull yELSE stmt
                         { $$ = new AstAssert{$<fl>1, $3, $5, $7, VAssertType::SIMPLE_IMMEDIATE, $1}; }
         //                      // IEEE: simple_immediate_cover_statement
         |       yCOVER '(' expr ')' stmt                { $$ = new AstCover{$1, $3, $5, VAssertType::SIMPLE_IMMEDIATE}; }
@@ -6535,11 +6544,13 @@ final_zero<asserttypeen>:                     // IEEE: part of deferred_immediat
 
 deferred_immediate_assertion_statement<nodeStmtp>:  // ==IEEE: deferred_immediate_assertion_statement
         //                      // IEEE: deferred_immediate_assert_statement
-                assertOrAssume final_zero '(' expr ')' stmt %prec prLOWER_THAN_ELSE
+                assertOrAssume final_zero '(' expr ')' ';'
+                        { $$ = new AstAssert{$<fl>1, $4, nullptr, nullptr, $2, $1}; }
+        |       assertOrAssume final_zero '(' expr ')' stmtNonNull %prec prLOWER_THAN_ELSE
                         { $$ = new AstAssert{$<fl>1, $4, $6, nullptr, $2, $1}; }
         |       assertOrAssume final_zero '(' expr ')'           yELSE stmt
                         { $$ = new AstAssert{$<fl>1, $4, nullptr, $7, $2, $1}; }
-        |       assertOrAssume final_zero '(' expr ')' stmt yELSE stmt
+        |       assertOrAssume final_zero '(' expr ')' stmtNonNull yELSE stmt
                         { $$ = new AstAssert{$<fl>1, $4, $6, $8, $2, $1}; }
         //                      // IEEE: deferred_immediate_cover_statement
         |       yCOVER final_zero '(' expr ')' stmt     { $$ = new AstCover{$1, $4, $6, $2}; }
@@ -6559,9 +6570,11 @@ concurrent_assertion_statement<nodeStmtp>:  // ==IEEE: concurrent_assertion_stat
         //                      // IEEE: assert_property_statement
         //                      // IEEE: assume_property_statement
         //                      // action_block expanded here
-                assertOrAssume yPROPERTY '(' property_spec ')' stmt %prec prLOWER_THAN_ELSE
+                assertOrAssume yPROPERTY '(' property_spec ')' ';'
+                        { $$ = new AstAssert{$<fl>1, $4, nullptr, nullptr, VAssertType::CONCURRENT, $1}; }
+        |       assertOrAssume yPROPERTY '(' property_spec ')' stmtNonNull %prec prLOWER_THAN_ELSE
                         { $$ = new AstAssert{$<fl>1, $4, $6, nullptr, VAssertType::CONCURRENT, $1}; }
-        |       assertOrAssume yPROPERTY '(' property_spec ')' stmt yELSE stmt
+        |       assertOrAssume yPROPERTY '(' property_spec ')' stmtNonNull yELSE stmt
                         { $$ = new AstAssert{$<fl>1, $4, $6, $8, VAssertType::CONCURRENT, $1}; }
         |       assertOrAssume yPROPERTY '(' property_spec ')' yELSE stmt
                         { $$ = new AstAssert{$<fl>1, $4, nullptr, $7, VAssertType::CONCURRENT, $1}; }
@@ -6603,8 +6616,7 @@ property_declaration<propertyp>:  // ==IEEE: property_declaration
                           $$->addDeclsp($2);
                           $$->specp($4);
                           GRAMMARP->endLabel($<fl>6, $$, $6);
-                          GRAMMARP->m_insideProperty = false;
-                          GRAMMARP->m_typedPropertyPort = false; }
+                          GRAMMARP->m_insideProperty = false; }
         |       property_declarationFront property_port_listE ';' assertion_variable_declarationList
                         property_declarationBody yENDPROPERTY endLabelE
                         { $$ = $1;
@@ -6612,14 +6624,14 @@ property_declaration<propertyp>:  // ==IEEE: property_declaration
                           $$->addDeclsp($4);
                           $$->specp($5);
                           GRAMMARP->endLabel($<fl>7, $$, $7);
-                          GRAMMARP->m_insideProperty = false;
-                          GRAMMARP->m_typedPropertyPort = false; }
+                          GRAMMARP->m_insideProperty = false; }
         ;
 
 property_declarationFront<propertyp>:  // IEEE: part of property_declaration
                 yPROPERTY idAny/*property_identifier*/
                         { $$ = new AstProperty{$<fl>2, *$2};
-                          GRAMMARP->m_insideProperty = true; }
+                          GRAMMARP->m_insideProperty = true;
+                          GRAMMARP->m_typedPropertyPort = false; }
         ;
 
 property_port_listE<nodep>:  // IEEE: [ ( [ property_port_list ] ) ]

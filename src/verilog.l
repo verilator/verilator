@@ -67,6 +67,12 @@
                                                          << yytext << "'"); \
     } while (0)
 
+#define ERROR_ANNEXD_WORD() \
+    do { \
+        yylval.fl->v3warn(E_UNSUPPORTED, "Unsupported: optional reserved word not implemented: '" \
+                                             << yytext << "' (IEEE 1800-2023 Annex D)"); \
+    } while (0)
+
 //======================================================================
 
 static double lexParseDouble(FileLine* fl, const char* textp, size_t length) {
@@ -220,6 +226,7 @@ vnum    {vnum1}|{vnum2}|{vnum3}|{vnum4}|{vnum5}
   "$ceil"               { FL; return yD_CEIL; }
   "$cos"                { FL; return yD_COS; }
   "$cosh"               { FL; return yD_COSH; }
+  "$countdrivers"       { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
   "$display"            { FL; return yD_DISPLAY; }
   "$displayb"           { FL; return yD_DISPLAYB; }
   "$displayh"           { FL; return yD_DISPLAYH; }
@@ -277,11 +284,17 @@ vnum    {vnum1}|{vnum2}|{vnum3}|{vnum4}|{vnum5}
   "$fwriteb"            { FL; return yD_FWRITEB; }
   "$fwriteh"            { FL; return yD_FWRITEH; }
   "$fwriteo"            { FL; return yD_FWRITEO; }
+  "$getpattern"         { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
   "$global_clock"       { FL; return yD_GLOBAL_CLOCK; }
   "$hold"               { FL; return yaTIMINGSPEC; }
   "$hypot"              { FL; return yD_HYPOT; }
+  "$incsave"            { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
+  "$input"              { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
   "$itor"               { FL; return yD_ITOR; }
+  "$key"                { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
+  "$list"               { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
   "$ln"                 { FL; return yD_LN; }
+  "$log"                { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
   "$log10"              { FL; return yD_LOG10; }
   "$monitor"            { FL; return yD_MONITOR; }
   "$monitorb"           { FL; return yD_MONITORB; }
@@ -290,6 +303,8 @@ vnum    {vnum1}|{vnum2}|{vnum3}|{vnum4}|{vnum5}
   "$monitoroff"         { FL; return yD_MONITOROFF; }
   "$monitoron"          { FL; return yD_MONITORON; }
   "$nochange"           { FL; return yaTIMINGSPEC; }
+  "$nokey"              { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
+  "$nolog"              { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
   "$period"             { FL; return yaTIMINGSPEC; }
   "$pow"                { FL; return yD_POW; }
   "$printtimescale"     { FL; return yD_PRINTTIMESCALE; }
@@ -309,19 +324,30 @@ vnum    {vnum1}|{vnum2}|{vnum3}|{vnum4}|{vnum5}
   "$recovery"           { FL; return yaTIMINGSPEC; }
   "$recrem"             { FL; return yaTIMINGSPEC; }
   "$removal"            { FL; return yaTIMINGSPEC; }
+  "$reset"              { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
+  "$reset_count"        { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
+  "$reset_value"        { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
+  "$restart"            { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
   "$rewind"             { FL; return yD_REWIND; }
   "$rtoi"               { FL; return yD_RTOI; }
   "$sampled"            { FL; return yD_SAMPLED; }
+  "$save"               { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
+  "$scale"              { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
+  "$scope"              { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
   "$sdf_annotate"       { FL; return yD_SDF_ANNOTATE; }
   "$setup"              { FL; return yaTIMINGSPEC; }
   "$setuphold"          { FL; return yD_SETUPHOLD; }
   "$sformat"            { FL; return yD_SFORMAT; }
   "$sformatf"           { FL; return yD_SFORMATF; }
   "$shortrealtobits"    { FL; return yD_SHORTREALTOBITS; }
+  "$showscopes"         { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
+  "$showvars"           { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
   "$sin"                { FL; return yD_SIN; }
   "$sinh"               { FL; return yD_SINH; }
   "$skew"               { FL; return yaTIMINGSPEC; }
   "$sqrt"               { FL; return yD_SQRT; }
+  "$sreadmemb"          { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
+  "$sreadmemh"          { FL; STR; ERROR_ANNEXD_WORD(); return yaD_PLI; }
   "$sscanf"             { FL; return yD_SSCANF; }
   "$stacktrace"         { FL; return yD_STACKTRACE; }
   "$stime"              { FL; return yD_STIME; }
@@ -1017,8 +1043,8 @@ vnum    {vnum1}|{vnum2}|{vnum3}|{vnum4}|{vnum5}
   \"[^\"\\]*\"          { FL; yylval.strp = PARSEP->newString(yytext+1, yyleng-2);
                           return yaSTRING;
                         }
-  \"                    { yy_push_state(STRING); PARSEP->lexString().clear(); }
-  \"\"\"                { yy_push_state(QQQ); PARSEP->lexString().clear(); }
+  \"                    { FL_FWD; yy_push_state(STRING); PARSEP->lexString().clear(); }
+  \"\"\"                { FL; yy_push_state(QQQ); PARSEP->lexString().clear(); }
   {vnum}                {
                           /* "# 1'b0" is a delay value so must lex as "#" "1" "'b0" */
                           if (PARSEP->lexPrevToken()=='#') {
@@ -1065,33 +1091,27 @@ vnum    {vnum1}|{vnum2}|{vnum3}|{vnum4}|{vnum5}
                           yyleng = 0; yy_pop_state(); FL_BRK; yyterminate(); }
 <STRING>{crnl}          { FL; yylval.fl->v3error("Unterminated string");
                           FL_BRK; }
-<STRING>\\{crnl}        { PARSEP->lexFileline()->linenoInc(); }  /* IEEE 1800-2023 5.9: backslash-newline continuation is ignored */
-<STRING>\\.             { PARSEP->lexString().append(yytext, yyleng); }
+<STRING>\\{crnl}        { FL_FWD; }  /* IEEE 1800-2023 5.9: backslash-newline continuation is ignored */
+<STRING>\\.             { FL_FWD; PARSEP->lexString().append(yytext, yyleng); }
 <STRING>\"              { yy_pop_state();
-                          PARSEP->lexFileline()->forwardToken(PARSEP->lexString().data(),
-                                                              PARSEP->lexString().size(), true);
-                          PARSEP->lexFileline()->forwardToken("\"", 1, true);
                           FL; yylval.strp = PARSEP->newString(PARSEP->lexString());
                           return yaSTRING; }
-<STRING>{word}          { PARSEP->lexString().append(yytext, yyleng); }
-<STRING>.               { PARSEP->lexString().append(yytext, yyleng); }
+<STRING>{word}          { FL_FWD; PARSEP->lexString().append(yytext, yyleng); }
+<STRING>.               { FL_FWD; PARSEP->lexString().append(yytext, yyleng); }
 
   /************************************************************************/
   /* """ */
-<QQQ><<EOF>>            { FL; yylval.fl->v3error("EOF in unterminated \"\"\" string");
+<QQQ><<EOF>>            { yylval.fl->v3error("EOF in unterminated \"\"\" string");  /* At the opening quotes */
                           yyleng = 0; yy_pop_state(); FL_BRK; yyterminate(); }
-<QQQ>\\{crnl}           { PARSEP->lexFileline()->linenoInc(); }  /* IEEE 1800-2023 5.9: backslash-newline continuation is ignored */
-<QQQ>\\.                { PARSEP->lexString().append(yytext, yyleng); }
-<QQQ>\n                 { PARSEP->lexString().append(yytext, yyleng); }
+<QQQ>\\{crnl}           { FL_FWD; }  /* IEEE 1800-2023 5.9: backslash-newline continuation is ignored */
+<QQQ>\\.                { FL_FWD; PARSEP->lexString().append(yytext, yyleng); }
+<QQQ>\n                 { FL_FWD; PARSEP->lexString().append(yytext, yyleng); }
 <QQQ>\"\"\"             { yy_pop_state();
-                          PARSEP->lexFileline()->forwardToken(PARSEP->lexString().data(),
-                                                              PARSEP->lexString().size(), true);
-                          PARSEP->lexFileline()->forwardToken("\"\"\"", 3, true);
                           FL; yylval.strp = PARSEP->newString(PARSEP->lexString());
                           return yaSTRING; }
-<QQQ>\"                 { PARSEP->lexString().append(yytext, yyleng); }
-<QQQ>{word}             { PARSEP->lexString().append(yytext, yyleng); }
-<QQQ>.                  { PARSEP->lexString().append(yytext, yyleng); }
+<QQQ>\"                 { FL_FWD; PARSEP->lexString().append(yytext, yyleng); }
+<QQQ>{word}             { FL_FWD; PARSEP->lexString().append(yytext, yyleng); }
+<QQQ>.                  { FL_FWD; PARSEP->lexString().append(yytext, yyleng); }
 
   /************************************************************************/
   /* Attributes */

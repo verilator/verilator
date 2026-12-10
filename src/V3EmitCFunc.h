@@ -120,6 +120,8 @@ public:
     void reset() { m_emitted.clear(); }
 };
 
+class VarResetCode;
+
 // ######################################################################
 //  Emit statements and expressions
 
@@ -138,7 +140,8 @@ protected:
     const AstNodeModule* m_modp = nullptr;  // Current module being emitted
     const AstCFunc* m_cfuncp = nullptr;  // Current function being emitted
     bool m_instantiatesOwnProcess = false;  // Statement that instantiates its own process
-    const AstClassPackage* m_classOrPackagep = nullptr;  // Pointer to current class or package
+    // Current class's ClassPackage (or the class itself if it has none), or current ClassPackage
+    const AstNodeModule* m_classOrPackagep = nullptr;
     string m_classOrPackageHash;  // Hash of class or package name
 
     bool constructorNeedsProcess(const AstClass* const classp) {
@@ -299,9 +302,9 @@ public:
     void emitConstant(AstConst* nodep);
     void emitConstantString(const AstConst* nodep);
     void emitVarReset(const string& prefix, AstVar* varp, bool constructing);
-    string emitVarResetRecurse(const AstVar* varp, bool constructing,
-                               const string& varNameProtected, AstNodeDType* dtypep, int depth,
-                               const string& suffix, const AstNode* valuep);
+    VarResetCode emitVarResetRecurse(const AstVar* varp, bool constructing,
+                                     const string& varNameProtected, AstNodeDType* dtypep,
+                                     int depth, const string& suffix, AstNode* valuep);
     void emitVarResetScopeHash();
     void emitChangeDet();
     void putCommaIterateNext(AstNode* nodep, bool comma = false) {
@@ -348,10 +351,7 @@ public:
                 puts(cvtToStr(nodep->widthMin()));
             }
             puts(",");
-            if (!assigntop->selfPointer().isEmpty()) {
-                emitDereference(assigntop, assigntop->selfPointerProtect(m_useSelfForThis));
-            }
-            puts(varName(assigntop->varp()));
+            iterateConst(assigntop);
             for (int word = VL_WORDS_I(upWidth) - 1; word >= 0; word--) {
                 // Only 32 bits - llx + long long here just to appease CPP format warning
                 ofp()->printf(",0x%08" PRIx64, static_cast<uint64_t>(nodep->num().edataWord(
@@ -366,10 +366,7 @@ public:
             puts("X(");
             puts(cvtToStr(chunks * EMITC_NUM_CONSTW * VL_EDATASIZE));
             puts(",");
-            if (!assigntop->selfPointer().isEmpty()) {
-                emitDereference(assigntop, assigntop->selfPointerProtect(m_useSelfForThis));
-            }
-            puts(varName(assigntop->varp()));
+            iterateConst(assigntop);
             for (int word = EMITC_NUM_CONSTW - 1; word >= 0; word--) {
                 // Only 32 bits - llx + long long here just to appease CPP format warning
                 ofp()->printf(",0x%08" PRIx64, static_cast<uint64_t>(nodep->num().edataWord(
@@ -424,6 +421,19 @@ public:
     // VISITORS
     using EmitCConstInit::visit;
     void visit(AstCFunc* const nodep) override {
+        // Emit SV class's C++ class constructor, just before its 'init' constructor
+        if (nodep->isConstructor()) {
+            const std::string className = EmitCUtil::prefixNameProtect(m_modp);
+            puts("\n");
+            putns(nodep, className + "::" + className + "() = default;\n");
+        }
+        // emptyBody() excludes virtual destructors, so they are emitted as a normal function
+        if (nodep->isDestructor() && nodep->emptyBody()) {
+            puts("\n");
+            emitCFuncHeader(nodep, m_modp, true);
+            puts(" = default;\n");
+            return;
+        }
         if (nodep->emptyBody() && !nodep->isLoose()) return;
         VL_RESTORER(m_useSelfForThis);
         VL_RESTORER(m_cfuncp);
@@ -1949,9 +1959,9 @@ public:
         }
 
         const AstNodeModule* const varModp = EmitCParentModule::get(varp);
-        const bool dereferenceCovergroupRef
-            = varp->covergroupRefMember() && nodep->access().isReadOrRW();
-        if (dereferenceCovergroupRef) putns(nodep, "(*");
+        const bool dereference
+            = varp->isIndirect() || (varp->covergroupRefMember() && nodep->access().isReadOrRW());
+        if (dereference) putns(nodep, "(*");
         if (VN_IS(varModp, Class) && varModp != m_modp) {
             // Superclass member reference
             putns(nodep, EmitCUtil::prefixNameProtect(varModp) + "::");
@@ -1962,7 +1972,7 @@ public:
             emitDereference(nodep, nodep->selfPointerProtect(m_useSelfForThis));
         }
         putns(nodep, varName(varp));
-        if (dereferenceCovergroupRef) puts(")");
+        if (dereference) puts(")");
     }
     void visit(AstAddrOfCFunc* nodep) override {
         // Note: Can be thought to handle more, but this is all that is needed right now

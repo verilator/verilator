@@ -223,12 +223,6 @@ class LinkLValueVisitor final : public VNVisitor {
         m_setRefLvalue = VAccess::WRITE;
         iterateAndNextNull(nodep->exprsp());
     }
-    void visit(AstFUngetC* nodep) override {
-        VL_RESTORER(m_setRefLvalue);
-        iterateAndNextNull(nodep->filep());
-        m_setRefLvalue = VAccess::WRITE;
-        iterateAndNextNull(nodep->rhsp());
-    }
     void visit(AstSScanF* nodep) override {
         VL_RESTORER(m_setRefLvalue);
         m_setRefLvalue = VAccess::WRITE;
@@ -311,6 +305,16 @@ class LinkLValueVisitor final : public VNVisitor {
         iterateAndNextNull(nodep->fromp());
         m_setRefLvalue = VAccess::NOCHANGE;
         iterateAndNextNull(nodep->bitp());
+    }
+    void visit(AstCond* nodep) override {
+        {
+            VL_RESTORER(m_setRefLvalue);
+            // The condition is only read, never a destination
+            m_setRefLvalue = VAccess::NOCHANGE;
+            iterateAndNextNull(nodep->condp());
+        }
+        iterateAndNextNull(nodep->thenp());
+        iterateAndNextNull(nodep->elsep());
     }
     void visit(AstNodeStream* nodep) override {
         VL_RESTORER(m_setRefLvalue);

@@ -189,6 +189,7 @@ set(HEADERS
     V3SolverSmt.h
     V3Split.h
     V3StackCount.h
+    V3StaticPrefix.h
     V3Stats.h
     V3StdFuture.h
     V3String.h
@@ -374,11 +375,13 @@ set(COMMON_SOURCES
     V3SchedUtil.cpp
     V3SchedVirtIface.cpp
     V3Scope.cpp
+    V3SenExprBuilder.cpp
     V3Slice.cpp
     V3SolverBackend.cpp
     V3SolverSmt.cpp
     V3Split.cpp
     V3StackCount.cpp
+    V3StaticPrefix.cpp
     V3Stats.cpp
     V3StatsReport.cpp
     V3String.cpp

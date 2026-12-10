@@ -7,7 +7,9 @@ description: >-
   Install the dependencies of a CI stage with 'ci/ci-install.bash', caching the
   '.deb' files apt downloads for that stage, so a package is fetched from the
   network at most once per runner image. On hosts that do not use apt this is
-  just the install, there is nothing to cache.
+  just the install, there is nothing to cache. On macOS, Homebrew formulae come
+  from the homebrew/core commit and the compiler from the Xcode version pinned in
+  'ci/macos-deps.conf', and the Homebrew downloads for that commit are cached.
 
 inputs:
   repo:
@@ -60,6 +62,44 @@ runs:
           sudo cp "$APT_CACHE_DIR"/*.deb "$ARCHIVES"
         fi
 
+    # Homebrew and Xcode change under the runner image every week, and even patch
+    # releases of tools such as flex can break the build. Pin both, so that tool
+    # changes arrive only through a change to 'ci/macos-deps.conf'.
+    - name: Pin Homebrew and Xcode
+      id: brew
+      if: ${{ runner.os == 'macOS' }}
+      shell: bash
+      working-directory: ${{ inputs.repo }}
+      env:
+        STAGE: ${{ inputs.stage }}
+      run: |
+        set -euo pipefail
+        source ci/macos-deps.conf
+        xcode="/Applications/Xcode_${XCODE_VERSION}.app"
+        if [ ! -d "$xcode" ]; then
+          echo "::error::$xcode is not on this runner image; it has: $(cd /Applications && echo Xcode_*.app)"
+          exit 1
+        fi
+        sudo xcode-select --switch "$xcode"
+        # Use the pinned homebrew/core checkout that 'ci/ci-install.bash' makes,
+        # not the API, and never move it
+        {
+          echo "HOMEBREW_NO_INSTALL_FROM_API=1"
+          echo "HOMEBREW_NO_AUTO_UPDATE=1"
+          echo "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1"
+          echo "HOMEBREW_CACHE=$RUNNER_TEMP/homebrew-cache"
+        } >> "$GITHUB_ENV"
+        macos=$(sw_vers -productVersion | cut -d. -f1)
+        echo "key=brew-macos${macos}-${RUNNER_ARCH}-${STAGE}-${HOMEBREW_CORE_SHA}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore Homebrew downloads
+      id: brew-cache
+      if: ${{ runner.os == 'macOS' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v5
+      with:
+        path: ${{ runner.temp }}/homebrew-cache
+        key: ${{ steps.brew.outputs.key }}
+
     - name: Install dependencies
       id: install
       continue-on-error: true
@@ -69,7 +109,6 @@ runs:
         STAGE: ${{ inputs.stage }}
       run: |
         ./ci/ci-install.bash "$STAGE"
-        false
 
     - name: Install dependencies (retry)
       if: ${{ steps.install.outcome == 'failure' }}
@@ -80,6 +119,14 @@ runs:
       run: |
         sleep $((60 + RANDOM % 61))  # Random, so parallel jobs do not retry together
         ./ci/ci-install.bash "$STAGE"
+
+    # Save now, so that a later build failure does not discard it
+    - name: Save Homebrew downloads
+      if: ${{ runner.os == 'macOS' && steps.brew-cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v5
+      with:
+        path: ${{ runner.temp }}/homebrew-cache
+        key: ${{ steps.brew.outputs.key }}
 
     - name: Collect apt downloads
       id: collect

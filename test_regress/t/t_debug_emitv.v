@@ -200,6 +200,11 @@ module t (/*AUTOARG*/
   Iface the_ifaces [3:0] (.*);
   localparam int CP_SCOPE_PARAM = ClsParam#(bit, 2)::PP;
 
+  if (1) begin : iface_scope
+    Iface nested_iface (.*);
+    initial if (nested_iface.ifsig) $write("");
+  end
+
   initial begin
     if ($test$plusargs("HELLO")) $display("Hello argument found.");
     if (Pkg::FOO == 0) $write("");
@@ -445,6 +450,7 @@ module t (/*AUTOARG*/
     if (cls_param.PP != 2) $write("");
     if (vder.vfunc() != 1) $write("");
     if (after_struct_packed) $write("");
+    if (ps[0].a == ONE) $write("");
     if (ascending_packed[2]) $write("");
     if (uns_int > 0) $write("");
     if (usarr.marr[0] != 0) $write("");
@@ -722,6 +728,7 @@ module t (/*AUTOARG*/
     if (vder.randomize() != 1) $stop;
   end
   escapes escapes();
+  pgm_reactive pgm_reactive();
 
   class ProcessKiller;
     function new(std::process victim);
@@ -735,6 +742,16 @@ module t (/*AUTOARG*/
   initial begin
     ProcessKiller killer;
     killer = new(process::self());
+  end
+
+  initial begin
+    fork
+      begin
+        automatic int snapshot = 1;
+        #1;
+        $display("fork snapshot %0d", snapshot);
+      end
+    join_none
   end
 endmodule
 
@@ -775,6 +792,10 @@ module seq_event(input logic clk);
     @sq;
   end
 endmodule
+
+program pgm_reactive;
+  initial #1;
+endprogram
 
 bind t Iface bound_iface (.clk(clk));
 

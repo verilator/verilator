@@ -8,7 +8,7 @@
 
 
 def run(test, *, verilator_flags2=()):
-    variant, mode, fmt = test.parse_name(r"t_trace_complex_([a-z]+)_(cc|sc)_([a-z]+)")
+    variant, mode = test.parse_name(r"t_trace_complex_([a-z]+)_(cc|sc)")
 
     if mode == "sc" and not test.have_sc:
         test.skip("No SystemC installed")
@@ -16,10 +16,10 @@ def run(test, *, verilator_flags2=()):
     # All test use the same SV file
     test.top_filename = "t/t_trace_complex.v"
     # Any variations after the format name must yield the exact same trace
-    test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
+    test.golden_filename = test.py_filename.rpartition(mode)[0] + mode + ".$VERILATOR_FORMAT.out"
 
     # Flags that influence expected results
-    flags = [f"--{mode}", f"--trace-{fmt}"]
+    flags = [f"--{mode}", "--trace-fst", "--trace-saif", "--trace-vcd"]
     match variant:
         case "default":
             pass

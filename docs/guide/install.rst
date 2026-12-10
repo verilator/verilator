@@ -159,6 +159,12 @@ need to be present to run Verilator:
 
    sudo apt-get install git autoconf flex bison
 
+.. note::
+
+   Flex releases have been flakey historically and can cause build
+   failures. If the build fails in the code that flex generates, try a
+   different flex version.
+
 Those developing Verilator itself also need the following additional
 packages (see internals.rst), and a Python virtual environment:
 
@@ -167,6 +173,16 @@ packages (see internals.rst), and a Python virtual environment:
    sudo apt-get install clang clang-format-21 cmake gdb gprof graphviz lcov
    sudo apt-get install python3-clang bear jq
    cpan install Pod::Perldoc
+
+Building the documentation PDF (``make docs``) additionally needs a LaTeX
+installation with XeTeX and the TeX Gyre fonts, plus a font with CJK
+characters, used for contributor names:
+
+.. code-block:: bash
+
+   sudo apt-get install latexmk texlive-xetex texlive-latex-extra
+   sudo apt-get install texlive-fonts-recommended fonts-texgyre
+   sudo apt-get install fonts-droid-fallback
 
 The Python virtual environment is only required for running the whole test
 suite, and for additional development steps like linting and formatting. It

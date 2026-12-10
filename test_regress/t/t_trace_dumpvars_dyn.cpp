@@ -7,7 +7,8 @@
 // SPDX-License-Identifier: CC0-1.0
 
 #include <verilated.h>
-#include VL_STRINGIFY(TRACE_HEADER_C)
+
+#include "TestTrace.h"
 
 #include <memory>
 
@@ -25,32 +26,55 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<VM_PREFIX> top{new VM_PREFIX{"top"}};
 
-    std::unique_ptr<VERILATED_TRACE_C> tfp{new VERILATED_TRACE_C};
+    std::unique_ptr<VerilatedFstC> tfFstp{new VerilatedFstC};
+    std::unique_ptr<VerilatedSaifC> tfSaifp{new VerilatedSaifC};
+    std::unique_ptr<VerilatedVcdC> tfVcdp{new VerilatedVcdC};
 
 #if defined(TEST_VARIANT_0)
-    tfp->dumpvars(0, "");
+    tfFstp->dumpvars(0, "");
+    tfSaifp->dumpvars(0, "");
+    tfVcdp->dumpvars(0, "");
 #elif defined(TEST_VARIANT_1)
-    tfp->dumpvars(99, "t");  // This should not match "top."
-    tfp->dumpvars(1, "top.t.cyc");  // A signal
-    tfp->dumpvars(1, "top.t.sub1a");  // Scope
-    tfp->dumpvars(2, "top.t.sub1b");  // Scope
+    tfFstp->dumpvars(99, "t");  // This should not match "top."
+    tfSaifp->dumpvars(99, "t");  // This should not match "top."
+    tfVcdp->dumpvars(99, "t");  // This should not match "top."
+    tfFstp->dumpvars(1, "top.t.cyc");  // A signal
+    tfSaifp->dumpvars(1, "top.t.cyc");  // A signal
+    tfVcdp->dumpvars(1, "top.t.cyc");  // A signal
+    tfFstp->dumpvars(1, "top.t.sub1a");  // Scope
+    tfSaifp->dumpvars(1, "top.t.sub1a");  // Scope
+    tfVcdp->dumpvars(1, "top.t.sub1a");  // Scope
+    tfFstp->dumpvars(2, "top.t.sub1b");  // Scope
+    tfSaifp->dumpvars(2, "top.t.sub1b");  // Scope
+    tfVcdp->dumpvars(2, "top.t.sub1b");  // Scope
 #else
 #error "Bad test"
 #endif
 
-    top->trace(tfp.get(), 99);
-    tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx." VL_STRINGIFY(TRACE_FMT));
+    top->trace(tfFstp.get(), 99);
+    top->trace(tfSaifp.get(), 99);
+    top->trace(tfVcdp.get(), 99);
+    tfFstp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
+    tfSaifp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
+    tfVcdp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.$VERILATOR_FORMAT");
+
     top->clk = 0;
 
     while (main_time <= 20) {
         top->eval();
-        tfp->dump((unsigned int)(main_time));
+        tfFstp->dump((unsigned int)(main_time));
+        tfSaifp->dump((unsigned int)(main_time));
+        tfVcdp->dump((unsigned int)(main_time));
         ++main_time;
         top->clk = !top->clk;
     }
-    tfp->close();
+    tfFstp->close();
+    tfSaifp->close();
+    tfVcdp->close();
     top->final();
-    tfp.reset();
+    tfFstp.reset();
+    tfSaifp.reset();
+    tfVcdp.reset();
     top.reset();
     printf("*-* All Finished *-*\n");
     return 0;

@@ -13,7 +13,6 @@ test.scenarios('simulator')
 
 test.compile(verilator_flags2=[
     "--binary",
-    "--timing",
     "-Wno-FUNCTIMECTL",
     "-Wno-WIDTHTRUNC",
 ])

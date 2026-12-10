@@ -278,6 +278,8 @@ class DynScopeVisitor final : public VNVisitor {
                                         // i.e. not immediately followed by 'disable fork'
     bool m_afterTimingControl = false;  // A timing control might've be executed in the current
                                         // process
+    bool m_inJoinNoneBranch = false;  // Under a join_none branch, which only starts once the
+                                      // parent blocks
     size_t m_id = 0;  // Unique ID for a frame
     size_t m_class_id = 0;  // Unique ID for a frame class
 
@@ -353,13 +355,12 @@ class DynScopeVisitor final : public VNVisitor {
         const AstVar* const varp = refp->varp();
         return
             // Can this variable escape the scope
-            ((m_forkDepth > varp->user1()) && varp->isFuncLocal())
-            && varp->lifetime().isAutomatic()
+            (m_forkDepth > varp->user1()) && varp->lifetime().isAutomatic()
             && (
                 // Is it mutated
                 (varp->isClassHandleValue() ? refp->user2() : refp->access().isWriteOrRW())
                 // Or is it after a timing-control event
-                || m_afterTimingControl);
+                || m_afterTimingControl || m_inJoinNoneBranch);
     }
 
     // VISITORS
@@ -387,6 +388,8 @@ class DynScopeVisitor final : public VNVisitor {
     void visit(AstFork* nodep) override {
         VL_RESTORER(m_forkDepth);
         VL_RESTORER(m_survivingForkDepth);
+        VL_RESTORER(m_inJoinNoneBranch);
+        if (nodep->joinType().joinNone()) m_inJoinNoneBranch = true;
         if (!nodep->joinType().join()) {
             ++m_forkDepth;
             // A following 'disable fork' kills the children before the enclosing process
@@ -574,6 +577,7 @@ class ForkVisitor final : public VNVisitor {
         FileLine* const flp = itemp->fileline();
         const std::string name = "__VforkTask_" + std::to_string(m_nForkTasks++);
         AstTask* const taskp = new AstTask{flp, name};
+        taskp->forkTask(true);
         taskp->addDeclsp(m_capturedVarsp);
         // A branch that spawns another process must hand its captured variables over to it
         if (m_hasNestedFork) {
@@ -639,7 +643,11 @@ class ForkVisitor final : public VNVisitor {
     }
     static bool forkIsDisableable(AstFork* const nodep) {
         for (AstForkItem* const itemp : nodep->forkspList()) {
-            if (isDisableQueuePushSelfPrefix(itemp->stmtsp())) return true;
+            // A disable wrapper is its fork's only branch, so no sibling needs deferring, and
+            // deferring it would suspend the caller of a task that is never disabled
+            if (!itemp->disableWrapper() && isDisableQueuePushSelfPrefix(itemp->stmtsp())) {
+                return true;
+            }
         }
         return false;
     }
@@ -733,7 +741,7 @@ class ForkVisitor final : public VNVisitor {
                 E_LIFETIME,
                 "Invalid reference: Process might outlive variable "
                     << varp->prettyNameQ() << ".\n"
-                    << varp->warnMore()
+                    << nodep->warnMore()
                     << "... Suggest use it as read-only to initialize a local copy at the "
                        "beginning of the process, or declare it as static. It is also "
                        "possible to refer by reference to objects and their members.");

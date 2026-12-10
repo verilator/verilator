@@ -15,10 +15,10 @@ test.compile(verilator_flags2=["--cc --trace-vcd --trace-max-width 64 --trace-ma
 
 test.execute()
 
-test.file_grep_not(test.trace_filename, r'wide1')
-test.file_grep_not(test.trace_filename, r'wide2')
-test.file_grep_not(test.trace_filename, r'deep1')
+test.file_grep_not(test.trace_vcd_filename, r'wide1')
+test.file_grep_not(test.trace_vcd_filename, r'wide2')
+test.file_grep_not(test.trace_vcd_filename, r'deep1')
 
-test.vcd_identical(test.trace_filename, test.golden_filename)
+test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
 
 test.passes()

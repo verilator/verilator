@@ -871,7 +871,6 @@ class ConstraintExprVisitor final : public VNVisitor {
             AstNodeExpr* const nameExprp
                 = m_nestedAccessp ? m_nestedAccessp->cloneName()
                                   : new AstSFormatF{varp->fileline(), smtName, false, nullptr};
-            nameExprp->dtypep(varp->dtypep());
             enablep->addPinsp(nameExprp);
             // rand_mode OFF: set disabled state
             AstCMethodHard* const disablep = new AstCMethodHard{
@@ -898,7 +897,6 @@ class ConstraintExprVisitor final : public VNVisitor {
         AstNodeExpr* const nameExprp
             = m_nestedAccessp ? m_nestedAccessp->cloneName()
                               : new AstSFormatF{varp->fileline(), smtName, false, nullptr};
-        nameExprp->dtypep(varp->dtypep());
         markp->addPinsp(nameExprp);
         addRegistrationStmt(markp->makeStmt(), initp);
     }
@@ -4010,21 +4008,31 @@ class SolverSmtLowering final : public V3SolverLowering {
         return callp;
     }
 
-    AstVar* addSizeSolvep(AstFunc* const randomizep, AstVar* const genp,
-                          AstVar* const randModeVarp,
-                          const VInsertionSet<AstVar*>& sizeArrayVars) {
+    AstVar* addSolvep(AstFunc* const randomizep, AstVar* const genp, const char* const namep) {
         FileLine* const fl = randomizep->fileline();
-        AstVar* const sizeOkVarp = new AstVar{fl, VVarType::BLOCKTEMP, "__Vsize_ok",
-                                              randomizep->findBasicDType(VBasicDTypeKwd::BIT)};
-        sizeOkVarp->funcLocal(true);
-        randomizep->addDeclsp(sizeOkVarp);
+        AstVar* const okVarp = new AstVar{fl, VVarType::BLOCKTEMP, namep,
+                                          randomizep->findBasicDType(VBasicDTypeKwd::BIT)};
+        okVarp->funcLocal(true);
+        randomizep->addDeclsp(okVarp);
+        randomizep->addStmtsp(
+            new AstAssign{fl, new AstVarRef{fl, okVarp, VAccess::WRITE}, newSolverCallp(genp)});
+        return okVarp;
+    }
+
+    AstVar* addSizeSolvep(AstFunc* const randomizep, AstVar* const genp,
+                          AstVar* const randModeVarp, const VInsertionSet<AstVar*>& sizeArrayVars,
+                          AstNodeStmt* const resizeStmtsp) {
+        FileLine* const fl = randomizep->fileline();
         // A disabled array keeps its current size. Pin its size proxy before solving so
         // an incompatible size constraint fails instead of resizing the frozen array.
         for (AstVar* const arrVarp : sizeArrayVars) {
             addFrozenSizePin(fl, arrVarp, randomizep, genp, randModeVarp);
         }
-        randomizep->addStmtsp(new AstAssign{fl, new AstVarRef{fl, sizeOkVarp, VAccess::WRITE},
-                                            newSolverCallp(genp)});
+        AstVar* const sizeOkVarp = addSolvep(randomizep, genp, "__Vsize_ok");
+        if (resizeStmtsp) {
+            randomizep->addStmtsp(
+                new AstIf{fl, new AstVarRef{fl, sizeOkVarp, VAccess::READ}, resizeStmtsp});
+        }
         return sizeOkVarp;
     }
 
@@ -4214,24 +4222,16 @@ public:
             randomizep->addStmtsp(setupTaskRefp->makeStmt());
 
             if (!sizeArrayVars.empty()) {
-                AstVar* const sizeOkVarp
-                    = addSizeSolvep(randomizep, genp, randModeVarp, sizeArrayVars);
+                AstNodeStmt* resizeStmtsp = nullptr;
                 if (AstTask* const resizeAllTaskp
                     = VN_AS(m_memberMap.findMember(nodep, "__Vresize_constrained_arrays"), Task)) {
-                    randomizep->addStmtsp(
-                        new AstIf{fl, new AstVarRef{fl, sizeOkVarp, VAccess::READ},
-                                  (new AstTaskRef{fl, resizeAllTaskp})->makeStmt(), nullptr});
+                    resizeStmtsp = (new AstTaskRef{fl, resizeAllTaskp})->makeStmt();
                 }
+                AstVar* const sizeOkVarp
+                    = addSizeSolvep(randomizep, genp, randModeVarp, sizeArrayVars, resizeStmtsp);
                 addConstraintRebuild(randomizep, genp, genp, sizeArrayVars,
                                      (new AstTaskRef{fl, setupAllTaskp})->makeStmt());
-
-                AstVar* const finalOkVarp = new AstVar{fl, VVarType::BLOCKTEMP, "__Vfinal_ok",
-                                                       nodep->findBasicDType(VBasicDTypeKwd::BIT)};
-                finalOkVarp->funcLocal(true);
-                randomizep->addDeclsp(finalOkVarp);
-                randomizep->addStmtsp(new AstAssign{
-                    fl, new AstVarRef{fl, finalOkVarp, VAccess::WRITE}, newSolverCallp(genp)});
-
+                AstVar* const finalOkVarp = addSolvep(randomizep, genp, "__Vfinal_ok");
                 beginValp = new AstAnd{fl, new AstVarRef{fl, sizeOkVarp, VAccess::READ},
                                        new AstVarRef{fl, finalOkVarp, VAccess::READ}};
             } else {
@@ -4435,23 +4435,12 @@ public:
             randomizeFuncp->addStmtsp(new AstAssign{
                 fl, new AstVarRef{fl, basicOkVarp, VAccess::WRITE}, basicRandomizeFuncCallp});
 
-            AstVar* const finalOkVarp = new AstVar{fl, VVarType::BLOCKTEMP, "__Vfinal_ok",
-                                                   classp->findBasicDType(VBasicDTypeKwd::BIT)};
-            finalOkVarp->funcLocal(true);
-            randomizeFuncp->addDeclsp(finalOkVarp);
-
             // First pass: solve to determine sizes
-            AstVar* const sizeOkVarp
-                = addSizeSolvep(randomizeFuncp, localGenp, randModeVarp, allSizeArrays);
-
             // Resize constrained arrays before rebuilding constraints: both any
             // class-wide resize task (class-level size constraints) and this
             // with-block's own inline-size resize statements.
-            if (resizeStmtsp) {
-                AstIf* const ifp
-                    = new AstIf{fl, new AstVarRef{fl, sizeOkVarp, VAccess::READ}, resizeStmtsp};
-                randomizeFuncp->addStmtsp(ifp);
-            }
+            AstVar* const sizeOkVarp = addSizeSolvep(randomizeFuncp, localGenp, randModeVarp,
+                                                     allSizeArrays, resizeStmtsp);
 
             // Clear this call's constraints, then rebuild them fresh against the
             // resized arrays: the class's own constraints (re-copied from a freshly
@@ -4568,9 +4557,7 @@ public:
             }
 
             // Final solve: element values with sizes pinned
-            AstCExpr* const solverCall2p = newSolverCallp(localGenp);
-            randomizeFuncp->addStmtsp(
-                new AstAssign{fl, new AstVarRef{fl, finalOkVarp, VAccess::WRITE}, solverCall2p});
+            AstVar* const finalOkVarp = addSolvep(randomizeFuncp, localGenp, "__Vfinal_ok");
 
             randomizeFuncp->addStmtsp(new AstAssign{
                 fl, new AstVarRef{fl, retVarp, VAccess::WRITE},

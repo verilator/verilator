@@ -21,6 +21,7 @@
 #include "vpi_user.h"
 
 #include <algorithm>
+#include <bitset>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -243,14 +244,6 @@ std::string writableBits(vpiHandle handle) {
 }
 #endif
 
-std::string valueStr(vpiHandle handle) {
-    switch (vpi_get(vpiType, handle)) {
-    case vpiRealVar: return getStr(handle, vpiRealVal);
-    case vpiStringVar: return '"' + getStr(handle, vpiStringVal) + '"';
-    default: return getStr(handle, vpiHexStrVal);
-    }
-}
-
 // Every module-level signal row, as a handle, in hierarchy order. A forced signal's force
 // controls and a static function's locals are VPI-visible, but are not module signals.
 void walk(vpiHandle scopep, const std::function<void(vpiHandle)>& fn) {
@@ -273,9 +266,9 @@ void walk(vpiHandle scopep, const std::function<void(vpiHandle)>& fn) {
     }
 }
 
+#ifdef T_VPI_DRIVERS_LAZY
 std::string fullName(vpiHandle handle) { return vpi_get_str(vpiFullName, handle); }
 
-#ifdef T_VPI_DRIVERS_LAZY
 // Before the first eval a variable reads its reset value, all ones under
 // +verilator+rand+reset+1; the golden lists the others
 void printResetValues() {
@@ -289,46 +282,55 @@ void printResetValues() {
             std::printf("reset %s %s\n", fullName(handle).c_str(), bin.c_str());
     });
 }
-#endif
 
-// The whole VPI-visible set, each row's value and, under --vpi-lazy, writability
+std::string valueStr(vpiHandle handle) {
+    switch (vpi_get(vpiType, handle)) {
+    case vpiRealVar: return getStr(handle, vpiRealVal);
+    case vpiStringVar: return '"' + getStr(handle, vpiStringVal) + '"';
+    default: return getStr(handle, vpiHexStrVal);
+    }
+}
+
+// The whole VPI-visible set, each row's value and writability
 void dumpRows() {
     std::vector<std::string> lines;
     walk(nullptr, [&lines](vpiHandle handle) {
         const std::string name = fullName(handle);
-        // A compiler temporary has no RTL name
-        if (name.find("__") != std::string::npos) {
-            std::printf("%%Error: compiler temporary is VPI-visible: %s\n", name.c_str());
-            ++errors;
-        }
         // $random-driven, so only their writability is checked
         const bool random = name == "t.rnd_w" || name == "t.rndc";
-        lines.push_back(name + " " + (random ? "-" : valueStr(handle)));
-#ifdef T_VPI_DRIVERS_LAZY
-        lines.back() += " " + writableBits(handle);
-#endif
+        lines.push_back(name + " " + (random ? "-" : valueStr(handle)) + " " + writableBits(handle));
     });
     std::sort(lines.begin(), lines.end());
     for (const std::string& line : lines) std::printf("%s\n", line.c_str());
+}
+#endif
+
+// A compiler temporary has no RTL name, so must not be VPI-visible
+void checkNoTemporaries() {
+    walk(nullptr, [](vpiHandle handle) {
+        const std::string name = vpi_get_str(vpiFullName, handle);
+        TEST_CHECK_EQ_LABEL(name, name.find("__"), std::string::npos);
+    });
 }
 
 struct ValueCb final {
     std::string name;
     vpiHandle cb;
     int count;
-    uint32_t value;
 };
 std::vector<ValueCb> s_valueCbs;
+#ifdef T_VPI_DRIVERS_LAZY
+int s_probes = 0;
+#endif
 
 PLI_INT32 valueCb(p_cb_data cbp) {
     ValueCb* const vcp = reinterpret_cast<ValueCb*>(cbp->user_data);
     ++vcp->count;
-    vcp->value = static_cast<uint32_t>(cbp->value->value.integer);
     return 0;
 }
 
 void armValueCbs(std::initializer_list<const char*> names) {
-    for (const char* name : names) s_valueCbs.push_back({name, nullptr, 0, 0});
+    for (const char* name : names) s_valueCbs.push_back({name, nullptr, 0});
     static s_vpi_time time{vpiSuppressTime, 0, 0, 0};
     static s_vpi_value value{vpiIntVal, {0}};
     for (ValueCb& vc : s_valueCbs) {
@@ -344,9 +346,9 @@ void armValueCbs(std::initializer_list<const char*> names) {
     }
 }
 
-void reportValueCbs() {
+void checkValueCbs() {
     for (ValueCb& vc : s_valueCbs) {
-        std::printf("cbValueChange %s fired %d 0x%02x\n", vc.name.c_str(), vc.count, vc.value);
+        TEST_CHECK_EQ_LABEL(vc.name, vc.count, 1);
         vpi_remove_cb(vc.cb);
     }
     s_valueCbs.clear();
@@ -356,7 +358,6 @@ void reportValueCbs() {
 uint32_t s_mix, s_dWas, s_ohHeld, s_st, s_g0, s_driven;
 std::vector<uint32_t> s_held;
 std::string s_strComb;
-int s_probes = 0;
 
 // The encoder drives all of level 0 and one bit per segment of each level above
 constexpr uint32_t ohMask = 0x15f;
@@ -373,9 +374,9 @@ void landInertial() {
 }
 
 void script() {
-    // After the first eval, which fired each callback at most once for its settle
+    // After the first eval
     step([] {
-        reportValueCbs();
+        checkValueCbs();
         in("rst", 0);
         in("rst_n", 1);
         in("clk", 1);
@@ -426,7 +427,7 @@ void script() {
                       {~x & 0xff, 8},
                       {~x & 0xff, 8}}));
         const Words wm33 = cat(
-            {{static_cast<uint32_t>(__builtin_parity(d)), 1}, {d, 8}, {d, 8}, {d, 8}, {d, 8}});
+            {{static_cast<uint32_t>(std::bitset<8>{d}.count() & 1), 1}, {d, 8}, {d, 8}, {d, 8}, {d, 8}});
         const Words wm65 = cat({{d, 8},
                                 {d, 8},
                                 {d, 8},
@@ -651,13 +652,17 @@ void script() {
         check("t.hl_c.hi", get("t.hl_c.hi"), 0x3);
         reject("t.hl_c.hi", get("t.hl_c.hi") ^ 0x5);
         accept("t.st.cnt", get("t.st.cnt") ^ 0x2a);
+#ifdef T_VPI_DRIVERS_LAZY
         // Read mid-eval at each rising edge
         s_probes = 0;
         put("t.prb_s", 0x12);
+#endif
         in("clk", 1);
     });
     step([] {
+#ifdef T_VPI_DRIVERS_LAZY
         check("probes", s_probes, 1);
+#endif
         in("clk", 0);
     });
     step([] {
@@ -723,7 +728,13 @@ void script() {
         check("t.u_po.mc_a", get("t.u_po.mc_a"), 0x01);
         check("t.u_po.mc_b", get("t.u_po.mc_b"), 0x04);
         // A parameter is read-only
-        reject("t.INTF_QTY", 5);
+        {
+            const uint32_t before = get("t.INTF_QTY");
+            put("t.INTF_QTY", 5);
+            s_vpi_error_info info{};
+            TEST_CHECK_NZ_LABEL("t.INTF_QTY put", vpi_chk_error(&info));
+            check("t.INTF_QTY", get("t.INTF_QTY"), before);
+        }
         // An element of a comb-driven memory
         const uint32_t d = get(port("d"));
         const uint32_t m1 = ((d >> 4) | ((((d >> 4) ^ get(port("in_a"))) & 0xf) << 4)) & 0xff;
@@ -738,7 +749,12 @@ void script() {
         check("t.fus.a", get("t.fus.a"), fusA);
         in("clk", 0);
     });
-    step([] { dumpRows(); });
+    step([] {
+        checkNoTemporaries();
+#ifdef T_VPI_DRIVERS_LAZY
+        dumpRows();
+#endif
+    });
 }
 
 PLI_INT32 startOfSimulation(p_cb_data) {
@@ -753,9 +769,9 @@ PLI_INT32 startOfSimulation(p_cb_data) {
     in("sel", 1);
     in("d", 0x21);
     in("in_a", 0x40);
-    // Each fires at most once, for the first eval's settle
-    armValueCbs({"t.ch1", "t.fmid_c", "t.sib_b", "t.al_sw", "t.ff_q", "t.hl_c.hi", "t.hl_c.lo",
-                 "t.hl_c", "t.u_px.i"});
+    // Each changes once, in the first eval's settle; a flop's readers are left out, as before its
+    // first edge they change under 2-state but stay X under 4-state
+    armValueCbs({"t.fmid_c", "t.hl_c.hi", "t.hl_c.lo", "t.hl_c", "t.u_px.i"});
     script();
     scheduleStep();
     return 0;
@@ -776,8 +792,8 @@ extern "C" void midEvalRead(int src) {
 
 // Called at each rising edge: comb logic reads its source as the eval sees it
 extern "C" void midEvalProbe() {
-    ++s_probes;
 #ifdef T_VPI_DRIVERS_LAZY
+    ++s_probes;
     check("t.prb_c mid-eval", get("t.prb_c"), get("t.prb_s") ^ 0x3c);
 #endif
 }

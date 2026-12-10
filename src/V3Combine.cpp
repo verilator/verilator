@@ -17,6 +17,11 @@
 //
 //      Combine identical CFuncs by retaining only a single copy
 //      Also drop empty CFuncs
+//
+//      Also combine CFuncs that differ only in the variables they reference
+//      outside their instance. Such a reference then goes through an indirect
+//      member variable. An AstIndirect under the AstScope of each instance says
+//      which variable the member points to in that instance.
 //*************************************************************************
 
 #include "V3PchAstNoMT.h"  // VL_MT_DISABLED_CODE_UNIT
@@ -27,12 +32,14 @@
 #include "V3Stats.h"
 #include "V3VNUserAllocator.h"
 
+#include <algorithm>
 #include <list>
+#include <unordered_map>
 #include <vector>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
-class CombineVisitor final : VNVisitor {
+class CombineVisitor final : VNVisitor, V3DupFinderUserSame {
     // NODE STATE
     // AstNodeModule::user1()   List of AstCFuncs in this module (via m_cfuncs)
     // AstCFunc::user1()        CFuncInfo (via m_cfuncInfo)
@@ -45,9 +52,33 @@ class CombineVisitor final : VNVisitor {
         std::list<AstCFunc*> m_fast;  // Functions that are not slow
         std::list<AstCFunc*> m_slow;  // Functions marked for slow files
     };
+    // A variable outside the instance of the function referencing it
+    struct Target final {
+        AstVar* m_varp;  // The variable
+        VSelfPointerText m_selfPointer;  // Absolute pointer to the instance holding it
+        bool operator==(const Target& other) const {
+            return m_varp == other.m_varp && m_selfPointer == other.m_selfPointer;
+        }
+        struct Hash final {
+            size_t operator()(const Target& target) const {
+                V3Hash hash{target.m_varp};
+                hash += target.m_selfPointer.asString();
+                return hash.value();
+            }
+        };
+    };
+    // Stands in for an outside variable in a function
+    struct Placeholder final {
+        AstVar* m_varp;  // The placeholder variable
+        std::vector<AstVarRef*> m_refps;  // References to it
+    };
     struct CFuncInfo final {
         std::vector<AstCCall*> m_callSites;  // Call sites of this function
         std::vector<AstNbaEnqueue*> m_enqueueSites;  // Enqueues of closures calling this function
+        // Placeholders for outside variables, in order of first reference
+        std::vector<Placeholder> m_placeholders;
+        // The target of each placeholder, in each scope the function runs in
+        std::unordered_map<AstScope*, std::vector<Target>> m_targets;
         size_t m_index = 0;  // Position in the list of functions being combined
         bool m_replaced = false;  // Already replaced by an equivalent function
     };
@@ -56,8 +87,14 @@ class CombineVisitor final : VNVisitor {
     VNUser1Allocator<AstNodeModule, CFuncs> m_cfuncs;  // AstCFuncs under module
     VNUser1Allocator<AstCFunc, CFuncInfo> m_cfuncInfo;  // Data associated with each AstCFunc
     AstNodeModule* m_modp = nullptr;  // Current module
+    AstCFunc* m_cfuncp = nullptr;  // Current function, if it can have placeholders
+    // Index of the placeholder of each target in the current function
+    std::unordered_map<Target, size_t, Target::Hash> m_placeholderIndex;
     const V3Hasher m_hasher;  // For hashing
-    VDouble0 m_cfuncsCombined;  // Statistic tracking
+    VDouble0 m_cfuncsCombinedTotal;  // Statistic tracking
+    VDouble0 m_cfuncsCombinedIndir;  // Statistic tracking
+    VDouble0 m_indirectsCreated;  // Statistic tracking
+    size_t m_nIndirect = 0;  // Number of indirect variables created in the current module
 
     // METHODS
 
@@ -84,6 +121,71 @@ class CombineVisitor final : VNVisitor {
         }
     }
 
+    // Equal functions can only be combined if they have the same targets in the scopes
+    // they both run in. For example, with instances 's1' and 's2':
+    //
+    //   void f__s1() { (&vlSymsp->vlInst.TOP__i1)->a = 1; }  // s1: __Vindirect0 -> i1.a
+    //   void f__s2() { (&vlSymsp->vlInst.TOP__i2)->a = 1; }  // s2: __Vindirect0 -> i2.a
+    //   void g__s1() { (&vlSymsp->vlInst.TOP__i1)->b = 1; }  // s1: __Vindirect0 -> i1.b
+    //
+    // With placeholders, all three are '(*this->__Vindirect0) = 1;'. 'f__s1' and 'f__s2'
+    // run in different scopes, so they can combine, and each instance points its own
+    // '__Vindirect0' at its own 'a'. 'f__s1' and 'g__s1' both run in 's1', where
+    // '__Vindirect0' cannot point at both 'a' and 'b', so they cannot combine.
+    bool isSame(AstNode* ap, AstNode* bp) override {
+        const auto* aTargetsp = &m_cfuncInfo(VN_AS(ap, CFunc)).m_targets;
+        const auto* bTargetsp = &m_cfuncInfo(VN_AS(bp, CFunc)).m_targets;
+        if (aTargetsp->size() > bTargetsp->size()) std::swap(aTargetsp, bTargetsp);
+        for (const auto& pair : *aTargetsp) {
+            const auto it = bTargetsp->find(pair.first);
+            if (it != bTargetsp->end() && it->second != pair.second) return false;
+        }
+        return true;
+    }
+
+    // Make each placeholder of a remaining function refer to its targets
+    void resolvePlaceholders(AstNodeModule* modp, AstCFunc* funcp) {
+        const CFuncInfo& info = m_cfuncInfo(funcp);
+        for (size_t i = 0; i < info.m_placeholders.size(); ++i) {
+            const Placeholder& placeholder = info.m_placeholders[i];
+            AstVar* const varp = placeholder.m_varp;
+            const Target& target = info.m_targets.begin()->second[i];
+            // If all targets are the same, make the references refer to the target directly
+            if (std::all_of(info.m_targets.begin(), info.m_targets.end(),
+                            [&](const std::pair<AstScope* const, std::vector<Target>>& pair) {
+                                return pair.second[i] == target;
+                            })) {
+                for (AstVarRef* const refp : placeholder.m_refps) {
+                    refp->varp(target.m_varp);
+                    refp->selfPointer(target.m_selfPointer);
+                }
+                pushDeletep(varp);
+                continue;
+            }
+            // The target differs between scopes. Make the placeholder a member pointing
+            // to the target of each scope.
+            varp->name("__Vindirect" + std::to_string(m_nIndirect++));
+            varp->setIndirect();
+            modp->addStmtsp(varp);
+            FileLine* const flp = varp->fileline();
+            for (const auto& pair : info.m_targets) {
+                AstScope* const scopep = pair.first;
+                AstVarRef* const indirectp = new AstVarRef{flp, varp, VAccess::READWRITE};
+                indirectp->selfPointer(
+                    VSelfPointerText{VSelfPointerText::VlSyms{}, scopep->nameDotless()});
+                const Target& scopeTarget = pair.second[i];
+                // Optimizations must treat it as public if any of its targets is
+                if (scopeTarget.m_varp->isSigPublic()) varp->sigPublic(true);
+                if (scopeTarget.m_varp->isReadByDpi()) varp->setReadByDpi();
+                if (scopeTarget.m_varp->isWrittenByDpi()) varp->setWrittenByDpi();
+                AstVarRef* const targetp
+                    = new AstVarRef{flp, scopeTarget.m_varp, VAccess::READWRITE};
+                targetp->selfPointer(scopeTarget.m_selfPointer);
+                scopep->addBlocksp(new AstIndirect{flp, indirectp, targetp});
+            }
+        }
+    }
+
     // One pass of combining. Returns true if did replacement.
     bool combinePass(std::list<AstCFunc*>& funcps, V3DupFinder& dupFinder) {
         bool replaced = false;
@@ -102,7 +204,7 @@ class CombineVisitor final : VNVisitor {
             }
 
             while (true) {
-                auto dit = dupFinder.findDuplicate(funcp);
+                auto dit = dupFinder.findDuplicate(funcp, this);
                 if (dit == dupFinder.end()) break;
 
                 AstCFunc* oldp = VN_AS(dit->second, CFunc);
@@ -121,11 +223,25 @@ class CombineVisitor final : VNVisitor {
                 // Something is being replaced
                 UINFO(9, "Replacing " << oldp);
                 UINFO(9, "     with " << newp);
-                ++m_cfuncsCombined;
+                ++m_cfuncsCombinedTotal;
                 replaced = true;
 
                 // Mark as replaced
-                m_cfuncInfo(oldp).m_replaced = true;
+                CFuncInfo& oldInfo = m_cfuncInfo(oldp);
+                CFuncInfo& newInfo = m_cfuncInfo(newp);
+                oldInfo.m_replaced = true;
+                // Count those that combine only due to indirect variables, as the targets in
+                // their own scopes differ
+                if (!newInfo.m_placeholders.empty()
+                    && oldInfo.m_targets.at(oldp->scopep())
+                           != newInfo.m_targets.at(newp->scopep())) {
+                    ++m_cfuncsCombinedIndir;
+                }
+                // The replacement now also runs in the scopes of the replaced function
+                newInfo.m_targets.insert(oldInfo.m_targets.begin(), oldInfo.m_targets.end());
+                for (const Placeholder& placeholder : oldInfo.m_placeholders) {
+                    pushDeletep(placeholder.m_varp);
+                }
 
                 // Redirect the calls
                 for (AstCCall* const callp : m_cfuncInfo(oldp).m_callSites) {
@@ -171,6 +287,7 @@ class CombineVisitor final : VNVisitor {
 
         // Combine functions within each module
         for (AstNodeModule* const modulep : netlistp->modulespList()) {
+            VL_RESTORER(m_nIndirect);
             // Put fast functions first, so they are preferred over slow functions
             auto funcps = std::move(m_cfuncs(modulep).m_fast);
             funcps.splice(funcps.end(), m_cfuncs(modulep).m_slow);
@@ -186,6 +303,9 @@ class CombineVisitor final : VNVisitor {
 
             // Iterate to fixed point
             while (combinePass(funcps, dupFinder)) {}
+
+            for (AstCFunc* const funcp : funcps) resolvePlaceholders(modulep, funcp);
+            m_indirectsCreated += m_nIndirect;
         }
     }
 
@@ -203,10 +323,45 @@ class CombineVisitor final : VNVisitor {
         iterateChildrenConst(nodep);
     }
     void visit(AstCFunc* nodep) override {
+        VL_RESTORER(m_cfuncp);
+        VL_RESTORER_CLEAR(m_placeholderIndex);
+        // Placeholders need the scope the function runs in, and 'this' to reach indirect variables
+        if (v3Global.opt.fCombineIndirect() && !nodep->dontCombine() && nodep->scopep()
+            && !nodep->isStatic()) {
+            m_cfuncp = nodep;
+        }
         iterateChildrenConst(nodep);
         if (nodep->dontCombine()) return;
         auto& coll = nodep->slow() ? m_cfuncs(m_modp).m_slow : m_cfuncs(m_modp).m_fast;
         coll.emplace_back(nodep);
+    }
+    void visit(AstVarRef* nodep) override {
+        // Replace references to external (hierarchical) instance variables with placeholders.
+        // Functions that differ only in these targets then compare equal. Placeholders are
+        // numbered in order of first reference. Equal functions then also agree on which
+        // references share a target.
+
+        // Only in compatible functions
+        if (!m_cfuncp) return;
+        // Only for hierarchical references
+        if (!nodep->selfPointer().isVlSym()) return;
+        // An interface reference is emitted as the address of the instance
+        if (nodep->varp()->isIfaceRef()) return;
+
+        CFuncInfo& info = m_cfuncInfo(m_cfuncp);
+        const Target target{nodep->varp(), nodep->selfPointer()};
+        const auto pair = m_placeholderIndex.emplace(target, info.m_placeholders.size());
+        if (pair.second) {
+            const std::string name = "__Vindirect" + std::to_string(info.m_placeholders.size());
+            AstVar* const varp
+                = new AstVar{nodep->fileline(), VVarType::MODULETEMP, name, nodep->varp()};
+            info.m_placeholders.push_back({varp, {}});
+            info.m_targets[m_cfuncp->scopep()].push_back(target);
+        }
+        Placeholder& placeholder = info.m_placeholders[pair.first->second];
+        placeholder.m_refps.push_back(nodep);
+        nodep->varp(placeholder.m_varp);
+        nodep->selfPointer(VSelfPointerText{VSelfPointerText::This{}});
     }
     void visit(AstCCall* nodep) override {
         iterateChildrenConst(nodep);
@@ -237,7 +392,12 @@ class CombineVisitor final : VNVisitor {
     // CONSTRUCTORS
     explicit CombineVisitor(AstNetlist* nodep) { iterate(nodep); }
     ~CombineVisitor() override {
-        V3Stats::addStat("Optimizations, Combined CFuncs", m_cfuncsCombined);
+        V3Stats::addStat("Optimizations, Combine, CFuncs combined", m_cfuncsCombinedTotal);
+        V3Stats::addStat("Optimizations, Combine, CFuncs combined with indirection",
+                         m_cfuncsCombinedIndir);
+        V3Stats::addStat("Optimizations, Combine, CFuncs combined without indirection",
+                         m_cfuncsCombinedTotal - m_cfuncsCombinedIndir);
+        V3Stats::addStat("Optimizations, Combine, indirect vars created", m_indirectsCreated);
     }
 
 public:

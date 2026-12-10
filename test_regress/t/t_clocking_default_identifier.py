@@ -11,7 +11,9 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.compile(verilator_flags2=["--timing"])
+test.main_time_multiplier = 5
+
+test.compile(timing_loop=True, verilator_flags2=["--timing"])
 
 test.execute()
 

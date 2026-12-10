@@ -18,8 +18,9 @@
 #else
 
 #include "verilated.h"
-#include "verilated_vcd_c.h"
 #include "verilated_vpi.h"
+
+#include "TestTrace.h"
 
 #include VM_PREFIX_INCLUDE
 #include VM_PREFIX_INCLUDE_DPI
@@ -460,7 +461,7 @@ void (*vlog_startup_routines[])() = {vpi_compat_bootstrap, 0};
 int main(int argc, char** argv) {
     const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};
 
-    uint64_t sim_time = 1100;  // TODO
+    const uint64_t sim_time = 1100;  // TODO
     contextp->debug(0);
     contextp->commandArgs(argc, argv);
 

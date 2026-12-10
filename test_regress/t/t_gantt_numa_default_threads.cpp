@@ -21,7 +21,7 @@ int errors = 0;
 std::unique_ptr<Vt_gantt_numa_default_threads> topp;
 
 int main(int argc, char** argv) {
-    vluint64_t sim_time = 1100;
+    const uint64_t sim_time = 1100;
     const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};
     contextp->debug(0);
     contextp->commandArgs(argc, argv);

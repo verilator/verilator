@@ -58,6 +58,7 @@ module t;
   logic en_b = 1'b0;
   logic b_dly = 1'b0;
   logic b_ev = 1'b0;
+  logic b_else = 1'b0;
   logic clk = 1'b0;
   initial forever #5 clk = ~clk;  // posedges at 5, 15, 25
   always @(en_b)
@@ -66,6 +67,9 @@ module t;
   always @(en_b)
     if (en_b) b_ev = @(posedge clk) 1'b1;
     else b_ev = 1'b0;
+  always @(en_b)
+    if (en_b) b_else = 1'b0;
+    else b_else = #5 1'b1;
   initial begin
     #10 en_b = 1'b1;
     #6;  // t=16
@@ -75,5 +79,8 @@ module t;
     #1;
     `checkd(b_dly, 1'b0);
     `checkd(b_ev, 1'b0);
+    `checkd(b_else, 1'b0);
+    #5;
+    `checkd(b_else, 1'b1);
   end
 endmodule

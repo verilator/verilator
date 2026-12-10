@@ -15,6 +15,9 @@ module t;
 
   Cls c;
 
+  typedef struct {logic [3:0] a;} us_t;  // unpacked struct
+  us_t us;
+
   initial begin
     foreach (c[i]);  // bad type
 
@@ -23,6 +26,8 @@ module t;
     foreach (b[i, j, k]);  // extra loop var
 
     foreach (r[, i]);  // no loop var and extra
+
+    foreach (us[i]);
 
     $stop;
   end

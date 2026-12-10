@@ -132,6 +132,7 @@ class EmitCSyms final : EmitCBaseVisitorConst {
     ScopeNames m_dpiScopeNames;  // Each unique AstScopeName for DPI export
     ScopeNames m_vpiScopeCandidates;  // All scopes for VPI
     std::vector<IfaceRefData> m_ifaceRefs;  // Each interface reference, for VPI
+    std::vector<const AstIndirect*> m_indirects;  // Target of each indirect variable
     // The actual hierarchy of scopes
     std::map<const std::string, std::vector<std::string>> m_vpiScopeHierarchy;
     int m_coverBins = 0;  // Global coverage bin number for non-object helper functions
@@ -180,11 +181,17 @@ class EmitCSyms final : EmitCBaseVisitorConst {
     void emitScopeHier(TextStmts& stmts, bool destroy);
     void emitSymImp(const AstNetlist* netlistp);
     void emitDpiHdr();
+    void emitDpiLinkageMacro(const std::string& name, const std::string& windowsValue);
     void emitDpiStruct(const AstNodeDType* dtypep, std::set<std::string>& namesr);
     void emitDpiImp();
 
     TextStmts getSymCtorStmts();
     TextStmts getSymDtorStmts();
+
+    static string dumperVar(const string& format) { return "__Vm_dumper"s + format + "p"; }
+    static string traceClass(const string& format) {
+        return "Verilated" + format + (v3Global.opt.systemC() ? "Sc" : "C");
+    }
 
     static void nameCheck(AstNode* nodep) {
         // Prevent GCC compile time error; name check all things that reach C++ code
@@ -996,6 +1003,7 @@ class EmitCSyms final : EmitCBaseVisitorConst {
         m_scopep = nodep;
         iterateChildrenConst(nodep);
     }
+    void visit(AstIndirect* nodep) override { m_indirects.push_back(nodep); }
     void visit(AstScopeName* nodep) override {
         if (nodep->selfRelative()) return;  // Its absolute copy is under the scope
         if (nodep->forFormat()) m_origTopNames = true;  // %m prints the original names
@@ -1073,18 +1081,16 @@ void EmitCSyms::emitSymHdr() {
     puts("// unless using verilator public meta comments.\n");
 
     ofp()->putsGuard();
-
     puts("\n");
     ofp()->putsIntTopInclude();
     puts("#include \"verilated.h\"\n");
+
     if (v3Global.needTraceDumper()) {
         // $dump* writes the trace format the model is built with
-        const std::string fileSuffix = optSystemC() ? "_sc" : "_c";
-        const std::string classSuffix = optSystemC() ? "Sc" : "C";
-        for (const std::string& format : {"Fst"s, "Saif"s, "Vcd"s}) {
+        for (const std::string& format : v3Global.opt.traceFormatsU()) {
             puts("#if VM_TRACE_" + VString::upcase(format) + "\n");
-            puts("#include \"verilated_" + VString::downcase(format) + fileSuffix + ".h\"\n");
-            puts("using __VDumper = Verilated" + format + classSuffix + ";\n");
+            puts("#include \"verilated_" + VString::downcase(format)
+                 + (optSystemC() ? "_sc"s : "_c"s) + ".h\"\n");
             puts("#endif\n");
         }
     }
@@ -1095,7 +1101,8 @@ void EmitCSyms::emitSymHdr() {
 
     puts("\n// INCLUDE MODULE CLASSES\n");
     for (AstNodeModule* const nodep : v3Global.rootp()->modulespList()) {
-        if (VN_IS(nodep, Class)) continue;  // Class included earlier
+        const AstClass* const classp = VN_CAST(nodep, Class);
+        if (classp && classp->classOrPackagep()) continue;  // Included with its ClassPackage
         if (nodep->isConstPool()) continue;  // Special emit rules
         putns(nodep, "#include \"" + EmitCUtil::prefixNameProtect(nodep) + ".h\"\n");
     }
@@ -1132,12 +1139,15 @@ void EmitCSyms::emitSymHdr() {
     }
 
     if (v3Global.needTraceDumper()) {
-        // __Vm_dumperp is local, otherwise we wouldn't know what design's eval()
+        // __Vm_dumper*p is local, otherwise we wouldn't know what design's eval()
         // should call a global dumpperp
         puts("bool __Vm_dumping = false;  // Dumping is active\n");
-        puts("VerilatedMutex __Vm_dumperMutex;  // Protect __Vm_dumperp\n");
-        puts("__VDumper* __Vm_dumperp VL_GUARDED_BY(__Vm_dumperMutex) = nullptr;"
-             "  // Trace class for $dump*\n");
+        puts("VerilatedMutex __Vm_dumperMutex;  // Protect __Vm_dumper*p\n");
+        for (const std::string& format : v3Global.opt.traceFormatsU()) {
+            puts(traceClass(format) + "* __Vm_dumper" + format
+                 + "p VL_GUARDED_BY(__Vm_dumperMutex) = nullptr;"
+                   "  // Trace class for $dump*\n");
+        }
     }
     if (v3Global.hasEvents()) {
         if (v3Global.assignsEvents()) {
@@ -1555,6 +1565,17 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         stmts.add(stmt);
     }
 
+    if (!m_indirects.empty()) {
+        stmts.add("// Setup each indirect variable");
+        const auto memberName = [](const AstVarRef* refp) {
+            return refp->selfPointerProtect(false) + "->" + varName(refp->varp());
+        };
+        for (const AstIndirect* const nodep : m_indirects) {
+            stmts.add(memberName(nodep->indirectp()) + " = &(" + memberName(nodep->targetp())
+                      + ");");
+        }
+    }
+
     if (v3Global.opt.coverage()) {
         if (v3Global.opt.coveragePerInstance()) {
             // So the option applies whichever main writes coverage
@@ -1935,26 +1956,33 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
         if (!optSystemC()) {
             puts("\nvoid " + symClassName() + "::_traceDump() {\n");
             puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
-            // Caller checked for __Vm_dumperp non-nullptr
-            puts("__Vm_dumperp->dump(VL_TIME_Q());\n");
+            // Caller checked for dumperVar (__Vm_dumper*p) being non-nullptr
+            for (const std::string& format : v3Global.opt.traceFormatsU()) {
+                puts(dumperVar(format) + "->dump(VL_TIME_Q());\n");
+            }
             puts("}\n");
         }
 
         puts("\nvoid " + symClassName() + "::_traceDumpOpen() {\n");
         puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
-        puts("if (VL_UNLIKELY(!__Vm_dumperp)) {\n");
-        puts("__Vm_dumperp = new __VDumper();\n");
-        puts("__Vm_modelp->trace(__Vm_dumperp, 0, 0);\n");
-        puts("const std::string dumpfile = _vm_contextp__->dumpfileCheck();\n");
-        puts("__Vm_dumperp->open(dumpfile.c_str());\n");
+        for (const std::string& format : v3Global.opt.traceFormatsU()) {
+            puts("if (VL_UNLIKELY(!" + dumperVar(format) + ")) {\n");
+            puts("const std::string dumpfile = _vm_contextp__->dumpfileCheck();\n");
+            puts(dumperVar(format) + " = new " + traceClass(format) + "();\n");
+            puts("__Vm_modelp->trace(" + dumperVar(format) + ", 0, 0);\n");
+            puts(dumperVar(format) + "->open(dumpfile.c_str());\n");
+            puts("}\n");
+        }
         puts("__Vm_dumping = true;\n");
-        puts("}\n");
         puts("}\n");
 
         puts("\nvoid " + symClassName() + "::_traceDumpClose() {\n");
         puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
         puts("__Vm_dumping = false;\n");
-        puts("VL_DO_CLEAR(delete __Vm_dumperp, __Vm_dumperp = nullptr);\n");
+        for (const std::string& format : v3Global.opt.traceFormatsU()) {
+            puts("VL_DO_CLEAR(delete " + dumperVar(format) + ", " + dumperVar(format)
+                 + " = nullptr);\n");
+        }
         puts("}\n");
     }
 
@@ -2017,7 +2045,12 @@ void EmitCSyms::emitDpiHdr() {
 
         const std::string sourceLoc = VIdProtect::ifNoProtect(" at " + nodep->fileline()->ascii());
         if (nodep->dpiExportDispatcher()) {
-            if (!firstExp++) puts("\n// DPI EXPORTS\n");
+            if (!firstExp++) {
+                puts("\n// DPI EXPORTS\n");
+                puts("// Define VL_API_EXPORT or VL_API_IMPORT to override these defaults\n");
+                emitDpiLinkageMacro("VL_API_EXPORT", "__declspec(dllexport)");
+                emitDpiLinkageMacro("VL_API_IMPORT", "__declspec(dllimport)");
+            }
             putsDecoration(nodep, "// DPI export" + sourceLoc + "\n");
         } else {
             if (!firstImp++) puts("\n// DPI IMPORTS\n");
@@ -2026,7 +2059,8 @@ void EmitCSyms::emitDpiHdr() {
         if (nodep->dpiCDeclOverride()) {
             putns(nodep, "extern " + nodep->dpiCDecl() + ";\n");
         } else {
-            putns(nodep, "extern " + nodep->rtnTypeVoid() + " " + nodep->nameProtect() + "("
+            const std::string attr = nodep->dpiExportDispatcher() ? "VL_API_IMPORT " : "";
+            putns(nodep, "extern " + attr + nodep->rtnTypeVoid() + " " + nodep->nameProtect() + "("
                              + cFuncArgs(nodep, false) + ");\n");
         }
     }
@@ -2039,6 +2073,17 @@ void EmitCSyms::emitDpiHdr() {
     ofp()->putsEndGuard();
 
     closeOutputFile();
+}
+
+void EmitCSyms::emitDpiLinkageMacro(const std::string& name, const std::string& windowsValue) {
+    // Same defaults as svdpi.h gives DPI_DLLESPEC and DPI_DLLISPEC
+    puts("#ifndef " + name + "\n");
+    puts("# if defined(_MSC_VER) || defined(__MINGW32__) || defined(__CYGWIN__)\n");
+    puts("#  define " + name + " " + windowsValue + "\n");
+    puts("# else\n");
+    puts("#  define " + name + "\n");
+    puts("# endif\n");
+    puts("#endif\n");
 }
 
 void EmitCSyms::emitDpiStruct(const AstNodeDType* dtypep, std::set<std::string>& namesr) {
@@ -2079,6 +2124,10 @@ void EmitCSyms::emitDpiImp() {
     puts("//       and #ifdefs already inserted here will sort everything out.\n");
     puts("\n");
 
+    puts("// In the model, declare the DPI export functions as exports, not imports\n");
+    puts("#undef VL_API_IMPORT\n");
+    puts("#define VL_API_IMPORT VL_API_EXPORT\n");
+    puts("\n");
     puts("#include \"" + topClassName() + "__Dpi.h\"\n");
     puts("#include \"" + topClassName() + ".h\"\n");
     puts("\n");
@@ -2092,7 +2141,8 @@ void EmitCSyms::emitDpiImp() {
         // Prevent multi-definition if used by multiple models
         puts("#ifndef VL_DPIDECL_" + name + "_\n");
         puts("#define VL_DPIDECL_" + name + "_\n");
-        putns(nodep, nodep->rtnTypeVoid() + " " + name + "(" + cFuncArgs(nodep) + ") {\n");
+        putns(nodep, "VL_API_EXPORT " + nodep->rtnTypeVoid() + " " + name + "(" + cFuncArgs(nodep)
+                         + ") {\n");
         puts("// DPI export" + sourceLoc + "\n");
         putns(nodep, "return " + topClassName() + "::" + name + "(");
         std::string comma;
