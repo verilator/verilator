@@ -599,6 +599,16 @@ void AstAddrOfCFunc::dump(std::ostream& str) const {
     str << " -> ";
     funcp()->dump(str);
 }
+void AstAlias::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (m_isRefPort) str << " [REFPORT]";
+    if (m_isInoutPort) str << " [INOUTPORT]";
+}
+void AstAlias::dumpJson(std::ostream& str) const {
+    Super::dumpJson(str);
+    dumpJsonBoolIf(str, "isRefPort", m_isRefPort);
+    dumpJsonBoolIf(str, "isInoutPort", m_isInoutPort);
+}
 void AstAlways::dump(std::ostream& str) const {
     Super::dump(str);
     if (keyword() != VAlwaysKwd::ALWAYS) str << " [" << keyword().ascii() << "]";
@@ -661,10 +671,14 @@ void AstAssertCtl::dumpJson(std::ostream& str) const {
 void AstAssignW::dump(std::ostream& str) const {
     Super::dump(str);
     if (m_declInit) str << " [DECLINIT]";
+    if (m_portExprIn) str << " [PORTEXPRIN]";
+    if (m_portExprOut) str << " [PORTEXPROUT]";
 }
 void AstAssignW::dumpJson(std::ostream& str) const {
     Super::dumpJson(str);
     dumpJsonBoolIf(str, "declInit", m_declInit);
+    dumpJsonBoolIf(str, "portExprIn", m_portExprIn);
+    dumpJsonBoolIf(str, "portExprOut", m_portExprOut);
 }
 AstDelay* AstAssignW::getLhsNetDelay() const { return getLhsNetDelayRecurse(lhsp()); }
 void AstAssocArrayDType::dumpSmall(std::ostream& str) const {
@@ -3766,6 +3780,22 @@ string AstPin::prettyOperatorName() const {
                   + "port connection " + modVarp()->prettyNameQ())
                : "port connection";
 }
+void AstPort::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (m_direction != VDirection::NONE) str << " " << m_direction;
+    if (m_varType != VVarType::PORT) str << " " << m_varType;
+    if (m_ansi) str << " [ANSI]";
+    if (m_unnamed) str << " [UNNAMED]";
+    if (m_explicit) str << " [EXPLICIT]";
+}
+void AstPort::dumpJson(std::ostream& str) const {
+    Super::dumpJson(str);
+    if (m_direction != VDirection::NONE) dumpJsonStr(str, "direction", m_direction.ascii());
+    if (m_varType != VVarType::PORT) dumpJsonStr(str, "varType", m_varType.ascii());
+    dumpJsonBoolIf(str, "ansi", m_ansi);
+    dumpJsonBoolIf(str, "unnamed", m_unnamed);
+    dumpJsonBoolIf(str, "explicit", m_explicit);
+}
 void AstPragma::dump(std::ostream& str) const {
     Super::dump(str);
     str << " " << pragType();
@@ -4876,6 +4906,7 @@ void AstVar::dump(std::ostream& str) const {
     if (ignorePostWrite()) str << " [IGNPWR]";
     if (ignoreSchedWrite()) str << " [IGNWR]";
     if (isStdRandomizeArg()) str << " [STDRANDARG]";
+    if (m_isPortProxy) str << " [PORTPROXY]";
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
     str << " " << varType();
     if (forceRdVarp()) str << " forceRdVarp=" << nodeAddr(forceRdVarp());
@@ -4918,6 +4949,7 @@ void AstVar::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isFuncReturn);
     dumpJsonBoolFuncIf(str, isFuncLocal);
     dumpJsonBoolFuncIf(str, isStdRandomizeArg);
+    dumpJsonBoolFuncIf(str, isPortProxy);
     dumpJsonStr(str, "lifetime", lifetime().ascii());
     dumpJsonStr(str, "varType", varType().ascii());
     if (dtypep()) dumpJsonStr(str, "dtypeName", dtypep()->name());

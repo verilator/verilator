@@ -42,6 +42,13 @@ class LinkLValueVisitor final : public VNVisitor {
     bool m_inInitialStaticStmt = false;  // Set if inside AstInitialStaticStmt
     VAccess m_setRefLvalue;  // Set VarRefs to lvalues for pin assignments
 
+    static bool isPortExprLValueContainer(const AstNode* nodep) {
+        return VN_IS(nodep, NodeVarRef) || VN_IS(nodep, ParseRef) || VN_IS(nodep, Concat)
+               || VN_IS(nodep, NodePreSel) || VN_IS(nodep, NodeSel) || VN_IS(nodep, Sel)
+               || VN_IS(nodep, MemberRef) || VN_IS(nodep, StructSel) || VN_IS(nodep, Dot)
+               || VN_IS(nodep, NodeStream) || VN_IS(nodep, Replicate);
+    }
+
     // VISITORS
     // Result handing
     void visit(AstNodeVarRef* nodep) override {
@@ -119,6 +126,11 @@ class LinkLValueVisitor final : public VNVisitor {
             m_setContinuously = VN_IS(nodep, AssignW);
             if (const AstAssignW* const assignwp = VN_CAST(nodep, AssignW)) {
                 if (assignwp->strengthSpecp()) m_setStrengthSpecified = true;
+                if (assignwp->isPortExprIn() && !isPortExprLValueContainer(nodep->lhsp())) {
+                    // Defer invalid port-expression LHS error to V3Width::PortLValueVisitor
+                    m_setRefLvalue = VAccess::NOCHANGE;
+                    m_setContinuously = false;
+                }
             }
             {
                 VL_RESTORER(m_setForcedByCode);
@@ -156,9 +168,12 @@ class LinkLValueVisitor final : public VNVisitor {
         }
     }
     void visit(AstAlias* nodep) override {
-        VL_RESTORER(m_setRefLvalue);
-        m_setRefLvalue = VAccess::READWRITE;
-        iterateChildren(nodep);
+        for (AstNode* const itemp : nodep->itemspList()) {
+            VL_RESTORER(m_setRefLvalue);
+            m_setRefLvalue
+                = isPortExprLValueContainer(itemp) ? VAccess::READWRITE : VAccess::NOCHANGE;
+            iterate(itemp);
+        }
     }
     void visit(AstInitialStatic* nodep) override {
         VL_RESTORER(m_inInitialStatic);

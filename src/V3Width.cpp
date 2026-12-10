@@ -273,15 +273,15 @@ public:
 // This is not a general lvalue validator.
 class PortLValueVisitor final : public VNVisitor {
     // STATE
-    const AstPin* const m_pinp;  // Connection being checked
+    const AstVar* const m_portVarp;  // Port variable being checked
+    const bool m_checkExpr;  // True when checking general port-expression LHS
     bool m_failed = false;  // Report only the first invalid destination
 
     // METHODS
     void portError(AstNodeExpr* nodep, const char* message) {
         if (m_failed) return;
-        nodep->v3error(ucfirst(m_pinp->modVarp()->direction().prettyName())
-                       << " port connection " << m_pinp->modVarp()->prettyNameQ() << " "
-                       << message);
+        nodep->v3error(ucfirst(m_portVarp->direction().prettyName())
+                       << " port connection " << m_portVarp->prettyNameQ() << " " << message);
         m_failed = true;
     }
     void nonConstantIndex(AstNodeExpr* nodep) {
@@ -292,17 +292,25 @@ class PortLValueVisitor final : public VNVisitor {
         portError(nodep, "cannot write to a dynamically sized array element"
                          " (IEEE 1800-2023 23.3.3, 6.21).");
     }
+    void invalidLValue(AstNodeExpr* nodep) {
+        portError(nodep, "must be a net or variable lvalue (IEEE 1800-2023 23.2.2).");
+    }
 
     void iterateDestination(AstNode* nodep) {
         if (!m_failed) iterateAndNextNull(nodep);
     }
 
     // VISITORS
+    void visit(AstNodeVarRef*) override {}
+    void visit(AstConcat* nodep) override {
+        if (!m_failed) iterateChildren(nodep);
+    }
     void visit(AstSel* nodep) override {
         if (m_failed) return;
         // Continuous assignment destinations require constant packed selects (10.2, Table 10-1).
         V3Const::constifyParamsNoWarnEdit(nodep->lsbp());
-        if (!VN_IS(nodep->lsbp(), Const)) {
+        const AstConst* const lsbp = VN_CAST(nodep->lsbp(), Const);
+        if (!lsbp || lsbp->num().isFourState()) {
             nonConstantIndex(nodep->lsbp());
             return;
         }
@@ -312,9 +320,10 @@ class PortLValueVisitor final : public VNVisitor {
         if (m_failed) return;
         const AstNodeVarRef* const refp = VN_CAST(nodep->baseFromp(true), NodeVarRef);
         // Net lvalues require constant selects, including unpacked dimensions (A.8.5).
-        if (m_pinp->modVarp()->isInout() || (refp && refp->varp()->isNet())) {
+        if (m_portVarp->isInout() || (refp && refp->varp()->isNet())) {
             V3Const::constifyParamsNoWarnEdit(nodep->bitp());
-            if (!VN_IS(nodep->bitp(), Const)) {
+            const AstConst* const bitp = VN_CAST(nodep->bitp(), Const);
+            if (!bitp || bitp->num().isFourState()) {
                 nonConstantIndex(nodep->bitp());
                 return;
             }
@@ -327,7 +336,16 @@ class PortLValueVisitor final : public VNVisitor {
     void visit(AstQueueSel* nodep) override { dynamicElement(nodep); }
     void visit(AstWildcardSel* nodep) override { dynamicElement(nodep); }
     void visit(AstNodeStream* nodep) override { iterateDestination(nodep->lhsp()); }
-    void visit(AstReplicate* nodep) override { iterateDestination(nodep->srcp()); }
+    void visit(AstReplicate* nodep) override {
+        if (m_checkExpr) {
+            const AstConst* const countp = VN_CAST(nodep->countp(), Const);
+            if (!countp || countp->toUInt() != 1) {
+                invalidLValue(nodep);
+                return;
+            }
+        }
+        iterateDestination(nodep->srcp());
+    }
     void visit(AstNodeConsItem* nodep) override { iterateDestination(nodep->valuep()); }
     void visit(AstStructSel* nodep) override { iterateDestination(nodep->fromp()); }
     void visit(AstMemberRef* nodep) override {
@@ -342,20 +360,37 @@ class PortLValueVisitor final : public VNVisitor {
                          " (IEEE 1800-2023 23.3.3.2, 23.3.3.3).");
     }
     // Function/method arguments compute values, not destinations.
-    void visit(AstCMethodHard*) override {}
-    void visit(AstNodeFTaskRef*) override {}
+    void visit(AstCMethodHard* nodep) override {
+        if (m_checkExpr) invalidLValue(nodep);
+    }
+    void visit(AstNodeFTaskRef* nodep) override {
+        if (m_checkExpr) invalidLValue(nodep);
+    }
+    void visit(AstNodeExpr* nodep) override {
+        if (m_checkExpr) {
+            invalidLValue(nodep);
+            return;
+        }
+        if (!m_failed) iterateChildren(nodep);
+    }
     void visit(AstNode* nodep) override {
         if (!m_failed) iterateChildren(nodep);
     }
 
     // CONSTRUCTORS
-    explicit PortLValueVisitor(const AstPin* pinp)
-        : m_pinp{pinp} {}
+    PortLValueVisitor(const AstVar* portVarp, bool checkExpr)
+        : m_portVarp{portVarp}
+        , m_checkExpr{checkExpr} {}
 
 public:
     static bool apply(AstPin* nodep) {
-        PortLValueVisitor visitor{nodep};
+        PortLValueVisitor visitor{nodep->modVarp(), false};
         visitor.iterateDestination(nodep->exprp());
+        return visitor.m_failed;
+    }
+    static bool applyPortExpr(AstNode* lhsp, const AstVar* portVarp) {
+        PortLValueVisitor visitor{portVarp, true};
+        visitor.iterateDestination(lhsp);
         return visitor.m_failed;
     }
 };
@@ -1692,16 +1727,48 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
+    bool checkInoutAliasExprOk(AstNodeExpr* exprp) {
+        if (const AstConcat* const concatp = VN_CAST(exprp, Concat)) {
+            return checkInoutAliasExprOk(concatp->lhsp())
+                   && checkInoutAliasExprOk(concatp->rhsp());
+        }
+        if (const AstReplicate* const repp = VN_CAST(exprp, Replicate)) {
+            return checkInoutAliasExprOk(repp->srcp());
+        }
+        if (const AstSel* const selp = VN_CAST(exprp, Sel)) {
+            return checkInoutAliasExprOk(selp->fromp());
+        }
+        if (VN_IS(exprp, VarRef)) return true;
+        exprp->v3warn(E_UNSUPPORTED,
+                      "Unsupported: Operand of alias statement is not a variable reference");
+        return false;
+    }
+
     void visit(AstAlias* nodep) override {
         if (!nodep->didWidthAndSet()) {
             userIterateAndNext(nodep->itemsp(), WidthVP{SELF, BOTH}.p());
         }
 
-        const auto checkIfExprOk = [this](const AstNodeExpr* const exprp) {
+        const bool isRefPort = nodep->isRefPort();
+        const bool isInoutPort = nodep->isInoutPort();
+        if (isInoutPort) {
+            if (const AstVarRef* const portRefp
+                = VN_CAST(nodep->itemsp()->baseFromp(true), VarRef)) {
+                if (nodep->itemsp()->nextp()
+                    && PortLValueVisitor::applyPortExpr(nodep->itemsp()->nextp(),
+                                                        portRefp->varp())) {
+                    VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+                    return;
+                }
+            }
+        }
+
+        const auto checkIfExprOk = [this, isRefPort, isInoutPort](AstNodeExpr* const exprp) {
             if (VN_IS(exprp, VarXRef)) {
                 exprp->v3error("Hierarchical reference used for net alias (IEEE 1800-2023 10.11)");
                 return false;
             }
+            if (isInoutPort) return checkInoutAliasExprOk(exprp);
 
             const AstVarRef* const varRefp = VN_CAST(exprp, VarRef);
             if (!varRefp) {
@@ -1711,17 +1778,19 @@ class WidthVisitor final : public VNVisitor {
                 return false;
             }
             AstVar* const varp = varRefp->varp();
-            if (!varp->isNet()) {
+            if (!isRefPort && !varp->isNet()) {
                 exprp->v3error("Only nets are allowed in alias (IEEE 1800-2023 10.11): "
                                << varp->prettyNameQ());
                 return false;
             }
-            if (m_aliasedVars.find(varp) != m_aliasedVars.end()) {
-                varRefp->v3error("Alias is specified more than once (IEEE 1800-2023 10.11): "
-                                 << varp->prettyNameQ());
-                return false;
-            } else {
-                m_aliasedVars.insert(varp);
+            if (!isRefPort) {
+                if (m_aliasedVars.find(varp) != m_aliasedVars.end()) {
+                    varRefp->v3error("Alias is specified more than once (IEEE 1800-2023 10.11): "
+                                     << varp->prettyNameQ());
+                    return false;
+                } else {
+                    m_aliasedVars.insert(varp);
+                }
             }
             return true;
         };
@@ -1730,7 +1799,10 @@ class WidthVisitor final : public VNVisitor {
         AstNodeDType* const firstItemDtypep = nodep->itemsp()->dtypep();
         for (AstNode* const itemp : VNList<AstNode>{nodep->itemsp()->nextp()}) {
             checkIfExprOk(VN_AS(itemp, NodeExpr));
-            if (!firstItemDtypep->similarDType(itemp->dtypep())) {
+            const bool packedOk = isInoutPort && firstItemDtypep->skipRefp()->isIntegralOrPacked()
+                                  && itemp->dtypep()->skipRefp()->isIntegralOrPacked()
+                                  && firstItemDtypep->width() == itemp->dtypep()->width();
+            if (!packedOk && !firstItemDtypep->similarDType(itemp->dtypep())) {
                 itemp->v3error("Incompatible data types of nets used for net alias. First operand "
                                "has the type "
                                << firstItemDtypep->prettyDTypeNameQ() << ", other has "
@@ -7940,6 +8012,17 @@ class WidthVisitor final : public VNVisitor {
                 VL_RESTORER(m_writerp);
                 m_writerp = nodep;
                 userIterateAndNext(nodep->lhsp(), WidthVP{SELF, BOTH}.p());
+            }
+            if (const AstAssignW* const awp = VN_CAST(nodep, AssignW)) {
+                if (awp->isPortExprIn()) {
+                    if (const AstVarRef* const rhsRefp
+                        = VN_CAST(awp->rhsp()->baseFromp(true), VarRef)) {
+                        if (PortLValueVisitor::applyPortExpr(awp->lhsp(), rhsRefp->varp())) {
+                            VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+                            return;
+                        }
+                    }
+                }
             }
             UASSERT_OBJ(nodep->lhsp()->dtypep(), nodep, "How can LHS be untyped?");
             UASSERT_OBJ(nodep->lhsp()->dtypep()->widthSized(), nodep, "How can LHS be unsized?");
