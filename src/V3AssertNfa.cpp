@@ -1202,15 +1202,15 @@ class SvaNfaBuilder final {
             }
             return flattenFixedSeq(sexprp->exprp(), baseOffset + preLen + delayCycles, out);
         }
-        if (nodep->isMultiCycleSva()) return false;
+        if (!isPlainBoolean(nodep)) return false;
         out[baseOffset].push_back(nodep);
         return true;
     }
 
-    // Conjoin two equal-length fixed sequences into one: at each clock offset
-    // AND the boolean checks of both operands (IEEE 1800-2023 16.9.6 -- both
-    // operands match the same window). Returns null if either operand is not a
-    // plain fixed sequence of boolean leaves.
+    // Conjoin two fixed sequences that start together into one: at each clock
+    // offset AND the boolean checks of both operands (IEEE 1800-2023 16.9.5,
+    // 16.9.6). Returns null if either operand is not a plain fixed sequence of
+    // boolean leaves.
     static AstNodeExpr* conjoinFixedSeqs(AstNodeExpr* lhsp, AstNodeExpr* rhsp, FileLine* flp) {
         std::map<int, std::vector<AstNodeExpr*>> checks;
         if (!flattenFixedSeq(lhsp, 0, checks) || !flattenFixedSeq(rhsp, 0, checks)) return nullptr;
@@ -1661,6 +1661,12 @@ public:
                                 wantBoolLeaf);
         }
         if (AstSAnd* const andp = VN_CAST(nodep, SAnd)) {
+            // IEEE 1800-2023 16.9.5: both operands start together, so conjoin the per-cycle
+            // checks of fixed-length operands; the combiner merges overlapping attempts
+            if (AstNodeExpr* const conjp
+                = conjoinFixedSeqs(andp->lhsp(), andp->rhsp(), andp->fileline())) {
+                return buildFromLoweringTree(conjp, entryVtxp, isTopLevelStep);
+            }
             return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline());
         }
         if (AstSIntersect* const intp = VN_CAST(nodep, SIntersect)) {
