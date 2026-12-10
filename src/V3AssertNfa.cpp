@@ -1698,8 +1698,9 @@ public:
                                 wantBoolLeaf);
         }
         if (AstSAnd* const andp = VN_CAST(nodep, SAnd)) {
-            // IEEE 1800-2023 16.9.5: both operands start together, so conjoin the per-cycle
-            // checks of fixed-length operands; the combiner merges overlapping attempts
+            // Both operands start with the attempt (IEEE 1800-2023 16.9.5): fixed-length
+            // operands conjoin cycle by cycle. The combiner below shares one done flag across
+            // attempts.
             if (AstNodeExpr* const conjp
                 = conjoinFixedSeqs(andp->lhsp(), andp->rhsp(), andp->fileline())) {
                 return buildFromLoweringTree(conjp, entryVtxp, isTopLevelStep);
