@@ -1650,6 +1650,7 @@ public:
             return buildGotoRep(repp, entryVtxp);
         }
         if (AstSThroughout* const throughoutp = VN_CAST(nodep, SThroughout)) {
+            m_wantBoolLeaf = wantBoolLeaf;  // E.g. x throughout (q || c), as for SAnd below
             return buildThroughout(throughoutp, entryVtxp, isTopLevelStep);
         }
         if (AstSOr* const orp = VN_CAST(nodep, SOr)) {
@@ -1693,6 +1694,7 @@ public:
             return buildSWithin(withinp, entryVtxp, isTopLevelStep);
         }
         if (AstAbortOn* const ap = VN_CAST(nodep, AbortOn)) {
+            m_wantBoolLeaf = wantBoolLeaf;  // E.g. reject_on(r) (q || c), as for SAnd above
             return buildAbortOn(ap->condp(), ap->propp(), entryVtxp, ap->kind(), ap->fileline(),
                                 isTopLevelStep);
         }
