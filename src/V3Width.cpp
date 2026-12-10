@@ -8214,6 +8214,13 @@ class WidthVisitor final : public VNVisitor {
                 "Unsupported: " << nodep->verilogKwd()
                                 << " into other than unpacked, dynamic, or associative array");
         }
+        if (subp && VN_IS(subp->skipRefp(), UnpackArrayDType)
+            && !VN_IS(nodep->memp()->dtypep()->skipRefp(), UnpackArrayDType)) {
+            nodep->memp()->v3warn(E_UNSUPPORTED,
+                                  "Unsupported: "
+                                      << nodep->verilogKwd()
+                                      << " into dynamic or associative array of unpacked arrays");
+        }
         if (subp
             && (!subp->skipRefp()->basicp()
                 || !subp->skipRefp()->basicp()->keyword().isIntNumeric())) {

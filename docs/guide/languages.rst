@@ -526,9 +526,11 @@ $random, $urandom, $urandom_range
    per object for random stability of $urandom/$urandom_range.
 
 $readmemb, $readmemh
-   Read memory commands are supported. Verilator and the Verilog
-   specification do not include support for readmem to multi-dimensional
-   arrays.
+   Read memory commands are supported, including into multidimensional,
+   partially indexed, and sliced unpacked arrays. As IEEE 1800-2023 21.4.3
+   requires, addresses select the highest dimension of a multidimensional
+   array. Reading into dynamic or associative arrays of unpacked arrays is
+   not supported.
 
 $stacktrace
    The `$stacktrace` system call will show the C++ stack, not the Verilog

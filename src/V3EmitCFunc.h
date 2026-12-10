@@ -1218,36 +1218,24 @@ public:
         // Need real storage width
         puts(cvtToStr(nodep->memp()->dtypep()->skipRefp()->subDTypep()->widthMin()));
         uint32_t array_lo = 0;
-        bool memUsePtr = true;
-        {
-            const AstVarRef* const varrefp = VN_CAST(nodep->memp(), VarRef);
-            if (!varrefp) {
-                nodep->v3error(nodep->verilogKwd() << " loading non-variable");
-            } else if (VN_IS(varrefp->varp()->dtypeSkipRefp(), AssocArrayDType)
-                       || VN_IS(varrefp->varp()->dtypeSkipRefp(), DynArrayDType)) {
-                // nodep->memp() below will when verilated code is compiled create a C++ template
-                memUsePtr = false;
-            } else if (const AstUnpackArrayDType* const adtypep
-                       = VN_CAST(varrefp->varp()->dtypeSkipRefp(), UnpackArrayDType)) {
-                putbs(", ");
-                puts(cvtToStr(varrefp->varp()->dtypep()->arrayUnpackedElements()));
-                array_lo = adtypep->lo();
-                putbs(", ");
-                puts(cvtToStr(array_lo));
-            } else {
-                nodep->v3error(
-                    nodep->verilogKwd()
-                    << " loading other than unpacked/dynamic/associative-array variable");
-            }
+        // Dynamic and associative arrays are passed whole, to a C++ template
+        const AstUnpackArrayDType* const adtypep
+            = VN_CAST(nodep->memp()->dtypep()->skipRefp(), UnpackArrayDType);
+        if (adtypep) {
+            // Addresses select the highest dimension's rows (IEEE 1800-2023 21.4.3)
+            putbs(", ");
+            puts(cvtToStr(adtypep->elementsConst()));
+            putbs(", ");
+            puts(cvtToStr(adtypep->subDTypep()->arrayUnpackedElements()));
+            array_lo = adtypep->lo();
+            putbs(", ");
+            puts(cvtToStr(array_lo));
         }
         putbs(", ");
         iterateConst(nodep->filenamep());
         putbs(", ");
-        {
-            if (memUsePtr) puts(" &(");
-            iterateAndNextConstNull(nodep->memp());
-            if (memUsePtr) puts(")");
-        }
+        iterateAndNextConstNull(nodep->memp());
+        if (adtypep) puts(".data()");
         putbs(", ");
         if (nodep->lsbp()) {
             iterateAndNextConstNull(nodep->lsbp());

@@ -59,6 +59,7 @@ class SliceVisitor final : public VNVisitor {
 
     // STATE - for current visit position (use VL_RESTORER)
     AstNode* m_assignp = nullptr;  // Assignment we are under
+    AstReadMem* m_readMemp = nullptr;  // $readmem we are under
     bool m_assignError = false;  // True if the current assign already has an error
     bool m_okConsArray = false;  // Allow ConsArray children
 
@@ -228,6 +229,12 @@ class SliceVisitor final : public VNVisitor {
         iterateChildren(nodep);
     }
 
+    void visit(AstReadMem* nodep) override {
+        VL_RESTORER(m_readMemp);
+        m_readMemp = nodep;
+        iterateChildren(nodep);
+    }
+
     void visit(AstNodeCons* nodep) override {
         VL_RESTORER(m_okConsArray);
         m_okConsArray = true;
@@ -300,9 +307,10 @@ class SliceVisitor final : public VNVisitor {
     void visit(AstSliceSel* nodep) override {
         // Slice used as a bare value, e.g. a $display argument. Build it via
         // VlUnpacked::slice<N_Out>(loIdx), as DYN_SLICE already does for Queues.
-        // As the target of an assignment, use VlUnpacked::sliceRef<N_Out>(loIdx) instead,
-        // which writes through to the array rather than to a copy.
-        const bool isTarget = m_assignp && VN_AS(m_assignp, NodeAssign)->lhsp() == nodep;
+        // As the target of an assignment or $readmem, use VlUnpacked::sliceRef<N_Out>(loIdx)
+        // instead, which writes through to the array rather than to a copy.
+        const bool isTarget = (m_assignp && VN_AS(m_assignp, NodeAssign)->lhsp() == nodep)
+                              || (m_readMemp && m_readMemp->memp() == nodep);
         iterateChildren(nodep);
         AstNodeExpr* const fromp = nodep->fromp()->unlinkFrBack();
         AstConst* const lop = new AstConst{nodep->fileline(), AstConst::WidthedValue{}, 32,

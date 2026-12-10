@@ -2716,12 +2716,14 @@ static const char* formatBinary(int nBits, uint32_t bits) {
     return t_buf;
 }
 
-VlReadMem::VlReadMem(bool hex, int bits, const std::string& filename, QData start, QData end)
+VlReadMem::VlReadMem(bool hex, int bits, const std::string& filename, QData start, QData end,
+                     QData rowElements)
     : m_hex{hex}
     , m_bits{bits}
     , m_filename(filename)  // Need () or GCC 4.8 false warning
     , m_start{start}
     , m_end{end}
+    , m_rowElements{rowElements}
     , m_descending{start > end}
     , m_addr{start} {
     m_fp = std::fopen(filename.c_str(), "r");
@@ -2747,7 +2749,7 @@ bool VlReadMem::checkRange(QData addr) const {
                "(IEEE 1800-2023 21.4)");
     return false;
 }
-bool VlReadMem::get(QData& addrr, std::string& valuer) {
+bool VlReadMem::get(QData& addrr, QData& offsetr, std::string& valuer) {
     if (VL_UNLIKELY(!m_fp)) return false;
     valuer = "";
     // Prep for reading
@@ -2774,11 +2776,15 @@ bool VlReadMem::get(QData& addrr, std::string& valuer) {
             // printf("Got data @%lx = %s\n", m_addr, valuer.c_str());
             ungetc(c, m_fp);
             addrr = m_addr;
+            offsetr = m_rowOffset;
             if (VL_UNLIKELY(!checkRange(addrr))) return false;
-            if (m_descending) {
-                --m_addr;
-            } else {
-                ++m_addr;
+            if (++m_rowOffset == m_rowElements) {
+                m_rowOffset = 0;
+                if (m_descending) {
+                    --m_addr;
+                } else {
+                    ++m_addr;
+                }
             }
             return true;
         }
@@ -2806,6 +2812,7 @@ bool VlReadMem::get(QData& addrr, std::string& valuer) {
                 readingAddress = true;
                 m_anyAddr = true;
                 m_addr = 0;
+                m_rowOffset = 0;
             } else if (readingAddress && chIs2StateHex) {
                 c = std::tolower(c);
                 const int addressValue = (c >= 'a') ? (c - 'a' + 10) : (c - '0');
@@ -2836,6 +2843,7 @@ bool VlReadMem::get(QData& addrr, std::string& valuer) {
     }
 
     addrr = m_addr;
+    offsetr = m_rowOffset;
     return inData;  // EOF
 }
 void VlReadMem::setData(void* valuep, const std::string& rhs) {
@@ -2964,8 +2972,9 @@ void VlWriteMem::print(QData addr, bool addrstamp, const void* valuep) {
 }
 
 void VL_READMEM_N(bool hex,  // Hex format, else binary
-                  int bits,  // M_Bits of each array row
+                  int bits,  // M_Bits of each array element
                   QData depth,  // Number of rows
+                  QData row_elements,  // Elements in each row, >1 for multidimensional arrays
                   int array_lsb,  // Index of first row. Valid row addresses
                   //              //  range from array_lsb up to (array_lsb + depth - 1)
                   const std::string& filename,  // Input file name
@@ -2975,19 +2984,20 @@ void VL_READMEM_N(bool hex,  // Hex format, else binary
                   ) VL_MT_SAFE {
     if (start < static_cast<QData>(array_lsb)) start = array_lsb;
 
-    VlReadMem rmem{hex, bits, filename, start, end};
+    VlReadMem rmem{hex, bits, filename, start, end, row_elements};
     if (VL_UNLIKELY(!rmem.isOpen())) return;
     while (true) {
         QData addr = 0;
+        QData offset = 0;
         std::string value;
-        if (rmem.get(addr /*ref*/, value /*ref*/)) {
+        if (rmem.get(addr /*ref*/, offset /*ref*/, value /*ref*/)) {
             // printf("readmem.get [%" PRIu64 "]=%s\n", addr, value.c_str());
             if (VL_UNLIKELY(addr < static_cast<QData>(array_lsb)
                             || addr >= static_cast<QData>(array_lsb + depth))) {
                 VL_FATAL_MT(filename.c_str(), rmem.linenum(), "",
                             "$readmem file address beyond bounds of array");
             } else {
-                const QData entry = addr - array_lsb;
+                const QData entry = (addr - array_lsb) * row_elements + offset;
                 if (bits <= 8) {
                     CData* const datap = &(reinterpret_cast<CData*>(memp))[entry];
                     rmem.setData(datap, value);
@@ -3013,8 +3023,9 @@ void VL_READMEM_N(bool hex,  // Hex format, else binary
 }
 
 void VL_WRITEMEM_N(bool hex,  // Hex format, else binary
-                   int bits,  // Width of each array row
+                   int bits,  // Width of each array element
                    QData depth,  // Number of rows
+                   QData row_elements,  // Elements in each row, >1 for multidimensional arrays
                    int array_lsb,  // Index of first row. Valid row addresses
                    //              //  range from array_lsb up to (array_lsb + depth - 1)
                    const std::string& filename,  // Output file name
@@ -3037,23 +3048,25 @@ void VL_WRITEMEM_N(bool hex,  // Hex format, else binary
     const QData count = (descending ? start - end : end - start) + 1;
     for (QData i = 0; i < count; ++i) {
         const QData addr = descending ? start - i : start + i;
-        const QData row_offset = addr - array_lsb;
-        if (bits <= 8) {
-            const CData* const datap = &(reinterpret_cast<const CData*>(memp))[row_offset];
-            wmem.print(addr, false, datap);
-        } else if (bits <= 16) {
-            const SData* const datap = &(reinterpret_cast<const SData*>(memp))[row_offset];
-            wmem.print(addr, false, datap);
-        } else if (bits <= 32) {
-            const IData* const datap = &(reinterpret_cast<const IData*>(memp))[row_offset];
-            wmem.print(addr, false, datap);
-        } else if (bits <= 64) {
-            const QData* const datap = &(reinterpret_cast<const QData*>(memp))[row_offset];
-            wmem.print(addr, false, datap);
-        } else {
-            const EData* const datap
-                = &(reinterpret_cast<const EData*>(memp))[row_offset * VL_WORDS_I(bits)];
-            wmem.print(addr, false, datap);
+        for (QData offset = 0; offset < row_elements; ++offset) {
+            const QData entry = (addr - array_lsb) * row_elements + offset;
+            if (bits <= 8) {
+                const CData* const datap = &(reinterpret_cast<const CData*>(memp))[entry];
+                wmem.print(addr, false, datap);
+            } else if (bits <= 16) {
+                const SData* const datap = &(reinterpret_cast<const SData*>(memp))[entry];
+                wmem.print(addr, false, datap);
+            } else if (bits <= 32) {
+                const IData* const datap = &(reinterpret_cast<const IData*>(memp))[entry];
+                wmem.print(addr, false, datap);
+            } else if (bits <= 64) {
+                const QData* const datap = &(reinterpret_cast<const QData*>(memp))[entry];
+                wmem.print(addr, false, datap);
+            } else {
+                const EData* const datap
+                    = &(reinterpret_cast<const EData*>(memp))[entry * VL_WORDS_I(bits)];
+                wmem.print(addr, false, datap);
+            }
         }
     }
 }

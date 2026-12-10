@@ -1,0 +1,10 @@
+%Error-UNSUPPORTED: t/t_sys_readmem_dyn_unsup.v:11:32: Unsupported: $readmemh into dynamic or associative array of unpacked arrays
+                                                     : ... note: In instance 't'
+   11 |     $readmemh("not_found.hex", dyn);
+      |                                ^~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_sys_readmem_dyn_unsup.v:12:33: Unsupported: $writememh into dynamic or associative array of unpacked arrays
+                                                     : ... note: In instance 't'
+   12 |     $writememh("not_found.hex", assoc);
+      |                                 ^~~~~
+%Error: Exiting due to

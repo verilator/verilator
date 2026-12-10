@@ -572,19 +572,22 @@ class VlReadMem final {
     const std::string& m_filename;  // Filename
     const QData m_start;  // Start address (as specified by user)
     const QData m_end;  // End address (as specified by user), or ~0 when not specified
+    const QData m_rowElements;  // Values in each addressed row (IEEE 1800-2023 21.4.3)
     const bool m_descending;  // Start address is above end, so addresses decrement
     FILE* m_fp = nullptr;  // File handle for filename
     QData m_addr = 0;  // Next address to read
+    QData m_rowOffset = 0;  // Next value within the row at m_addr
     int m_linenum = 0;  // Line number last read from file
     bool m_anyAddr = false;  // Had address directive in the file
     bool checkRange(QData addr) const;
 
 public:
-    VlReadMem(bool hex, int bits, const std::string& filename, QData start, QData end);
+    VlReadMem(bool hex, int bits, const std::string& filename, QData start, QData end,
+              QData rowElements = 1);
     ~VlReadMem();
     bool isOpen() const { return m_fp != nullptr; }
     int linenum() const { return m_linenum; }
-    bool get(QData& addrr, std::string& valuer);
+    bool get(QData& addrr, QData& offsetr, std::string& valuer);
     void setData(void* valuep, const std::string& rhs);
 };
 
@@ -1490,8 +1493,9 @@ void VL_READMEM_N(bool hex, int bits, const std::string& filename,
     if (VL_UNLIKELY(!rmem.isOpen())) return;
     while (true) {
         QData addr;
+        QData offset;
         std::string data;
-        if (rmem.get(addr /*ref*/, data /*ref*/)) {
+        if (rmem.get(addr /*ref*/, offset /*ref*/, data /*ref*/)) {
             rmem.setData(&(obj.atWrite(addr)), data);
         } else {
             break;
@@ -1525,8 +1529,9 @@ void VL_READMEM_N(bool hex, int bits, const std::string& filename, VlQueue<T_Val
     if (VL_UNLIKELY(!rmem.isOpen())) return;
     while (true) {
         QData addr;
+        QData offset;
         std::string data;
-        if (!rmem.get(addr /*ref*/, data /*ref*/)) break;
+        if (!rmem.get(addr /*ref*/, offset /*ref*/, data /*ref*/)) break;
         // Addresses beyond the array are ignored, as for any out-of-bounds write
         rmem.setData(&obj.atWrite(addr), data);
     }
@@ -1940,6 +1945,7 @@ class VlUnpackedSliceRef final {
 public:
     explicit VlUnpackedSliceRef(T_Value* datap)
         : m_datap{datap} {}
+    T_Value* data() const { return m_datap; }
     void operator=(const VlUnpacked<T_Value, N_Depth>& src) const {
         for (std::size_t i = 0; i < N_Depth; ++i) m_datap[i] = src.m_storage[i];
     }
