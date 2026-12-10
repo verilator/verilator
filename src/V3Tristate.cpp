@@ -682,7 +682,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             initp->user2Or(U2_BOTH);
             AstLoop* const loopp = new AstLoop{fl};
             // Preserve compact resolution logic instead of expanding it once per element.
-            loopp->unroll(VOptionBool::OPT_FALSE);
+            loopp->unroll(VOptionBool::OPT_FALSE);  // TODO: Remove once #9545 is fixed.
             loopp->addStmtsp(
                 new AstLoopTest{fl, loopp,
                                 new AstLt{fl, new AstVarRef{fl, indexp, VAccess::READ},
