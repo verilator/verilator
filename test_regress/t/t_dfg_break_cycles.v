@@ -597,4 +597,17 @@ module t (
   `signal(MATCH_MASKED_2, 32);
   assign MATCH_MASKED_2 = match_masked[95:64];
 
+  // Wide shift amount (>= 2^32) coverage folded from t_dfg_shift_wide_amount
+  logic [63:0] wide_sh_crc = 64'h5aef0c8d_d70a4497;
+  logic [64:0] wide_sh_amt;
+  assign wide_sh_amt[63:0] = 64'h100000000;
+  logic [63:0] wide_sh_r;
+  logic signed [63:0] wide_sh_rs;
+  assign wide_sh_r = wide_sh_crc >> wide_sh_amt[63:0];
+  assign wide_sh_rs = signed'(wide_sh_crc) >>> wide_sh_amt[63:0];
+  logic [63:0] wide_sh_comb;
+  always_comb begin
+    wide_sh_comb = (wide_sh_amt[63:0] == 64'h0) ? wide_sh_crc : wide_sh_r;
+  end
+
 endmodule

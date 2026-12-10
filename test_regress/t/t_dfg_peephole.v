@@ -581,4 +581,13 @@ module ffs(
       default:                  o = 32'hffffffff;
     endcase
   end
+  // Wide shift constant (>= 2^32) peephole coverage folded from t_dfg_shift_wide_amount
+  logic [63:0] peep_sh_in = 64'h5aef0c8d_d70a4497;
+  logic [64:0] peep_sh_c64;
+  assign peep_sh_c64[63:0] = 64'h100000000;
+  logic [63:0] peep_sh_l_out;
+  logic [63:0] peep_sh_r_out;
+  assign peep_sh_l_out = peep_sh_in << peep_sh_c64[63:0];
+  assign peep_sh_r_out = peep_sh_in >> peep_sh_c64[63:0];
+
 endmodule

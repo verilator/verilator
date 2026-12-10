@@ -728,7 +728,7 @@ class TraceDriver final : public DfgVisitor {
         DfgVertex* const lhsp = vtxp->lhsp();
         if (const DfgConst* const rConstp = vtxp->rhsp()->cast<DfgConst>()) {
             const uint32_t shiftAmnt
-                = rConstp->num().fitsInUInt() ? rConstp->toU32() : vtxp->width();
+                = rConstp->toU32Sat();
             // Width of lower half of result
             const uint32_t lowerWidth = shiftAmnt > vtxp->width() ? 0 : vtxp->width() - shiftAmnt;
             // If the traced bits are wholly in the input
@@ -763,7 +763,7 @@ class TraceDriver final : public DfgVisitor {
         DfgVertex* const lhsp = vtxp->lhsp();
         if (const DfgConst* const rConstp = vtxp->rhsp()->cast<DfgConst>()) {
             const uint32_t shiftAmnt
-                = rConstp->num().fitsInUInt() ? rConstp->toU32() : vtxp->width();
+                = rConstp->toU32Sat();
             // Width of lower half of result
             const uint32_t lowerWidth = shiftAmnt > vtxp->width() ? 0 : vtxp->width() - shiftAmnt;
             // If the traced bits are wholly in the input
@@ -792,7 +792,7 @@ class TraceDriver final : public DfgVisitor {
         DfgVertex* const lhsp = vtxp->lhsp();
         if (const DfgConst* const rConstp = vtxp->rhsp()->cast<DfgConst>()) {
             const uint32_t shiftAmnt
-                = rConstp->num().fitsInUInt() ? rConstp->toU32() : vtxp->width();
+                = rConstp->toU32Sat();
             // Width of lower half of result
             const uint32_t lowerWidth = shiftAmnt > vtxp->width() ? vtxp->width() : shiftAmnt;
             // If the traced bits are wholly in the input
