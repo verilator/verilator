@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: t/t_tri_port_complex_unsup.v:26:12: Unsupported: shared or port-expression inout connected to VARXREF 'd'
+                                                      : ... note: In instance 't'
+   26 |     .a(ifc.d),
+      |            ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to

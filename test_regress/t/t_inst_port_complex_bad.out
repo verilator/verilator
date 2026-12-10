@@ -1,0 +1,53 @@
+%Error: t/t_inst_port_complex_bad.v:11:4: Duplicate declaration of port: 'a'
+   11 |   .a(x)
+      |    ^
+        t/t_inst_port_complex_bad.v:10:4: ... Location of original declaration
+   10 |   .a(x),
+      |    ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_inst_port_complex_bad.v:18:4: Duplicate declaration of port: 'a'
+   18 |   .a(a)
+      |    ^
+        t/t_inst_port_complex_bad.v:17:3: ... Location of original declaration
+   17 |   a,
+      |   ^
+%Error: t/t_inst_port_complex_bad.v:25:3: Duplicate declaration of port: 'a'
+   25 |   a
+      |   ^
+        t/t_inst_port_complex_bad.v:24:4: ... Location of original declaration
+   24 |   .a(x),
+      |    ^
+%Error: t/t_inst_port_complex_bad.v:32:6: Input/output/inout declaration not found for port: 'missing'
+   32 |   .a(missing)
+      |      ^~~~~~~
+%Error: t/t_inst_port_complex_bad.v:37:6: Non-ANSI port expression references non-port signal (IEEE 1800-2023 23.2.2.1): 'loc'
+   37 |   .a(loc)
+      |      ^~~
+%Error: t/t_inst_port_complex_bad.v:45:4: Port name conflicts with parameter (IEEE 1800-2023 23.2.2): 'P'
+   45 |   .P(x)
+      |    ^
+%Error: t/t_inst_port_complex_bad.v:51:18: Default port value is only allowed on input ports (IEEE 1800-2023 23.2.2.2): 'y'
+   51 |   output .y(o) = 1'b0
+      |                  ^~~~
+%Error: t/t_inst_port_complex_bad.v:57:12: Inout port expression must reference a net (IEEE 1800-2023 23.2.2.2): 'r'
+   57 |   inout .p(r)
+      |            ^
+%Error: t/t_inst_port_complex_bad.v:63:10: Net cannot be connected to ref port (IEEE 1800-2023 23.2.2.2): 'w'
+   63 |   ref .r(w)
+      |          ^
+%Error: t/t_inst_port_complex_bad.v:69:10: Ref port expression must be a variable reference (IEEE 1800-2023 23.2.2.2)
+   69 |   ref .r({x, y})
+      |          ^
+%Error: t/t_inst_port_complex_bad.v:76:4: Ref port cannot be combined in mixed-direction port expression (IEEE 1800-2023 23.2.2.1): 'p'
+   76 |   .p({ai, r})
+      |    ^
+%Error: t/t_inst_port_complex_bad.v:89:6: Non-ANSI port expression must reference a module port (IEEE 1800-2023 23.2.2.1)
+   89 |   .p(1'b0)
+      |      ^~~~
+%Error: t/t_inst_port_complex_bad.v:94:8: Mixed directions require concatenation in non-ANSI port expression (IEEE 1800-2023 23.2.2.1)
+   94 |   .p({2{ai, ao}})
+      |        ^
+%Error: t/t_inst_port_complex_bad.v:85:9: Input/output/inout does not appear in port list: 'b'
+   85 |   input b;
+      |         ^
+%Error: Exiting due to

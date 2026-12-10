@@ -1,0 +1,39 @@
+%Error-UNSUPPORTED: t/t_inst_port_width_bad.v:63:15: Unsupported: Operand of alias statement is not a variable reference
+                                                   : ... note: In instance 'unsup_io_arr'
+   63 |   inout .p(arr[0])
+      |               ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: t/t_inst_port_width_bad.v:56:17: Inout port connection 'pa' requires constant selection indices (IEEE 1800-2023 23.3.3, 10.2, A.8.5).
+                                       : ... note: In instance 'bad_io_arr_dyn'
+   56 |   inout .pa(arr[idx])
+      |                 ^~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_inst_port_width_bad.v:49:16: Inout port connection 'p' requires constant selection indices (IEEE 1800-2023 23.3.3, 10.2, A.8.5).
+                                       : ... note: In instance 'bad_io_dyn'
+   49 |   inout .p(vec[idx])
+      |                ^~~
+%Error: t/t_inst_port_width_bad.v:42:15: Inout port connection 'p' must be a net or variable lvalue (IEEE 1800-2023 23.2.2).
+                                       : ... note: In instance 'bad_io_expr'
+   42 |   inout .p(w1 + w2)
+      |               ^
+%Error: t/t_inst_port_width_bad.v:35:24: Inout port connection 'aio' must be a net or variable lvalue (IEEE 1800-2023 23.2.2).
+                                       : ... note: In instance 'bad_mix_lval'
+   35 |   inout [1:0] .aio({w1 + 1'b1, w2})
+      |                        ^
+%Error: t/t_inst_port_width_bad.v:29:20: Input port connection 'p' must be a net or variable lvalue (IEEE 1800-2023 23.2.2).
+                                       : ... note: In instance 'bad_in_rep'
+   29 |   input [1:0] .p({2{a}})
+      |                    ^
+%Error: t/t_inst_port_width_bad.v:22:16: Input port connection 'p' requires constant selection indices (IEEE 1800-2023 23.3.3, 10.2, A.8.5).
+                                       : ... note: In instance 'bad_in_dyn'
+   22 |   input .p(vec[idx])
+      |                ^~~
+%Error: t/t_inst_port_width_bad.v:15:14: Input port connection 'p' must be a net or variable lvalue (IEEE 1800-2023 23.2.2).
+                                       : ... note: In instance 'bad_in_expr'
+   15 |   input .p(a + b)
+      |              ^
+%Error: t/t_inst_port_width_bad.v:10:12: Input port connection 'p' must be a net or variable lvalue (IEEE 1800-2023 23.2.2).
+                                       : ... note: In instance 'bad_in_const'
+   10 |   input .p(1'b0)
+      |            ^~~~
+%Error: Exiting due to
