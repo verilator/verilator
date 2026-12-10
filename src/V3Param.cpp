@@ -4438,6 +4438,14 @@ void V3Param::selfTest() {
     AstModule* const clonep = modp->cloneTree(false);
     UASSERT_OBJ(clonep->sameTree(modp) && clonep->name() == modp->name(), modp,
                 "Clone of a locked template differs");
+    UASSERT_OBJ(modp->stmtsp()->clonep() == clonep->stmtsp()
+                    && clonep->stmtsp()->clonep() == modp->stmtsp(),
+                modp, "Clone mapping lost a template member");
+    AstNode* const memberp = modp->stmtsp()->cloneTree(false);
+    UASSERT_OBJ(!modp->clonep() && !clonep->clonep() && modp->stmtsp()->clonep() == memberp
+                    && memberp->clonep() == modp->stmtsp(),
+                modp, "Clone mapping retained a previous tree");
+    VL_DO_DANGLING(memberp->deleteTree(), memberp);
     if (v3Global.opt.debugTemplateProtectWrite()) modp->level(modp->level() + 1);
     lock.unlock();
     VL_DO_DANGLING(clonep->deleteTree(), clonep);

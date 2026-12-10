@@ -583,7 +583,6 @@ public:
             assignValueNumber(nodep, newConst(nodep)->num(), constp->num());
             UINFO(9, "     new val " << valuep->name() << " on " << nodep);
         } else if (fetchValueNull(nodep) != valuep) {
-            // const_cast, as clonep() is set on valuep, but nothing should care
             AstNodeExpr* const newp = newTrackedClone(const_cast<AstNodeExpr*>(valuep));
             if (VN_IS(nodep, Var) || VN_IS(nodep, VarScope)) {
                 cleanTwoStateValue(newp, nodep->dtypep());
@@ -596,7 +595,6 @@ public:
             assignValueNumber(nodep, newOutConst(nodep)->num(), constp->num());
             UINFO(9, "     new oval " << valuep->name() << " on " << nodep);
         } else if (fetchOutValueNull(nodep) != valuep) {
-            // const_cast, as clonep() is set on valuep, but nothing should care
             AstNodeExpr* const newp = newTrackedClone(const_cast<AstNodeExpr*>(valuep));
             if (VN_IS(nodep, Var) || VN_IS(nodep, VarScope)) {
                 cleanTwoStateValue(newp, nodep->dtypep());

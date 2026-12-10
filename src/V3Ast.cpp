@@ -18,6 +18,7 @@
 
 #include "V3Broken.h"
 #include "V3File.h"
+#include "V3HashTable.h"
 #include "V3LanguageWords.h"
 
 #include <iomanip>
@@ -45,7 +46,7 @@ uint32_t VNUser1InUse::s_userCntGbl = 0;  // Hot, leave adjacent
 uint32_t VNUser2InUse::s_userCntGbl = 0;  // Hot, leave adjacent
 uint32_t VNUser3InUse::s_userCntGbl = 0;  // Hot, leave adjacent
 uint32_t VNUser4InUse::s_userCntGbl = 0;  // Hot, leave adjacent
-int AstNode::s_cloneCntGbl = 0;  // Warm - only as have space
+uint32_t AstNode::s_cloneCntGbl = 0;
 int AstNodeDType::s_uniqueNum = 0;  // Warm - only as have space
 // }  Hot cache line
 
@@ -939,6 +940,16 @@ void AstNode::addHereThisAsNext(AstNode* newp) {
 //======================================================================
 // Clone
 
+// Forward links belong to the last clone operation, not to the source nodes.
+static V3HashMap<const AstNode*, AstNode*> s_cloneBySource;
+
+AstNode* AstNode::clonep() const {
+    // A node born this generation cannot be a source, even if its address was reused.
+    if (m_cloneCnt == s_cloneCntGbl) return m_cloneSourcep;
+    const auto it = s_cloneBySource.find(this);
+    return it == s_cloneBySource.end() ? nullptr : it->second;
+}
+
 AstNode* AstNode::cloneTreeIter(bool needPure) {
     // private: Clone single node and children
     if (needPure) purityCheck();
@@ -948,8 +959,9 @@ AstNode* AstNode::cloneTreeIter(bool needPure) {
     if (this->m_op3p) newp->op3p(this->m_op3p->cloneTreeIterList(needPure));
     if (this->m_op4p) newp->op4p(this->m_op4p->cloneTreeIterList(needPure));
     newp->m_iterpp = nullptr;
-    newp->clonep(this);  // Save pointers to/from both to simplify relinking.
-    this->clonep(newp);  // Save pointers to/from both to simplify relinking.
+    newp->m_cloneSourcep = this;
+    newp->m_cloneCnt = s_cloneCntGbl;
+    s_cloneBySource.insert({this, newp});
     return newp;
 }
 
@@ -973,7 +985,14 @@ AstNode* AstNode::cloneTreeIterList(bool needPure) {
 
 AstNode* AstNode::cloneTree(bool cloneNextLink, bool needPure) {
     debugTreeChange(this, "-cloneThs: ", __LINE__, cloneNextLink);
-    cloneClearTree();
+    ++s_cloneCntGbl;
+    UASSERT_STATIC(s_cloneCntGbl, "Clone generation rollover");
+    // Small clones must not keep clearing a table sized for a much larger tree.
+    if (s_cloneBySource.size() < s_cloneBySource.capacity() / 16) {
+        s_cloneBySource = {};
+    } else {
+        s_cloneBySource.clear();
+    }
     AstNode* newp;
     if (cloneNextLink && this->m_nextp) {
         newp = cloneTreeIterList(needPure);
