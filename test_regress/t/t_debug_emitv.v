@@ -728,6 +728,7 @@ module t (/*AUTOARG*/
     if (vder.randomize() != 1) $stop;
   end
   escapes escapes();
+  pgm_reactive pgm_reactive();
 
   class ProcessKiller;
     function new(std::process victim);
@@ -741,6 +742,16 @@ module t (/*AUTOARG*/
   initial begin
     ProcessKiller killer;
     killer = new(process::self());
+  end
+
+  initial begin
+    fork
+      begin
+        automatic int snapshot = 1;
+        #1;
+        $display("fork snapshot %0d", snapshot);
+      end
+    join_none
   end
 endmodule
 
@@ -781,6 +792,10 @@ module seq_event(input logic clk);
     @sq;
   end
 endmodule
+
+program pgm_reactive;
+  initial #1;
+endprogram
 
 bind t Iface bound_iface (.clk(clk));
 

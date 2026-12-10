@@ -65,6 +65,12 @@
         t/t_var_dup_bad.v:67:16: ... Location of original declaration
    67 |     output reg bad_rereg
       |                ^~~~~~~~~
+%Error: t/t_var_dup_bad.v:74:9: Duplicate declaration of signal: 'g'
+   74 |     reg g;   
+      |         ^
+        t/t_var_dup_bad.v:73:8: ... Location of original declaration
+   73 |   for (g = 0; g < 1; g = g + 1) begin : gen
+      |        ^
 %Error: t/t_var_dup_bad.v:12:6: Duplicate declaration of port: 'oi'
    12 |   i, oi
       |      ^~

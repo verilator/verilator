@@ -45,6 +45,13 @@ class Cls extends Base;
   endfunction
 endclass
 
+class EmptyBuiltins;
+  function void call_builtins();
+    pre_randomize();
+    post_randomize();
+  endfunction
+endclass
+
 package emp_pkg;
   virtual class emp_sequence #(
       type REQ = int
@@ -87,6 +94,12 @@ module t;
     `checkd(c.r, RANDOMIZED);
     `checkd(c.m_post, 30);
     `checkd(c.m_cpost, 222);
+
+    begin
+      EmptyBuiltins n;
+      n = new;
+      n.call_builtins();
+    end
 
     $write("*-* All Finished *-*\n");
     $finish;

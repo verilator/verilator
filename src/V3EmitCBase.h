@@ -350,7 +350,6 @@ public:
         const AstStructDType* const dtypep = VN_CAST(portp->dtypep()->skipRefp(), StructDType);
         return dtypep && dtypep->isClosure() ? dtypep : nullptr;
     }
-    void emitCDefaultConstructor(const AstNodeModule* modp);
     void emitCFuncHeader(const AstCFunc* funcp, const AstNodeModule* modp, bool withScope);
     void emitCFuncDecl(const AstCFunc* funcp, const AstNodeModule* modp, bool cLinkage = false);
     void emitVarDecl(const AstVar* nodep, bool asRef = false);

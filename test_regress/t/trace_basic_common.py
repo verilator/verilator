@@ -8,6 +8,7 @@
 
 
 def run(test, *, cmake=False, verilator_flags2=()):
+    # basic intentionally keeps each trace format as a separate run, so its covered
     mode, fmt = test.parse_name(r"t_trace_basic_(cc|sc)_([a-z]+)")
 
     if mode == "sc" and not test.have_sc:

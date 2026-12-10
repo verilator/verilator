@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
 
     VL_PRINTF("Starting\n");
 
-    vluint64_t sim_time = 100;
+    const vluint64_t sim_time = 100;
     while (
 #ifdef T_WRAPPER_LEGACY
         Verilated::time()

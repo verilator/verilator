@@ -26,6 +26,8 @@
 //      to_string() for its struct/union fields.
 //  Each interface:
 //      Emit to_string() if given interface is a field of a class that emits to_string()
+//  Each non-virtual and non-interface class:
+//      Emit clone(), the copy used by 'new <class handle>'
 //
 //*************************************************************************
 
@@ -34,6 +36,7 @@
 #include "V3Common.h"
 
 #include "V3EmitCBase.h"
+#include "V3MemberMap.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
@@ -166,6 +169,59 @@ static void makeToStringMiddle(AstClass* nodep) {
     funcp->addStmtsp(new AstCReturn{nodep->fileline(), exprp});
 
     nodep->addMembersp(funcp);
+}
+
+static void makeClone(AstClass* classp, VMemberMap& memberMap) {
+    using EmbeddedCovergroupVar = std::pair<const AstClass*, const AstVar*>;
+    std::vector<EmbeddedCovergroupVar> embeddedCovergroupVars;
+    const auto hasEnclosingBackPointer = [](const AstClass* covergroupp) {
+        return covergroupp->existsMember([](const AstClass*, const AstVar* const varp) {
+            const AstClassRefDType* const refp
+                = VN_CAST(varp->dtypep()->skipRefp(), ClassRefDType);
+            return refp && refp->rawPointer();
+        });
+    };
+    classp->foreachMember([&](AstClass* const memberClassp, AstVar* const varp) {
+        const AstClassRefDType* const refp = VN_CAST(varp->dtypep()->skipRefp(), ClassRefDType);
+        if (refp && refp->classp()->isCovergroup() && hasEnclosingBackPointer(refp->classp())) {
+            embeddedCovergroupVars.emplace_back(memberClassp, varp);
+        }
+    });
+    FileLine* const flp = classp->fileline();
+    AstCFunc* const funcp = new AstCFunc{flp, "clone", nullptr, "VlClass*"};
+    funcp->isConst(true);
+    funcp->isStatic(false);
+    funcp->protect(false);
+    AstClassRefDType* const classPointerDtypep = new AstClassRefDType{flp, classp, nullptr};
+    classPointerDtypep->rawPointer(true);
+    v3Global.rootp()->typeTablep()->addTypesp(classPointerDtypep);
+    AstVar* const cloneVarp = new AstVar{flp, VVarType::STMTTEMP, "__Vclonep", classPointerDtypep};
+    funcp->addVarsp(cloneVarp);
+    AstCExpr* const copyCtorp
+        = new AstCExpr{flp, "new " + EmitCUtil::prefixNameProtect(classp) + "(*this)"};
+    copyCtorp->dtypep(classPointerDtypep);
+    funcp->addStmtsp(new AstAssign{flp, new AstVarRef{flp, cloneVarp, VAccess::WRITE}, copyCtorp});
+    if (classp->hasRandVarsUpdate()) {
+        const string updateName = "__VnoInFunc___VupdateRandVars";
+        AstCFunc* const updatep = VN_AS(memberMap.findMember(classp, updateName), CFunc);
+        UASSERT_OBJ(updatep, classp, "Missing updateRandVars method");
+        AstCMethodCall* const callp
+            = new AstCMethodCall{flp, new AstVarRef{flp, cloneVarp, VAccess::READ}, updatep};
+        callp->dtypeSetVoid();
+        funcp->addStmtsp(callp->makeStmt());
+    }
+    for (const EmbeddedCovergroupVar& item : embeddedCovergroupVars) {
+        AstCExpr* const memberp = new AstCExpr{flp};
+        memberp->add(new AstVarRef{flp, cloneVarp, VAccess::WRITE});
+        // Raw text, as AstMemberRef does not qualify the member with its class, which is needed
+        // when a derived class has a member with the same name.
+        memberp->add("->" + EmitCUtil::prefixNameProtect(item.first)
+                     + "::" + item.second->nameProtect());
+        memberp->dtypep(item.second->dtypep());
+        funcp->addStmtsp(new AstAssign{flp, memberp, new AstConst{flp, AstConst::Null{}}});
+    }
+    funcp->addStmtsp(new AstCReturn{flp, new AstVarRef{flp, cloneVarp, VAccess::READ}});
+    classp->addMembersp(funcp);
 }
 
 class ToStringVisitor final : public VNVisitorConst {
@@ -349,6 +405,14 @@ void V3Common::commonAll() {
     UINFO(2, __FUNCTION__ << ":");
 
     ToStringVisitor{v3Global.rootp()};
+
+    VMemberMap memberMap;
+    for (AstNodeModule* const modp : v3Global.rootp()->modulespList()) {
+        AstClass* const classp = VN_CAST(modp, Class);
+        if (classp && !classp->isInterfaceClass() && !classp->isVirtual()) {
+            makeClone(classp, memberMap);
+        }
+    }
 
     V3Global::dumpCheckGlobalTree("common", 0, dumpTreeEitherLevel() >= 3);
 }

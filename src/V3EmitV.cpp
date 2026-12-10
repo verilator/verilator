@@ -890,6 +890,11 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
         iterateAndNextConstNull(nodep->lhsp());
         puts(";\n");
     }
+    void visit(AstCReturn* nodep) override {
+        putfs(nodep, "return ");
+        iterateAndNextConstNull(nodep->lhsp());
+        puts(";\n");
+    }
     void visit(AstStop* nodep) override {
         emitVerilogFormat(nodep, nodep->emitVerilog());
         puts(";\n");

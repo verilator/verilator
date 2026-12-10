@@ -68,4 +68,9 @@ module sub3 (
 );
   wire bad_rewire;
   reg bad_rereg;
+
+  genvar g;
+  for (g = 0; g < 1; g = g + 1) begin : gen
+    reg g;  // Duplicates the implicit localparam of the loop index
+  end
 endmodule

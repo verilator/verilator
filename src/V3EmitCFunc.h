@@ -120,6 +120,8 @@ public:
     void reset() { m_emitted.clear(); }
 };
 
+class VarResetCode;
+
 // ######################################################################
 //  Emit statements and expressions
 
@@ -300,9 +302,9 @@ public:
     void emitConstant(AstConst* nodep);
     void emitConstantString(const AstConst* nodep);
     void emitVarReset(const string& prefix, AstVar* varp, bool constructing);
-    string emitVarResetRecurse(const AstVar* varp, bool constructing,
-                               const string& varNameProtected, AstNodeDType* dtypep, int depth,
-                               const string& suffix, const AstNode* valuep);
+    VarResetCode emitVarResetRecurse(const AstVar* varp, bool constructing,
+                                     const string& varNameProtected, AstNodeDType* dtypep,
+                                     int depth, const string& suffix, AstNode* valuep);
     void emitVarResetScopeHash();
     void emitChangeDet();
     void putCommaIterateNext(AstNode* nodep, bool comma = false) {
@@ -419,6 +421,19 @@ public:
     // VISITORS
     using EmitCConstInit::visit;
     void visit(AstCFunc* const nodep) override {
+        // Emit SV class's C++ class constructor, just before its 'init' constructor
+        if (nodep->isConstructor()) {
+            const std::string className = EmitCUtil::prefixNameProtect(m_modp);
+            puts("\n");
+            putns(nodep, className + "::" + className + "() = default;\n");
+        }
+        // emptyBody() excludes virtual destructors, so they are emitted as a normal function
+        if (nodep->isDestructor() && nodep->emptyBody()) {
+            puts("\n");
+            emitCFuncHeader(nodep, m_modp, true);
+            puts(" = default;\n");
+            return;
+        }
         if (nodep->emptyBody() && !nodep->isLoose()) return;
         VL_RESTORER(m_useSelfForThis);
         VL_RESTORER(m_cfuncp);

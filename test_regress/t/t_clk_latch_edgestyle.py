@@ -11,8 +11,9 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 test.top_filename = "t/t_clk_latch.v"
+test.pli_filename = 't/t_clk_first.cpp'
 
-test.compile(v_flags2=['+define+EDGE_DETECT_STYLE'])
+test.compile(v_flags2=["--exe", '+define+EDGE_DETECT_STYLE', test.pli_filename], make_main=False)
 
 test.execute()
 

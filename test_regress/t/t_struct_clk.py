@@ -10,8 +10,9 @@
 import vltest_bootstrap
 
 test.scenarios('simulator')
+test.pli_filename = 't/t_clk_first.cpp'
 
-test.compile()
+test.compile(verilator_flags2=["--exe", test.pli_filename], make_main=False)
 
 test.execute()
 
