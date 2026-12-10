@@ -14,27 +14,41 @@
 
 module t;
   logic z = 1'b0;
+
+  // Test: a process waiting on the variable
+  int n_z = 0;
+  initial forever @(z) n_z += 1;
+  initial #10 `checkd(n_z, 0);
+
+  // Test: the variable or-ed with an event that is never triggered
+  event e;
+  int n_or = 0;
+  initial forever @(e or z) n_or += 1;
+  initial #10 `checkd(n_or, 0);
+
+  // Test: a net driven by such a variable
   logic y = 1'b1;
   wire w;
   assign w = y;
-  event e;
-
-  int n_z = 0;
-  int n_or = 0;
   int n_w = 0;
-  int n_always = 0;
+  initial forever @(w) n_w += 1;
+  initial #10 `checkd(n_w, 0);
 
-  initial forever @(z) ++n_z;
-  initial forever @(e or z) ++n_or;
-  initial forever @(w) ++n_w;
-  always @(z) ++n_always;
+  // Test: the process also reads the variable outside the event control, first
+  int n_rd = 0;
+  initial begin
+    n_rd = int'(z);
+    forever @(z) n_rd += 1;
+  end
+  initial #10 `checkd(n_rd, 0);
+
+  // Test: a static process sensitive to the variable
+  int n_always = 0;
+  always @(z) n_always += 1;
+  initial #10 `checkd(n_always, 0);
 
   initial begin
-    #10;
-    `checkd(n_z, 0);
-    `checkd(n_or, 0);
-    `checkd(n_w, 0);
-    `checkd(n_always, 0);
+    #20;
     $write("*-* All Finished *-*\n");
     $finish;
   end

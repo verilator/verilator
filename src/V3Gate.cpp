@@ -120,6 +120,9 @@ class GateLogicVertex final : public GateEitherVertex {
     AstNode* const m_nodep;  // Logic node this vertex represents
     AstActive* const m_activep;  // Under what active; nullptr is ok (under cfunc or such)
     const bool m_slow;  // In slow block
+    // Variables read in a sensitivity of this logic, also of an event control
+    std::unordered_set<const AstVarScope*> m_sensedVscps;
+
 public:
     GateLogicVertex(V3Graph* graphp, AstNode* nodep, AstActive* activep, bool slow)
         : GateEitherVertex{graphp}
@@ -133,6 +136,8 @@ public:
     AstNode* nodep() const { return m_nodep; }
     AstActive* activep() const { return m_activep; }
     bool slow() const { return m_slow; }
+    void addSensed(const AstVarScope* vscp) { m_sensedVscps.emplace(vscp); }
+    bool senses(const AstVarScope* vscp) const { return m_sensedVscps.count(vscp); }
 
     // DOT debug
     std::string name() const override { return m_nodep->fileline()->ascii(); }
@@ -140,15 +145,11 @@ public:
 };
 
 class GateEdge final : public V3GraphEdge {
-    const bool m_sense;  // Variable read in a sensitivity, also of an event control
     std::string dotLabel() const override { return std::to_string(weight()); }
 
 public:
-    GateEdge(V3Graph* graphp, V3GraphVertex* fromp, V3GraphVertex* top, int weight,
-             bool sense = false)
-        : V3GraphEdge{graphp, fromp, top, weight}
-        , m_sense{sense} {}
-    bool sense() const { return m_sense; }
+    GateEdge(V3Graph* graphp, V3GraphVertex* fromp, V3GraphVertex* top, int weight)
+        : V3GraphEdge{graphp, fromp, top, weight} {}
 };
 
 class GateGraph final : public V3Graph {
@@ -187,8 +188,8 @@ public:
         return vVtxp;
     }
 
-    void addEdge(GateVarVertex* srcp, GateLogicVertex* dstp, int weight, bool sense = false) {
-        new GateEdge{this, srcp, dstp, weight, sense};
+    void addEdge(GateVarVertex* srcp, GateLogicVertex* dstp, int weight) {
+        new GateEdge{this, srcp, dstp, weight};
     }
 
     void addEdge(GateLogicVertex* srcp, GateVarVertex* dstp, int weight) {
@@ -310,6 +311,7 @@ class GateBuildVisitor final : public VNVisitorConst {
         if (m_inSenItem) {
             vVtxp->setIsClock();
             vscp->user2(true);
+            m_logicVertexp->addSensed(vscp);
         } else if (m_inEdgeActive && nodep->access().isReadOnly()
                    && !nodep->fileline()->warnIsOff(V3ErrorCode::SYNCASYNCNET)) {
             // For SYNCASYNCNET
@@ -323,9 +325,7 @@ class GateBuildVisitor final : public VNVisitorConst {
         // We use weight of one; if we ref the var more than once, when we simplify,
         // the weight will increase
         if (nodep->access().isWriteOrRW()) m_graphp->addEdge(m_logicVertexp, vVtxp, 1);
-        if (nodep->access().isReadOrRW()) {
-            m_graphp->addEdge(vVtxp, m_logicVertexp, 1, m_inSenItem);
-        }
+        if (nodep->access().isReadOrRW()) m_graphp->addEdge(vVtxp, m_logicVertexp, 1);
     }
     void visit(AstConcat* nodep) override {
         UASSERT_OBJ(!(VN_IS(nodep->backp(), NodeAssign)
@@ -751,25 +751,19 @@ class GateInline final {
             const std::unordered_set<AstVarScope*> readVscps{readVscpsVec.begin(),
                                                              readVscpsVec.end()};
 
-            // Do not inline anything other than buffers and inverters into sensitivities,
-            // including those of event controls. If the signal becomes constant, an edge or
-            // change at initialization could be gained or lost. All references in a logic
-            // block are substituted together, so skip every block that senses the variable.
-            std::unordered_set<const GateLogicVertex*> sensingps;
+            // Whether the substitution is a buffer or an inverter
             const AstNode* bufferp = substp;
             if (const AstNot* const notp = VN_CAST(substp, Not)) bufferp = notp->lhsp();
-            if (!VN_IS(bufferp, VarRef)) {
-                for (const V3GraphEdge& edge : vVtxp->outEdges()) {
-                    if (static_cast<const GateEdge&>(edge).sense()) {
-                        sensingps.emplace(edge.top()->as<GateLogicVertex>());
-                    }
-                }
-            }
+            const bool isBuffer = VN_IS(bufferp, VarRef);
 
             for (V3GraphEdge* const edgep : vVtxp->outEdges().unlinkable()) {
                 GateLogicVertex* const dstVtxp = edgep->top()->as<GateLogicVertex>();
 
-                if (sensingps.count(dstVtxp)) continue;
+                // Do not inline anything other than buffers and inverters into sensitivities,
+                // including those of event controls. If the signal becomes constant, an edge
+                // or change at initialization could be gained or lost. All references in a
+                // logic block are substituted together, so skip a block that senses it.
+                if (!isBuffer && dstVtxp->senses(vscp)) continue;
 
                 // If the consumer logic writes one of the variables that the substitution
                 // is reading, then we would get a cycles, so we cannot do that.
@@ -809,8 +803,9 @@ class GateInline final {
                 // Correct the graph to point to this new generating variable
                 for (AstVarScope* const newVscp : okVisitor.readVscps()) {
                     GateVarVertex* const varvertexp = m_graph.makeVarVertex(newVscp);
-                    m_graph.addEdge(varvertexp, dstVtxp, 1,
-                                    static_cast<GateEdge*>(edgep)->sense());
+                    m_graph.addEdge(varvertexp, dstVtxp, 1);
+                    // The new variable is sensed where the substituted one was
+                    if (dstVtxp->senses(vscp)) dstVtxp->addSensed(newVscp);
                     // Propagate clock attribute onto generating node
                     varvertexp->propagateAttrFrom(vVtxp);
                 }
