@@ -3073,7 +3073,6 @@ public:
 class ParamState final {
 public:
     // STATE - across all visitors
-    ParamTemplateLock m_templateLock;  // Traps writes to templates
     std::vector<AstClass*> m_paramClasses;  // Parameterized classes
     std::vector<AstDot*> m_dots;  // Dot references to process
     // Work queue keyed by (!isIface, level) so interfaces are always processed
@@ -4164,8 +4163,6 @@ public:
     explicit ParamVisitor(ParamState& state, AstNetlist* netlistp)
         : m_state{state}
         , m_processor{netlistp} {
-        m_state.m_templateLock.lock(netlistp);
-
         // Roots become specializations before their bodies are elaborated.
         m_processor.cloneRoots(netlistp);
         // Relies on modules already being in top-down-order
@@ -4262,6 +4259,8 @@ class ParamTop final : VNDeleter {
 public:
     // CONSTRUCTORS
     explicit ParamTop(AstNetlist* netlistp) {
+        ParamTemplateLock templateLock;
+        templateLock.lock(netlistp);
         // Generate if/case folding deletes the losing alternatives, so unlink every reference
         // that may point into one before any is deleted. V3LinkDot relinks them after.
         netlistp->foreach([](AstNodeExpr* nodep) {
@@ -4316,7 +4315,7 @@ public:
 
         relinkDots();
 
-        m_state.m_templateLock.unlock();
+        templateLock.unlock();
         // Retire every definition; only specializations reach later passes.
         paramVisitor.processor().retireSourceModules(netlistp);
 
