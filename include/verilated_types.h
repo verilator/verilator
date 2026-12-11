@@ -395,20 +395,25 @@ public:
             if (!childp->completed()) return false;
         return true;
     }
-    template <typename T_Class>
-    void initFromSelf(VlClassRef<T_Class>& selfRef) const {
+    // Implements std::process::self(): set 'selfRef' to the std::process object of 'processp',
+    // creating it if needed. The caller sets its m_process, which --protect-ids renames.
+    template <typename T_Class, typename T_Syms>
+    static void self(VlClassRef<T_Class>& selfRef, const VlProcessRef& processp, T_Syms* symsp) {
         // std::process with 0 references may be waiting in VlDeleter, so don't assign it to avoid
         // use-after-free. This can happen if self() gets called after the current std::process
         // loses all references to it and gets queued for deletion.
-        T_Class* const selfp = dynamic_cast<T_Class*>(m_selfp);
-        if (!selfp || selfp->refCount() == 0) return;
-        selfRef = VlClassRef<T_Class>{selfp};
+        T_Class* const selfp = dynamic_cast<T_Class*>(processp->m_selfp);
+        if (selfp && selfp->refCount() != 0) {
+            selfRef = VlClassRef<T_Class>{selfp};
+            return;
+        }
+        selfRef = VlClassRef<T_Class>{symsp->__Vm_deleter, symsp};  // As VL_NEW
+        processp->m_selfp = &*selfRef;
     }
-    void setSelf(VlClass* selfp) { m_selfp = selfp; }
 
     // Called from the std::process destructor.
-    // The destroyed object may have waited in VlDeleter while self() returned null and a newer
-    // object was created, so only clear m_selfp if it points to the destroyed object.
+    // The destroyed object may have waited in VlDeleter while self() created a newer object,
+    // so only clear m_selfp if it points to the destroyed object.
     void clearSelf(const VlClass* selfp) {
         if (m_selfp == selfp) m_selfp = nullptr;
     }

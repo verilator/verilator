@@ -2093,14 +2093,8 @@ package std;
             begin : label11
                 self = /*CRESET*/;
                 p = /*CRESET*/;
-                $c(vlProcess->initFromSelf(p););
-                if ((p == null)) begin
-                    begin
-                        p = new();
-                        $c(p.m_process = vlProcess;);
-                        $c(vlProcess->setSelf(&*p););
-                    end
-                end
+                $c(VlProcess::self(p, vlProcess, vlSymsp););
+                $c(p.m_process = vlProcess;);
                 self = p;
                 disable label11;
             end

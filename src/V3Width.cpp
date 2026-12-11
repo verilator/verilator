@@ -6605,6 +6605,13 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
+    // IEEE 1800-2023 9.7: Only process::self() creates process objects
+    void processNewCheck(AstNodeExpr* nodep) {
+        const AstClassRefDType* const refp = VN_CAST(nodep->dtypep()->skipRefp(), ClassRefDType);
+        if (!refp || refp->classp() != v3Global.rootp()->stdPackageProcessp()) return;
+        nodep->v3error(
+            "Illegal to create a 'std::process' object with 'new' (IEEE 1800-2023 9.7)");
+    }
     void visit(AstNew* nodep) override {
         if (nodep->didWidth()) return;
         AstClass* classp = nullptr;
@@ -6638,6 +6645,7 @@ class WidthVisitor final : public VNVisitor {
                 return;
             }
             nodep->dtypep(refp);
+            processNewCheck(nodep);
 
             classp = refp->classp();
             UASSERT_OBJ(classp, nodep, "Unlinked");
@@ -6670,6 +6678,7 @@ class WidthVisitor final : public VNVisitor {
         userIterateChildren(nodep, WidthVP{SELF, BOTH}.p());
         // IEEE 1800-2023 8.12: The copy has the type of the source; the assignment checks it
         nodep->dtypeFrom(nodep->rhsp());
+        processNewCheck(nodep);
     }
     void visit(AstNewDynamic* nodep) override {
         if (nodep->didWidthAndSet()) return;

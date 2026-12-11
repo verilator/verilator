@@ -117,16 +117,8 @@ package std;
 
     static function process self();
       process p;
-`ifdef VERILATOR_TIMING
-      $c("vlProcess->initFromSelf(", p, ");");
-      if (p == null) begin
-        p = new;
-        $c(p.m_process, " = vlProcess;");
-        $c("vlProcess->setSelf(&*", p, ");");
-      end
-`else
-      p = new;
-`endif
+      $c("VlProcess::self(", p, ", vlProcess, vlSymsp);");
+      $c(p.m_process, " = vlProcess;");
       return p;
     endfunction
 
