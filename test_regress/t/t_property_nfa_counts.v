@@ -205,6 +205,7 @@ module t (
   wire rep_c = cyc % 4 == 1;
   int proc_range_pass = 0, proc_range_fail = 0, proc_rep2_fail = 0, proc_rep2_width_fail = 0;
   int proc_rep_fail = 0, proc_goto_pass = 0, proc_goto_fail = 0;
+  int proc_goto_next_pass = 0, proc_goto_next_fail = 0;
 
   always @(posedge clk) assert property (sc_a |-> sc_b[*1:1]) proc_range_pass++;
   else proc_range_fail++;
@@ -215,6 +216,8 @@ module t (
   always @(posedge clk) assert property (rep_a |-> rep_b[=2]) else proc_rep_fail++;
   always @(posedge clk) assert property (rep_b[->2] |-> rep_c) proc_goto_pass++;
   else proc_goto_fail++;
+  always @(posedge clk) assert property (rep_b[->2] |=> rep_c) proc_goto_next_pass++;
+  else proc_goto_next_fail++;
 
   // A property instance chain under default clocking
   default_chain u_default_chain (
@@ -256,6 +259,8 @@ module t (
       `checkd(proc_rep_fail, 0);
       `checkd(proc_goto_pass, 3);
       `checkd(proc_goto_fail, 6);
+      `checkd(proc_goto_next_pass, 3);
+      `checkd(proc_goto_next_fail, 3);
       `checkd(u_default_chain.fail, 3);
       $write("*-* All Finished *-*\n");
       $finish;
