@@ -2022,6 +2022,7 @@ class ConstraintExprVisitor final : public VNVisitor {
     // make the size solve fail (e.g. arr[e].a > 0 with an empty arr). The implication skips
     // 'expr' for such elements in the first solve. The second solve runs after the resize, with
     // the size pinned to the current size, so there the implication always holds.
+    // A unique {} element list arrives here as != items made by expandUniqueElementList().
     void guardRandIndexedStructSels(AstConstraintExpr* nodep) {
         AstNodeExpr* const exprp = nodep->exprp();
         AstNodeExpr* inRangep = nullptr;
