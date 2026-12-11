@@ -494,7 +494,7 @@ class AstNode VL_NOT_FINAL {
     static uint64_t s_editCntLast;  // Last committed value of global edit counter
 
     AstNode* m_cloneSourcep = nullptr;  // Only meaningful in the generation that created this clone
-    static uint32_t s_cloneCntGbl;
+    static uint32_t s_cloneCntGbl;  // Generation of the most recent cloneTree()
 
     // This member ordering both allows 64 bit alignment and puts associated data together
     // (under VL_USER_TYPE_CHECKS a VNUser is larger than 64 bits, so this packing no
