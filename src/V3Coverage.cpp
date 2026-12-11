@@ -559,9 +559,9 @@ class CoverageVisitor final : public VNVisitor {
                 }
             }
         } else if (VN_IS(dtypep, QueueDType) || VN_IS(dtypep, AssocArrayDType)
-                   || VN_IS(dtypep, WildcardArrayDType)) {
+                   || VN_IS(dtypep, WildcardArrayDType) || VN_IS(dtypep, DynArrayDType)
+                   || VN_IS(dtypep, IfaceRefDType) || VN_IS(dtypep, ClassRefDType)) {
             // Not covered
-            varp->v3warn(COVERIGN, "Coverage ignored for type " << dtypep->prettyTypeNameQ());
         } else {
             dtypep->v3fatalSrc("Unexpected node data type in toggle coverage generation: "
                                << dtypep->prettyTypeNameQ());
