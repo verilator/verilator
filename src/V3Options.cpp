@@ -964,6 +964,13 @@ void V3Options::notify() VL_MT_DISABLED {
                 "--json-only or --E option");
     }
 
+#ifndef VL_ASAN_WRITES
+    if (debugTemplateProtect()) {
+        v3fatal("--debug-template-protect requires a build configured with"
+                " --enable-dev-asan=writes");
+    }
+#endif
+
     if (m_build && (m_gmake || m_makeJson)) {
         cmdfl->v3error("--make cannot be used together with --build. Suggest see manual");
     }
