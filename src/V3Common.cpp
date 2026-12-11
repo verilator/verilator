@@ -409,7 +409,8 @@ void V3Common::commonAll() {
     VMemberMap memberMap;
     for (AstNodeModule* const modp : v3Global.rootp()->modulespList()) {
         AstClass* const classp = VN_CAST(modp, Class);
-        if (classp && !classp->isInterfaceClass() && !classp->isVirtual()) {
+        if (classp && !classp->isInterfaceClass() && !classp->isVirtual()
+            && classp != v3Global.rootp()->stdPackageProcessp()) {
             makeClone(classp, memberMap);
         }
     }
