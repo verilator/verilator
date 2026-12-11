@@ -371,7 +371,7 @@ class WidthVisitor final : public VNVisitor {
     V3UniqueNames m_enumTempNames;  // Captured enum expressions
     V3UniqueNames m_insideTempNames;  // For generating unique temporary variable names for
                                       // `inside` expressions
-    V3UniqueNames m_bitstreamTempNames;  // Impure values in bit-stream casts
+    V3UniqueNames m_impureTempNames;  // Impure values used more than once
     VMemberMap m_memberMap;  // Member names cached for fast lookup
     std::unordered_map<const AstModport*, std::unordered_set<string>>
         m_modportNames;  // Names listed by each modport
@@ -3970,7 +3970,7 @@ class WidthVisitor final : public VNVisitor {
         packBitstream(nodep->fromp()->unlinkFrBack(), bits);
         AstNodeExpr* const valuep = unpackBitstream(nodep->fileline(), toDtp, bits);
         UASSERT_OBJ(bits.m_termIdx == bits.m_termps.size(), nodep, "Bits left unpacked");
-        nodep->replaceWith(afterTemps(bits, valuep));
+        nodep->replaceWith(afterTemps(bits.m_stmtsp, valuep));
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
     // How a stream takes the bits of the values its operand concatenates: all packed, as they
@@ -4000,7 +4000,7 @@ class WidthVisitor final : public VNVisitor {
         packBitstream(streamp->lhsp()->unlinkFrBack(), bits);
         int width = 0;
         for (const AstNodeExpr* const termp : bits.m_termps) width += termp->width();
-        AstNodeExpr* const bitsp = afterTemps(bits, takeBitstream(bits, width));
+        AstNodeExpr* const bitsp = afterTemps(bits.m_stmtsp, takeBitstream(bits, width));
         streamp->lhsp(bitsp);
         streamp->dtypeSetBitOrLogicUnsized(width, bitsp->widthMin(), VSigning::UNSIGNED,
                                            bitsp->isFourstateOrNoDtype());
@@ -4034,7 +4034,9 @@ class WidthVisitor final : public VNVisitor {
     // Append the bits of a bit-stream value to 'bits', as terms leftmost first
     void packBitstream(AstNodeExpr* valuep, Bitstream& bits) {
         // Parts of a value may be taken separately, so evaluate it once
-        if (!VN_IS(valuep, Concat) && !VN_IS(valuep, NodeStream)) valuep = makeTemp(valuep, bits);
+        if (!VN_IS(valuep, Concat) && !VN_IS(valuep, NodeStream)) {
+            valuep = makeTemp(valuep, bits.m_stmtsp);
+        }
         if (AstConcat* const concatp = VN_CAST(valuep, Concat)) {
             packBitstream(concatp->lhsp()->unlinkFrBack(), bits);
             packBitstream(concatp->rhsp()->unlinkFrBack(), bits);
@@ -4088,8 +4090,9 @@ class WidthVisitor final : public VNVisitor {
     // Whether widthing a parameter value alone, without a module, which must be constant, so it
     // needs no temporary, nor a warning when copying it if impure, e.g. calling only $error
     bool inParamValue() const { return !m_ftaskp && !m_modep; }
-    // Return 'valuep' if pure, or else a reference to a temporary it is assigned to first
-    AstNodeExpr* makeTemp(AstNodeExpr* const valuep, Bitstream& bits) {
+    // Return 'valuep' if pure, or else a reference to a temporary it is assigned to first, by a
+    // statement appended to 'stmtsp'
+    AstNodeExpr* makeTemp(AstNodeExpr* const valuep, AstNodeStmt*& stmtsp) {
         // Not for a written value, of an assignment target, which must stay one, nor where a
         // temporary has no place: a value of a function evaluated outside it, or a parameter
         // value, which must be constant anyway
@@ -4098,21 +4101,21 @@ class WidthVisitor final : public VNVisitor {
             return valuep;
         }
         FileLine* const fl = valuep->fileline();
-        AstVar* const varp = makeTempVarp(m_bitstreamTempNames.get(valuep), valuep,
+        AstVar* const varp = makeTempVarp(m_impureTempNames.get(valuep), valuep,
                                           valuep->dtypep()->skipRefToEnump());
         AstAssign* const assignp
             = new AstAssign{fl, new AstVarRef{fl, varp, VAccess::WRITE}, valuep};
         // Width the assignment under a holder, as iterating requires a node with a parent
         AstBegin* const holderp = new AstBegin{fl, "[EditWrapper]", assignp, false};
         userIterateAndNext(holderp->stmtsp(), nullptr);
-        bits.m_stmtsp = AstNode::addNext(bits.m_stmtsp, holderp->stmtsp()->unlinkFrBack());
+        stmtsp = AstNode::addNext(stmtsp, holderp->stmtsp()->unlinkFrBack());
         VL_DO_DANGLING(holderp->deleteTree(), holderp);
         return new AstVarRef{fl, varp, VAccess::READ};
     }
-    // Return 'valuep' evaluated after the assignments to temporaries of 'bits'
-    static AstNodeExpr* afterTemps(const Bitstream& bits, AstNodeExpr* const valuep) {
-        if (!bits.m_stmtsp) return valuep;
-        AstExprStmt* const newp = new AstExprStmt{valuep->fileline(), bits.m_stmtsp, valuep};
+    // Return 'valuep' evaluated after 'stmtsp', the assignments to temporaries of makeTemp
+    static AstNodeExpr* afterTemps(AstNodeStmt* const stmtsp, AstNodeExpr* const valuep) {
+        if (!stmtsp) return valuep;
+        AstExprStmt* const newp = new AstExprStmt{valuep->fileline(), stmtsp, valuep};
         newp->dtypeFrom(valuep);
         return newp;
     }
@@ -6434,9 +6437,12 @@ class WidthVisitor final : public VNVisitor {
                 // TODO use this code for small vectors, otherwise use runtime reduction.
                 // Historically we expand all vectors.
                 FileLine* const fl = nodep->fileline();
+                AstNodeStmt* tempsp = nullptr;
+                // Each element selects from the array, so evaluate it once if impure
+                AstNodeExpr* const fromp = makeTemp(nodep->fromp()->unlinkFrBack(), tempsp);
                 AstNodeExpr* newp = nullptr;
                 for (int i = 0; i < adtypep->elementsConst(); ++i) {
-                    AstNodeExpr* const arrayRefp = nodep->fromp()->cloneTreePure(false);
+                    AstNodeExpr* const arrayRefp = fromp->cloneTreePure(false);
                     AstNodeExpr* const selectorp = new AstArraySel{fl, arrayRefp, i};
                     if (!newp) {
                         newp = selectorp;
@@ -6451,7 +6457,8 @@ class WidthVisitor final : public VNVisitor {
                         }
                     }
                 }
-                nodep->replaceWith(newp);
+                VL_DO_DANGLING(pushDeletep(fromp), fromp);
+                nodep->replaceWith(afterTemps(tempsp, newp));
                 VL_DO_DANGLING(nodep->deleteTree(), nodep);
             }
         } else if (AstCMethodHard* newp = methodCallArray(nodep, adtypep)) {
@@ -9604,7 +9611,7 @@ class WidthVisitor final : public VNVisitor {
             // module, where a name reused by another class would clash
             VL_RESTORER_COPY(m_enumTempNames);
             VL_RESTORER_COPY(m_insideTempNames);
-            VL_RESTORER_COPY(m_bitstreamTempNames);
+            VL_RESTORER_COPY(m_impureTempNames);
             VL_RESTORER(m_modep);
             m_modep = nodep;
             // Collect local variables for ASSIGNIN hierarchical reference check
@@ -9890,6 +9897,7 @@ class WidthVisitor final : public VNVisitor {
             }
 
             const string wildSuggestQ = VN_IS(nodep, EqWild) ? "'=='" : "'!='";
+            AstNodeStmt* tempsp = nullptr;  // Assignments to temporaries of impure operands
             const bool isAggrLhs = isAggregateType(nodep->lhsp());
             const bool isAggrRhs = isAggregateType(nodep->rhsp());
             if ((isAggrLhs || isAggrRhs)
@@ -9908,6 +9916,11 @@ class WidthVisitor final : public VNVisitor {
                 }
                 // Elements are compared by their left-to-right order, as when assigned (7.4.6)
                 convertUnpackedOrder(nodep->rhsp(), nodep->lhsp()->dtypep());
+                // V3Slice compares unpacked arrays per element, so evaluate impure ones once
+                if (VN_IS(nodep->lhsp()->dtypep()->skipRefp(), UnpackArrayDType)) {
+                    nodep->lhsp(makeTemp(nodep->lhsp()->unlinkFrBack(), tempsp));
+                    nodep->rhsp(makeTemp(nodep->rhsp()->unlinkFrBack(), tempsp));
+                }
             } else if (nodep->lhsp()->isDouble() || nodep->rhsp()->isDouble()) {
                 if (cmpType == ComparisonType::WILD) {
                     nodep->v3error("Real is non-integer operand to '" + nodep->verilogKwd()
@@ -9979,6 +9992,11 @@ class WidthVisitor final : public VNVisitor {
                                           || ((cmpType == ComparisonType::NORMAL_EQ
                                                || cmpType == ComparisonType::NORMAL_GL)
                                               && nodep->rhsp()->isFourstateOrNoDtype())));
+            if (tempsp) {
+                VNRelinker relinker;
+                nodep->unlinkFrBack(&relinker);
+                relinker.relink(afterTemps(tempsp, nodep));
+            }
         }
     }
     void visit_cmp_real(AstNodeBiop* nodep) {
@@ -12495,7 +12513,7 @@ public:
         //                           // don't wish to trigger errors
         : m_enumTempNames{"__Venum"}
         , m_insideTempNames{"__VInside"}
-        , m_bitstreamTempNames{"__Vbitstream"}
+        , m_impureTempNames{"__Vimpure"}
         , m_paramsOnly{paramsOnly}
         , m_doGenerate{doGenerate} {}
     AstNode* mainAcceptEdit(AstNode* nodep) {

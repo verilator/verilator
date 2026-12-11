@@ -7,6 +7,7 @@
 // verilog_format: off
 `define stop $stop
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
 class Cls;
@@ -29,6 +30,95 @@ module t;
   Cls cls;
   int array[10];
 
+  typedef logic [64:0] wide_t[3:1];
+  typedef logic [6:0] narrow_t[1:3];
+  typedef logic [6:0] narrow2_t[1:2][3:1];
+
+  // Each unpacked array value is popped from its queue exactly once
+  task automatic test_assign();
+    wide_t q[$];
+    wide_t w;
+    mailbox #(wide_t) mbx = new;
+    int got;
+    wide_t mem[2];
+    int idxq[$];
+    q.push_back('{65'h1_0000_0000_0000_0003, 65'h5, 65'h7});
+    q.push_back('{65'h11, 65'h13, 65'h1_0000_0000_0000_0017});
+    w = q.pop_front();
+    `checkh(w[3], 65'h1_0000_0000_0000_0003);
+    `checkh(w[1], 65'h7);
+    `checkd(q.size(), 1);
+    w = q.pop_back();
+    `checkh(w[2], 65'h13);
+    `checkh(w[1], 65'h1_0000_0000_0000_0017);
+    `checkd(q.size(), 0);
+    void'(mbx.try_put('{65'h21, 65'h23, 65'h25}));
+    got = mbx.try_get(w);
+    `checkd(got, 1);
+    `checkh(w[3], 65'h21);
+    `checkh(w[1], 65'h25);
+    `checkd(mbx.num(), 0);
+    mem[0] = '{65'h31, 65'h33, 65'h35};
+    mem[1] = '{65'h41, 65'h43, 65'h1_0000_0000_0000_0045};
+    idxq.push_back(1);
+    idxq.push_back(0);
+    w = mem[idxq.pop_front()];
+    `checkh(w[3], 65'h41);
+    `checkh(w[1], 65'h1_0000_0000_0000_0045);
+    `checkd(idxq.size(), 1);
+  endtask
+
+  task automatic test_compare();
+    narrow_t q[$];
+    narrow2_t q2[$];
+    narrow_t n = '{7'h11, 7'h22, 7'h33};
+    narrow2_t n2 = '{'{7'h1, 7'h2, 7'h3}, '{7'h4, 7'h5, 7'h6}};
+    bit eq;
+    repeat (4) q.push_back(n);
+    q2.push_back(n2);
+    eq = q.pop_front() == n;
+    `checkd(eq, 1'b1);
+    `checkd(q.size(), 3);
+    eq = q.pop_front() != n;
+    `checkd(eq, 1'b0);
+    `checkd(q.size(), 2);
+    eq = n === q.pop_back();
+    `checkd(eq, 1'b1);
+    `checkd(q.size(), 1);
+    eq = q2.pop_front() == n2;
+    `checkd(eq, 1'b1);
+    `checkd(q2.size(), 0);
+  endtask
+
+  int calls;
+  function automatic narrow_t next_narrow();
+    ++calls;
+    return '{7'(calls), 7'(calls + 1), 7'(calls + 2)};
+  endfunction
+
+  task automatic test_reduce();
+    wide_t q[$];
+    narrow_t m[$];
+    logic [64:0] w;
+    logic [6:0] r;
+    q.push_back('{65'h1_0000_0000_0000_0003, 65'h5, 65'h7});
+    q.push_back('{65'h1_0000_0000_0000_0003, 65'h5, 65'h7});
+    m.push_back('{7'h3, 7'h5, 7'h7});
+    w = q.pop_front().sum();
+    `checkh(w, 65'h1_0000_0000_0000_000f);
+    `checkd(q.size(), 1);
+    w = q.pop_front().xor();
+    `checkh(w, 65'h1_0000_0000_0000_0001);
+    `checkd(q.size(), 0);
+    r = m.pop_front().product();
+    `checkh(r, 7'h69);
+    `checkd(m.size(), 0);
+    calls = 0;
+    r = next_narrow().sum();
+    `checkh(r, 7'h6);
+    `checkd(calls, 1);
+  endtask
+
   initial begin
     cls = new;
     // Common UVM construct 'id_cnt[get_id()]++;'
@@ -48,6 +138,10 @@ module t;
     `checkd(array[7], 71);
     ++array[cls.get_index()];
     `checkd(array[8], 81);
+
+    test_assign();
+    test_compare();
+    test_reduce();
 
     $write("*-* All Finished *-*\n");
     $finish;

@@ -164,10 +164,12 @@ class SliceVisitor final : public VNVisitor {
 
         // Any isSc variables must be expanded regardless of --fno-slice. So must an array
         // constructor target (e.g. an output port connected to '{a, b}), as it has no whole
-        // array representation that could be assigned.
+        // array representation that could be assigned. Otherwise an impure value is assigned
+        // whole, as slicing would evaluate it once per element (IEEE 1800-2023 10.4).
         const bool hasSc
             = nodep->exists([&](const AstVarRef* refp) -> bool { return refp->varp()->isSc(); });
-        if (!hasSc && !VN_IS(nodep->lhsp(), ConsArray) && !v3Global.opt.fSlice()) {
+        if (!hasSc && !VN_IS(nodep->lhsp(), ConsArray)
+            && (!v3Global.opt.fSlice() || !nodep->rhsp()->isPure())) {
             m_okConsArray = true;  // VL_RESTORER in visit(AstNodeAssign)
             return false;
         }
