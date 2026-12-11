@@ -60,4 +60,32 @@
                                           : ... Suggest provide a clocking event, a default clocking, or a clocked procedural context
    49 |   assert property (a [* 2]);
       |   ^~~~~~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:68:49: Unsupported: ranged consecutive repetition in this context
+                                                       : ... note: In instance 't'
+   68 |   always @(posedge clk) assert property (a |-> b[*1:2]);
+      |                                                 ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:69:43: Unsupported: ranged consecutive repetition in this context
+                                                       : ... note: In instance 't'
+   69 |   always @(posedge clk) assert property (b[+]);
+      |                                           ^~~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:70:49: Unsupported: goto or nonconsecutive repetition in this context
+                                                       : ... note: In instance 't'
+   70 |   always @(posedge clk) assert property (a |-> b[->2]);
+      |                                                 ^~~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:71:49: Unsupported: goto or nonconsecutive repetition in this context
+                                                       : ... note: In instance 't'
+   71 |   always @(posedge clk) assert property (a |-> b[->1]);
+      |                                                 ^~~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:72:49: Unsupported: goto or nonconsecutive repetition in this context
+                                                       : ... note: In instance 't'
+   72 |   always @(posedge clk) assert property (a |-> b[=2]);
+      |                                                 ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:73:51: Unsupported: goto or nonconsecutive repetition in this context
+                                                       : ... note: In instance 't'
+   73 |   always @(posedge clk) assert property (b[->1:2] |-> c);
+      |                                                   ^~~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:75:43: Unsupported: ranged consecutive repetition in this context
+                                                       : ... note: In instance 't'
+   75 |   assert property (@(posedge clk) a |-> (b[*1:2] iff c));
+      |                                           ^~
 %Error: Exiting due to

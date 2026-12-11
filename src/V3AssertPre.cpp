@@ -840,9 +840,15 @@ private:
         // IEEE 1800-2023 16.9.2 -- Lower standalone exact [*N] (N >= 2) via saturating counter.
         // Range/unbounded forms and SExpr-contained forms are lowered by V3AssertNfa.
         iterateChildren(nodep);
-        // V3AssertNfa handles unbounded/ranged forms upstream, so this fast-path
-        // is effectively unreachable when NFA is enabled.
-        if (nodep->unbounded() || nodep->maxCountp()) return;  // LCOV_EXCL_LINE
+        // V3AssertNfa lowers ranged forms except in procedural assertions; [*N:N] is [*N]
+        if (nodep->unbounded()
+            || (nodep->maxCountp() && !nodep->maxCountp()->sameTree(nodep->countp()))) {
+            nodep->v3warn(E_UNSUPPORTED,
+                          "Unsupported: ranged consecutive repetition in this context");
+            nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalse{}});
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+            return;
+        }
         const AstConst* const constp = VN_CAST(nodep->countp(), Const);
         if (VL_UNLIKELY(!constp || constp->toSInt() < 1)) {
             nodep->v3fatalSrc("Consecutive repetition count must be a positive constant"
@@ -1076,7 +1082,8 @@ private:
         if (!nodep->internal()) checkSamplingFuncDType(nodep, nodep->exprp());
     }
 
-    // Validate repetition count: must be a non-negative elaboration-time constant.
+    // Validate repetition count: must be a non-negative elaboration-time constant, and the
+    // assertion must have its own clock.
     // Shared by goto [->N] and nonconsecutive [=N] repetition.
     // On error, replaces nodep with BitFalse placeholder and returns nullptr.
     const AstConst* validateRepCount(AstNode* nodep, AstNodeExpr*& countp) {
@@ -1101,6 +1108,14 @@ private:
         if (constp->isZero()) {
             nodep->v3warn(E_UNSUPPORTED, "Unsupported: zero repetition count"
                                          " (IEEE 1800-2023 16.9.2)");
+            VL_DO_DANGLING(pushDeletep(countp), countp);
+            nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalse{}});
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+            return nullptr;
+        }
+        if (!m_senip) {  // createRepPExpr counts on the assertion's own clock
+            nodep->v3warn(E_UNSUPPORTED,
+                          "Unsupported: goto or nonconsecutive repetition in this context");
             VL_DO_DANGLING(pushDeletep(countp), countp);
             nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalse{}});
             VL_DO_DANGLING(pushDeletep(nodep), nodep);

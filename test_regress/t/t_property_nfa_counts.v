@@ -189,6 +189,16 @@ module t (
   assert property (@(posedge clk) p_goto_chain(inst_b, 1'b0))
   else inst_goto_fail++;
 
+  // Single-cycle property operands of 'and' fail once per failing attempt
+  wire sc_a = cyc % 3 != 0;
+  wire sc_b = cyc % 4 < 2;
+  int sc_and_fail = 0, sc_and_range_fail = 0;
+
+  assert property (@(posedge clk) sc_a and not (sc_b[*1]))
+  else sc_and_fail++;
+  assert property (@(posedge clk) sc_a and not (sc_b[*1:1]))
+  else sc_and_range_fail++;
+
   always @(negedge clk) begin
     if (cyc == 12) begin
       `checkd(imp_pass, 10);
@@ -214,6 +224,8 @@ module t (
       `checkd(throughout_or_fail, 3);
       `checkd(inst_or_fail, 1);
       `checkd(inst_goto_fail, 3);
+      `checkd(sc_and_fail, 8);
+      `checkd(sc_and_range_fail, 8);
       $write("*-* All Finished *-*\n");
       $finish;
     end
