@@ -15,6 +15,6 @@ test.compile(verilator_flags2=['--binary', '--stats'])
 
 test.execute()
 
-test.file_grep(test.stats, r'Assertions, NFA implied guards omitted\s+(\d+)', 39)
+test.file_grep(test.stats, r'Assertions, NFA implied guards omitted\s+(\d+)', 40)
 
 test.passes()

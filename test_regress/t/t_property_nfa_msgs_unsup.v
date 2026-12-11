@@ -63,4 +63,29 @@ module t (
   assert property (@(posedge clk)
       a |-> ##[1:2] (a | b | c | d | e) ##1 (a | b | c | d | e));
 
+  // A negation passes on its sequence's rejects, which must each be one attempt's
+  assert property (@(posedge clk) not (a [-> 2] ##1 b)) $display("pass");
+  assert property (@(posedge clk) not (a ##[1:2] (b ##[1:2] c))) $display("pass");
+  assert property (@(posedge clk) not ((a ##1 b) or (c ##1 a [*1:$]))) $display("pass");
+  assert property (@(posedge clk) not ((a ##1 b) within (c ##3 d))) $display("pass");
+  // Supported: a boolean 'or' operand of 'and' folds to one boolean
+  assert property (@(posedge clk) not ((a or b) and (c ##1 d))) $display("pass");
+
+  // A repetition range, or an empty match, leaves several threads per attempt
+  assert property (@(posedge clk) not (a [*1:2] ##1 b)) $display("pass");
+  cover property (@(posedge clk) not (a [*0:1] ##1 b));
+  assert property (@(posedge clk) a |-> not (b [*1:2] ##1 c)) $display("pass");
+  // Each operand of a variable-length 'and' rejects on its own
+  assert property (@(posedge clk) not ((a ##1 b) and (c ##1 d [->1]))) $display("pass");
+  // Supported: without a pass action, a negation fails on its sequence's matches
+  assert property (@(posedge clk) not ((a ##1 b) or (c ##2 d))) else $display("fail");
+  assert property (@(posedge clk) not (a [*1:2] ##1 b));
+
+  // A ranged delay's candidate rejects on its own checks, not only at the range's end
+  assert property (@(posedge clk) not (a ##[1:2] b ##1 c)) $display("pass");
+  cover property (@(posedge clk) not (a ##[1:3] (b ##1 c)));
+  // Supported: a single-cycle check after the range rejects only at the range's end
+  assert property (@(posedge clk) not (a ##[1:3] b)) $display("pass");
+  assert property (@(posedge clk) not (a ##[1:2] b ##1 c)) else $display("fail");
+
 endmodule
