@@ -285,7 +285,10 @@ module t;
     automatic int unsigned k;
     automatic int ok;
 
-    `check_rand(d, d.idx, d.check());
+    repeat (10) begin
+      if (!bit'(d.randomize())) `stop;
+      `checkd(d.check(), 1'b1);
+    end
 
     `check_rand(asc, asc.idx, asc.idx != 0 && asc.elems[asc.idx].a == 15'h7ffe);
     `check_rand_with(asc, asc.idx, elems[idx].b == 7'd77,
@@ -294,9 +297,11 @@ module t;
     `check_rand(desc, desc.idx,
                 desc.elems[desc.idx].b == 7'd99 && desc.elems[desc.idx].a == 15'(desc.idx));
 
-    `check_rand_with(neg, neg.idx, idx inside {[-1:1]},
-                     neg.elems[neg.idx].a == 15'(neg.idx + 2)
-                     && neg.revs[neg.idx].b == 7'(neg.idx + 5));
+    for (int i = -1; i <= 1; ++i) begin
+      if (!bit'(neg.randomize() with { idx == i; })) `stop;
+      `checkd(neg.elems[i].a, 15'(i + 2));
+      `checkd(neg.revs[i].b, 7'(i + 5));
+    end
 
     for (longint unsigned i = 0; i < 3; ++i) begin
       if (!bit'(mixed.randomize() with { idx == i; })) `stop;
@@ -368,10 +373,6 @@ module t;
     `checkd(asc.elems[1].a, 15'h7ffe);
     ok = asc.randomize() with {idx == 0;};
     `checkd(ok, 0);
-    ok = neg.randomize() with {idx == -1;};
-    `checkd(ok, 1);
-    `checkd(neg.elems[-1].a, 15'd1);
-    `checkd(neg.revs[-1].b, 7'd4);
     ok = neg.randomize() with {idx == 2;};
     `checkd(ok, 0);
     ok = neg.randomize() with {idx == -2;};
