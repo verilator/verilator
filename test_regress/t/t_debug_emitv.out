@@ -2088,13 +2088,15 @@ package std;
             KILLED = 32'h4
         } state;
         protected chandle m_process;
+        function new();
+            $c(m_process = vlProcess;);
+        endfunction
         static function process self();
             process p;
             begin : label11
                 self = /*CRESET*/;
                 p = /*CRESET*/;
                 $c(VlProcess::self(p, vlProcess, vlSymsp););
-                $c(p.m_process = vlProcess;);
                 self = p;
                 disable label11;
             end
@@ -2160,8 +2162,6 @@ package std;
         task set_randstate(input string s);
             $c(m_process->randstate(s););
         endtask
-        function new();
-        endfunction
         process::FINISHEDprocess::KILLEDprocess::RUNNINGprocess::SUSPENDEDprocess::WAITINGendclass
     class semaphore;
         typedef struct {

@@ -335,12 +335,14 @@ class VlProcess final {
         = nullptr;  // Optional fork..join counter to decrement on kill
     bool m_forkSyncOnKillDone = false;  // Ensure on-kill callback fires only once
     VlRNG m_rng;  // Per-process RNG (IEEE 1800-2023 18.14)
-    VlClass* m_selfp = nullptr;  // std::process object of this process, not owned
 
     // Thread-local current process pointer for hierarchical object seeding
     static thread_local VlProcess* t_currentp;
 
 public:
+    // std::process object of this process, not owned. Cleared by its destructor.
+    VlClass* m_selfp = nullptr;
+
     // TYPES
     enum : int {  // Type int for compatibility with $c
         FINISHED = 0,
@@ -396,7 +398,7 @@ public:
         return true;
     }
     // Implements std::process::self(): set 'selfRef' to the std::process object of 'processp',
-    // creating it if needed. The caller sets its m_process, which --protect-ids renames.
+    // creating it if needed.
     template <typename T_Class, typename T_Syms>
     static void self(VlClassRef<T_Class>& selfRef, const VlProcessRef& processp, T_Syms* symsp) {
         // std::process with 0 references may be waiting in VlDeleter, so don't assign it to avoid
@@ -407,15 +409,9 @@ public:
             selfRef = VlClassRef<T_Class>{selfp};
             return;
         }
-        selfRef = VlClassRef<T_Class>{symsp->__Vm_deleter, symsp};  // As VL_NEW
+        // As VL_NEW, but process::new() takes the process first
+        selfRef = VlClassRef<T_Class>{symsp->__Vm_deleter, processp, symsp};
         processp->m_selfp = &*selfRef;
-    }
-
-    // Called from the std::process destructor.
-    // The destroyed object may have waited in VlDeleter while self() created a newer object,
-    // so only clear m_selfp if it points to the destroyed object.
-    void clearSelf(const VlClass* selfp) {
-        if (m_selfp == selfp) m_selfp = nullptr;
     }
     bool isKilled() const { return state() == KILLED; }
 

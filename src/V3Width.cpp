@@ -9568,35 +9568,30 @@ class WidthVisitor final : public VNVisitor {
     void visitClass(AstClass* nodep) {
         if (nodep->didWidthAndSet()) return;
 
-        // If the class is std::process
-        if (nodep->name() == "process") {
-            AstPackage* const packagep = getItemPackage(nodep);
-            if (packagep && packagep->name() == "std") {
-                // Change type of m_process to VlProcessRef
-                if (AstVar* const varp
-                    = VN_CAST(m_memberMap.findMember(nodep, "m_process"), Var)) {
-                    AstNodeDType* const dtypep = varp->getChildDTypep();
-                    if (!varp->dtypep()) {
-                        VL_DO_DANGLING(pushDeletep(dtypep->unlinkFrBack()), dtypep);
-                    }
-                    AstBasicDType* const newdtypep = new AstBasicDType{
-                        nodep->fileline(), VBasicDTypeKwd::PROCESS_REFERENCE, VSigning::UNSIGNED};
-                    v3Global.rootp()->typeTablep()->addTypesp(newdtypep);
-                    varp->dtypep(newdtypep);
-                }
-                // Mark that self requires process instance
-                if (AstNodeFTask* const ftaskp
-                    = VN_CAST(m_memberMap.findMember(nodep, "self"), NodeFTask)) {
-                    ftaskp->setNeedsVlProcess();
-                    v3Global.setUsesTiming();
-                }
-                // Mark std::process::kill()
-                AstNodeFTask* const ftaskp
-                    = VN_AS(m_memberMap.findMember(nodep, "kill"), NodeFTask);
-                UASSERT_OBJ(ftaskp, nodep, "Missing std::process::kill()");
-                ftaskp->setNeedsVlProcess();
-                ftaskp->isProcessKill(true);
-            }
+        if (nodep == v3Global.rootp()->stdPackageProcessp()) {
+            // Change type of m_process to VlProcessRef
+            AstVar* const varp = VN_AS(m_memberMap.findMember(nodep, "m_process"), Var);
+            UASSERT_OBJ(varp, nodep, "Missing std::process::m_process");
+            AstNodeDType* const dtypep = varp->getChildDTypep();
+            if (!varp->dtypep()) VL_DO_DANGLING(pushDeletep(dtypep->unlinkFrBack()), dtypep);
+            AstBasicDType* const newdtypep = new AstBasicDType{
+                nodep->fileline(), VBasicDTypeKwd::PROCESS_REFERENCE, VSigning::UNSIGNED};
+            v3Global.rootp()->typeTablep()->addTypesp(newdtypep);
+            varp->dtypep(newdtypep);
+            // VlProcess::self() passes the process to the constructor
+            AstNodeFTask* const ctorp = VN_AS(m_memberMap.findMember(nodep, "new"), NodeFTask);
+            UASSERT_OBJ(ctorp, nodep, "Missing std::process::new()");
+            ctorp->setNeedsVlProcess();
+            // Mark that self requires process instance
+            AstNodeFTask* const selfp = VN_AS(m_memberMap.findMember(nodep, "self"), NodeFTask);
+            UASSERT_OBJ(selfp, nodep, "Missing std::process::self()");
+            selfp->setNeedsVlProcess();
+            v3Global.setUsesTiming();
+            // Mark std::process::kill()
+            AstNodeFTask* const killp = VN_AS(m_memberMap.findMember(nodep, "kill"), NodeFTask);
+            UASSERT_OBJ(killp, nodep, "Missing std::process::kill()");
+            killp->setNeedsVlProcess();
+            killp->isProcessKill(true);
         }
 
         // Must do extends first, as we may in functions under this class

@@ -115,10 +115,13 @@ package std;
     // V3Name is hardcoded not to rename this variable
     protected chandle m_process;
 
+    function new();
+      $c(m_process, " = vlProcess;");
+    endfunction
+
     static function process self();
       process p;
       $c("VlProcess::self(", p, ", vlProcess, vlSymsp);");
-      $c(p.m_process, " = vlProcess;");
       return p;
     endfunction
 
@@ -173,14 +176,6 @@ package std;
       if (current.status() == KILLED) current.kill();
 `endif
     endtask
-
-    // verilog_format: off
-`ifdef VERILATOR_TIMING
-`systemc_dtor
-    if (m_process) m_process->clearSelf(this);
-`verilog
-`endif
-    // verilog_format: on
 
     function string get_randstate();
       // Initialize with $c to ensure it won't be constified
