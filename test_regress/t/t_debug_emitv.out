@@ -545,6 +545,9 @@ module t;
             if ($past(cyc[1], 32'sh5)) begin
                 $write("");
             end
+            if ($past(cyc[1], 32'sh1, , @( clk))) begin
+                $write("");
+            end
             if (($unsigned(4'(signed_val())) != 4'hf)) begin
                 $stop;
             end

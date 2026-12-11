@@ -825,7 +825,7 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
             puts(", ");
             iterateAndNextConstNull(nodep->ticksp());
             if (nodep->sentreep()) {
-                puts(", ");
+                puts(", , ");
                 iterateAndNextConstNull(nodep->sentreep());
             }
         }

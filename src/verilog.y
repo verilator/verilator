@@ -6411,7 +6411,7 @@ clocking_event<senItemp>:       // IEEE: clocking_event
 sampledClockE<senTreep>:        // IEEE: [ clocking_event ] of a sampled value function (16.9.3)
                 clocking_eventE
                         { $$ = $1 ? new AstSenTree{$1->fileline(), $1} : nullptr; }
-        //                      // Non-standard clock expression without '@', accepted as other simulators do
+        //                      // Non-standard: clock expression without '@'
         |       expr
                         { $$ = GRAMMARP->createSenTreeChanged($1->fileline(), $1);
                           $1->v3warn(NONSTD, "Non-standard clocking event without '@', treating as '@(...)'"
