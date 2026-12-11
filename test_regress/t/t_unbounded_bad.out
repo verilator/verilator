@@ -1,11 +1,15 @@
-%Error-UNSUPPORTED: t/t_unbounded_bad.v:9:9: Unsupported: Unbounded ('$') outside of queue or string operations
-                                           : ... note: In instance 't'
-    9 |     if ($) $stop;
-      |         ^
-                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Warning-WIDTHTRUNC: t/t_unbounded_bad.v:9:5: Logical operator IF expects 1 bit on the If, but If's UNBOUNDED generates 32 bits.
+%Error-UNSUPPORTED: t/t_unbounded_bad.v:9:32: Unsupported: Unbounded ('$') outside of queue or string operations
                                             : ... note: In instance 't'
-    9 |     if ($) $stop;
+    9 |   constraint c {r dist {[0.0 : $] :/ 1};}
+      |                                ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_unbounded_bad.v:14:9: Unsupported: Unbounded ('$') outside of queue or string operations
+                                            : ... note: In instance 't'
+   14 |     if ($) $stop;
+      |         ^
+%Warning-WIDTHTRUNC: t/t_unbounded_bad.v:14:5: Logical operator IF expects 1 bit on the If, but If's UNBOUNDED generates 32 bits.
+                                             : ... note: In instance 't'
+   14 |     if ($) $stop;
       |     ^~
                      ... For warning description see https://verilator.org/warn/WIDTHTRUNC?v=latest
                      ... Use "/* verilator lint_off WIDTHTRUNC */" and lint_on around source to disable this message.
