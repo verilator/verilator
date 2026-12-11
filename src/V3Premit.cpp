@@ -420,15 +420,6 @@ class PremitVisitor final : public VNVisitor {
         }
         checkNode(nodep);
     }
-    void visit(AstArraySel* nodep) override {
-        iterateAndNextNull(nodep->fromp());
-        {  // Only the 'from' is part of the assignment LHS
-            VL_RESTORER(m_assignLhs);
-            m_assignLhs = false;
-            iterateAndNextNull(nodep->bitp());
-        }
-        // ArraySel are just pointer arithmetic and should never be replaced
-    }
     void visit(AstNodeSel* nodep) override {
         iterateAndNextNull(nodep->fromp());
         {  // Only the 'from' is part of the assignment LHS
@@ -436,7 +427,8 @@ class PremitVisitor final : public VNVisitor {
             m_assignLhs = false;
             iterateAndNextNull(nodep->bitp());
         }
-        checkNode(nodep);
+        // ArraySel are just pointer arithmetic and should never be replaced
+        if (!VN_IS(nodep, ArraySel)) checkNode(nodep);
     }
     void visit(AstNodeCons* nodep) override {
         // Only lift whole values, as editing the parts of a constant would make it non-constant
