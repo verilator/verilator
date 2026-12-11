@@ -1357,8 +1357,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                 bool exact = true;
                 for (const RefStrength& rs : *it->second) {
                     if (const AstSel* const selp = VN_CAST(rs.m_varrefp->backp(), Sel)) {
-                        if (const AstConst* const lsbp = VN_CAST(selp->lsbp(), Const);
-                            lsbp && !lsbp->num().isFourState()) {
+                        const AstConst* const lsbp = VN_CAST(selp->lsbp(), Const);
+                        if (lsbp && !lsbp->num().isFourState()) {
                             const int lo = lsbp->toSInt();
                             for (int b = lo; b < lo + selp->widthConst() && b < invarp->width();
                                  ++b) {

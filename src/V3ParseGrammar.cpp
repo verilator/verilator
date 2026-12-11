@@ -338,8 +338,9 @@ AstNode* V3ParseGrammar::createPortDecl(AstPort* portp, AstNodeRange* rangep, As
             if (AstRange* const rrp = VN_CAST(rp, Range)) {
                 exprp = new AstSelExtract{rrp->fileline(), exprp, rrp->leftp()->unlinkFrBack(),
                                           rrp->rightp()->unlinkFrBack()};
-            } else if (AstBracketRange* const brp = VN_CAST(rp, BracketRange);
-                       brp && VN_IS(brp->elementsp(), NodeExpr)) {
+            } else if (VN_IS(rp, BracketRange)
+                       && VN_IS(VN_AS(rp, BracketRange)->elementsp(), NodeExpr)) {
+                AstBracketRange* const brp = VN_AS(rp, BracketRange);
                 if (AstNodePreSel* const preselp = VN_CAST(brp->elementsp(), SelPlus)) {
                     preselp->unlinkFrBack();
                     exprp = scrubSel(exprp, preselp);
