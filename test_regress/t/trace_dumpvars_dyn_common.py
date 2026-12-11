@@ -36,4 +36,9 @@ def run(test, *, verilator_flags2=()):
 
     test.trace_identical(test.trace_filename, test.golden_filename)
 
+    if variant == "1":
+        # Only sub1b has enough depth for its three sub2 instances.
+        vcd = test.expand_filename(test.trace_filename, "vcd")
+        test.file_grep_count(vcd, r"^\s*\$scope module sub2", 3)
+
     test.passes()
