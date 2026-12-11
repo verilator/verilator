@@ -7,7 +7,6 @@
 // uniqueness check moved to t_constrained_unq_arr.v
 
 class UniqueMultipleArray;
-  rand bit [15:0] uniq_val_arr_400[400]; // unsupported (size > 100)
   rand bit [15:0] uniq_val_arr_multidim_arr[4][4]; // unsupported (dim > 1)
   rand bit [15:0] uniq_val_arr_multidim_dynarr[4][]; // unsupported (dim > 1)
   rand bit [15:0] uniq_val_arr_multidim_queue[4][$]; // unsupported (dim > 1)
@@ -17,7 +16,6 @@ class UniqueMultipleArray;
 
   // Constraint to ensure the elements in the array are unique
   constraint unique_c {
-    unique {uniq_val_arr_400};
     unique {uniq_val_arr_multidim_arr};
     unique {uniq_val_arr_multidim_dynarr};
     unique {uniq_val_arr_multidim_queue};

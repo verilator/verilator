@@ -287,14 +287,16 @@ Summary:
 
 .. option:: --constraint-array-limit <size>
 
-   Specifies the maximum array size for which array reduction methods
-   (sum, product, and, or, xor) in constraint expressions will be
-   expanded. Arrays larger than this limit will have their reduction
-   constraints ignored with a `CONSTRAINTIGN` warning. This prevents
-   excessive code generation for very large arrays.
+   Sets the maximum number of elements per static array for ``unique``
+   constraints and for reduction methods (``sum``, ``product``, ``and``,
+   ``or``, or ``xor``) with a ``with`` clause in a constraint expression.
+   Reductions without a ``with`` clause are not subject to this limit.
 
-   Defaults to 64. Setting to 0 disables all array reduction constraint
-   expansion.
+   Defaults to 128. When an array exceeds the limit, Verilator issues a
+   :option:`CONSTRAINTIGN` warning. It skips that array in a ``unique``
+   constraint or uses the current value of the reduction instead of solving
+   for the array elements. Setting the limit to 0 applies this behavior to
+   every nonempty static array used in these constraints.
 
 .. option:: --converge-limit <loops>
 

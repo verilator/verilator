@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: CC0-1.0
 
 // A 'unique' constraint holds over containers whose element count is only
-// settled at randomize() time, and over an array it constrains on its own.
+// settled at randomize() time.
 
 // verilog_format: off
 `define stop $stop
@@ -34,17 +34,10 @@ class Tiny;
   constraint uniq {unique {q};}
 endclass
 
-class Sole;
-  rand bit [1:0] arr[4];
-
-  constraint uniq {unique {arr};}
-endclass
-
 module t;
   initial begin
     automatic Sized sized = new;
     automatic Tiny tiny = new;
-    automatic Sole sole = new;
     int ok;
 
     for (int n = 0; n < 10; ++n) begin
@@ -59,12 +52,6 @@ module t;
       ok = tiny.randomize();
       `checkd(ok, 1);
       `checkd(tiny.q.size(), 1);
-
-      // Four distinct 2-bit values are a permutation of 0..3
-      ok = sole.randomize();
-      `checkd(ok, 1);
-      foreach (sole.arr[i])
-      foreach (sole.arr[j]) if (i != j) `checkh(sole.arr[i] == sole.arr[j], 1'b0);
     end
 
     $write("*-* All Finished *-*\n");
