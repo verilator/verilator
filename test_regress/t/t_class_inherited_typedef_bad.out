@@ -1,0 +1,42 @@
+%Error-ENCAPSULATED: t/t_class_inherited_typedef_bad.v:22:21: 'private_t' is hidden as 'local' within this context (IEEE 1800-2023 8.18)
+                                                            : ... note: In instance 't'
+   22 |     return Derived::private_t::width();
+      |                     ^~~~~~~~~
+                     t/t_class_inherited_typedef_bad.v:22:21: ... Location of definition
+   16 |   local typedef Wrapper#(T) private_t;
+      |                             ^~~~~~~~~
+                     ... For error description see https://verilator.org/warn/ENCAPSULATED?v=latest
+%Error-ENCAPSULATED: t/t_class_inherited_typedef_bad.v:45:3: 'private_t' is hidden as 'local' within this context (IEEE 1800-2023 8.18)
+                                                           : ... note: In instance 't'
+   45 |   private_t::value_t inaccessible;
+      |   ^~~~~~~~~
+                     t/t_class_inherited_typedef_bad.v:45:3: ... Location of definition
+   41 |   local typedef Inner private_t;
+      |                       ^~~~~~~~~
+%Error-ENCAPSULATED: t/t_class_inherited_typedef_bad.v:27:12: 'protected_t' is hidden as 'protected' within this context (IEEE 1800-2023 8.18)
+                                                            : ... note: In instance 't'
+   27 |   Derived::protected_t::value_t inaccessible;
+      |            ^~~~~~~~~~~
+                     t/t_class_inherited_typedef_bad.v:27:12: ... Location of definition
+   17 |   protected typedef Wrapper#(T) protected_t;
+      |                                 ^~~~~~~~~~~
+%Error-ENCAPSULATED: t/t_class_inherited_typedef_bad.v:30:30: 'private_t' is hidden as 'local' within this context (IEEE 1800-2023 8.18)
+                                                            : ... note: In instance 't'
+   30 |     $display("%0d", Derived::private_t::width());
+      |                              ^~~~~~~~~
+                     t/t_class_inherited_typedef_bad.v:30:30: ... Location of definition
+   16 |   local typedef Wrapper#(T) private_t;
+      |                             ^~~~~~~~~
+%Error-ENCAPSULATED: t/t_class_inherited_typedef_bad.v:31:30: 'protected_t' is hidden as 'protected' within this context (IEEE 1800-2023 8.18)
+                                                            : ... note: In instance 't'
+   31 |     $display("%0d", Derived::protected_t::width());
+      |                              ^~~~~~~~~~~
+                     t/t_class_inherited_typedef_bad.v:31:30: ... Location of definition
+   17 |   protected typedef Wrapper#(T) protected_t;
+      |                                 ^~~~~~~~~~~
+%Error: t/t_class_inherited_typedef_bad.v:32:30: Package/class for ':: reference' not found: 'absent_t'
+                                               : ... note: In instance 't'
+   32 |     $display("%0d", Derived::absent_t::width());
+      |                              ^~~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

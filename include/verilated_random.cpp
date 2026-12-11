@@ -928,28 +928,20 @@ void VlRandomizer::emitRandcExclusions(std::ostream& os) const {
     for (const auto& name : m_randcVarNames) {
         const auto usedIt = m_randcUsedValues.find(name);
         if (usedIt != m_randcUsedValues.end()) {
-            const int w = m_vars.at(name)->width();
-            for (const uint64_t val : usedIt->second) {
-                os << "(assert (not (= " << name << " (_ bv" << val << " " << w << "))))\n";
+            for (const std::string& val : usedIt->second) {
+                os << "(assert (not (= " << name << ' ' << val << ")))\n";
             }
         }
     }
-}
-
-static uint64_t readVarValueU64(const void* datap, int width) {
-    if (width <= VL_BYTESIZE) return *static_cast<const CData*>(datap);
-    if (width <= VL_SHORTSIZE) return *static_cast<const SData*>(datap);
-    if (width <= VL_IDATASIZE) return *static_cast<const IData*>(datap);
-    if (width <= VL_QUADSIZE) return *static_cast<const QData*>(datap);
-    return 0;
 }
 
 void VlRandomizer::recordRandcValues() {
     for (const auto& name : m_randcVarNames) {
         const auto varIt = m_vars.find(name);
         if (varIt == m_vars.end()) continue;
-        const VlRandomVar& var = *varIt->second;
-        m_randcUsedValues[name].insert(readVarValueU64(var.datap(0), var.width()));
+        std::ostringstream val;
+        varIt->second->emitConcreteValue(val);
+        m_randcUsedValues[name].insert(val.str());
     }
 }
 
