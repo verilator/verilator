@@ -2025,6 +2025,8 @@ class WidthVisitor final : public VNVisitor {
                 } else if (maxConstp->toSInt() < 1) {
                     nodep->v3warn(E_UNSUPPORTED, "Unsupported: [*N:0] consecutive repetition"
                                                  " with zero max count");
+                } else if (minConstp && maxConstp->toSInt() == minConstp->toSInt()) {
+                    pushDeletep(nodep->maxCountp()->unlinkFrBack());
                 }
             }
             nodep->dtypeSetBit();

@@ -840,9 +840,14 @@ private:
         // IEEE 1800-2023 16.9.2 -- Lower standalone exact [*N] (N >= 2) via saturating counter.
         // Range/unbounded forms and SExpr-contained forms are lowered by V3AssertNfa.
         iterateChildren(nodep);
-        // V3AssertNfa handles unbounded/ranged forms upstream, so this fast-path
-        // is effectively unreachable when NFA is enabled.
-        if (nodep->unbounded() || nodep->maxCountp()) return;  // LCOV_EXCL_LINE
+        // Ranged forms V3AssertNfa does not lower are unsupported here
+        if (nodep->unbounded() || nodep->maxCountp()) {
+            nodep->v3warn(E_UNSUPPORTED,
+                          "Unsupported: ranged consecutive repetition in this context");
+            nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalse{}});
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+            return;
+        }
         const AstConst* const constp = VN_CAST(nodep->countp(), Const);
         if (VL_UNLIKELY(!constp || constp->toSInt() < 1)) {
             nodep->v3fatalSrc("Consecutive repetition count must be a positive constant"
@@ -1129,8 +1134,7 @@ private:
     //   end
     AstPExpr* createRepPExpr(FileLine* flp, AstNodeExpr* exprp, AstNodeExpr* countp,
                              AstNodeExpr* rhsp, bool isOverlapped, bool isNonConsec) {
-        AstSenItem* const sensesp = m_senip;
-        UASSERT_OBJ(sensesp, exprp, "Repetition requires a clock");
+        AstSenTree* const sentreep = newSenTree(exprp);
 
         const std::string name
             = isNonConsec ? m_nonConsRepNames.get(exprp) : m_gotoRepNames.get(exprp);
@@ -1154,9 +1158,9 @@ private:
                       new AstAssign{flp, new AstVarRef{flp, cntVarp, VAccess::WRITE},
                                     new AstAdd{flp, new AstVarRef{flp, cntVarp, VAccess::READ},
                                                new AstConst{flp, 1}}}});
-        loopp->addStmtsp(new AstIf{
-            flp, new AstLt{flp, new AstVarRef{flp, cntVarp, VAccess::READ}, countp},
-            new AstEventControl{flp, new AstSenTree{flp, sensesp->cloneTree(true)}, nullptr}});
+        loopp->addStmtsp(
+            new AstIf{flp, new AstLt{flp, new AstVarRef{flp, cntVarp, VAccess::READ}, countp},
+                      new AstEventControl{flp, sentreep->cloneTree(false), nullptr}});
 
         beginp->addStmtsp(loopp);
 
@@ -1164,11 +1168,11 @@ private:
             // IEEE 16.9.2: b[=N] = b[->N] ##1 !b[*0:$]
             // Trailing window: ##1 advance, then scan !expr cycles checking rhs.
             // Window closes when expr becomes true again (fail if rhs was never true).
-            beginp->addStmtsp(new AstEventControl{
-                flp, new AstSenTree{flp, sensesp->cloneTree(true)}, nullptr});  // ##1
+            beginp->addStmtsp(
+                new AstEventControl{flp, sentreep->cloneTree(false), nullptr});  // ##1
             if (!isOverlapped) {
-                beginp->addStmtsp(new AstEventControl{
-                    flp, new AstSenTree{flp, sensesp->cloneTree(true)}, nullptr});  // |=>
+                beginp->addStmtsp(
+                    new AstEventControl{flp, sentreep->cloneTree(false), nullptr});  // |=>
             }
             // Window loop: check rhs at each !expr cycle (done variable for termination)
             AstVar* const doneVarp
@@ -1194,19 +1198,16 @@ private:
             passsp->addNext(setDone());
             windowp->addStmtsp(new AstIf{flp, rhsp, passsp});
             // @(clk) -- advance to next cycle in window
-            windowp->addStmtsp(
-                new AstEventControl{flp, new AstSenTree{flp, sensesp->cloneTree(true)}, nullptr});
+            windowp->addStmtsp(new AstEventControl{flp, sentreep->cloneTree(false), nullptr});
             beginp->addStmtsp(windowp);
         } else if (isNonConsec) {
             // Standalone nonconsec: ##1 into window, then pass
-            beginp->addStmtsp(
-                new AstEventControl{flp, new AstSenTree{flp, sensesp->cloneTree(true)}, nullptr});
+            beginp->addStmtsp(new AstEventControl{flp, sentreep->cloneTree(false), nullptr});
             beginp->addStmtsp(new AstPExprClause{flp, true});
         } else if (rhsp) {
             // Goto rep: check consequent once at match endpoint
             if (!isOverlapped) {
-                beginp->addStmtsp(new AstEventControl{
-                    flp, new AstSenTree{flp, sensesp->cloneTree(false)}, nullptr});
+                beginp->addStmtsp(new AstEventControl{flp, sentreep->cloneTree(false), nullptr});
             }
             beginp->addStmtsp(new AstIf{flp, rhsp, new AstPExprClause{flp, true},
                                         new AstPExprClause{flp, false}});
@@ -1214,18 +1215,22 @@ private:
             // Standalone goto: pass after counting
             beginp->addStmtsp(new AstPExprClause{flp, true});
         }
+        VL_DO_DANGLING(pushDeletep(sentreep), sentreep);
 
         return new AstPExpr{flp, beginp, exprp->findBitDType()};
     }
 
-    // Reject [=M:N] nonconsecutive range that reached V3AssertPre.
-    // [->M:N] is fully handled upstream (NFA path); only [=M:N] still lands
-    // here because AstSNonConsRep lowering is not yet implemented there.
-    // Replaces the node with BitFalse so lowering continues after the warning.
-    bool rejectNonconsecRange(AstNode* nodep, AstNodeExpr* maxCountp) {
+    // Reject ranged goto/nonconsecutive repetition V3AssertNfa did not lower; createRepPExpr
+    // counts only the minimum. Replaces the node with BitFalse so lowering continues.
+    bool rejectRepRange(AstNode* nodep, AstNodeExpr* maxCountp, bool isNonConsec) {
         if (!maxCountp) return false;
-        nodep->v3warn(E_UNSUPPORTED, "Unsupported: [=M:N] nonconsecutive range repetition"
-                                     " (IEEE 1800-2023 16.9.2)");
+        if (isNonConsec) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: [=M:N] nonconsecutive range repetition"
+                                         " (IEEE 1800-2023 16.9.2)");
+        } else {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: [->M:N] goto range repetition in this"
+                                         " context (IEEE 1800-2023 16.9.2)");
+        }
         nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalse{}});
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
         return true;
@@ -1234,6 +1239,7 @@ private:
     void visit(AstSGotoRep* nodep) override {
         // Standalone goto rep (not inside implication antecedent)
         iterateChildren(nodep);
+        if (rejectRepRange(nodep, nodep->maxCountp(), false)) return;
         FileLine* const flp = nodep->fileline();
         AstNodeExpr* countp = nodep->countp()->unlinkFrBack();
         if (!validateRepCount(nodep, countp)) return;
@@ -1246,7 +1252,7 @@ private:
     void visit(AstSNonConsRep* nodep) override {
         // Standalone nonconsecutive rep (not inside implication antecedent)
         iterateChildren(nodep);
-        if (rejectNonconsecRange(nodep, nodep->maxCountp())) return;
+        if (rejectRepRange(nodep, nodep->maxCountp(), true)) return;
         FileLine* const flp = nodep->fileline();
         AstNodeExpr* countp = nodep->countp()->unlinkFrBack();
         if (!validateRepCount(nodep, countp)) return;
@@ -1276,6 +1282,7 @@ private:
         if (AstSGotoRep* const gotop = VN_CAST(nodep->lhsp(), SGotoRep)) {
             iterateChildren(gotop);
             iterateAndNextNull(nodep->rhsp());
+            if (rejectRepRange(nodep, gotop->maxCountp(), false)) return;
             FileLine* const flp = nodep->fileline();
             AstNodeExpr* countp = gotop->countp()->unlinkFrBack();
             if (!validateRepCount(nodep, countp)) return;
@@ -1293,7 +1300,7 @@ private:
         if (AstSNonConsRep* const ncrp = VN_CAST(nodep->lhsp(), SNonConsRep)) {
             iterateChildren(ncrp);
             iterateAndNextNull(nodep->rhsp());
-            if (rejectNonconsecRange(nodep, ncrp->maxCountp())) return;
+            if (rejectRepRange(nodep, ncrp->maxCountp(), true)) return;
             FileLine* const flp = nodep->fileline();
             AstNodeExpr* countp = ncrp->countp()->unlinkFrBack();
             if (!validateRepCount(nodep, countp)) return;
