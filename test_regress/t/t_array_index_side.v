@@ -34,6 +34,10 @@ module t;
   typedef logic [6:0] narrow_t[1:3];
   typedef logic [6:0] narrow2_t[1:2][3:1];
 
+  class ArrCls;
+    wide_t m_arr;
+  endclass
+
   // Each unpacked array value is popped from its queue exactly once
   task automatic test_assign();
     wide_t q[$];
@@ -42,6 +46,9 @@ module t;
     int got;
     wide_t mem[2];
     int idxq[$];
+    ArrCls cq[$];
+    ArrCls c0 = new;
+    ArrCls c1 = new;
     q.push_back('{65'h1_0000_0000_0000_0003, 65'h5, 65'h7});
     q.push_back('{65'h11, 65'h13, 65'h1_0000_0000_0000_0017});
     w = q.pop_front();
@@ -66,6 +73,15 @@ module t;
     `checkh(w[3], 65'h41);
     `checkh(w[1], 65'h1_0000_0000_0000_0045);
     `checkd(idxq.size(), 1);
+    w = idxq.pop_front() != 0 ? mem[0] : mem[1];
+    `checkh(w[3], 65'h41);
+    `checkd(idxq.size(), 0);
+    cq.push_back(c0);
+    cq.push_back(c1);
+    cq.pop_front().m_arr = '{65'h51, 65'h53, 65'h1_0000_0000_0000_0055};
+    `checkh(c0.m_arr[3], 65'h51);
+    `checkh(c0.m_arr[1], 65'h1_0000_0000_0000_0055);
+    `checkd(cq.size(), 1);
   endtask
 
   task automatic test_compare();

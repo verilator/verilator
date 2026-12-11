@@ -9916,10 +9916,15 @@ class WidthVisitor final : public VNVisitor {
                 }
                 // Elements are compared by their left-to-right order, as when assigned (7.4.6)
                 convertUnpackedOrder(nodep->rhsp(), nodep->lhsp()->dtypep());
-                // V3Slice compares unpacked arrays per element, so evaluate impure ones once
+                // V3Slice compares unpacked arrays per element, so evaluate impure ones once.
+                // It already uses each array pattern item once.
                 if (VN_IS(nodep->lhsp()->dtypep()->skipRefp(), UnpackArrayDType)) {
-                    nodep->lhsp(makeTemp(nodep->lhsp()->unlinkFrBack(), tempsp));
-                    nodep->rhsp(makeTemp(nodep->rhsp()->unlinkFrBack(), tempsp));
+                    if (!VN_IS(nodep->lhsp(), ConsArray)) {
+                        nodep->lhsp(makeTemp(nodep->lhsp()->unlinkFrBack(), tempsp));
+                    }
+                    if (!VN_IS(nodep->rhsp(), ConsArray)) {
+                        nodep->rhsp(makeTemp(nodep->rhsp()->unlinkFrBack(), tempsp));
+                    }
                 }
             } else if (nodep->lhsp()->isDouble() || nodep->rhsp()->isDouble()) {
                 if (cmpType == ComparisonType::WILD) {
