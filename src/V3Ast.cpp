@@ -954,17 +954,6 @@ AstNode* AstNode::clonep() const {
 }
 #endif
 
-void AstNode::cloneRecord(AstNode* newp) {
-    newp->m_clonep = this;
-    newp->m_cloneCnt = s_cloneCntGbl;
-#ifdef VL_ASAN_WRITES
-    s_cloneBySource.insert({this, newp});
-#else
-    m_clonep = newp;
-    m_cloneCnt = s_cloneCntGbl;
-#endif
-}
-
 AstNode* AstNode::cloneTreeIter(bool needPure) {
     // private: Clone single node and children
     if (needPure) purityCheck();
@@ -974,7 +963,14 @@ AstNode* AstNode::cloneTreeIter(bool needPure) {
     if (this->m_op3p) newp->op3p(this->m_op3p->cloneTreeIterList(needPure));
     if (this->m_op4p) newp->op4p(this->m_op4p->cloneTreeIterList(needPure));
     newp->m_iterpp = nullptr;
-    cloneRecord(newp);
+    newp->m_clonep = this;
+    newp->m_cloneCnt = s_cloneCntGbl;
+#ifdef VL_ASAN_WRITES
+    s_cloneBySource.insert({this, newp});
+#else
+    m_clonep = newp;
+    m_cloneCnt = s_cloneCntGbl;
+#endif
     return newp;
 }
 

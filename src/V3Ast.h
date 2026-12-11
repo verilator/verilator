@@ -591,7 +591,6 @@ protected:
     // clang-format on
 
     static void cloneClearTree();
-    void cloneRecord(AstNode* newp);
 
     // Use instead isSame(), this is for each Ast* class, and assumes node is of same type
     virtual bool sameNode(const AstNode*) const { return true; }
