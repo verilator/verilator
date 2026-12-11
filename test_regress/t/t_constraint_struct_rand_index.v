@@ -214,6 +214,14 @@ class OutOfRange;
   }
 endclass
 
+// A random index in the element list of a unique constraint
+class Unique;
+  rand pair_t items[3];
+  rand int x;
+  rand int idx;
+  constraint c_items {unique {items[idx].a, x};}
+endclass
+
 // Members of nested structs, a struct array in an associative array
 typedef struct {rand int a;} inner_t;
 typedef struct {
@@ -270,6 +278,7 @@ module t;
     automatic SoftConflict softConflict = new;
     automatic Unselected unselected = new;
     automatic Outer outer = new;
+    automatic Unique uniq = new;
     automatic Nested nested = new;
     automatic Grid grid = new;
     automatic pair_t lookup[3];
@@ -289,10 +298,13 @@ module t;
                      neg.elems[neg.idx].a == 15'(neg.idx + 2)
                      && neg.revs[neg.idx].b == 7'(neg.idx + 5));
 
-    `check_rand(mixed, mixed.idx,
-                mixed.items[mixed.idx].a == int'(mixed.idx) + 5
-                && mixed.others[mixed.idx].b == mixed.items[mixed.idx].a
-                && mixed.single.a == mixed.items[mixed.idx].a && mixed.single.b == 12);
+    for (longint unsigned i = 0; i < 3; ++i) begin
+      if (!bit'(mixed.randomize() with { idx == i; })) `stop;
+      `checkd(mixed.items[i].a, int'(i) + 5);
+      `checkd(mixed.others[i].b, mixed.items[i].a);
+      `checkd(mixed.single.a, mixed.items[i].a);
+      `checkd(mixed.single.b, 12);
+    end
 
     foreach (lookup[i]) lookup[i] = '{i * 10 + 1, 0};
     ok = std::randomize(k) with {
@@ -302,24 +314,41 @@ module t;
     `checkd(ok, 1);
     `checkd(lookup[k].a > 5, 1'b1);
 
-    `check_rand(bounds, bounds.idx,
-                bounds.idx >= 0 && bounds.idx < 3 && bounds.items[bounds.idx].a == 1
-                && (bounds.sel ? bounds.items[bounds.idx].b == 2
-                    : bounds.other == 3 && bounds.items[bounds.idx].b == 5));
+    for (int i = 0; i < 3; ++i) begin
+      if (!bit'(bounds.randomize() with { idx == i; sel == 1'b1; })) `stop;
+      `checkd(bounds.items[i].a, 1);
+      `checkd(bounds.items[i].b, 2);
+      if (!bit'(bounds.randomize() with { idx == i; sel == 1'b0; })) `stop;
+      `checkd(bounds.items[i].a, 1);
+      `checkd(bounds.items[i].b, 5);
+      `checkd(bounds.other, 3);
+    end
 
-    `check_rand(grid, grid.c,
-                grid.c < 3 && grid.k != 0 && grid.k < 3 && grid.grid[grid.r][1].a == 15'd7
-                && grid.grid[1][grid.c].b == 7'd8 && grid.rows[grid.k][grid.c].a == 15'd9
-                && grid.dyn[grid.c].b == 7'd10);
+    for (int i = 0; i < 3; ++i) begin
+      if (!bit'(grid.randomize() with { c == 2'(i); k == 2'(i % 2 + 1); r == 1'(i % 2); })) `stop;
+      `checkd(grid.grid[i % 2][1].a, 15'd7);
+      `checkd(grid.grid[1][i].b, 7'd8);
+      `checkd(grid.rows[i % 2 + 1][i].a, 15'd9);
+      `checkd(grid.dyn[i].b, 7'd10);
+    end
 
-    `check_rand(nested, nested.idx,
-                nested.arr[nested.idx].s.a == 1 && nested.dyn[nested.idx].s.a == 2
-                && nested.arr[1].arr[nested.j].a == 3 && nested.arr[nested.idx].arr[nested.j].a == 4
-                && nested.m[1][nested.idx].b == 5);
+    // Element 1 cannot hold both arr[1].arr[j].a == 3 and arr[idx].arr[j].a == 4
+    for (int i = 0; i < 3; i += 2) begin
+      if (!bit'(nested.randomize() with { idx == i; j == i / 2; })) `stop;
+      `checkd(nested.arr[i].s.a, 1);
+      `checkd(nested.dyn[i].s.a, 2);
+      `checkd(nested.arr[1].arr[i / 2].a, 3);
+      `checkd(nested.arr[i].arr[i / 2].a, 4);
+      `checkd(nested.m[1][i].b, 5);
+    end
 
     `check_rand(outer, outer.idx, outer.idx < 3 && outer.holder.items[outer.idx].a == 4);
 
     ok = outOfRange.randomize();
+    `checkd(ok, 0);
+
+    `check_rand_with(uniq, uniq.idx, idx inside {[0:2]}, uniq.items[uniq.idx].a != uniq.x);
+    ok = uniq.randomize() with {idx == 3;};
     `checkd(ok, 0);
 
     ok = softConflict.randomize();
