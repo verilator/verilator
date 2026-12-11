@@ -613,7 +613,9 @@ public:
     bool debugSelfTest() const { return m_debugSelfTest; }
     bool debugStackCheck() const { return m_debugStackCheck; }
     bool debugTemplateProtect() const { return m_debugTemplateProtect; }
+#ifdef VL_ASAN_WRITES
     bool debugTemplateProtectWrite() const { return m_debugTemplateProtectWrite; }
+#endif
     bool debugWidth() const VL_PURE { return m_debugWidth; }
     bool decoration() const VL_MT_SAFE { return m_decoration; }
     bool decorationNodes() const VL_MT_SAFE { return m_decorationNodes; }
