@@ -113,6 +113,17 @@ module t (
   assert property (@(posedge clk) g |=> w throughout (q || c))
   else fail_impl_throughout = fail_impl_throughout + 1;
 
+  // Disjunctions as an 'intersect' operand, a followed-by body and concatenation steps
+  int fail_intersect = 0, fail_followed_by = 0, fail_seq_first = 0, fail_seq_mid = 0;
+  assert property (@(posedge clk) (w throughout (q || c)) intersect p)
+  else fail_intersect = fail_intersect + 1;
+  assert property (@(posedge clk) g #-# (q || c))
+  else fail_followed_by = fail_followed_by + 1;
+  assert property (@(posedge clk) (q || c) ##1 w)
+  else fail_seq_first = fail_seq_first + 1;
+  assert property (@(posedge clk) g |-> w ##1 (q || c) ##1 w)
+  else fail_seq_mid = fail_seq_mid + 1;
+
   // x or y is true in cycles 7, 10 and 13
   cover property (@(posedge clk) x or y) cov_prop_or = cov_prop_or + 1;
   cover property (@(posedge clk) x || y) cov_prop_lor = cov_prop_lor + 1;
@@ -180,6 +191,10 @@ module t (
       `checkd(fail_impl_reject, 4);
       `checkd(fail_impl_accept, 2);
       `checkd(fail_impl_throughout, 4);
+      `checkd(fail_intersect, 14);
+      `checkd(fail_followed_by, 17);
+      `checkd(fail_seq_first, 7);
+      `checkd(fail_seq_mid, 4);
       $write("*-* All Finished *-*\n");
       $finish;
     end
