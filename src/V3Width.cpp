@@ -415,7 +415,7 @@ class WidthVisitor final : public VNVisitor {
     std::map<std::pair<const AstNodeDType*, VNumRange>, AstUnpackArrayDType*>
         m_unpackedConversionDTypes;
     ContainingClassFinder m_containingClassFinder;  // Finds the class containing a node
-    std::unordered_set<AstVar*> m_aliasedVars;  // Variables referenced in alias
+    std::unordered_map<const AstVar*, std::vector<std::pair<int, int>>> m_aliasedVars;  // Variables referenced in alias
     std::unordered_set<const AstVar*> m_seqUntypedFormals;  // Untyped formals of current sequence
     std::unordered_set<const AstVar*> m_curModVars;  // Variables declared in current module
     std::unordered_map<const AstNodeDType*, AstNodeDType*>
@@ -1692,45 +1692,76 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
+    bool checkNetAliasExprOk(AstNodeExpr* exprp, int subLsb, int subWidth) {
+        if (VN_IS(exprp, VarXRef)) {
+            exprp->v3error("Hierarchical reference used for net alias (IEEE 1800-2023 10.11)");
+            return false;
+        }
+        if (const AstConcat* const concatp = VN_CAST(exprp, Concat)) {
+            if (!concatp->lhsp()->dtypep() || !concatp->rhsp()->dtypep()) return false;
+            const int rW = concatp->rhsp()->width();
+            const int subEnd = subLsb + subWidth;
+            bool ok = true;
+            if (subEnd > rW) {
+                const int lo = std::max(subLsb, rW);
+                ok &= checkNetAliasExprOk(concatp->lhsp(), lo - rW, subEnd - lo);
+            }
+            if (subLsb < rW) {
+                const int hi = std::min(subEnd, rW);
+                ok &= checkNetAliasExprOk(concatp->rhsp(), subLsb, hi - subLsb);
+            }
+            return ok;
+        }
+        if (const AstSel* const selp = VN_CAST(exprp, Sel)) {
+            V3Const::constifyParamsNoWarnEdit(selp->lsbp());
+            const AstConst* const lsbp = VN_CAST(selp->lsbp(), Const);
+            if (lsbp && !lsbp->num().isFourState()) {
+                return checkNetAliasExprOk(selp->fromp(), lsbp->toSInt() + subLsb, subWidth);
+            }
+        }
+        const AstVarRef* const varRefp = VN_CAST(exprp, VarRef);
+        if (!varRefp) {
+            exprp->v3warn(E_UNSUPPORTED,
+                          "Unsupported: Operand of alias statement is not a variable reference");
+            return false;
+        }
+        const AstVar* const varp = varRefp->varp();
+        if (!varp->isNet()) {
+            exprp->v3error("Only nets are allowed in alias (IEEE 1800-2023 10.11): "
+                           << varp->prettyNameQ());
+            return false;
+        }
+        auto& ranges = m_aliasedVars[varp];
+        const int end = subLsb + subWidth;
+        for (const auto& r : ranges) {
+            if (subLsb < r.second && r.first < end) {
+                varRefp->v3error("Alias is specified more than once (IEEE 1800-2023 10.11): "
+                                 << varp->prettyNameQ());
+                return false;
+            }
+        }
+        ranges.emplace_back(subLsb, end);
+        return true;
+    }
     void visit(AstAlias* nodep) override {
         if (!nodep->didWidthAndSet()) {
             userIterateAndNext(nodep->itemsp(), WidthVP{SELF, BOTH}.p());
         }
 
-        const auto checkIfExprOk = [this](const AstNodeExpr* const exprp) {
-            if (VN_IS(exprp, VarXRef)) {
-                exprp->v3error("Hierarchical reference used for net alias (IEEE 1800-2023 10.11)");
-                return false;
-            }
-
-            const AstVarRef* const varRefp = VN_CAST(exprp, VarRef);
-            if (!varRefp) {
-                exprp->v3warn(
-                    E_UNSUPPORTED,
-                    "Unsupported: Operand of alias statement is not a variable reference");
-                return false;
-            }
-            AstVar* const varp = varRefp->varp();
-            if (!varp->isNet()) {
-                exprp->v3error("Only nets are allowed in alias (IEEE 1800-2023 10.11): "
-                               << varp->prettyNameQ());
-                return false;
-            }
-            if (m_aliasedVars.find(varp) != m_aliasedVars.end()) {
-                varRefp->v3error("Alias is specified more than once (IEEE 1800-2023 10.11): "
-                                 << varp->prettyNameQ());
-                return false;
-            } else {
-                m_aliasedVars.insert(varp);
-            }
-            return true;
+        const auto checkIfExprOk = [this](AstNodeExpr* const exprp) {
+            const int w = exprp->dtypep() ? std::max(exprp->width(), 1) : 1;
+            return checkNetAliasExprOk(exprp, 0, w);
         };
 
         checkIfExprOk(nodep->itemsp());
         AstNodeDType* const firstItemDtypep = nodep->itemsp()->dtypep();
         for (AstNode* const itemp : VNList<AstNode>{nodep->itemsp()->nextp()}) {
             checkIfExprOk(VN_AS(itemp, NodeExpr));
-            if (!firstItemDtypep->similarDType(itemp->dtypep())) {
+            const bool hasExpr = !VN_IS(nodep->itemsp(), VarRef) || !VN_IS(itemp, VarRef);
+            const bool packedOk = hasExpr && firstItemDtypep->skipRefp()->isIntegralOrPacked()
+                                  && itemp->dtypep()->skipRefp()->isIntegralOrPacked()
+                                  && firstItemDtypep->width() == itemp->dtypep()->width();
+            if (!packedOk && !firstItemDtypep->similarDType(itemp->dtypep())) {
                 itemp->v3error("Incompatible data types of nets used for net alias. First operand "
                                "has the type "
                                << firstItemDtypep->prettyDTypeNameQ() << ", other has "
