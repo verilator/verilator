@@ -336,6 +336,9 @@ class VlProcess final {
     bool m_forkSyncOnKillDone = false;  // Ensure on-kill callback fires only once
     VlRNG m_rng;  // Per-process RNG (IEEE 1800-2023 18.14)
     VlClass* m_selfp = nullptr;  // std::process object of this process, not owned
+    using DeferredAssertFlushFn = void (*)(void*);
+    DeferredAssertFlushFn m_deferredAssertFlushFn = nullptr;  // Flush pending deferred asserts
+    void* m_deferredAssertFlushSelfp = nullptr;  // Self pointer for deferred assert flush
 
     // Thread-local current process pointer for hierarchical object seeding
     static thread_local VlProcess* t_currentp;
@@ -413,6 +416,21 @@ public:
         if (m_selfp == selfp) m_selfp = nullptr;
     }
     bool isKilled() const { return state() == KILLED; }
+    void setDeferredAssertFlush(DeferredAssertFlushFn fn, void* selfp) {
+        m_deferredAssertFlushFn = fn;
+        m_deferredAssertFlushSelfp = selfp;
+    }
+    void inheritDeferredAssertFlush() {
+        if (m_parentp) {
+            m_deferredAssertFlushFn = m_parentp->m_deferredAssertFlushFn;
+            m_deferredAssertFlushSelfp = m_parentp->m_deferredAssertFlushSelfp;
+        }
+    }
+    void flushDeferredAsserts() const {
+        if (VL_UNLIKELY(m_deferredAssertFlushFn)) {
+            m_deferredAssertFlushFn(m_deferredAssertFlushSelfp);
+        }
+    }
 
     // Random state (IEEE 1800-2023 9.7, 18.14)
     void srandom(uint64_t seed) VL_MT_UNSAFE { m_rng.srandom(seed); }

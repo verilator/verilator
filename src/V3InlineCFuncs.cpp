@@ -405,6 +405,12 @@ class InlineCFuncsVisitor final : public VNVisitor {
         iterateChildrenConst(nodep);
     }
 
+    void visit(AstAddrOfCFunc* nodep) override {
+        if (m_cfuncVtxp) m_cfuncVtxp->sizeInc();
+        getInlineCFuncsFunctionVertexp(nodep->funcp())->setKeep("Referenced by AddrOfCFunc");
+        iterateChildrenConst(nodep);
+    }
+
     // Nodes preventing inlining
     void visit(AstExecGraph* nodep) override {
         // AstExecGraph is not cloneable, so can't inline the containing function

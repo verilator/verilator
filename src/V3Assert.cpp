@@ -363,7 +363,6 @@ class AssertVisitor final : public VNVisitor {
     unsigned m_modStrobeNum = 0;  // Module $strobe numbering
     AstNodeStmt* m_obsFlushp = nullptr;  // Clears the current process's pending deferred calls
     AstVar* m_obsDoneVarp = nullptr;  // Set when the outermost scope ends without a disable
-    std::vector<AstNode*> m_obsWaitsp;  // Current process waits, flushed if it has pending calls
     bool m_inSpawnedFork = false;  // Under a fork...join_any or fork...join_none
     AstVar* m_obsEventp = nullptr;  // Current module event to run deferred calls
     AstAlwaysReactive* m_obsReactivep = nullptr;  // Current module block running deferred calls
@@ -556,22 +555,13 @@ class AssertVisitor final : public VNVisitor {
         ownerp->addStmtsp(varp);
         return varp;
     }
-    AstNodeStmt* newDeferredAssertFlush(FileLine* flp) const {
-        return new AstDeferredAssertFlush{flp, m_obsFlushp->cloneTree(true)};
+    AstNodeStmt* newDeferredAssertFlush(FileLine* flp, bool onResume = false) const {
+        return new AstDeferredAssertFlush{flp, m_obsFlushp->cloneTree(true), onResume};
     }
     // Add the flushes of a process once it is known to have observed deferred assertions
-    template <typename T_Scope>
-    void addObsFlushes(T_Scope* scopep) {
+    template <typename T_Proc, typename T_Scope>
+    void addObsFlushes(T_Proc* procp, T_Scope* scopep) {
         if (!m_obsFlushp) return;
-        for (AstNode* const nodep : m_obsWaitsp) {
-            if (AstEventControl* const controlp = VN_CAST(nodep, EventControl)) {
-                addResumeFlush(controlp);
-            } else if (AstWait* const waitp = VN_CAST(nodep, Wait)) {
-                addResumeFlush(waitp);
-            } else {  // AstWaitFork has no statements
-                nodep->addNextHere(newDeferredAssertFlush(nodep->fileline()));
-            }
-        }
         // IEEE 1800-2023 16.4.4: Flush when the outermost scope was exited by a disable
         if (m_obsDoneVarp) {
             FileLine* const flp = scopep->fileline();
@@ -582,16 +572,16 @@ class AssertVisitor final : public VNVisitor {
             scopep->addStmtsp(new AstIf{flp, new AstVarRef{flp, m_obsDoneVarp, VAccess::READ},
                                         clearp, newDeferredAssertFlush(flp)});
         }
+        // IEEE 1800-2023 16.4.2: V3Timing installs a per-process resume flush callback if the
+        // process can suspend, covering event controls/waits in called tasks and intra-assigns.
+        addResumeFlush(procp, /*onResume=*/true);
         VL_DO_DANGLING(m_obsFlushp->deleteTree(), m_obsFlushp);
     }
     template <typename T_HasStmtsp>
-    void addResumeFlush(T_HasStmtsp* nodep) const {
+    void addResumeFlush(T_HasStmtsp* nodep, bool onResume = false) const {
         if (!m_obsFlushp) return;
-        if (nodep->stmtsp()) {
-            nodep->stmtsp()->addHereThisAsNext(newDeferredAssertFlush(nodep->fileline()));
-        } else {
-            nodep->addStmtsp(newDeferredAssertFlush(nodep->fileline()));
-        }
+        UASSERT_OBJ(nodep->stmtsp(), nodep, "Expected statement in procedure");
+        nodep->stmtsp()->addHereThisAsNext(newDeferredAssertFlush(nodep->fileline(), onResume));
     }
     static AstQueueDType* newQueueDTypep(FileLine* flp, AstNodeDType* elemDTypep) {
         AstQueueDType* const queueDtp = new AstQueueDType{flp, elemDTypep, nullptr};
@@ -1633,18 +1623,6 @@ class AssertVisitor final : public VNVisitor {
         nodep->replaceWith(newp);
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
-    void visit(AstEventControl* nodep) override {
-        iterateChildren(nodep);
-        m_obsWaitsp.push_back(nodep);
-    }
-    void visit(AstWait* nodep) override {
-        iterateChildren(nodep);
-        m_obsWaitsp.push_back(nodep);
-    }
-    void visit(AstWaitFork* nodep) override {
-        iterateChildren(nodep);
-        m_obsWaitsp.push_back(nodep);
-    }
     void visit(AstDisableTargetBody* nodep) override {
         iterateChildren(nodep);
         // V3LinkJump wraps only the body of a process's outermost scope. Running to its end
@@ -1675,11 +1653,10 @@ class AssertVisitor final : public VNVisitor {
             // IEEE 1800-2023 9.3.2: Each branch is a separate process
             VL_RESTORER(m_obsFlushp);
             VL_RESTORER(m_obsDoneVarp);
-            VL_RESTORER_CLEAR(m_obsWaitsp);
             m_obsFlushp = nullptr;
             m_obsDoneVarp = nullptr;
             iterate(branchp);
-            addObsFlushes(branchp);
+            addObsFlushes(branchp, branchp);
         }
     }
     void visit(AstAssert* nodep) override {  //
@@ -1810,7 +1787,6 @@ class AssertVisitor final : public VNVisitor {
         VL_RESTORER(m_procedurep);
         VL_RESTORER(m_obsFlushp);
         VL_RESTORER(m_obsDoneVarp);
-        VL_RESTORER_CLEAR(m_obsWaitsp);
         m_procedurep = nodep;
         AstBegin* const scopep = VN_CAST(nodep->stmtsp(), Begin);
         iterateChildren(nodep);
@@ -1824,7 +1800,7 @@ class AssertVisitor final : public VNVisitor {
                 addResumeFlush(alwaysp);
             }
         }
-        addObsFlushes(scopep);
+        addObsFlushes(nodep, scopep);
     }
     void visit(AstNodeFTask* nodep) override {
         VL_RESTORER(m_ftaskp);

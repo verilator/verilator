@@ -144,6 +144,198 @@ module t;
     disable jumped_disable_owner.jumped_disable_fork.jumped_disable_victim;
   end
 
+  // Suspending in a called regular task flushes pending deferred assertions; returning without
+  // suspending keeps them
+  int task_ev_count;
+  int task_ev_arg_sum;
+  event task_ev;
+
+  task wait_task_ev(input bit do_wait);
+    if (do_wait) @(task_ev);
+  endtask
+
+  function void record_task_ev(input int v);
+    task_ev_count++;
+    task_ev_arg_sum += v;
+  endfunction
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_task_ev(10);
+    wait_task_ev(1);
+    #1;
+    assert #0 (0)
+    else record_task_ev(5);
+    wait_task_ev(0);
+  end
+
+  initial begin
+    #1;
+    #0 ->task_ev;
+  end
+
+  // Suspending in an automatic task flushes pending deferred assertions
+  int auto_task_ev_count;
+  event auto_task_ev;
+
+  task automatic wait_auto_task_ev;
+    @(auto_task_ev);
+  endtask
+
+  function void record_auto_task_ev();
+    auto_task_ev_count++;
+  endfunction
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_auto_task_ev();
+    wait_auto_task_ev();
+  end
+
+  initial begin
+    #1;
+    #0 ->auto_task_ev;
+  end
+
+  // Suspending in a non-inlined class task flushes the caller's pending deferred assertions
+  class FlushWaiter;
+    event ev;
+    task wait_ev;
+      @(ev);
+    endtask
+  endclass
+
+  int class_task_count;
+  FlushWaiter waiter = new;
+
+  function void record_class_task();
+    class_task_count++;
+  endfunction
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_class_task();
+    waiter.wait_ev();
+  end
+
+  initial begin
+    #1;
+    #0 ->waiter.ev;
+  end
+
+  // Suspending in a recursive task flushes pending deferred assertions
+  int rec_task_count;
+  event rec_ev;
+
+  task automatic wait_recursive_ev(input int depth);
+    if (depth > 0) wait_recursive_ev(depth - 1);
+    else @(rec_ev);
+  endtask
+
+  function void record_rec_task();
+    rec_task_count++;
+  endfunction
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_rec_task();
+    wait_recursive_ev(2);
+  end
+
+  initial begin
+    #1;
+    #0 ->rec_ev;
+  end
+
+  // Suspending in a cross-module task flushes the caller's pending assertions
+  int sub_task_count;
+
+  function void record_sub_task();
+    sub_task_count++;
+  endfunction
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_sub_task();
+    u_sub.wait_ev();
+  end
+
+  initial begin
+    #1;
+    #0 ->u_sub.task_ev;
+  end
+
+  // Suspending in a task called from a disable-wrapped block inherits and runs the flush
+  int disable_task_count;
+  event disable_task_ev;
+
+  task wait_disable_task_ev;
+    @(disable_task_ev);
+  endtask
+
+  initial begin : disable_task_owner
+    #1;
+    if ($time == 1) begin : disable_task_inner
+      assert #0 (0)
+      else record_disable_task();
+      wait_disable_task_ev();
+    end
+  end
+
+  initial begin
+    #1;
+    #0 ->disable_task_ev;
+    #4;
+    disable disable_task_owner;
+  end
+
+  function void record_disable_task();
+    disable_task_count++;
+  endfunction
+
+  // Blocking intra-assignment event control flushes pending deferred assertions; non-blocking does not
+  int intra_assign_count;
+  int intra_assign_val;
+  int intra_nba_count;
+  int intra_nba_val;
+  event intra_ev;
+  event intra_nba_ev;
+
+  function void record_intra_assign();
+    intra_assign_count++;
+  endfunction
+
+  function void record_intra_nba();
+    intra_nba_count++;
+  endfunction
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_intra_assign();
+    intra_assign_val = @(intra_ev) 1;
+  end
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_intra_nba();
+    intra_nba_val <= @(intra_nba_ev) 2;
+  end
+
+  initial begin
+    #1;
+    #0 begin
+      ->intra_ev;
+      ->intra_nba_ev;
+    end
+  end
+
   initial begin
     #3;
     `checkd(fork_isolation_count, 1);
@@ -154,6 +346,17 @@ module t;
     `checkd(inner_disable_count, 1);
     `checkd(wrapped_disable_count, 1);
     `checkd(jumped_disable_count, 0);
+    `checkd(task_ev_count, 1);
+    `checkd(task_ev_arg_sum, 5);
+    `checkd(auto_task_ev_count, 0);
+    `checkd(class_task_count, 0);
+    `checkd(rec_task_count, 0);
+    `checkd(sub_task_count, 0);
+    `checkd(disable_task_count, 0);
+    `checkd(intra_assign_count, 0);
+    `checkd(intra_assign_val, 1);
+    `checkd(intra_nba_count, 1);
+    `checkd(intra_nba_val, 2);
     $write("*-* All Finished *-*\n");
     $finish;
   end
@@ -192,6 +395,7 @@ endmodule
 module sub_flush;
   int count;
   event ready;
+  event task_ev;
 
   initial begin : victim
     #1;
@@ -200,6 +404,10 @@ module sub_flush;
     ->ready;
     #10;
   end
+
+  task wait_ev;
+    @(task_ev);
+  endtask
 
   function void record();
     count++;

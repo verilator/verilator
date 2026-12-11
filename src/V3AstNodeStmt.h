@@ -547,15 +547,21 @@ public:
     ASTGEN_MEMBERS_AstDeassign;
 };
 class AstDeferredAssertFlush final : public AstNodeStmt {
-    // Deferred assertion flush point created by V3Assert. V3Timing preserves it only when a
-    // wait actually suspends the process.
+    // Deferred assertion flush point created by V3Assert. V3Timing converts onResume nodes
+    // into per-process flush callbacks and lowers inline nodes to their statements.
     // @astgen op1 := stmtsp : List[AstNodeStmt] // Clear the process's pending calls
+    const bool m_onResume;  // True to register a process-resume flush callback in V3Timing
 public:
-    AstDeferredAssertFlush(FileLine* fl, AstNodeStmt* stmtsp)
-        : ASTGEN_SUPER_DeferredAssertFlush(fl) {
+    AstDeferredAssertFlush(FileLine* fl, AstNodeStmt* stmtsp, bool onResume = false)
+        : ASTGEN_SUPER_DeferredAssertFlush(fl)
+        , m_onResume{onResume} {
         addStmtsp(stmtsp);
     }
     ASTGEN_MEMBERS_AstDeferredAssertFlush;
+    void dump(std::ostream& str) const override;
+    void dumpJson(std::ostream& str) const override;
+    bool isPure() override { return false; }
+    bool onResume() const { return m_onResume; }
 };
 class AstDelay final : public AstNodeStmt {
     // Delay statement

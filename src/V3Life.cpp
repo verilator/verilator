@@ -419,6 +419,15 @@ class LifeVisitor final : public VNVisitor {
     }
 
     //---- Track control flow changes
+    void visit(AstDeferredAssertFlush* nodep) override {
+        if (nodep->onResume()) {
+            // Runs on coroutine resume; prevent V3Life from eliminating or folding its writes
+            nodep->foreach(
+                [&](const AstVarRef* refp) { m_lifep->complexAssignFind(refp->varScopep()); });
+            return;
+        }
+        iterateChildren(nodep);
+    }
     void visit(AstIf* nodep) override {
         UINFO(4, "   IF " << nodep);
         // Condition is part of PREVIOUS block

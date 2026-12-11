@@ -1782,6 +1782,14 @@ void AstCvtArrayToPacked::dumpJson(std::ostream& str) const {
     dumpJsonNumFunc(str, packedWidth);
     dumpJsonGen(str);
 }
+void AstDeferredAssertFlush::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (onResume()) str << " [ON_RESUME]";
+}
+void AstDeferredAssertFlush::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, onResume);
+    dumpJsonGen(str);
+}
 void AstDelay::dump(std::ostream& str) const {
     Super::dump(str);
     if (isCycleDelay()) str << " [CYCLE]";
