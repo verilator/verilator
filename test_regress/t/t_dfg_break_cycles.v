@@ -597,4 +597,15 @@ module t (
   `signal(MATCH_MASKED_2, 32);
   assign MATCH_MASKED_2 = match_masked[95:64];
 
+  // Shifts with constant amount >= 2^32
+  `signal(SHIFTL_WIDE_AMT, 10);
+  assign SHIFTL_WIDE_AMT = rand_a[9:0] ^ (SHIFTL_WIDE_AMT << 64'h1_0000_0004);
+
+  `signal(SHIFTR_WIDE_AMT, 10);
+  assign SHIFTR_WIDE_AMT = rand_a[9:0] ^ (SHIFTR_WIDE_AMT >> 64'h1_0000_0004);
+
+  `signal(SHIFTRS_WIDE_AMT, 10);  // UNOPTFLAT
+  wire logic [9:0] shiftrs_wide_amt_b = signed'(SHIFTRS_WIDE_AMT) >>> 64'h1_0000_0004;
+  assign SHIFTRS_WIDE_AMT = {rand_a[1:0], shiftrs_wide_amt_b[9:2]};
+
 endmodule
