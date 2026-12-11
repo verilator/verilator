@@ -105,12 +105,19 @@ class VlCoroutineHandle final {
     VlProcessRef m_process;  // Data of the suspended process, null if not needed
     // Scheduler holding the Reactive region queue if a program thread, else nullptr
     VlDelayScheduler* m_reactivep = nullptr;
+    // Context counting this suspended program thread, nullptr if not counted. Held here as the
+    // scheduler may be gone when a handle is destroyed.
+    VerilatedContext* m_programContextp = nullptr;
     VlFileLineDebug m_fileline;  // Source location, for debug
 
     // m_reactivep of the running coroutine, inherited by the handles it suspends with
     static thread_local VlDelayScheduler* t_reactivep;
 
     void destroy();  // Clean up a nonempty handle
+    // A suspended program thread counts towards the end of simulation, see VlDelayScheduler
+    void programAdd();
+    // Context holding the count of this handle, nullptr if none or already released
+    VerilatedContext* programTake();
 
 public:
     // CONSTRUCTORS
@@ -129,6 +136,7 @@ public:
         , m_reactivep{reactivep}
         , m_fileline{fileline} {
         if (m_process) m_process->state(VlProcess::WAITING);
+        programAdd();
     }
     // Move the handle, leaving a nullptr
     // non-explicit:
@@ -137,6 +145,7 @@ public:
         : m_coro{std::exchange(moved.m_coro, nullptr)}
         , m_process{std::exchange(moved.m_process, nullptr)}
         , m_reactivep{moved.m_reactivep}
+        , m_programContextp{std::exchange(moved.m_programContextp, nullptr)}
         , m_fileline{moved.m_fileline} {}
     ~VlCoroutineHandle() {
         if (VL_UNLIKELY(m_coro)) destroy();
@@ -147,6 +156,7 @@ public:
         m_coro = std::exchange(moved.m_coro, nullptr);
         m_process = std::exchange(moved.m_process, nullptr);
         m_reactivep = moved.m_reactivep;
+        m_programContextp = std::exchange(moved.m_programContextp, nullptr);
         m_fileline = moved.m_fileline;
         return *this;
     }
@@ -194,6 +204,7 @@ public:
     explicit VlDelayScheduler(VerilatedContext& context)
         : m_context{context} {}
     // METHODS
+    VerilatedContext& context() const { return m_context; }
     // Resume coroutines waiting for the current simulation time
     void resume();
     // Resume coroutines waiting for #0

@@ -580,7 +580,8 @@ class ActiveVisitor final : public VNVisitor {
     void visit(AstInitialStatic* nodep) override {  //
         moveUnderSpecial<AstSenItem::Static>(nodep);
     }
-    void visit(AstInitial* nodep) override {  //
+    void visit(AstInitial* nodep) override {
+        if (nodep->inReactive()) v3Global.setProgramInitial();
         moveUnderSpecial<AstSenItem::Initial>(nodep);
     }
     void visit(AstFinal* nodep) override {

@@ -821,6 +821,13 @@ those variables is then re-evaluated in the following 'act' region. Program
 threads waking other program threads also pass through the 'act' region, as
 triggers are only evaluated there.
 
+The simulation ends when the last program thread ends (IEEE 1800-2023
+24.7). The verilated context counts the marked coroutine handles that are
+suspended, across all models using it. The count drops when a handle's
+coroutine returns, or when its process is killed. A model with a program
+also holds off the end until its ``initial`` blocks have started. Without
+timing these blocks complete as they start.
+
 Forks
 ~~~~~
 

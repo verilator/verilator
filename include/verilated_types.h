@@ -336,6 +336,8 @@ class VlProcess final {
     bool m_forkSyncOnKillDone = false;  // Ensure on-kill callback fires only once
     VlRNG m_rng;  // Per-process RNG (IEEE 1800-2023 18.14)
     VlClass* m_selfp = nullptr;  // std::process object of this process, not owned
+    // Context counting this program thread's suspended coroutine, nullptr if not counted
+    VerilatedContext* m_programContextp = nullptr;
 
     // Thread-local current process pointer for hierarchical object seeding
     static thread_local VlProcess* t_currentp;
@@ -413,6 +415,10 @@ public:
         if (m_selfp == selfp) m_selfp = nullptr;
     }
     bool isKilled() const { return state() == KILLED; }
+    // Program thread count, released by whichever of the kill or the coroutine comes first
+    VerilatedContext* programContextp() const { return m_programContextp; }
+    void programContextp(VerilatedContext* contextp) { m_programContextp = contextp; }
+    VerilatedContext* programContextTake() { return std::exchange(m_programContextp, nullptr); }
 
     // Random state (IEEE 1800-2023 9.7, 18.14)
     void srandom(uint64_t seed) VL_MT_UNSAFE { m_rng.srandom(seed); }

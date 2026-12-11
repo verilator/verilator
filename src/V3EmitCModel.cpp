@@ -406,6 +406,7 @@ class EmitCModel final : public EmitCFunc {
 
         puts("// Register model with the context\n");
         puts("contextp()->addModel(this);\n");
+        if (v3Global.hasProgramInitial()) puts("contextp()->programModelAdd();\n");
         if (v3Global.opt.profExec()) {
             putsDecoration(nullptr, "// Profile the evaluation loop's region loops\n");
             const bool topLevel = !v3Global.opt.hierChild() && v3Global.opt.libCreate().empty();
@@ -465,6 +466,8 @@ class EmitCModel final : public EmitCFunc {
 
         puts("\n");
         puts(EmitCUtil::topClassName() + "::~" + EmitCUtil::topClassName() + "() {\n");
+        if (v3Global.hasProgramInitial())
+            puts("if (!m_didInit) contextp()->programModelDestroyed();\n");
         puts("delete vlSymsp;\n");
         puts("}\n");
     }
@@ -559,6 +562,9 @@ class EmitCModel final : public EmitCFunc {
             puts(funcNameProtect(funcp, m_modp) + "(&(vlSymsp->vlInst.TOP)");
             if (eval.firstIteration()) puts(", firstIteration");
             puts(");\n");
+            if (eval == VEval::INITIAL && v3Global.hasProgramInitial()) {
+                puts("contextp()->programModelStarted();\n");
+            }
             puts("}\n");
         }
 

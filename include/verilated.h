@@ -595,6 +595,10 @@ protected:
         // A worker queues $finish before the main thread callback can set m_gotFinish.
         std::atomic<uint32_t> m_finishPending{0};  // Number of queued $finish callbacks
         std::atomic<uint64_t> m_finishPendingTime{TIME_UNSET};  // Time of the first callback
+        // Program threads (of all models) with a suspended coroutine, simulation ends at zero
+        std::atomic<uint32_t> m_programThreads{0};
+        // Models with a program not yet through their initial blocks
+        std::atomic<uint32_t> m_programModelsPending{0};
         std::atomic<bool> m_assertCtlsLocked{false};  // All assertion-control updates are ignored
         int m_stopReserved = 0;  // Posted $stop requests not yet executed
         bool m_executingFinal = false;  // Running generated final() code
@@ -858,6 +862,22 @@ public:
         const uint64_t stamped = m_ns.m_finishPendingTime.load();
         return stamped == TIME_UNSET ? time() : stamped;
     }
+    // Internal: Program threads end the simulation when the last one ends, see docs/internals.rst
+    void programModelAdd() VL_MT_SAFE { ++m_ns.m_programModelsPending; }
+    void programModelStarted() VL_MT_SAFE;
+    // The model was deleted before starting, which must not end the simulation
+    void programModelDestroyed() VL_MT_SAFE {
+        const uint32_t previous = m_ns.m_programModelsPending.fetch_sub(1);
+        assert(previous > 0);
+    }
+    void programThreadAdd() VL_MT_SAFE { ++m_ns.m_programThreads; }
+    // The count of a thread is released without finishing, as the thread was destroyed
+    void programThreadDestroyed() VL_MT_SAFE {
+        const uint32_t previous = m_ns.m_programThreads.fetch_sub(1);
+        assert(previous > 0);
+    }
+    void programThreadEnd() VL_MT_SAFE;
+    void programFinishIfIdle() VL_MT_SAFE;
     // Internal: Reserve a posted $stop, returning true if it reaches the termination limit
     bool stopRequestReserve(bool maybe) VL_MT_SAFE;
     void stopRequestRelease() VL_MT_SAFE;

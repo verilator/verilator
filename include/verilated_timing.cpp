@@ -57,7 +57,28 @@ void resumeAborted() VL_MT_UNSAFE_ONE {
 
 thread_local VlDelayScheduler* VlCoroutineHandle::t_reactivep = nullptr;
 
+void VlCoroutineHandle::programAdd() {
+    if (!m_reactivep || (m_process && m_process->isKilled())) return;
+    m_programContextp = &m_reactivep->context();
+    m_programContextp->programThreadAdd();
+    if (m_process) {
+        assert(!m_process->programContextp());  // A process has one suspended handle
+        m_process->programContextp(m_programContextp);
+    }
+}
+
+VerilatedContext* VlCoroutineHandle::programTake() {
+    // The kill of a process releases the count of its one suspended handle
+    VerilatedContext* const contextp = std::exchange(m_programContextp, nullptr);
+    return m_process ? m_process->programContextTake() : contextp;
+}
+
 void VlCoroutineHandle::destroy() {
+    // Freeing a thread when its model goes away must not end the simulation. A forever suspended
+    // thread, freed at the end of the eval, never ends so keeps its count.
+    if (!m_coro.promise().m_forever) {
+        if (VerilatedContext* const contextp = programTake()) contextp->programThreadDestroyed();
+    }
     // Usually these coroutines should get resumed; we only need to clean up if we destroy a
     // model with some coroutines suspended
     if (m_process && m_process->state() != VlProcess::KILLED && !m_coro.promise().m_forever) {
@@ -74,6 +95,8 @@ void VlCoroutineHandle::resume() {
     // main process
     if (VL_LIKELY(m_coro)) {
         VL_DEBUG_IF(VL_DBG_MSGF("             Resuming: "); dump(););
+        // Release before running, as a thread suspending again counts with its new handle
+        VerilatedContext* const programContextp = programTake();
         VlDelayScheduler* const prevReactivep = t_reactivep;
         t_reactivep = m_reactivep;
         if (m_process) {  // If process state is managed with std::process
@@ -98,6 +121,7 @@ void VlCoroutineHandle::resume() {
         }
         t_reactivep = prevReactivep;
         m_coro = nullptr;
+        if (programContextp) programContextp->programThreadEnd();
     }
 }
 
@@ -377,6 +401,9 @@ void VlProcess::state(int s) {
     if (completed()) {
         // We can't change the sttaus of completed process
         return;
+    }
+    if (s == KILLED) {
+        if (VerilatedContext* const contextp = programContextTake()) contextp->programThreadEnd();
     }
     if (s == KILLED && m_forkSyncOnKillp && !m_forkSyncOnKillDone) {
         m_forkSyncOnKillDone = true;
