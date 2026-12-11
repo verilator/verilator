@@ -246,6 +246,19 @@ module ansi_rename_collide (
   assign obs = y ^ x ^ __Vint_x;
 endmodule
 
+module ansi_inout_sel_rewrite (
+  inout wire [3:0] .p({w_hi, w_lo}),
+  input logic drv_en,
+  input logic [1:0] drv_val,
+  output logic [1:0] obs_hi
+);
+  wire [1:0] w_hi;
+  wire [1:0] w_lo;
+  assign w_lo[0] = drv_en ? drv_val[0] : 1'bz;
+  assign w_lo[1] = drv_en ? drv_val[1] : 1'bz;
+  assign obs_hi = {w_hi[1], w_hi[0]};
+endmodule
+
 module via_tri1_split (
   .lo(w[1:0]),
   .hi(w[3:2]),
@@ -608,6 +621,16 @@ module t (
     .x(4'hA),
     .obs(rc_obs)
   );
+  wire [1:0] ais_hi;
+  wire [1:0] ais_lo;
+  logic [1:0] ais_obs_hi;
+  assign ais_hi = 2'b10;
+  ansi_inout_sel_rewrite u_ais (
+    .p({ais_hi, ais_lo}),
+    .drv_en(cyc != 0),
+    .drv_val(2'b01),
+    .obs_hi(ais_obs_hi)
+  );
 
   wire [1:0] vts_lo, vts_hi, vts_mid;
   wire [3:0] vts_obs;
@@ -858,6 +881,8 @@ module t (
     if (cyc == 2) begin
       `checkh(aref_v, 32'h1234)
       `checkh(aref_obs, 32'h1234)
+      `checkh(ais_lo, 2'b01)
+      `checkh(ais_obs_hi, 2'b10)
     end
     if (cyc == 3) begin
       `checkh(nref_v, 32'hABCD)

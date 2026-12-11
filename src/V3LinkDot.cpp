@@ -2775,7 +2775,7 @@ class LinkDotParamVisitor final : public VNVisitor {
             ap->portExprIn(true);
             m_deferredPortStmts.push_back(new AstAlways{ap});
         }
-    }
+    }  // LCOV_EXCL_LINE
 
     void emitMixedPortExprBridges(FileLine* fl, AstVar* proxyVarp, AstNodeExpr* exprp,
                                   VSymEnt* modSymp) {
@@ -2784,15 +2784,6 @@ class LinkDotParamVisitor final : public VNVisitor {
         AstNodeExpr* runningLsbp = nullptr;
         emitMixedPortExprRec(fl, proxyVarp, exprp, dirMasks, runningLsbp, false);
         if (runningLsbp) VL_DO_DANGLING(runningLsbp->deleteTree(), runningLsbp);
-    }
-
-    string uniqueInternalRename(VSymEnt* modSymp, const string& baseName) {
-        string candidate = "__Vint_" + baseName;
-        int idx = 0;
-        while (modSymp->findIdFlat(candidate)) {
-            candidate = "__Vint_" + std::to_string(++idx) + "_" + baseName;
-        }
-        return candidate;
     }
 
     void attachPortValueInit(AstPort* portp, AstVar* proxyVarp) {
@@ -2836,8 +2827,7 @@ class LinkDotParamVisitor final : public VNVisitor {
             portp->v3error("Port name conflicts with parameter (IEEE 1800-2023 23.2.2): "
                            << portp->prettyNameQ());
         } else if (AstVar* const conflictVarp = VN_CAST(flatSymp->nodep(), Var)) {
-            m_statep->addRenamedInternalVar(conflictVarp,
-                                            uniqueInternalRename(modSymp, conflictVarp->name()));
+            m_statep->addRenamedInternalVar(conflictVarp, "__Vint_" + conflictVarp->name());
         }
     }
 
@@ -2922,7 +2912,7 @@ class LinkDotParamVisitor final : public VNVisitor {
                                     << pair.second->prettyNameQ());
                 return false;
             }
-        }
+        }  // LCOV_EXCL_LINE
         return true;
     }
 
