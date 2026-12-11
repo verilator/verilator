@@ -47,12 +47,13 @@ or "`ifdef`"'s may break other tools.
 
 .. option:: `systemc_class_name
 
+   Deprecated, see :ref:`Deprecations`.
+
    Inside one of the :option:`\`systemc_... <\`systemc_header>` text
    blocks, replaced with the C++ class name generated for the given
    containing SystemVerilog class or module. Currently this is replaced
    blindly, ignoring quoting or other escapes; this behavior may change in
-   the future. This attribute is indented only to be used internally in
-   `verilated_std.sv`.
+   the future.
 
 .. option:: `systemc_ctor
 
