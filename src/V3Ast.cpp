@@ -992,18 +992,18 @@ AstNode* AstNode::cloneTreeIterList(bool needPure) {
     return newheadp;
 }
 
+#ifdef VL_ASAN_WRITES
 void AstNode::cloneClearTree() {
     ++s_cloneCntGbl;
     UASSERT_STATIC(s_cloneCntGbl, "Clone generation rollover");
-#ifdef VL_ASAN_WRITES
     // Small clones must not keep clearing a table sized for a much larger tree.
     if (s_cloneBySource.size() < s_cloneBySource.capacity() / 16) {
         s_cloneBySource = {};
     } else {
         s_cloneBySource.clear();
     }
-#endif
 }
+#endif
 
 AstNode* AstNode::cloneTree(bool cloneNextLink, bool needPure) {
     debugTreeChange(this, "-cloneThs: ", __LINE__, cloneNextLink);

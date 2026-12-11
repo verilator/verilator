@@ -590,7 +590,14 @@ protected:
     void prependNOp4p(AstNode* newp) { if (newp) prependOp4p(newp); }
     // clang-format on
 
+#ifdef VL_ASAN_WRITES
     static void cloneClearTree();
+#else
+    static void cloneClearTree() {
+        s_cloneCntGbl++;
+        UASSERT_STATIC(s_cloneCntGbl, "Rollover");
+    }
+#endif
 
     // Use instead isSame(), this is for each Ast* class, and assumes node is of same type
     virtual bool sameNode(const AstNode*) const { return true; }
