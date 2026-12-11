@@ -38,12 +38,23 @@ class RandcWideEnum;
   randc wide_enum_t value;
 endclass
 
+class RandcOver64;
+  randc bit [64:0] value;
+
+  // Values differing only in bit 64 must be tracked as distinct
+  constraint range_c {
+    value inside {65'h0, 65'h1, 65'h1_0000_0000_0000_0000, 65'h1_0000_0000_0000_0001};
+  }
+endclass
+
 module t;
   initial begin
     RandcFull full_obj;
     RandcSmall small_obj;
     RandcWideEnum enum_obj;
+    RandcOver64 over64_obj;
     int seen[int];
+    bit [3:0] hit;
     int rand_ok;
 
     // Test: randc 16-bit full domain - must not hang
@@ -88,6 +99,19 @@ module t;
         $write("%%Error: enum value %0h not a valid member\n", enum_obj.value);
         `stop;
       end
+    end
+
+    // Test: randc wider than 64 bits - each of two full cycles hits every value once
+    over64_obj = new();
+    for (int cycle = 0; cycle < 2; cycle++) begin
+      hit = '0;
+      for (int i = 0; i < 4; i++) begin
+        rand_ok = over64_obj.randomize();
+        `checkd(rand_ok, 1)
+        `checkd(over64_obj.value[63:1], 63'h0)
+        hit[{over64_obj.value[64], over64_obj.value[0]}] = 1'b1;
+      end
+      `checkd(hit, 4'hf)
     end
 
     $write("*-* All Finished *-*\n");
