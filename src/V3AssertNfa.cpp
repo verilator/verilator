@@ -1185,7 +1185,7 @@ class SvaNfaBuilder final {
 
     // Collect the boolean leaf checks of a fixed-length sequence keyed by their
     // clock offset from the start. Returns false for anything other than nested
-    // AstSExpr with fixed cycle delays over boolean leaves (e.g. throughout).
+    // AstSExpr with fixed cycle delays or 'and' over boolean leaves (e.g. throughout).
     static bool flattenFixedSeq(AstNodeExpr* nodep, int baseOffset,
                                 std::map<int, std::vector<AstNodeExpr*>>& out) {
         if (AstSExpr* const sexprp = VN_CAST(nodep, SExpr)) {
@@ -1202,15 +1202,20 @@ class SvaNfaBuilder final {
             }
             return flattenFixedSeq(sexprp->exprp(), baseOffset + preLen + delayCycles, out);
         }
-        if (nodep->isMultiCycleSva()) return false;
+        // Both operands of 'and' start together, e.g. a chained q and (a ##1 b) and (c ##1 d)
+        if (AstSAnd* const andp = VN_CAST(nodep, SAnd)) {
+            return flattenFixedSeq(andp->lhsp(), baseOffset, out)
+                   && flattenFixedSeq(andp->rhsp(), baseOffset, out);
+        }
+        if (!isPlainBoolean(nodep)) return false;
         out[baseOffset].push_back(nodep);
         return true;
     }
 
-    // Conjoin two equal-length fixed sequences into one: at each clock offset
-    // AND the boolean checks of both operands (IEEE 1800-2023 16.9.6 -- both
-    // operands match the same window). Returns null if either operand is not a
-    // plain fixed sequence of boolean leaves.
+    // Conjoin two fixed sequences that start together into one: at each clock
+    // offset AND the boolean checks of both operands (IEEE 1800-2023 16.9.5,
+    // 16.9.6). Returns null if either operand is not a plain fixed sequence of
+    // boolean leaves.
     static AstNodeExpr* conjoinFixedSeqs(AstNodeExpr* lhsp, AstNodeExpr* rhsp, FileLine* flp) {
         std::map<int, std::vector<AstNodeExpr*>> checks;
         if (!flattenFixedSeq(lhsp, 0, checks) || !flattenFixedSeq(rhsp, 0, checks)) return nullptr;
@@ -1249,6 +1254,43 @@ class SvaNfaBuilder final {
             prevOffset = offset;
         }
         return resultp;
+    }
+
+    // True if the expression is a sequence of plain booleans, not a property
+    static bool isSequence(const AstNodeExpr* nodep) {
+        if (isPlainBoolean(nodep)) return true;
+        if (const AstSExpr* const sexprp = VN_CAST(nodep, SExpr)) {
+            return (!sexprp->preExprp() || isSequence(sexprp->preExprp()))
+                   && isSequence(sexprp->exprp());
+        }
+        if (const AstSConsRep* const repp = VN_CAST(nodep, SConsRep)) {
+            return isSequence(repp->exprp());
+        }
+        if (const AstSGotoRep* const repp = VN_CAST(nodep, SGotoRep)) {
+            return isSequence(repp->exprp());
+        }
+        if (VN_IS(nodep, SAnd) || VN_IS(nodep, SOr) || VN_IS(nodep, SIntersect)
+            || VN_IS(nodep, SThroughout) || VN_IS(nodep, SWithin)) {
+            const AstNodeBiop* const biopp = VN_AS(nodep, NodeBiop);
+            return isSequence(biopp->lhsp()) && isSequence(biopp->rhsp());
+        }
+        return false;
+    }
+
+    // A boolean operand of 'and' only constrains the first cycle of the other operand, so
+    // 'b and s' is 'b ##0 s' (IEEE 1800-2023 16.9.5). Returns null unless the other operand
+    // is a sequence that cannot match empty.
+    static AstNodeExpr* fuseBooleanAnd(AstSAnd* andp) {
+        AstNodeExpr* boolp = andp->lhsp();
+        AstNodeExpr* seqp = andp->rhsp();
+        if (!isPlainBoolean(boolp)) std::swap(boolp, seqp);
+        if (!isPlainBoolean(boolp) || !isSequence(seqp) || hasZeroMinRep(seqp)) return nullptr;
+        FileLine* const flp = andp->fileline();
+        AstDelay* const delayp = new AstDelay{flp, new AstConst{flp, 0U}, /*isCycle=*/true};
+        AstSExpr* const fusedp
+            = new AstSExpr{flp, boolp->cloneTreePure(false), delayp, seqp->cloneTreePure(false)};
+        fusedp->dtypeSetBit();
+        return fusedp;
     }
 
     // `seq` is a simple ranged sequence `start ##[m:n] end` (start/end boolean,
@@ -1661,6 +1703,16 @@ public:
                                 wantBoolLeaf);
         }
         if (AstSAnd* const andp = VN_CAST(nodep, SAnd)) {
+            // Both operands start with the attempt (IEEE 1800-2023 16.9.5): fixed-length
+            // operands conjoin cycle by cycle. The combiner below shares one done flag across
+            // attempts.
+            if (AstNodeExpr* const conjp
+                = conjoinFixedSeqs(andp->lhsp(), andp->rhsp(), andp->fileline())) {
+                return buildFromLoweringTree(conjp, entryVtxp, isTopLevelStep);
+            }
+            if (AstNodeExpr* const fusedp = fuseBooleanAnd(andp)) {
+                return buildFromLoweringTree(fusedp, entryVtxp, isTopLevelStep);
+            }
             return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline());
         }
         if (AstSIntersect* const intp = VN_CAST(nodep, SIntersect)) {
