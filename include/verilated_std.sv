@@ -102,7 +102,7 @@ package std;
   endclass
 
   // IEEE 1800-specified standard "process"
-  class process;
+  class :final process;
     typedef enum {
       FINISHED = 0,
       RUNNING = 1,
