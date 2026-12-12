@@ -257,7 +257,10 @@ class SubstVisitor final : public VNVisitor {
         // Iterate expression, then constant fold it if anything changed
         const size_t nSubstBefore = m_nSubst;
         exprp = VN_AS(iterateSubtreeReturnEdits(exprp), NodeExpr);
-        if (nSubstBefore != m_nSubst) V3Const::constifyEditCpp(exprp);
+        if (nSubstBefore == m_nSubst) return;
+        // Folding could delete tracked assignments under an AstExprStmt
+        if (exprp->exists([](const AstExprStmt*) { return true; })) return;
+        V3Const::constifyEditCpp(exprp);
     }
 
     // The way the analysis algorithm works based on statement numbering only works
