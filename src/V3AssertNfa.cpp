@@ -3184,9 +3184,9 @@ class AssertNfaVisitor final : public VNVisitor {
 
         if (splitsImplicationPasssp(assertp, parts)) {
             splitImplicationPassActions(assertAssertp, parts, matchp);
-        } else {
-            attachActionHandlers(assertAssertp, matchp, threadFailCountp);
+            matchp = nullptr;
         }
+        attachActionHandlers(assertAssertp, matchp, threadFailCountp);
 
         AstNode* const innerPropp = propp->propp();
         innerPropp->replaceWith(outputExprp);
@@ -3450,23 +3450,22 @@ class AssertNfaVisitor final : public VNVisitor {
         const auto signals
             = m_loweringp->lower(assertp, graph, senTreep, result.finalCondp, disableExprp,
                                  needsThreadFailReplay, needsThreadFailReplay && !negated);
+        AstNodeExpr* threadFailCountp = signals.threadFailCountp;
         // One attempt's match and another's antecedent miss each fail a negated followed-by
         if (signals.antecedentMissFailp && assertAssertp && assertAssertp->failsp()) {
-            AstNodeExpr* bothFailp
-                = new AstLogAnd{flp, signals.terminalActivep->cloneTreePure(false),
-                                signals.antecedentMissFailp->cloneTreePure(false)};
-            if (result.finalCondp) {
-                bothFailp = new AstLogAnd{flp, bothFailp, sampledClone(result.finalCondp)};
-            }
-            assertAssertp->addFailsp(
-                new AstIf{flp, bothFailp, assertAssertp->failsp()->cloneTree(true)});
+            AstNodeExpr* matchp = signals.terminalActivep->cloneTreePure(false);
+            if (result.finalCondp)
+                matchp = new AstLogAnd{flp, matchp, sampledClone(result.finalCondp)};
+            threadFailCountp = new AstAdd{
+                flp, new AstExtend{flp, matchp, 32},
+                new AstExtend{flp, signals.antecedentMissFailp->cloneTreePure(false), 32}};
         }
         AstNodeExpr* matchExprp = nullptr;
         AstNodeExpr* const outputExprp = m_loweringp->assembleResult(
             assertp, negated, result.finalCondp, signals, needMatch ? &matchExprp : nullptr);
         if (result.finalCondp && !result.finalCondp->backp()) pushDeletep(result.finalCondp);
         finishDirective(assertp, parts, outputExprp, matchExprp, signals.matchCountp,
-                        signals.threadFailCountp);
+                        threadFailCountp);
         VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
 
         UINFO(4, "NFA converted assertion at " << flp << endl);
