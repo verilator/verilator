@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: t/t_mod_recurse_top_unsup.v:10:8: Unsupported: Identically recursive module (module instantiates itself, without changing parameters): 't'
+                                                    : ... note: In instance 't.u_child.u_child'
+   10 | module t (
+      |        ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to
