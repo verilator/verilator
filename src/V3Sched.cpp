@@ -346,6 +346,49 @@ void createInitial(AstNetlist* netlistp, LogicClasses& logicClasses) {
     util::splitCheck(funcp);
 }
 
+// A kept input port has its own storage. Sample its driver before recording edge history,
+// as its continuous assignment first runs in the settle region.
+void initializeClockPorts(AstNetlist* netlistp, AstCFunc* staticp, const ProcessList& comb) {
+    const VNUser1InUse user1InUse;  // AstVarScope -> pending port copy (AstAssignW)
+    bool hasCopies = false;
+    for (const Process& process : comb) {
+        AstAssignW* const assignp = VN_CAST(process.m_procp->stmtsp(), AssignW);
+        if (!assignp || assignp->nextp()) continue;
+        const AstVarRef* const lhsp = VN_CAST(assignp->lhsp(), VarRef);
+        if (lhsp && lhsp->varp()->keepPort() && !assignp->isTimingControl()
+            && (VN_IS(assignp->rhsp(), VarRef) || VN_IS(assignp->rhsp(), Const))) {
+            lhsp->varScopep()->user1p(assignp);
+            hasCopies = true;
+        }
+    }
+    if (!hasCopies) return;
+    // Consume each copy once and prepend its initializer so drivers run first.
+    const auto initialize = [staticp](const AstVarRef* refp) {
+        AstAssign* initsp = nullptr;
+        while (refp) {
+            AstVarScope* const vscp = refp->varScopep();
+            const AstAssignW* const copyp = VN_AS(vscp->user1p(), AssignW);
+            if (!copyp) break;
+            vscp->user1p(nullptr);
+            AstAssign* const initp
+                = new AstAssign{copyp->fileline(), copyp->lhsp()->cloneTree(false),
+                                copyp->rhsp()->cloneTree(false)};
+            initsp = AstNode::addNext(initp, initsp);
+            refp = VN_CAST(copyp->rhsp(), VarRef);
+        }
+        if (initsp) staticp->addStmtsp(initsp);
+    };
+    // The global list owns each sensitivity tree once. Visit only the sampled
+    // expression of each item. An iff condition does not contribute to edge history.
+    for (const AstSenTree* treep = netlistp->topScopep()->senTreesp(); treep;
+         treep = VN_AS(treep->nextp(), SenTree)) {
+        for (const AstSenItem* itemp = treep->sensesp(); itemp;
+             itemp = VN_AS(itemp->nextp(), SenItem)) {
+            if (itemp->sensp()) itemp->sensp()->foreach(initialize);
+        }
+    }
+}
+
 void createPostponed(AstNetlist* netlistp, LogicClasses& logicClasses) {
     AstCFunc* const funcp = netlistp->evalFuncp(VEval::POSTPONED);
     orderSequentially(funcp, logicClasses.m_postponed);
@@ -812,6 +855,7 @@ void schedule(AstNetlist* netlistp) {
 
     // Step 5: Break combinational cycles by introducing hybrid logic
     breakCycles(netlistp, logicClasses);
+    initializeClockPorts(netlistp, staticp, logicClasses.m_comb);
     if (v3Global.opt.stats()) {
         addSizeStat("size of class: clocked", logicClasses.m_clocked);
         addSizeStat("size of class: combinational", logicClasses.m_comb);
