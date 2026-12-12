@@ -996,6 +996,7 @@ public:
     int widthAlignBytes() const override { return 1; }
     int widthTotalBytes() const override { return 1; }
     bool isCompound() const override { return false; }
+    bool isIntegralOrPacked() const override { return false; }
 };
 class AstEnumDType final : public AstNodeDType {
     // Parents: TYPEDEF/MODULE

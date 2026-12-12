@@ -32,6 +32,21 @@ module t;
     endfunction
   endclass
 
+  typedef int queue_t[$];
+
+  function automatic queue_t select_queue(bit sel, queue_t src);
+    return sel ? {} : src[1:$];
+  endfunction
+
+  function automatic void qtsk(queue_t q, bit choose);
+    `checkh(q.size(), choose ? 0 : 3);
+    if (!choose) begin
+      `checkh(q[0], 3);
+      `checkh(q[1], 5);
+      `checkh(q[2], 8);
+    end
+  endfunction
+
   initial begin
     automatic int ad[] = new[n] ('{default: 1});
     `checkh(ad.size, 4);
@@ -261,6 +276,114 @@ module t;
       `checkh(da[1].size, 1);
       `checkh(da[1][0], 'h7);
       `checkh(da[2].size, 0);
+    end
+
+    begin
+      typedef byte bytes_t[];
+      queue_t src;
+      queue_t q;
+      queue_t fixed_queues[2];
+      queue_t nested_queues[$];
+      bytes_t bytes;
+      int a[];
+      bit choose;
+      src = '{3, 5, 8};
+      q = queue_t'({});
+      `checkh(q.size(), 0);
+      bytes = bytes_t'({});
+      `checkh(bytes.size(), 0);
+      repeat (2) begin
+        automatic queue_t q2 = choose ? {} : src;
+        automatic queue_t empty = choose ? {} : {};
+        qtsk(q2, choose);
+        qtsk(empty, 1);
+        qtsk(choose ? {} : src, choose);
+        qtsk(choose ? {} : {}, 1);
+        q = queue_t'(choose ? {} : src);
+        qtsk(q, choose);
+        q = queue_t'(choose ? {} : {});
+        `checkh(q.size(), 0);
+        fixed_queues = {choose ? queue_t'({}) : src, src};
+        qtsk(fixed_queues[0], choose);
+        qtsk(fixed_queues[1], 0);
+        nested_queues = '{choose ? {} : src, {}};
+        `checkh(nested_queues.size(), 2);
+        qtsk(nested_queues[0], choose);
+        `checkh(nested_queues[1].size(), 0);
+        nested_queues.push_back({});
+        `checkh(nested_queues.size(), 3);
+        `checkh(nested_queues[2].size(), 0);
+        nested_queues = choose ? {} : nested_queues;
+        `checkh(nested_queues.size(), choose ? 0 : 3);
+        q = select_queue(choose, src);
+        `checkh(q.size(), choose ? 0 : 2);
+        if (!choose) begin
+          `checkh(q[0], 5);
+          `checkh(q[1], 8);
+        end
+        q = choose ? src : {};
+        `checkh(q.size(), choose ? 3 : 0);
+        if (choose) begin
+          `checkh(q[0], 3);
+          `checkh(q[1], 5);
+          `checkh(q[2], 8);
+        end
+        q = choose ? {} : {};
+        `checkh(q.size(), 0);
+        a = '{7};
+        a = choose ? {} : a;
+        `checkh(a.size(), choose ? 0 : 1);
+        if (!choose) begin
+          `checkh(a[0], 7);
+        end
+        a = '{9};
+        a = choose ? a : {};
+        `checkh(a.size(), choose ? 1 : 0);
+        if (choose) begin
+          `checkh(a[0], 9);
+        end
+        choose = !choose;
+      end
+      for (int flags = 0; flags < 4; ++flags) begin
+        q = flags[0] ? (flags[1] ? {} : src) : (flags[1] ? src : {});
+        qtsk(q, flags[0] == flags[1]);
+      end
+    end
+
+    begin
+      typedef string string_queue_t[$:2];
+      typedef real real_queue_t[$];
+      typedef chandle handle_queue_t[$];
+      typedef Base object_queue_t[$];
+      string_queue_t strings;
+      real_queue_t reals;
+      handle_queue_t handles;
+      object_queue_t objects;
+      Base object_value;
+      bit choose;
+      object_value = new(11);
+      repeat (2) begin
+        strings = '{"value"};
+        reals = '{1.5};
+        handles = '{null};
+        objects = '{object_value};
+        strings = choose ? {} : strings;
+        reals = choose ? {} : reals;
+        handles = choose ? handles : {};
+        objects = choose ? objects : {};
+        `checkh(strings.size(), choose ? 0 : 1);
+        `checkh(reals.size(), choose ? 0 : 1);
+        `checkh(handles.size(), choose ? 1 : 0);
+        `checkh(objects.size(), choose ? 1 : 0);
+        if (choose) begin
+          `checkh(handles[0] == null, 1'b1);
+          `checkh(objects[0].v, 11);
+        end else begin
+          `checks(strings[0], "value");
+          `checkh(reals[0] == 1.5, 1'b1);
+        end
+        choose = !choose;
+      end
     end
 
     begin  // A fixed-size array as an element of a queue of queues
