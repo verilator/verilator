@@ -196,6 +196,7 @@ module t (
   wire sc_d = cyc % 2 == 0;
   int sc_and_fail = 0, sc_and_range_fail = 0;
   int sc_rep_or_fail = 0, sc_fuse_or_fail = 0, sc_rep_and_fail = 0, sc_fuse_and_fail = 0;
+  int sc_fuse_range_or_fail = 0, sc_rep_fb_fail = 0, sc_fuse_fb_fail = 0;
 
   assert property (@(posedge clk) sc_a and not (sc_b[*1]))
   else sc_and_fail++;
@@ -210,6 +211,12 @@ module t (
   else sc_rep_and_fail++;
   assert property (@(posedge clk) sc_a |-> ((sc_b ##0 sc_c) and sc_d))
   else sc_fuse_and_fail++;
+  assert property (@(posedge clk) sc_a |-> ((sc_b ##[0:0] sc_c) or sc_d))
+  else sc_fuse_range_or_fail++;
+  assert property (@(posedge clk) sc_b[*1] #-# sc_d)
+  else sc_rep_fb_fail++;
+  assert property (@(posedge clk) (sc_b ##0 sc_c) #-# sc_a)
+  else sc_fuse_fb_fail++;
 
   // Procedural assertions take the clock of their always block
   wire rep_a = cyc % 5 == 0;
@@ -268,6 +275,9 @@ module t (
       `checkd(sc_fuse_or_fail, 3);
       `checkd(sc_rep_and_fail, 7);
       `checkd(sc_fuse_and_fail, 6);
+      `checkd(sc_fuse_range_or_fail, 3);
+      `checkd(sc_rep_fb_fail, 9);
+      `checkd(sc_fuse_fb_fail, 9);
       `checkd(proc_range_pass, 8);
       `checkd(proc_range_fail, 4);
       `checkd(proc_rep2_fail, 3);

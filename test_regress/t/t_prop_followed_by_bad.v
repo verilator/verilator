@@ -21,6 +21,8 @@ module t (  /*AUTOARG*/
   // boolean-failure (see V3AssertNfa::buildImplication). Rejected with an
   // explicit UNSUPPORTED message.
   assert property (@(posedge clk) (a ##1 b) #-# c);
+  // Even a single-cycle sequence LHS of non-overlapped followed-by
+  assert property (@(posedge clk) a[*1] #=# c);
 
   // Followed-by embedded inside boolean property connectives (`implies`, `iff`)
   // is currently unsupported: NFA claims the assertion but only routes
