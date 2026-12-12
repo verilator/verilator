@@ -28,6 +28,8 @@ def formats():
             lineno = 0
             for line in wholefile.splitlines():
                 lineno += 1
+                if re.match(r'^\s*\d+\s+\|', line):  # skip code excerpts
+                    continue
                 line = re.sub(r'(\$display|\$write).*\".*%(Error|Warning)', '', line)
                 line = re.sub(r'<---.*', '', line)
                 if (re.search(r'(Error|Warning)', line)
