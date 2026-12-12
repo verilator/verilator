@@ -487,9 +487,12 @@ class RtmdBuilder final : public VNVisitor {
         // Build the variable descriptor
         // Tracing reads values as bits, which a string's storage is not
         const bool traced = nodep->isTrace() && !nodep->dtypep()->containsString();
-        AstVarRef* const refp = traced ? new AstVarRef{flp, nodep, VAccess::READ} : nullptr;
+        const bool vpiLazy = v3Global.opt.vpiLazy();
+        AstVarRef* const refp
+            = traced || vpiLazy ? new AstVarRef{flp, nodep, VAccess::READ} : nullptr;
         AstRtmdVar* const sigp = new AstRtmdVar{flp, rtmdName(nodep), varTypep, refp};
         sigp->traced(traced);
+        sigp->vpiLazy(vpiLazy);
         addItem(sigp, m_rootIop);
     }
 

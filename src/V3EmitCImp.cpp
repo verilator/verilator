@@ -377,6 +377,8 @@ class EmitCImp final : public EmitCFunc {
                             // System C top I/O doesn't need loading, as the
                             // lower level subinst code does it.
                         } else if (varp->isParam()) {
+                        } else if (varp->isLazyShadowAlias()) {
+                            // No member of its own: its row reads the source cone's shadow
                         } else if (varp->isIndirect()) {
                             // Set at construction
                         } else if (VN_IS(varp->dtypep(), ClosurePoolDType)) {
