@@ -13,12 +13,14 @@ class Outer;
   function Inner get();
     return m;
   endfunction
+  // verilator lint_off NONSTD
   constraint c {
     get().x dist {
       5 := 9,
       10 := 1
     };
   }
+  // verilator lint_on NONSTD
   function new();
     m = new;
   endfunction
