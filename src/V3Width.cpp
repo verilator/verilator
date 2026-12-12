@@ -1739,7 +1739,7 @@ class WidthVisitor final : public VNVisitor {
                                  << varp->prettyNameQ());
                 return false;
             }
-        }
+        }  // LCOV_EXCL_LINE -- gcov artifact on loop closing brace
         ranges.emplace_back(subLsb, end);
         return true;
     }

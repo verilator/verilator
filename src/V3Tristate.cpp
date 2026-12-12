@@ -995,7 +995,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                     aliases.push_back(aliasp);
                     for (const AstVar* const vp : deferred[idx].second) markActive(vp);
                 }
-            }
+            }  // LCOV_EXCL_LINE -- gcov artifact on loop closing brace
         }
         solveAliasCanonicals(modp, slicePairs, declRank);
         for (AstAlias* const aliasp : aliases) {
