@@ -1749,7 +1749,7 @@ public:
         // one failure per tick, so even a single-cycle sequence LHS stays unsupported there.
         if (isFollowedBy
             && (antResult.termVertexp != entryVtxp
-                || (!isOverlapped && antExprp->isMultiCycleSva()))) {
+                || (!isOverlapped && (VN_IS(antExprp, SConsRep) || VN_IS(antExprp, SExpr))))) {
             freeUnlinkedCondp(antResult.finalCondp);
             errorNodep->v3warn(E_UNSUPPORTED,
                                "Unsupported: sequence expression as antecedent of followed-by"
