@@ -1759,6 +1759,19 @@ public:
             // MemberRef name which matches the cell's C++ member (e.g. "tx").
             puts(nodep->nameProtect());
         } else {
+            // C++ selects the member of this name declared nearest to the class of fromp, so a
+            // member hidden there by one of a derived class is selected through its own class.
+            const AstClassRefDType* const fromDtypep
+                = VN_CAST(nodep->fromp()->dtypep()->skipRefp(), ClassRefDType);
+            const AstNode* visiblep = nullptr;
+            for (const AstClass* classp = fromDtypep ? fromDtypep->classp() : nullptr;
+                 classp && !visiblep;
+                 classp = classp->extendsp() ? classp->extendsp()->classp() : nullptr) {
+                visiblep = m_memberMap.findMember(classp, varp->name());
+            }
+            if (visiblep && visiblep != varp) {
+                puts(EmitCUtil::prefixNameProtect(EmitCParentModule::get(varp)) + "::");
+            }
             puts(varName(varp));
         }
         if (dereferenceCovergroupRef) puts(")");
