@@ -35,6 +35,7 @@
 #include "V3EmitCBase.h"
 #include "V3Graph.h"
 #include "V3LanguageWords.h"
+#include "V3PrecompiledLib.h"
 #include "V3SharedTmps.h"
 #include "V3Stats.h"
 
@@ -840,6 +841,14 @@ class TaskVisitor final : public VNVisitor {
         //
         AstNodeStmt* const beginp
             = new AstComment{refp->fileline(), "Function: "s + refp->name(), true};
+        if (refp->taskp()->isPrecompiled()) {
+            // The archive may write the library's storage, like a DPI export, but cannot set
+            // our trigger itself
+            FileLine* const flp = refp->fileline();
+            beginp->addNext(
+                new AstAssign{flp, new AstVarRef{flp, getDpiExportTrigger(), VAccess::WRITE},
+                              new AstConst{flp, AstConst::BitTrue{}}});
+        }
         AstNodeCCall* ccallp;
         if (VN_IS(refp, New)) {
             AstCNew* const cnewp = new AstCNew{refp->fileline(), cfuncp};
@@ -887,7 +896,21 @@ class TaskVisitor final : public VNVisitor {
         }
         // First argument is symbol table, then output if a function
         const bool needSyms = !refp->taskp()->dpiImport() || v3Global.opt.profExec();
-        if (needSyms) ccallp->argTypes("vlSymsp");
+        if (needSyms) {
+            if (refp->taskp()->isPrecompiled()) {
+                const string& prefix
+                    = v3Global.opt.links()[refp->taskp()->precompiledLibIdx()].libPrefix();
+                ccallp->argTypes("vlSymsp->" + EmitCUtil::libSymsVarName(prefix));
+            } else if (cfuncp->isOverridingPrecompiled()) {
+                // Checking cfuncp instead of refp as overridesLibIdx may have been set after the
+                // clone was taken earlier
+                const string& prefix
+                    = v3Global.opt.links()[cfuncp->overridesPrecompiledLibIdx()].libPrefix();
+                ccallp->argTypes("vlSymsp->" + EmitCUtil::libSymsVarName(prefix));
+            } else {
+                ccallp->argTypes("vlSymsp");
+            }
+        }
 
         if (refp->taskp()->dpiContext()) {
             AstScopeName* const snp = refp->scopeNamep();
@@ -1756,8 +1779,46 @@ class TaskVisitor final : public VNVisitor {
         } else {
             cfuncp->isStatic(false);
         }
+
+        if (v3Global.opt.precompiledCreate()) {
+            if (V3PrecompiledLib::publishedAbi(nodep)) {
+                // Enforce process on all functions
+                nodep->setNeedsVlProcess();
+                if (nodep->verilogTask() && v3Global.opt.timing().isSetTrue()) {
+                    // All tasks for now have to be coroutines (because of overrides)
+                    // Only needed when --timing is set
+                    cfuncp->rtnType("VlCoroutine");
+                }
+            }
+            const AstClass* const classp = VN_CAST(m_modp, Class);
+            // Generated functions require enforced process and virtual as well
+            // Otherwise, user overrides can break
+            if (V3PrecompiledLib::generatedAbi(nodep, classp)) {
+                nodep->setNeedsVlProcess();
+                nodep->isVirtual(true);
+            }
+        }
+
+        if (v3Global.opt.linksWithPrecompiled()) {
+            const AstClass* const classp = VN_CAST(m_modp, Class);
+            if (V3PrecompiledLib::generatedAbi(nodep, classp)) {
+                nodep->setNeedsVlProcess();
+                nodep->isVirtual(true);
+                const AstClass* const precompiledAncestor = nearestPrecompiledAncestor(classp);
+                if (precompiledAncestor)
+                    nodep->overridesPrecompiledLibIdx(precompiledAncestor->precompiledLibIdx());
+            }
+            if (nodep->isPrecompiled()) cfuncp->keepIfEmpty(true);
+            if ((nodep->isPrecompiled() || nodep->isOverridingPrecompiled())
+                && nodep->isSuspendable()) {
+                cfuncp->rtnType("VlCoroutine");
+                v3Global.setHasEvents();
+            }
+        }
         cfuncp->isVirtual(nodep->isVirtual());
+        cfuncp->precompiledLibIdx(nodep->precompiledLibIdx());
         cfuncp->dpiPure(nodep->dpiPure());
+        cfuncp->overridesPrecompiledLibIdx(nodep->overridesPrecompiledLibIdx());
         if (nodep->name() == "new") cfuncp->isConstructor(true);
         if (nodep->isCovergroupSample()) cfuncp->isCovergroupSample(true);
         if (cfuncp->dpiExportImpl()) cfuncp->cname(nodep->cname());
@@ -1767,7 +1828,19 @@ class TaskVisitor final : public VNVisitor {
         const bool needSyms
             = nodep->needsSyms()
               && ((!nodep->dpiImport() && !nodep->taskPublic()) || v3Global.opt.profExec());
-        if (needSyms) cfuncp->argTypes(EmitCUtil::symClassVar());
+        if (needSyms) {
+            // Due to overriding there might be user defined overrides that need the precompiled
+            // lib's symsp The symsP uses a different name as it will be casted to the
+            // symClassVar() type later
+            if (nodep->isOverridingPrecompiled()) {
+                const string& prefix
+                    = v3Global.opt.links()[nodep->overridesPrecompiledLibIdx()].libPrefix();
+                cfuncp->argTypes(EmitCUtil::symClassNamePrecompiled(prefix)
+                                 + "* __restrict vlLibSymsp");
+            } else {
+                cfuncp->argTypes(EmitCUtil::symClassVar());
+            }
+        }
 
         if (nodep->dpiContext()) {
             // First three args go to dpiContext call
@@ -2005,6 +2078,17 @@ class TaskVisitor final : public VNVisitor {
             newDispatcherMethod(instance.second, name, tmplp, m_statep->ftaskCFuncp(copyp));
         }
         return methodpr;
+    }
+
+    // The nearest precompiled ancestor, or nullptr if none present.
+    // An internally generated method on a class derived from a precompiled one must match the
+    // archive's signature for it. That signature is not visible in our netlist, as these methods
+    // are never emitted into the library header, so its existence is assumed.
+    AstClass* nearestPrecompiledAncestor(const AstClass* classp) {
+        for (AstClassExtends* extp = classp->extendsp(); extp; extp = extp->classp()->extendsp()) {
+            if (extp->classp()->isPrecompiled()) return extp->classp();
+        }
+        return nullptr;
     }
 
     void iterateIntoFTask(AstNodeFTask* nodep) {
@@ -2373,6 +2457,8 @@ public:
     // CONSTRUCTORS
     TaskVisitor(AstNetlist* nodep, TaskStateVisitor* statep)
         : m_statep{statep} {
+        // Library storage is written by DPI, so the scheduler requires the trigger to exist
+        if (v3Global.opt.linksWithPrecompiled()) getDpiExportTrigger();
         iterate(nodep);
     }
     ~TaskVisitor() {

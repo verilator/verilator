@@ -148,7 +148,7 @@ class EmitCImp final : public EmitCFunc {
         // Construct member variables
         for (const AstNode* const nodep : modp->stmtspList()) {
             const AstVar* const varp = VN_CAST(nodep, Var);
-            if (varp && isExplicitlyConstructed(varp)) {
+            if (varp && isExplicitlyConstructed(varp) && !isSharedScheduler(varp)) {
                 addVarCtorDtorStmts(ctorDtor.m_ctorStmts, varp, false);
             }
         }
@@ -157,7 +157,7 @@ class EmitCImp final : public EmitCFunc {
         const AstNode* const lastp = modp->stmtsp() ? modp->stmtsp()->lastp() : nullptr;
         for (const AstNode* nodep = lastp; nodep; nodep = nodep->prevp()) {
             const AstVar* const varp = VN_CAST(nodep, Var);
-            if (varp && isExplicitlyConstructed(varp)) {
+            if (varp && isExplicitlyConstructed(varp) && !isSharedScheduler(varp)) {
                 addVarCtorDtorStmts(ctorDtor.m_dtorStmts, varp, true);
             }
         }
@@ -199,8 +199,23 @@ class EmitCImp final : public EmitCFunc {
         puts("}\n");
 
         // C++ constructor
-        puts("\n" + modName + "::" + modName + "(" + EmitCUtil::symClassName()
-             + "* symsp, const char* namep) {\n");
+        if (v3Global.opt.precompiledCreate() && modp->isTop()) {
+            bool delaySched = v3Global.rootp()->delaySchedulerp();
+            bool dynSched = v3Global.rootp()->dynamicTriggerSchedulerp();
+            puts("\n" + modName + "::" + modName + "(" + EmitCUtil::symClassName()
+                 + "* symsp, const char* namep" + EmitCUtil::libSchedParams() + ")\n");
+            if (delaySched || dynSched) {
+                if (delaySched) puts("    : __VdlySched{dlySched}");
+                if (dynSched) {
+                    puts(delaySched ? "\n    , __VdynSched{dynSched}"
+                                    : "    : __VdynSched{dynSched}");
+                }
+            }
+            puts(" {\n");
+        } else {
+            puts("\n" + modName + "::" + modName + "(" + EmitCUtil::symClassName()
+                 + "* symsp, const char* namep) {\n");
+        }
         puts(modName + "__ctor(this, symsp, namep);\n");
         emitSystemCSection(modp, VSystemCSectionType::CTOR);
         puts("}\n");
@@ -564,6 +579,7 @@ void V3EmitC::emitcImp() {
             AstNodeModule* const modp = VN_AS(nodep, NodeModule);
             if (modp->isConstPool()) continue;  // Emitted by V3EmitCConstPool
             if (VN_IS(modp, ClassPackage)) continue;  // Emitted with its class
+            if (modp->isPrecompiled()) continue;
             if (AstClass* const classp = VN_CAST(modp, Class)) {
                 classps.push_back(classp);
                 continue;

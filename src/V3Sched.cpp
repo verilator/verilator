@@ -632,6 +632,8 @@ void createEval(AstNetlist* netlistp,  //
         nullptr,
         [&]() -> AstNodeExpr* {
             if (!delaySchedVscp) return nullptr;
+            // A library never advances the scheduler, the consumer owns it
+            if (v3Global.opt.precompiledCreate()) return nullptr;
             // Run if any zero delays are pending
             AstNodeExpr* const callp
                 = new AstCMethodHard{flp, new AstVarRef{flp, delaySchedVscp, VAccess::READ},
@@ -643,10 +645,11 @@ void createEval(AstNetlist* netlistp,  //
         nullptr,
         // Work statements
         [&]() -> AstNodeStmt* {
-            if (!delaySchedVscp) {
-                // Nothing to do if there are no delays at all in the design
-                return nullptr;
-            } else if (v3Global.usesZeroDelay()) {
+            // Nothing to do if there are no delays at all in the design
+            if (!delaySchedVscp) return nullptr;
+            // Consumer services it
+            if (v3Global.opt.precompiledCreate()) return nullptr;
+            if (v3Global.usesZeroDelay()) {
                 // Resume processes watiting for #0 delay
                 AstCMethodHard* const callp = new AstCMethodHard{
                     flp, new AstVarRef{flp, delaySchedVscp, VAccess::READWRITE},

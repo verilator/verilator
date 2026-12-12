@@ -331,6 +331,10 @@ class TimingSuspendableVisitor final : public VNVisitor {
     void visit(AstCFunc* nodep) override {
         VL_RESTORER(m_procp);
         m_procp = nodep;
+        if (nodep->isCoroutine()) {
+            addFlags(nodep, T_SUSPENDEE | T_SUSPENDER);
+            v3Global.setUsesTiming();
+        }
         iterateChildren(nodep);
         if (nodep->dpiExportImpl()) m_dpiExports.push_back(nodep);
         if (nodep->needsVlProcess()) addFlags(nodep, T_FORCES_PROC | T_NEEDS_PROC);
@@ -723,15 +727,18 @@ class TimingControlVisitor final : public VNVisitor {
                                 VSigning::UNSIGNED};
         m_netlistp->typeTablep()->addTypesp(dynSchedDtp);
         m_dynamicSchedp = m_topScopep->createTemp("__VdynSched", dynSchedDtp);
+        m_netlistp->dynamicTriggerSchedulerp(m_dynamicSchedp->varp());
         return m_dynamicSchedp;
     }
     // Creates the dynamic trigger sentree
     AstSenTree* getCreateDynamicTriggerSenTree() {
         if (m_dynamicSensesp) return m_dynamicSensesp;
         FileLine* const flp = m_scopeTopp->fileline();
+        // Precompiled libraries get a read-only trigger check as opposed to advancing
         auto* const awaitingCurrentTimep = new AstCMethodHard{
             flp, new AstVarRef{flp, getCreateDynamicTriggerScheduler(), VAccess::READ},
-            VCMethod::SCHED_EVALUATE};
+            v3Global.opt.precompiledCreate() ? VCMethod::SCHED_WAS_ANY_TRIGGERED
+                                             : VCMethod::SCHED_EVALUATE};
         awaitingCurrentTimep->dtypeSetBit();
         m_dynamicSensesp
             = new AstSenTree{flp, new AstSenItem{flp, VEdgeType::ET_TRUE, awaitingCurrentTimep}};
@@ -1082,6 +1089,26 @@ class TimingControlVisitor final : public VNVisitor {
         iterateChildren(nodep);
         if (hasFlags(nodep, T_HAS_PROC)) nodep->setNeedsVlProcess();
         if (!hasFlags(nodep, T_SUSPENDEE)) return;
+
+        // Without --timing the library built the overridden method as a plain function
+        if (nodep->isOverridingPrecompiled()) {
+            const V3LinkInfo& link = v3Global.opt.links()[nodep->overridesPrecompiledLibIdx()];
+            if (!link.usesTiming()) {
+                nodep->v3error("Override of a method of precompiled library '"
+                               << link.libPrefix()
+                               << "' suspends, which requires the library to be built with"
+                                  " --timing.");
+            }
+        }
+
+        // A precompiled method is already a coroutine and has no body to transform, but the
+        // consumer still needs the shared schedulers and their sentrees to exist, so that
+        // V3Sched builds the resume actives that drive it
+        if (m_classp && m_classp->isPrecompiled()) {
+            getCreateDelaySenTree();
+            getCreateDynamicTriggerSenTree();
+            return;
+        }
 
         nodep->rtnType("VlCoroutine");
 
@@ -1644,6 +1671,13 @@ public:
     explicit TimingControlVisitor(AstNetlist* nodep)
         : m_netlistp{nodep} {
         iterate(nodep);
+
+        // Linked libraries share the consumer's schedulers, but their suspendable code is not
+        // in this AST, so create the schedulers they use
+        for (const V3LinkInfo& link : v3Global.opt.links()) {
+            if (link.usesDelayScheduler()) getCreateDelaySenTree();
+            if (link.usesDynamicTriggerScheduler()) getCreateDynamicTriggerSenTree();
+        }
 
         // If there is no static #0 in the design, but an unknown delay was found,
         // and the user did not specify preference, then warn on all unknown delays

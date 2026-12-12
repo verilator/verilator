@@ -35,6 +35,11 @@ class EmitCModel final : public EmitCFunc {
 
     // METHODS
 
+    // Name of the linked library's counterpart of one of our root's entry points
+    static string libRootFuncName(const V3LinkInfo& link, const AstCFunc* funcp) {
+        return link.libPrefix() + "_" + AstNode::encodeName("$root") + "__" + funcp->name();
+    }
+
     CFuncVector findFuncps(std::function<bool(const AstCFunc*)> cb) {
         CFuncVector funcps;
         for (AstNode* const nodep : m_modp->stmtspList()) {
@@ -492,6 +497,28 @@ class EmitCModel final : public EmitCFunc {
             if (eval.hasTriggers()) emitCFuncDecl(netlistp->dumpTriggersFuncp(eval), modp);
         }
 
+        if (v3Global.opt.linksWithPrecompiled()) {
+            puts("\n// Evaluation entry points of linked libraries\n");
+            for (const auto& link : v3Global.opt.links()) {
+                for (int i = 0; i < VEval::_ENUM_END; ++i) {
+                    const VEval eval{i};
+                    const AstCFunc* const funcp = netlistp->evalFuncp(eval);
+                    if (funcp->slow()) puts("VL_ATTR_COLD ");
+                    puts(eval.isIterated() ? "bool " : "void ");
+                    puts(libRootFuncName(link, funcp) + "(" + link.libPrefix() + "_"
+                         + AstNode::encodeName("$root") + "* vlSelf");
+                    if (eval.firstIteration()) puts(", CData firstIteration");
+                    puts(");\n");
+                    if (eval.hasTriggers()) {
+                        puts("VL_ATTR_COLD void "
+                             + libRootFuncName(link, netlistp->dumpTriggersFuncp(eval)) + "("
+                             + link.libPrefix() + "_" + AstNode::encodeName("$root")
+                             + "* vlSelf);\n");
+                    }
+                }
+            }
+        }
+
         if (optSystemC() && v3Global.usesTiming()) {
             // ::eval
             puts("\nvoid " + EmitCUtil::topClassName() + "::eval() {\n");
@@ -555,10 +582,30 @@ class EmitCModel final : public EmitCFunc {
             puts(EmitCUtil::topClassName() + "::" + eval.evalMethod() + "(");
             if (eval.firstIteration()) puts("bool firstIteration");
             puts(") {\n");
-            if (eval.isIterated()) puts("return ");
-            puts(funcNameProtect(funcp, m_modp) + "(&(vlSymsp->vlInst.TOP)");
-            if (eval.firstIteration()) puts(", firstIteration");
-            puts(");\n");
+            if (v3Global.opt.linksWithPrecompiled()) {
+                if (eval.isIterated()) puts("bool __Vchanged = false;\n");
+                // A linked library's root owns its own static trigger schedulers and trigger
+                // state by value, so its evaluation has to run alongside ours or coroutines
+                // suspended on its triggers are never resumed. It goes first, as its packages
+                // are compiled before our code.
+                for (const auto& link : v3Global.opt.links()) {
+                    if (eval.isIterated()) puts("__Vchanged |= ");
+                    puts(libRootFuncName(link, funcp) + "(&(vlSymsp->"
+                         + EmitCUtil::libSymsVarName(link.libPrefix()) + "->vlInst.TOP)");
+                    if (eval.firstIteration()) puts(", firstIteration");
+                    puts(");\n");
+                }
+                if (eval.isIterated()) puts("__Vchanged |= ");
+                puts(funcNameProtect(funcp, m_modp) + "(&(vlSymsp->vlInst.TOP)");
+                if (eval.firstIteration()) puts(", firstIteration");
+                puts(");\n");
+                if (eval.isIterated()) puts("return __Vchanged;\n");
+            } else {
+                if (eval.isIterated()) puts("return ");
+                puts(funcNameProtect(funcp, m_modp) + "(&(vlSymsp->vlInst.TOP)");
+                if (eval.firstIteration()) puts(", firstIteration");
+                puts(");\n");
+            }
             puts("}\n");
         }
 
@@ -568,6 +615,12 @@ class EmitCModel final : public EmitCFunc {
             if (!eval.hasTriggers()) continue;
             puts("\nVL_ATTR_COLD void " + EmitCUtil::topClassName()
                  + "::" + eval.dumpTriggersMethod() + "() {\n");
+            // Linked libraries' regions iterate with ours, so their triggers may be the cause
+            for (const auto& link : v3Global.opt.links()) {
+                puts(libRootFuncName(link, v3Global.rootp()->dumpTriggersFuncp(eval))
+                     + "(&(vlSymsp->" + EmitCUtil::libSymsVarName(link.libPrefix())
+                     + "->vlInst.TOP));\n");
+            }
             puts(funcNameProtect(v3Global.rootp()->dumpTriggersFuncp(eval), m_modp)
                  + "(&(vlSymsp->vlInst.TOP));\n");
             puts("}\n");
@@ -735,6 +788,8 @@ public:
 
 void V3EmitC::emitcModel() {
     UINFO(2, __FUNCTION__ << ":");
+    // Precompiled libs do not need a model
+    if (v3Global.opt.precompiledCreate()) return;
     v3Global.rootp()->addEvalStats("emitc");
     { EmitCModel{v3Global.rootp()->topModulep()}; }
 }

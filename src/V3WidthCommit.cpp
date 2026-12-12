@@ -328,6 +328,26 @@ private:
         iterateAndNextNull(controlp);
     }
 
+    // Nearest declaration of nodep's method in a precompiled class, or nullptr
+    AstNodeFTask* libAbiBase(AstNodeFTask* nodep, const AstClass* classp) {
+        for (AstClassExtends* extendsp = classp->extendsp(); extendsp;
+             extendsp = VN_AS(extendsp->nextp(), ClassExtends)) {
+            const AstClass* const eclassp = extendsp->classp();
+            if (AstNodeFTask* const fbasep
+                = VN_CAST(m_memberMap.findMember(eclassp, nodep->name()), NodeFTask)) {
+                if (fbasep != nodep) {
+                    if (fbasep->isPrecompiled()
+                        && (fbasep->isVirtual() || fbasep->isConstructor()))
+                        return fbasep;
+                    if (AstNodeFTask* const foundp = libAbiBase(fbasep, eclassp)) return foundp;
+                    continue;
+                }
+            }
+            if (AstNodeFTask* const foundp = libAbiBase(nodep, eclassp)) return foundp;
+        }
+        return nullptr;
+    }
+
     // VISITORS
     void visit(AstNodeModule* nodep) override {
         VL_RESTORER(m_modp);
@@ -487,6 +507,16 @@ private:
         if (const AstClass* const classp = VN_CAST(m_modp, Class)) {
             bool isVirtual = false;
             virtualRecurse(nodep, classp, isVirtual /*ref*/);
+            // When a user overrides a precompiled function, we have to copy over all properties
+            if (v3Global.opt.linksWithPrecompiled() && !classp->isPrecompiled()) {
+                if (AstNodeFTask* const basep = libAbiBase(nodep, classp)) {
+                    if (basep->needsVlProcess()) nodep->setNeedsVlProcess();
+                    if (!nodep->isConstructor()) {
+                        nodep->overridesPrecompiledLibIdx(basep->precompiledLibIdx());
+                        if (basep->isSuspendable()) nodep->isSuspendable(true);
+                    }
+                }
+            }
         }
         if (nodep->isStatic() && nodep->isVirtual())  // After propagated isVirtual
             nodep->v3error("Static methods cannot be virtual");
@@ -662,7 +692,8 @@ private:
     void visit(AstVar* nodep) override {
         iterateChildren(nodep);
         editDType(nodep);
-        if (nodep->isFuncLocal() && nodep->direction() == VDirection::INPUT && nodep->valuep()) {
+        if (nodep->isFuncLocal() && nodep->direction() == VDirection::INPUT && nodep->valuep()
+            && !v3Global.opt.precompiledCreate()) {
             // It's the default value of optional argument.
             // Such values are added to function calls in V3Width so can be removed now
             pushDeletep(nodep->valuep()->unlinkFrBack());
@@ -750,6 +781,8 @@ public:
             nodep->foreach([](AstNodeModule* modp) {
                 if (AstClass* const classp = VN_CAST(modp, Class)) {
                     classp->dtypeNameFreeze();
+                    // Record the signatures for parameterized classes during lib compilation
+                    if (v3Global.opt.precompiledCreate()) classp->parameterizedSignatureFreeze();
                 } else if (AstIface* const ifacep = VN_CAST(modp, Iface)) {
                     ifacep->dtypeNameFreeze();
                 }

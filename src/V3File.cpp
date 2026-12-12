@@ -692,7 +692,7 @@ bool V3OutFormatter::tokenEnd(const char* cp) {
 
 bool V3OutFormatter::tokenNotStart(const char* cp) {
     return (tokenMatch(cp, "export") || tokenMatch(cp, "import") || tokenMatch(cp, "extern")
-            || tokenMatch(cp, "pure"));
+            || tokenMatch(cp, "pure") || tokenMatch(cp, "typedef"));
 }
 
 int V3OutFormatter::endLevels(const char* strg) {

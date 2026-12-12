@@ -1448,6 +1448,27 @@ Summary:
 
    Ignored for compatibility with other simulators.
 
+.. option:: --link <filename>
+
+   Link against a precompiled library. The filename is the
+   :file:`<prefix>.sv` header that :vlopt:`--precompiled-create` writes
+   into its :vlopt:`--Mdir` directory, which declares the library's
+   packages, classes and types without their bodies. The library's
+   :file:`lib<prefix>.a` archive and C++ headers are expected in the same
+   directory as this file.
+
+   May be specified multiple times to link against several libraries, e.g.
+   "--link a.sv --link b.sv".
+
+   A library built with :vlopt:`--prof-exec` requires :vlopt:`--prof-exec`.
+   A library built without it may be linked into a design using
+   :vlopt:`--prof-exec`, but time in its DPI imports is not reported
+   separately.
+
+   Cannot be used with :vlopt:`--lib-create`, and is not currently supported
+   with :vlopt:`--savable`. With :vlopt:`--trace`, variables owned by a linked
+   library are not traced.
+
 .. option:: --lint-only
 
    Check the files for lint violations only, do not create any other
@@ -1769,6 +1790,21 @@ Summary:
 
    Deprecated. In versions before 5.042, the name for
    :vlopt:`--preproc-comments`.
+
+.. option:: --precompiled-create
+
+   Precompiles packages and classes in the input into a library: an archive
+   plus a generated :file:`<prefix>.sv` header declaring what the library
+   provides.
+
+   This differs from :vlopt:`--lib-create`, which wraps the top module of the
+   run as a DPI-interfaced Verilog module.
+
+   With :vlopt:`--prof-exec`, time in the library's DPI imports is reported as
+   a :file:`<prefix>:dpiimports` section.
+
+   Cannot be used with :vlopt:`--lib-create`, and is not currently supported
+   with :vlopt:`--link`, :vlopt:`--savable`, or :vlopt:`--sc`.
 
 .. option:: --prefix <topname>
 

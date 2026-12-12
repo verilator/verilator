@@ -1557,9 +1557,12 @@ class LinkDotFindVisitor final : public VNVisitor {
             VSymEnt* const upperSymp = m_curSymp;
             m_scope = m_scope + "." + nodep->name();
             m_classOrPackagep = nodep;
-            // A template V3Param kept after an error must not hide its default clone.
-            m_curSymp = m_modSymp = m_statep->insertBlock(
-                upperSymp, nodep->dead() ? "" : nodep->name(), nodep, m_classOrPackagep);
+            // A template V3Param kept after an error must not hide its default clone, and a
+            // precompiled default specialization must not hide its template before V3Param
+            const bool hidden
+                = nodep->dead() || (nodep->precompiledDefault() && m_statep->forPrimary());
+            m_curSymp = m_modSymp = m_statep->insertBlock(upperSymp, hidden ? "" : nodep->name(),
+                                                          nodep, m_classOrPackagep);
             m_statep->insertMap(m_curSymp, m_scope);
             UINFO(9, "New module scope " << m_curSymp);
             //
@@ -1941,12 +1944,14 @@ class LinkDotFindVisitor final : public VNVisitor {
             m_classOrPackagep = VN_AS(m_curSymp->nodep(), Class);
         }
         // Create symbol table for the task's vars
-        const string name = (nodep->isExternProto() ? "extern "s : ""s) + nodep->name();
+        const bool keyAsExtern = nodep->isExternProto() && !nodep->isPrecompiled();
+        const string name = (keyAsExtern ? "extern " : "") + nodep->name();
         m_curSymp = m_statep->insertBlock(m_curSymp, name, nodep, m_classOrPackagep);
         m_curSymp->fallbackp(upSymp);
         // Explicit insert required, as the var name shadows the upper level's task name
         AstVar* const fvarp = nodep->fvarp();
-        if (fvarp && !m_statep->forScopeCreation()) {
+        if ((!nodep->isExternProto() || nodep->isPrecompiled()) && fvarp
+            && !m_statep->forScopeCreation()) {
             m_statep->insertSym(m_curSymp, fvarp->name(), fvarp, nullptr /*classOrPackagep*/);
         }
         VL_RESTORER(m_ftaskp);
@@ -6479,7 +6484,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                 nodep->v3error("extern not found that declares " + nodep->prettyNameQ());
             }
         }
-        if (nodep->isExternProto()) {
+        if (nodep->isExternProto() && !nodep->isPrecompiled()) {
             if (!m_curSymp->findIdFallback(nodep->name())) {
                 nodep->v3warn(PROTOTYPEMIS,
                               "Definition not found for extern prototype " + nodep->prettyNameQ());
@@ -6507,7 +6512,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                         << "... Location of extends argument(s)\n"
                         << classExtendsp->argsp()->warnContextSecondary());
                 }
-                if (classExtendsp && classExtendsp->classOrNullp()) {
+                if (classExtendsp && classExtendsp->classOrNullp() && !nodep->isExternProto()) {
                     if (!m_explicitSuperNewp && m_statep->forParamed()
                         && !VN_AS(classExtendsp->childDTypep()->skipRefp(), ClassRefDType)
                                 ->classp()

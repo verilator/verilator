@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: t/t_precompiled_lib_rand_unsup.v:8:1: Unsupported: Randomizing a class derived from a precompiled library class with constraints, without constraining its rand variable 'x'
+                                                        : ... note: In instance 't'
+    8 | class u_only extends libp::Base;
+      | ^~~~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to

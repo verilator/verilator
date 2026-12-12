@@ -872,6 +872,11 @@ vnum    {vnum1}|{vnum2}|{vnum3}|{vnum4}|{vnum5}
   "/*verilator no_inline_module*/"      { FL; return yVL_NO_INLINE_MODULE; }
   "/*verilator no_inline_task*/"        { FL; return yVL_NO_INLINE_TASK; }
   "/*verilator parallel_case*/"         { FL; return yVL_PARALLEL_CASE; }
+  "/*verilator precompiled_lib_flags"[^*]*"*/"    { FL; PARSEP->lexPrecompiledLibFlags(yylval.fl, yytext); FL_BRK; }
+  "/*verilator precompiled_lib_prefix"[^*]*"*/"   { FL; PARSEP->lexPrecompiledLibPrefix(yylval.fl, yytext); FL_BRK; }
+  "/*verilator precompiled_lib_version"[^*]*"*/"  { FL; PARSEP->lexPrecompiledLibVersion(yylval.fl, yytext); FL_BRK; }
+  "/*verilator precompiled_name"[^*]*"*/"  { FL; yylval.strp = PARSEP->newString(V3ParseImp::lexParsePrecompiledName(yytext));
+                                             return yVL_PRECOMPILED_NAME; }
   "/*verilator public*/"                { FL; return yVL_PUBLIC; }
   "/*verilator public_flat*/"           { FL; return yVL_PUBLIC_FLAT; }
   "/*verilator public_flat_on*/"        { FL; return yVL_PUBLIC_FLAT_ON; }

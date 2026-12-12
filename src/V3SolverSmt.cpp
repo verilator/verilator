@@ -1348,6 +1348,9 @@ class ConstraintExprVisitor final : public VNVisitor {
         AstNodeModule* const classOrPackagep = nodep->classOrPackagep();
         const RandomizeMode randMode = {.asUQuad = varp->user1()};
         const bool foreignStatic = !memberRefp && isForeignStatic(varp);
+        // The compiled library does not register its fields for our constraints
+        const bool libField = !memberRefp && m_classp && !m_classp->isPrecompiled()
+                              && varp->isPrecompiled() && !varp->lifetime().isStatic();
         // Unless reached through rand class handles, a foreign static is a state variable
         // even when its rand_mode is used
         if ((!randMode.usesMode || foreignStatic) && editFormat(nodep)) return;
@@ -1380,7 +1383,7 @@ class ConstraintExprVisitor final : public VNVisitor {
         // (so same-type sub-objects c1.x, c2.x stay distinct), and a foreign static
         // is registered in each class using it; a plain class-level variable keys
         // on user3(). Inline 'with' dedups per function (own solver).
-        const bool perClass = isGlobalConstrained || memberRefp || foreignStatic;
+        const bool perClass = isGlobalConstrained || memberRefp || foreignStatic || libField;
         const bool alreadyWritten = m_inlineInitBlockp ? m_inlineWrittenVars.count(smtName) > 0
                                     : perClass         ? m_writtenVars.count(smtName) > 0
                                                        : varp->user3();
@@ -1412,7 +1415,7 @@ class ConstraintExprVisitor final : public VNVisitor {
             // A foreign static is registered in this class's randomize(), where its rand_mode,
             // held by its own class, is applied on each call
             AstNodeModule* const classp
-                = foreignStatic ? m_classp : getLeftmostVarModulep(memberRefp, varp);
+                = foreignStatic || libField ? m_classp : getLeftmostVarModulep(memberRefp, varp);
             AstBegin* const initp
                 = getInitp(varp, memberRefp || structSelOrCMeth || foreignStatic, classp);
             if (m_nestedAccessp) {
@@ -3097,6 +3100,7 @@ class SolverSmtLowering final : public V3SolverLowering {
     std::set<std::string> m_writtenVars;  // Track write_var calls per class to avoid duplicates
     std::map<AstClass*, VInsertionSet<AstVar*>> m_sizeConstrainedArrays;  // Per-class arrays
     uint32_t m_uniqueConstraintId = 0;  // current ID of unique call
+    std::set<const AstClass*> m_libGenRootps;  // Library root classes with a generator
 
     // METHODS
     AstVar* getStaticRandModeVar(AstClass* const classp) {
@@ -3169,8 +3173,12 @@ class SolverSmtLowering final : public V3SolverLowering {
     void createRandomGenerator(AstClass* const classp) {
         if (classp->user3p()) return;
         if (classp->extendsp()) {
-            createRandomGenerator(classp->extendsp()->classp());
-            return;
+            AstClass* const basep = classp->extendsp()->classp();
+            // Libraries only create a generator in hierarchies with constraints
+            if (!basep->isPrecompiled() || m_libGenRootps.count(basep->baseMostClassp())) {
+                createRandomGenerator(basep);
+                return;
+            }
         }
         AstVar* const genp = new AstVar{classp->fileline(), VVarType::MEMBER, "constraint",
                                         classp->findBasicDType(VBasicDTypeKwd::RANDOM_GENERATOR)};
@@ -4055,7 +4063,19 @@ public:
     // CONSTRUCTORS
     SolverSmtLowering(VMemberMap& memberMap, V3UniqueNames& uniqueNames,
                       const RandModeVars& modeVars, VNDeleter& deleter)
-        : V3SolverLowering{memberMap, uniqueNames, modeVars, deleter} {}
+        : V3SolverLowering{memberMap, uniqueNames, modeVars, deleter} {
+        if (!v3Global.opt.linksWithPrecompiled()) return;
+        // Find library hierarchies with a generator
+        v3Global.rootp()->foreach([this](AstClass* classp) {
+            if (!classp->isPrecompiled()) return;
+            for (AstNode* itemp = classp->membersp(); itemp; itemp = itemp->nextp()) {
+                if (VN_IS(itemp, Constraint)) {
+                    m_libGenRootps.insert(classp->baseMostClassp());
+                    return;
+                }
+            }
+        });
+    }
     ~SolverSmtLowering() override = default;
 
     // V3SolverLowering
@@ -4122,6 +4142,10 @@ public:
                 AstTask* taskp = VN_AS(constrp->user2p(), Task);
                 if (!taskp) {
                     taskp = newSetupConstraintTask(classp, constrp->name());
+                    if (constrp->isPrecompiled()) {
+                        taskp->isExternProto(true);
+                        taskp->precompiledLibIdx(classp->precompiledLibIdx());
+                    }
                     constrp->user2p(taskp);
                 }
 

@@ -139,6 +139,17 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
             emitGroupedVarDecls(nontp, nNont, true);
             puts("} __Vnontrivs;\n};\n");
         }
+        // In precompiled libraries, the schedulers have to be emitted outside of the union,
+        // as they are shared by ref, and have to be assigned in the constructor
+        if (modp->isTop() && v3Global.opt.precompiledCreate()) {
+            const AstVar* const delayp = v3Global.rootp()->delaySchedulerp();
+            const AstVar* const dynTrigp = v3Global.rootp()->dynamicTriggerSchedulerp();
+            if (delayp || dynTrigp) {
+                putsDecoration(nullptr, "\n// SHARED LIBRARY STATES\n");
+                if (delayp) emitVarDecl(delayp, true);
+                if (dynTrigp) emitVarDecl(dynTrigp, true);
+            }
+        }
     }
     // Emit 'n' variables starting at 'firstp', nested in structs, named '__Vg<index>' if 'named'
     void emitGroupedVarDecls(const AstVar* const firstp, const size_t n, const bool named) {
@@ -167,6 +178,10 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
                     for (size_t l0 = 0; l0 < lim && nEmitted < n; ++l0, ++nEmitted) {
                         UASSERT_OBJ(!named || EmitCParentModule::data(varp).index == nEmitted,
                                     varp, "Nontrivial member index mismatch.");
+                        if (isSharedScheduler(varp)) {
+                            varp = VN_CAST(varp->nextp(), Var);
+                            continue;
+                        }
                         emitVarDecl(varp);
                         varp = VN_CAST(varp->nextp(), Var);
                     }
@@ -225,7 +240,12 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
 
         // Proper modules use loose split ctor/dtor and are not copyable/movable
         putsDecoration(nullptr, "\n// CONSTRUCTORS\n");
-        putns(modp, name + "(" + EmitCUtil::symClassName() + "* symsp, const char* namep);\n");
+        // When constructing the root in precompiled libs, the schedulers are passed by ref
+        std::string ctorArgs = EmitCUtil::symClassName() + "* symsp, const char* namep";
+        if (modp->isTop() && v3Global.opt.precompiledCreate()) {
+            ctorArgs += EmitCUtil::libSchedParams();
+        }
+        putns(modp, name + "(" + ctorArgs + ");\n");
         putns(modp, "~" + name + "();\n");
         putns(modp, "VL_UNCOPYABLE(" + name + ");\n");
         putns(modp, "VL_UNMOVABLE(" + name + ");\n");
@@ -591,6 +611,7 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
             // declares the struct emits it, so C++ sees only one definition.
             const bool declaredInOtherModule = sdtypep->classOrPackagep() != modp;
             if (declaredInOtherModule) continue;
+            if (sdtypep->isPrecompiled()) continue;
             emitStructDecl(modp, sdtypep, emitted);
         }
     }
@@ -762,6 +783,7 @@ void V3EmitC::emitcHeaders() {
         if (classp && classp->classOrPackagep()) continue;  // Declared with the ClassPackage
         const AstNodeModule* const modp = VN_AS(nodep, NodeModule);
         if (modp->isConstPool()) continue;  // Emitted by V3EmitCConstPool
+        if (modp->isPrecompiled()) continue;
         EmitCHeader::main(modp);
     }
 }

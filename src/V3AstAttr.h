@@ -1112,6 +1112,7 @@ static constexpr bool validateArgsDescriptor(const char* descrp) {
     macro(SCHED_RESUMPTION,                   "resumption",             false,  CLEAN,  AWAITABLE,  "rrrr") \
     macro(SCHED_TRIGGER,                      "trigger",                false,  CLEAN,  AWAITABLE,  "rrrrr") \
     macro(SCHED_WAIT_FOREVER,                 "waitForever",            false,  CLEAN,  AWAITABLE,  "rrr") \
+    macro(SCHED_WAS_ANY_TRIGGERED,            "wasAnyTriggered",        false,  CLEAN,  false,      "") \
     macro(UNPACKED_ASSIGN,                    "assign",                 false,  CLEAN,  false,      "r") \
     macro(UNPACKED_FILL,                      "fill",                   false,  CLEAN,  false,      "r") \
     macro(UNPACKED_NEQ,                       "neq",                    PURE,   CLEAN,  false,      "r")
@@ -2292,6 +2293,10 @@ public:
     class VlSyms {};  // for creator type-overload selection
     VSelfPointerText(VlSyms, const string& field)
         : m_strp{std::make_shared<const string>("(&vlSymsp->vlInst." + field + ')')} {}
+    class VlPrecompiledSyms {};  // for creator type-overload selection
+    VSelfPointerText(VlPrecompiledSyms, const string& libSymsVar, const string& field)
+        : m_strp{std::make_shared<const string>("(&vlSymsp->" + libSymsVar + "->vlInst." + field
+                                                + ')')} {}
 
     // METHODS
     bool isEmpty() const { return m_strp == s_emptyp; }

@@ -1,0 +1,6 @@
+%Error: t/t_precompiled_lib_override_notiming_bad.v:8:16: Override of a method of precompiled library 'Vlib' suspends, which requires the library to be built with --timing.
+                                                        : ... note: In instance '$unit::Derived'
+    8 |   virtual task run();
+      |                ^~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

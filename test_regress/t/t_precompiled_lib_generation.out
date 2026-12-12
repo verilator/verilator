@@ -1,0 +1,362 @@
+// DESCRIPTION: Verilator generated Verilog
+`ifndef VERILATOR_LIB_VT_PRECOMPILED_LIB_GENERATION_SV_
+`define VERILATOR_LIB_VT_PRECOMPILED_LIB_GENERATION_SV_
+
+/*verilator precompiled_lib_prefix Vt_precompiled_lib_generation*/
+/*verilator precompiled_lib_version <version>*/
+/*verilator precompiled_lib_flags timing,classes,covergroups,events,assign_events,zero_delay,delay_scheduler,dynamic_trigger_scheduler*/
+
+// verilator lint_save
+// verilator lint_off ASSIGNDLY
+// verilator lint_off BLKSEQ
+// verilator lint_off DECLFILENAME
+// verilator lint_off DEFPARAM
+// verilator lint_off EOFNEWLINE
+// verilator lint_off GENUNNAMED
+// verilator lint_off IMPERFECTSCH
+// verilator lint_off IMPORTSTAR
+// verilator lint_off INCABSPATH
+// verilator lint_off MULTIDRIVENPROC
+// verilator lint_off PINCONNECTEMPTY
+// verilator lint_off PINNOCONNECT
+// verilator lint_off PROCASSINIT
+// verilator lint_off SIMILARNAME
+// verilator lint_off SYNCASYNCNET
+// verilator lint_off UNDRIVEN
+// verilator lint_off UNUSEDGENVAR
+// verilator lint_off UNUSEDLOOP
+// verilator lint_off UNUSEDPARAM
+// verilator lint_off UNUSEDSIGNAL
+// verilator lint_off VARHIDDEN
+
+typedef int unit_q_t[$];
+package enum_pkg;
+    typedef enum int{
+        BARE = 32'h3,
+        SV39 = 32'h8
+    } mode_e;
+endpackage
+package pkg;
+    typedef class plain;
+    typedef class alias_holder;
+    typedef class node;
+    typedef class test;
+    typedef class refs;
+    typedef class extern_prototypes;
+    typedef class sched_cover;
+    typedef class cons_pure;
+    typedef class cons_base;
+    typedef class cons_derived;
+    typedef class pre_base;
+    typedef class pre_derived;
+    typedef class many;
+    typedef class other_cls;
+    typedef class escaped__char_param;
+    typedef class enum_param_cls;
+    typedef class qdef_cls;
+    typedef class cg_cls;
+    typedef class cover_cls;
+    typedef class rand_cover;
+    typedef class user;
+    typedef class members;
+    typedef enum int{
+        E0 = 32'h0,
+        E1 = 32'h1
+    } enum_t;
+    typedef struct packed {
+        logic [1:0]  f;
+    } str_t;
+    typedef int pkg_q_t[$];
+    typedef struct packed {
+        int f;
+    } s_t;
+    typedef enum_param_cls #(.MODE(enum_pkg::SV39)) enum_param_sv39_t;
+    class plain;
+        typedef int cls_q_t[$];
+        int m_v;
+        extern function new();
+    endclass
+    /*verilator precompiled_name alias_holder*/
+    class alias_holder;
+        pkg_q_t m_b;
+        extern function new();
+    endclass
+    /*verilator precompiled_name node*/
+    class node;
+        node #(.T(pkg::node)) m_next;
+        extern function new();
+    endclass
+    class test extends node #(.T(int));
+        extern function new();
+    endclass
+    class refs;
+        pkg2::pkg2_typedef m_a;
+        pkg2::pkg2_class m_b;
+        extern function new();
+    endclass
+    virtual class extern_prototypes;
+        extern local function void local_func();
+        extern protected function void protected_func();
+        pure virtual function int pure_virtual_func();
+        extern virtual function int virtual_func();
+        extern function void func_with_args(input int i, input logic b);
+        extern static function void static_func();
+        extern function new();
+    endclass
+    class sched_cover;
+        event m_ev;
+        event m_ev_alias;
+        static int m_x;
+        extern task cover_all();
+        extern function new();
+    endclass
+    virtual class cons_pure;
+        rand int m_p;
+        pure constraint pure_c;
+        pure static constraint pure_sc;
+        extern function new();
+    endclass
+    class cons_base;
+        rand int m_a;
+        rand int m_b;
+        randc int m_rc;
+        constraint plain_c;
+        static constraint static_c;
+        constraint :initial init_c;
+        constraint :final final_c;
+        extern function new();
+    endclass
+    class cons_derived extends cons_base;
+        constraint :extends init_c;
+        extern function new();
+    endclass
+    class pre_base;
+        rand int m_w;
+        extern function new();
+        extern function void pre_randomize();
+    endclass
+    class pre_derived extends pre_base;
+        extern function void pre_randomize();
+        extern function new();
+    endclass
+    /*verilator precompiled_name node__Tz6d8d043b*/
+    class node__Tz6d8d043b;
+        int m_next;
+        extern function new();
+    endclass
+    /*verilator precompiled_name many__P2*/
+    class many__P2;
+        typedef enum int{
+            M_LO = 32'h0,
+            M_HI = 32'h1
+        } many_e;
+        int m_not_a_param;
+        extern function void f();
+        int m_b;
+        enum_t m_e;
+        str_t m_s;
+        plain m_c;
+        pkg_q_t m_q;
+        pkg_q_t m_p;
+        plain::cls_q_t m_k;
+        unit_q_t m_u;
+        localparam int PP = 32'sh2;
+        extern function new();
+    endclass
+    /*verilator precompiled_name many__P3*/
+    class many__P3;
+        typedef enum int{
+            M_LO = 32'h0,
+            M_HI = 32'h1
+        } many_e;
+        int m_not_a_param;
+        extern function void f();
+        int m_b;
+        enum_t m_e;
+        str_t m_s;
+        plain m_c;
+        pkg_q_t m_q;
+        pkg_q_t m_p;
+        plain::cls_q_t m_k;
+        unit_q_t m_u;
+        localparam int PP = 32'sh3;
+        extern function new();
+    endclass
+    localparam int PKG_PARAM = 32'sh4;
+    int pkg_var;
+    s_t pkg_s;
+    const int pkg_c = 32'sh3;
+    class other_cls;
+        static int s_other;
+        extern function new();
+    endclass
+    /*verilator precompiled_name escaped___05Fchar_param*/
+    class escaped__char_param;
+        extern function new();
+    endclass
+    /*verilator precompiled_name enum_param_cls__M8*/
+    class enum_param_cls__M8;
+        extern function new();
+    endclass
+    class qdef_cls;
+        extern function void f(input int q[$] = {});
+        extern function new();
+    endclass
+    class cg_cls;
+        int m_v;
+        class __vlAnonCG_cg;
+            extern function new();
+            static int __Vint;
+            std::vl_covergroup_options_t option;
+            static std::vl_covergroup_type_options_t type_option;
+            extern function void sample();
+            extern function void start();
+            extern function void stop();
+            extern static function real get_coverage(input string covered_bins = string'(__Vint), input string total_bins = string'(__Vint));
+            extern function real get_inst_coverage(input string covered_bins = string'(__Vint), input string total_bins = string'(__Vint));
+            extern function void set_inst_name(input string name);
+            std::vl_coverpoint_options_t __Vcg_m_v__option;
+        endclass
+        __vlAnonCG_cg cg;
+        extern function new();
+    endclass
+    class cover_cls;
+        static int s_mine;
+        int m_mine;
+        int m_plain;
+        const int c_varref = pkg_var;
+        const int c_membersel = pkg_s[31:0];
+        const int c_ftaskref = pkg_f();
+        const int c_plain = 32'sh5;
+        const int c_in_new;
+        extern function new();
+        extern function void f_formal(input int a, input int b = a);
+        extern function void f_member(input int x = m_mine);
+        extern function void f_static(input int x = s_mine);
+        extern function void f_pkgvar(input int x = pkg_var);
+        extern function void f_other(input int x = other_cls::s_other);
+        extern function void f_param(input int x = PKG_PARAM);
+        extern function void f_pkgc(input int x = pkg_c);
+    endclass
+    class rand_cover;
+        rand int m_r;
+        extern function void seed(input int s);
+        extern function new();
+    endclass
+    class user;
+        many #(.P(2), .TB(int), .TE(pkg::enum_t), .TS(pkg::str_t), .TC(pkg::plain), .TQ(pkg::pkg_q_t), .TP(pkg::pkg_q_t), .TK(pkg::plain::cls_q_t), .TU(unit_q_t)) m_many2;
+        many #(.P(3), .TB(int), .TE(pkg::enum_t), .TS(pkg::str_t), .TC(pkg::plain), .TQ(pkg::pkg_q_t), .TP(pkg::pkg_q_t), .TK(pkg::plain::cls_q_t), .TU(unit_q_t)) m_many3;
+        many #(.P(2), .TB(int), .TE(pkg::enum_t), .TS(pkg::str_t), .TC(pkg::plain), .TQ(pkg::pkg_q_t), .TP(pkg::pkg_q_t), .TK(pkg::plain::cls_q_t), .TU(unit_q_t))::many_e m_many_e;
+        alias_holder #(.TA(pkg::pkg_q_t), .TB(pkg::pkg_q_t)) m_alias_holder;
+        node #(.T(pkg::node)) m_node;
+        escaped__char_param #(.T(int)) m_escaped;
+        extern function new();
+    endclass
+    class members;
+        const int m_const = 32'sh1;
+        local int m_local;
+        protected int m_protected;
+        int m_by_enum[enum_t];
+        int m_by_cls[plain];
+        extern function new();
+    endclass
+endpackage
+package pkg2;
+    typedef class pkg2_class;
+    typedef int pkg2_typedef[$];
+    class pkg2_class;
+        extern function new();
+    endclass
+endpackage
+package std;
+    typedef class process;
+    typedef class semaphore;
+    typedef struct {
+        string name;
+        int weight = 'sh1;
+        int goal;
+        string comment;
+        int at_least;
+        int auto_bin_max;
+        int cross_num_print_missing;
+        bit cross_retain_auto_bins;
+        bit detect_overlap;
+        bit per_instance;
+        bit get_inst_coverage;
+    } vl_covergroup_options_t;
+    typedef struct {
+        int weight = 'sh1;
+        int goal;
+        string comment;
+        int at_least;
+        int auto_bin_max;
+        bit detect_overlap;
+    } vl_coverpoint_options_t;
+    typedef struct {
+        int weight = 'sh1;
+        int goal;
+        string comment;
+        int at_least;
+        int cross_num_print_missing;
+        bit cross_retain_auto_bins;
+    } vl_cross_options_t;
+    typedef struct {
+        int weight = 'sh1;
+        int goal;
+        string comment;
+        bit strobe;
+        bit merge_instances;
+        bit distribute_first;
+        real real_interval;
+    } vl_covergroup_type_options_t;
+    typedef struct {
+        int weight = 'sh1;
+        int goal;
+        string comment;
+        real real_interval;
+    } vl_coverpoint_type_options_t;
+    typedef struct {
+        int weight = 'sh1;
+        int goal;
+        string comment;
+    } vl_cross_type_options_t;
+    class process;
+        typedef enum int{
+            FINISHED = 32'h0,
+            RUNNING = 32'h1,
+            WAITING = 32'h2,
+            SUSPENDED = 32'h3,
+            KILLED = 32'h4
+        } state;
+        protected chandle m_process;
+        extern static function process self();
+        extern protected function void set_status(input state s);
+        extern function state status();
+        extern protected function void disable_process();
+        extern function void kill();
+        extern function void suspend();
+        extern function void resume();
+        extern task await();
+        extern static task killQueue(ref process processQueue[$]);
+        extern function string get_randstate();
+        extern function void set_randstate(input string s);
+        extern function new();
+    endclass
+    class semaphore;
+        typedef struct {
+            process proc;
+            int reqKeys;
+        } procKeys;
+        procKeys m_queue[$];
+        protected int m_keyCount;
+        extern local task dropKilled();
+        extern function new(input int keyCount = 32'sh0);
+        extern function void put(input int keyCount = 32'sh1);
+        extern task get(input int keyCount = 32'sh1);
+        extern function int try_get(input int keyCount = 32'sh1);
+    endclass
+endpackage
+
+// verilator lint_restore
+
+`endif  // VERILATOR_LIB_VT_PRECOMPILED_LIB_GENERATION_SV_

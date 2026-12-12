@@ -1,0 +1,20 @@
+%Error: t/t_precompiled_lib/bad.sv:10:1: Precompiled library 'Vbadlib' has files compiled with version 'Verilator 0.000 devel rev v0.000-0-g0000000' while current verilator version is 'Verilator ###', ensure the library is compiled with same version of verilator.
+   10 | /*verilator precompiled_lib_version Verilator 0.000 devel rev v0.000-0-g0000000*/
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_precompiled_lib/bad.sv:11:1: Unknown precompiled_lib_flags flag: 'no_such_flag'.
+   11 | /*verilator precompiled_lib_flags no_such_flag,timing,prof_exec*/
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+%Error: t/t_precompiled_lib/bad.sv:11:1: Precompiled library 'Vbadlib' was built with --timing, so linking it requires --timing.
+   11 | /*verilator precompiled_lib_flags no_such_flag,timing,prof_exec*/
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+%Error: t/t_precompiled_lib/bad.sv:11:1: Precompiled library 'Vbadlib' was built with --prof-exec, so linking it requires --prof-exec.
+   11 | /*verilator precompiled_lib_flags no_such_flag,timing,prof_exec*/
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+%Error: t/t_precompiled_lib/bad_dup.sv:7:1: 2 precompiled libraries use the same prefix 'Vbadlib', rebuild one with a different --prefix.
+    7 | /*verilator precompiled_lib_prefix Vbadlib*/
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+%Error: t/t_precompiled_lib_bad.v:8:1: Precompiled library pragma in a file that is not part of a linked library: 't/t_precompiled_lib_bad.v'.
+    8 | /*verilator precompiled_lib_prefix some_prefix*/
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+%Error: Exiting due to

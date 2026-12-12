@@ -1079,6 +1079,19 @@ void V3Options::notify() VL_MT_DISABLED {
     if (v3Global.opt.timing().isSetTrue() && savable()) {
         cmdfl->v3error("Unsupported: --timing and --savable not supported together");
     }
+    if (precompiledCreate()) {
+        if (!libCreate().empty())
+            cmdfl->v3error("--precompiled-create and --lib-create are mutually exclusive");
+        if (savable()) cmdfl->v3error("Unsupported: --precompiled-create with --savable");
+        if (systemC()) cmdfl->v3error("Unsupported: --precompiled-create with --sc");
+    }
+    if (linksWithPrecompiled()) {
+        // Hierarchical children use --lib-create internally, and are linked into the same model
+        if (!libCreate().empty() && !hierChild())
+            cmdfl->v3error("--link cannot be used with --lib-create");
+        if (precompiledCreate()) cmdfl->v3error("--link cannot be used with --precompiled-create");
+        if (savable()) cmdfl->v3error("Unsupported: --link with --savable");
+    }
 
     // --dump-tree-dot will turn on tree dumping.
     if (!m_dumpLevel.count("tree") && m_dumpLevel.count("tree-dot")) {
@@ -1096,6 +1109,14 @@ void V3Options::notify() VL_MT_DISABLED {
 
     // If VPI is used, and no explicit ico change detect option was passed, disable it by default
     if (m_vpi.isTrue() && m_fIcoChangeDetect.isDefault()) m_fIcoChangeDetect.setTrueOrFalse(false);
+
+    for (const V3LinkInfo& link : links()) {
+        if (fileExists(link.path()).empty()) {
+            cmdfl->v3error("--link: cannot find '" << link.path() << "'.");
+            continue;
+        }
+        addIncDirFallback(link.dir());
+    }
 
     // === Leave last
     // Mark options as available
@@ -1671,6 +1692,7 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
         validateIdentifier(fl, valp, "--lib-create");
         m_libCreate = valp;
     });
+    DECL_OPTION("-link", CbVal, [this](const char* valp) { m_links.emplace_back(valp); });
     DECL_OPTION("-lint-only", OnOff, &m_lintOnly);
     DECL_OPTION("-localize-max-size", Set, &m_localizeMaxSize);
 
@@ -1755,6 +1777,7 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-pins-uint8", OnOff, &m_pinsUint8);
     DECL_OPTION("-pipe-filter", Set, &m_pipeFilter);
     DECL_OPTION("-pp-comments", OnOff, &m_preprocComments).undocumented();  // Renamed
+    DECL_OPTION("-precompiled-create", OnOff, &m_precompiledCreate);
     DECL_OPTION("-prefix", CbVal, [this, fl](const char* valp) {
         validateIdentifier(fl, valp, "--prefix");
         m_prefix = valp;
@@ -2496,3 +2519,7 @@ void V3Options::optimize(int level) {
         m_inlineMult = -1;  // Maximum inlining
     }
 }
+
+V3LinkInfo::V3LinkInfo(const string& path)
+    : m_path{path}
+    , m_dir{V3Os::filenameDir(path)} {}

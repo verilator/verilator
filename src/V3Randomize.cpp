@@ -356,6 +356,97 @@ class RandomizeMarkVisitor final : public VNVisitor {
             }
         }
     }
+    // Generated randomization functions have to be forced for all classes,
+    // as verilator has no knowledge of whether it will be needed or not during
+    // the precompilation of libraries
+    void forceRandomizeAllClasses(AstNode* nodep) {
+        const AstNodeModule* const stdp = v3Global.rootp()->stdPackagep();
+        nodep->foreach([this, stdp](AstClass* classp) {
+            if (classp->isCovergroup()) return;  // Never randomized
+            if (classp->user1()) return;  // Already randomized
+            if (stdp && classp->classOrPackagep() == stdp) return;  // Built-in, never randomized
+            if (classp == v3Global.rootp()->stdPackageProcessp()) return;
+            RandomizeMode mode = {};
+            mode.usesMode = true;  // index is assigned later, by createRandomizeClassVars
+            classp->foreachMember([&](AstClass*, AstConstraint* constrp) {
+                if (!constrp->user1()) constrp->user1(mode.asUQuad);
+            });
+            classp->foreachMember([&](AstClass*, AstVar* varp) {
+                if (!varp->rand().isRandomizable()) return;
+                if (!varp->user1()) varp->user1(mode.asUQuad);
+            });
+            classp->user1(IS_RANDOMIZED);
+            markMembers(classp);
+        });
+    }
+
+    static bool hasPrecompiledAncestor(const AstClass* classp) {
+        for (const AstClassExtends* extp = classp->extendsp(); extp;
+             extp = extp->classp()->extendsp()) {
+            if (extp->classp()->isPrecompiled()) return true;
+        }
+        return false;
+    }
+    // True if classp's own members change its randomization
+    static bool addsToRandomize(const AstClass* classp) {
+        for (const AstNode* itemp = classp->membersp(); itemp; itemp = itemp->nextp()) {
+            if (VN_IS(itemp, Constraint)) return true;
+            if (const AstVar* const varp = VN_CAST(itemp, Var)) {
+                if (varp->rand().isRandomizable()) return true;
+            } else if (VN_IS(itemp, NodeFTask)
+                       && (itemp->name() == "pre_randomize"
+                           || itemp->name() == "post_randomize")) {
+                return true;
+            }
+        }
+        return false;
+    }
+    // The library may randomize classes extending its classes, so those adding to
+    // randomization need their own randomize()
+    void markPrecompiledDerived(AstNode* nodep) {
+        nodep->foreach([this](AstClass* classp) {
+            if (classp->isPrecompiled() || !hasPrecompiledAncestor(classp)) return;
+            if (!addsToRandomize(classp)) return;  // Library's randomize() suffices
+            if (!classp->user1()) classp->user1(IS_RANDOMIZED);
+            markMembers(classp);
+        });
+    }
+    // Return a library rand variable not referenced by classp's own constraints, if the library
+    // has constraints, which are not visible here but may use it
+    static const AstVar* unseenPrecompiledRandVarp(AstClass* classp) {
+        bool libHasConstraints = false;
+        std::vector<const AstVar*> libVarps;
+        std::set<const AstVar*> refVarps;
+        classp->foreachMember([&](AstClass* ownerp, AstNode* memberp) {
+            if (ownerp->isPrecompiled()) {
+                if (VN_IS(memberp, Constraint)) libHasConstraints = true;
+                const AstVar* const varp = VN_CAST(memberp, Var);
+                if (varp && varp->rand().isRandomizable()) libVarps.push_back(varp);
+            } else if (const AstConstraint* const constrp = VN_CAST(memberp, Constraint)) {
+                constrp->foreach(
+                    [&](const AstNodeVarRef* refp) { refVarps.insert(refp->varp()); });
+            }
+        });
+        if (!libHasConstraints) return nullptr;
+        for (const AstVar* const varp : libVarps) {
+            if (!refVarps.count(varp)) return varp;
+        }
+        return nullptr;
+    }
+    void checkPrecompiledDerived(AstNode* nodep) {
+        nodep->foreach([](AstClass* classp) {
+            if (!classp->user1() || classp->isPrecompiled()) return;
+            if (const AstVar* const varp = unseenPrecompiledRandVarp(classp)) {
+                classp->v3warn(E_UNSUPPORTED,
+                               "Unsupported: Randomizing a class derived from a precompiled"
+                               " library class with constraints, without constraining its rand"
+                               " variable "
+                                   << varp->prettyNameQ());
+                classp->user1(false);
+            }
+        });
+    }
+
     void markDerived(const AstClass* nodep) {
         const auto it = m_baseToDerivedMap.find(nodep);
         if (it != m_baseToDerivedMap.end()) {
@@ -920,7 +1011,10 @@ public:
             }
         });
         iterateConst(nodep);
+        if (v3Global.opt.precompiledCreate()) forceRandomizeAllClasses(nodep);
+        if (v3Global.opt.linksWithPrecompiled()) markPrecompiledDerived(nodep);
         markAllDerived();
+        if (v3Global.opt.linksWithPrecompiled()) checkPrecompiledDerived(nodep);
         setPackageRefs();
     }
     ~RandomizeMarkVisitor() override = default;
@@ -2926,6 +3020,7 @@ AstFunc* V3Randomize::newRandomizeFunc(VMemberMap& memberMap, AstClass* nodep,
         funcp->fileline()->warnOff(V3ErrorCode::NORETURN, true);
         funcp->classMethod(true);
         funcp->isVirtual(allowVirtual && nodep->isExtended());
+        funcp->overridesPrecompiledLibIdx(nodep->precompiledLibIdx());
         nodep->addMembersp(funcp);
         memberMap.insert(nodep, funcp);
     }

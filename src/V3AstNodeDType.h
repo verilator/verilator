@@ -311,6 +311,7 @@ class AstNodeUOrStructDType VL_NOT_FINAL : public AstNodeDType {
     bool m_mimicsFourstate = false;  // Optimized to 2-state from an originally 4-state type
     bool m_constrainedRand = false;  // True if struct has constraint expression
     bool m_emitToString = false;  // Generate to_string() for this struct/union if set
+    int m_precompiledLibIdx = -1;  // Index of the precompiled library it belongs to
 
 protected:
     AstNodeUOrStructDType(VNType t, FileLine* fl, VSigning numericUnpack)
@@ -330,6 +331,7 @@ protected:
         , m_packed{other.m_packed}
         , m_isFourstate{other.m_isFourstate}
         , m_mimicsFourstate{other.m_mimicsFourstate}
+        , m_precompiledLibIdx{other.m_precompiledLibIdx}
         , m_refDTypep{other.m_refDTypep}
         , m_originalDTypep{nullptr} {}
 
@@ -394,6 +396,9 @@ public:
     void originalDTypep(AstNodeUOrStructDType* const originalDTypep) {
         m_originalDTypep = originalDTypep;
     }
+    int precompiledLibIdx() const { return m_precompiledLibIdx; }
+    void precompiledLibIdx(int idx) { m_precompiledLibIdx = idx; }
+    bool isPrecompiled() const { return m_precompiledLibIdx != -1; }
 };
 
 // === Concrete node types =====================================================

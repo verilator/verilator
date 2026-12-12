@@ -42,7 +42,8 @@ class LinkWithVisitor final : public VNVisitor {
         // V3LinkDot moved the isExternDef into the class, the extern proto was
         // checked to exist, and now isn't needed
         nodep->isExternDef(false);
-        if (nodep->isExternProto()) {
+        // Don't delete precompiled constraints
+        if (nodep->isExternProto() && !nodep->isPrecompiled()) {
             VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
             return;
         }

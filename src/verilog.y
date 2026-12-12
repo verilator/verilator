@@ -795,6 +795,7 @@ BISONPRE_VERSION(3.7,%define api.header.include {"V3ParseBison.h"})
 %token<fl>              yVL_NO_INLINE_MODULE      "/*verilator no_inline_module*/"
 %token<fl>              yVL_NO_INLINE_TASK        "/*verilator no_inline_task*/"
 %token<fl>              yVL_PARALLEL_CASE         "/*verilator parallel_case*/"
+%token<strp>            yVL_PRECOMPILED_NAME      "/*verilator precompiled_name*/"
 %token<fl>              yVL_PUBLIC                "/*verilator public*/"
 %token<fl>              yVL_PUBLIC_FLAT           "/*verilator public_flat*/"
 %token<fl>              yVL_PUBLIC_FLAT_ON        "/*verilator public_flat_on*/"
@@ -1093,7 +1094,9 @@ packageFront<nodeModulep>:
                         { $$ = new AstPackage{$<fl>3, *$3, PARSEP->libname()};
                           if ($$->name() == "std") {
                               if ($$->fileline()->filename() != V3Options::getStdPackagePath()) {
-                                  $$->v3error("Redeclaring the 'std' package is not allowed");
+                                  if (!PARSEP->isPrecompiledStd(VN_AS($$, Package))) {
+                                      $$->v3error("Redeclaring the 'std' package is not allowed");
+                                  } // Precompiled headers can contain the std package
                               } else {
                                   PARSEP->rootp()->stdPackagep(VN_AS($$, Package));
                               }
@@ -7966,6 +7969,11 @@ checker_generate_item<nodep>:  // ==IEEE: checker_generate_item
 //**********************************************************************
 // Class
 
+vlPrecompiledNameE<strp>:       // Verilator's internal name for a precompiled specialization
+                /* empty */                             { $$ = nullptr; }
+        |       yVL_PRECOMPILED_NAME                    { $$ = $1; }
+        ;
+
 class_declaration<nodep>:       // ==IEEE: part of class_declaration
         //                      // IEEE-2012: using this also for interface_class_declaration
         //                      // The classExtendsE rule relies on classFront having the
@@ -7984,10 +7992,10 @@ class_declaration<nodep>:       // ==IEEE: part of class_declaration
 
 classFront<classp>:             // IEEE: part of class_declaration
         //                      // IEEE 1800-2023: lifetimeE replaced with final_specifierE
-                classVirtualE yCLASS final_specifierE lifetimeE idAny/*class_identifier*/
-                        { $$ = new AstClass{$2, *$5, PARSEP->libname()};
-                          $$->baseOverride($3);
-                          $$->isVirtual($1);
+                vlPrecompiledNameE classVirtualE yCLASS final_specifierE lifetimeE idAny/*class_identifier*/
+                        { $$ = new AstClass{$3, $1 ? *$1 : *$6, PARSEP->libname()};
+                          $$->baseOverride($4);
+                          $$->isVirtual($2);
                           v3Global.setHasClasses(); }
         //                      // IEEE: part of interface_class_declaration
         //                      // IEEE 1800-2023: lifetimeE removed

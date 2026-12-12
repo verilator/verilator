@@ -404,10 +404,16 @@ public:
             if (ctorp && ctorp->isCoroutine()) puts("co_await ");
             puts(EmitCUtil::prefixNameProtect(extp->classp()));
             puts("::init");
-            if (constructorNeedsProcess(extp->classp())) {
-                puts("(vlProcess, vlSymsp");
+            puts("(");
+            if (constructorNeedsProcess(extp->classp())) puts("vlProcess, ");
+            // If a non-precompiled class extends a precompiled class,
+            // the lib SymsP has to be passed on instead.
+            if (!classp->isPrecompiled() && extp->classp()->isPrecompiled()) {
+                const string& libPrefix
+                    = v3Global.opt.links()[extp->classp()->precompiledLibIdx()].libPrefix();
+                puts("vlSymsp->" + EmitCUtil::libSymsVarName(libPrefix));
             } else {
-                puts("(vlSymsp");
+                puts("vlSymsp");
             }
             putCommaIterateNext(superNewp->argsp(), true);
             puts(")");
@@ -474,6 +480,12 @@ public:
                     puts("(void)vlSelf;  // Prevent unused variable warning\n");
                 }
             }
+        }
+        // An override's only argType, if any, is the library's vlLibSymsp (see V3Task)
+        if (nodep->isOverridingPrecompiled() && !nodep->argTypes().empty()) {
+            puts(EmitCUtil::symClassName()
+                 + "* const __restrict vlSymsp VL_ATTR_UNUSED = static_cast<"
+                 + EmitCUtil::symClassName() + "*>(vlLibSymsp->__Vm_userSymsp);\n");
         }
 
         // Instantiate a process class if it's going to be needed somewhere later
@@ -947,10 +959,12 @@ public:
             putConstructorSubinit(VN_AS(m_cfuncp->scopep()->modp(), Class), nodep);
             return;
         }
+        // assignment case;
         const bool isCoroutine = nodep->funcp()->isCoroutine();
         const string className = EmitCUtil::prefixNameProtect(nodep->dtypep());
+        const string symsArg = nodep->argTypes().empty() ? "vlSymsp" : nodep->argTypes();
         putns(nodep, (isCoroutine ? "VL_NEW_ASYNC(" : "VL_NEW(") + className + ", "
-                         + optionalProcArg(nodep->dtypep()) + "vlSymsp");
+                         + optionalProcArg(nodep->dtypep()) + symsArg);
         putCommaIterateNext(nodep->argsp(), true);
         puts(")");
     }

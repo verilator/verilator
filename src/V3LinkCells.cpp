@@ -30,6 +30,7 @@
 #include "V3Control.h"
 #include "V3Graph.h"
 #include "V3Parse.h"
+#include "V3PrecompiledLib.h"
 #include "V3Stats.h"
 #include "V3SymTable.h"
 
@@ -908,6 +909,12 @@ class LinkCellsVisitor final : public VNVisitor {
         pkgp->name(pkgp->origName() + "__Vpkg");
         UINFO(9, "Package rename as module has same name " << pkgp);
     }
+    // A precompiled declaration and its source counterpart may both survive;
+    // they are merged before V3LinkParse
+    static bool isPrecompiledTwin(const AstNodeModule* ap, const AstNodeModule* bp) {
+        return V3PrecompiledLib::fromPrecompiledLib(ap)
+               != V3PrecompiledLib::fromPrecompiledLib(bp);
+    }
     void readModNames(AstNodeModule* firstp) {
         // mangled_name, BlockOptions
         const V3HierBlockOptSet& hierBlocks = v3Global.opt.hierBlocks();
@@ -924,9 +931,18 @@ class LinkCellsVisitor final : public VNVisitor {
                     V3Control::applyModule(pkgp);
                     if (findModuleGlobalSym(pkgp->origName())) renamePackageFromModule(pkgp);
                 } else if (result.first->second != pkgp) {
-                    warnModDup(pkgp, result.first->second);
-                    pkgp->unlinkFrBack();
-                    VL_DO_DANGLING(pushDeletep(pkgp), pkgp);
+                    if (isPrecompiledTwin(pkgp, result.first->second)) {
+                        V3Control::applyModule(pkgp);
+                        // Imports must rank the source twin, which survives the merge, or a
+                        // package importing another may be linked before it
+                        if (!V3PrecompiledLib::fromPrecompiledLib(pkgp)) {
+                            result.first->second = pkgp;
+                        }
+                    } else {
+                        warnModDup(pkgp, result.first->second);
+                        pkgp->unlinkFrBack();
+                        VL_DO_DANGLING(pushDeletep(pkgp), pkgp);
+                    }
                 }
                 continue;
             }

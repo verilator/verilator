@@ -588,9 +588,13 @@ class DeadVisitor final : public VNVisitor {
         if (assignInAssign) m_sideEffect = true;  // Parent assign shouldn't optimize
     }
     void visit(AstNodeFTask* nodep) override {
+        // An ftask that overrides a precompiled ftask might be called from inside a
+        // precompiled ftask without having any direct callers from verilators perspective.
+        // Thus, we cannot remove those ftasks
         const bool removable = !(nodep->taskPublic() || nodep->dpiExport() || nodep->dpiImport()
                                  || nodep->keepAlive() || nodep->isConstructor()
-                                 || (!v3Global.opt.fDeadMethods() && nodep->classMethod()));
+                                 || (!v3Global.opt.fDeadMethods() && nodep->classMethod())
+                                 || nodep->isOverridingPrecompiled());
         m_graph.findNewRemovableVertex(nodep, removable);
         //
         VL_RESTORER(m_containingFTaskRefp);
@@ -637,6 +641,9 @@ class DeadVisitor final : public VNVisitor {
     }
     bool shouldDeleteTypedef(const AstTypedef* typedefp) const {
         if (const auto* const structp = VN_CAST(typedefp->subDTypep(), NodeUOrStructDType)) {
+            // A linking design may use a library struct/union the library does not, and it
+            // uses the C++ definition the library emits from this typedef
+            if (v3Global.opt.precompiledCreate()) return false;
             if (structp->user1() && !structp->packed()) return false;
         }
         return m_elimCells && !typedefp->attrPublic();
@@ -648,6 +655,12 @@ class DeadVisitor final : public VNVisitor {
             if (!nodep) continue;
             UINFO(9, "Dead " << nodep);
             if (AstNodeFTask* const taskp = VN_CAST(nodep, NodeFTask)) {
+                // Class methods are the exported ABI for precompiled libs; they should not be
+                // deleted. A linked library's are kept too, so its class packages stay as the
+                // library emitted them.
+                if ((v3Global.opt.precompiledCreate() || taskp->isPrecompiled())
+                    && taskp->classMethod())
+                    continue;
                 if (taskp->isVirtual()) {
                     ++m_statFTasksVirtDeadified;
                 } else if (taskp->classMethod()) {
@@ -673,7 +686,9 @@ class DeadVisitor final : public VNVisitor {
                 AstNodeFTask* const funcp = VN_AS(nodep, NodeFTask);
                 UASSERT_OBJ(funcp->isVirtual(), funcp,
                             "Only virtual ftasks should be under DeadVirtualVertex");
-                if (v3Global.opt.fDeadMethods()) {
+                // Lib virtuals will always only have one target, but we can't demote them, as the
+                // linker might override them
+                if (v3Global.opt.fDeadMethods() && !v3Global.opt.precompiledCreate()) {
                     funcp->isVirtual(false);
                     UINFO(9, "Demote to non-virtual " << funcp);
                     ++m_statFTasksDemoted;

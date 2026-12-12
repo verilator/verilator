@@ -270,6 +270,8 @@ public:
 //######################################################################
 
 void V3CCtors::evalAsserts() {
+    // Only checks primary inputs, and a precompiled library has neither those nor a model
+    if (v3Global.opt.precompiledCreate()) return;
     AstNodeModule* const modp = v3Global.rootp()->modulesp();  // Top module wrapper
     AstCFunc* const funcp
         = new AstCFunc{modp->fileline(), "_eval_debug_assertions", nullptr, "void"};
