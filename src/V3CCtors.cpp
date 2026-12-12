@@ -190,6 +190,21 @@ class CCtorsVisitor final : public VNVisitor {
             funcp->isVirtual(classp->isExtended());
             funcp->slow(false);
             insertSc(funcp, classp, VSystemCSectionType::DTOR);
+            if (classp == v3Global.rootp()->stdPackageProcessp()) {
+                // So process::self() never returns a deleted object. Compare, as self() may have
+                // made a newer object while this one waited in VlDeleter.
+                for (AstNode* const itemp : classp->memberspList()) {
+                    AstVar* const varp = VN_CAST(itemp, Var);
+                    if (!varp || varp->name() != "m_process") continue;
+                    FileLine* const flp = classp->fileline();
+                    AstCStmt* const stmtp = new AstCStmt{flp, "if ("};
+                    stmtp->add(new AstVarRef{flp, varp, VAccess::READ});
+                    stmtp->add("->m_selfp == this) ");
+                    stmtp->add(new AstVarRef{flp, varp, VAccess::READ});
+                    stmtp->add("->m_selfp = nullptr;");
+                    funcp->addStmtsp(stmtp);
+                }
+            }
             classp->addMembersp(funcp);
         }
     }

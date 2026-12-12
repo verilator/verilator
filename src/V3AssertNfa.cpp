@@ -318,29 +318,10 @@ static AstNodeExpr* assertPassOnCond(FileLine* flp, VAssertType type,
         1};
 }
 
-static AstNodeExpr* assertFailOnCond(FileLine* flp, VAssertType type,
-                                     VAssertDirectiveType directiveType) {
-    return new AstCExpr{
-        flp, AstCExpr::Pure{},
-        assertActionControlPrefix(directiveType)
-            + V3AssertCommon::assertCtlGetCall("ASSERT_CTL_FAIL_ON", type, directiveType) + "))"s,
-        1};
-}
-
 static AstIf* newPassOnIf(FileLine* flp, AstNodeExpr* firep, AstNodeStmt* bodyp, VAssertType type,
                           VAssertDirectiveType directiveType, bool vacuous) {
     AstNodeExpr* const condp
         = new AstLogAnd{flp, firep, assertPassOnCond(flp, type, directiveType, vacuous)};
-    AstIf* const ifp = new AstIf{flp, condp, bodyp};
-    ifp->isBoundsCheck(true);
-    ifp->user1(true);
-    return ifp;
-}
-
-static AstNodeStmt* newIfAssertFailOn(AstNodeStmt* bodyp, VAssertDirectiveType directiveType,
-                                      VAssertType type) {
-    FileLine* const flp = bodyp->fileline();
-    AstNodeExpr* const condp = assertFailOnCond(flp, type, directiveType);
     AstIf* const ifp = new AstIf{flp, condp, bodyp};
     ifp->isBoundsCheck(true);
     ifp->user1(true);
@@ -378,7 +359,8 @@ class SvaNfaBuilder final {
     // Unsupported endpoint topology must reject, not ignore, or the wait hangs
     bool m_isSeqEvent = false;
     bool m_inSequencePrefix = false;  // Prefix composition does not preserve every endpoint
-    bool m_wantBoolLeaf = false;  // Building a |-> / |=> or top-level body (see buildOrMerge)
+    // Building a body leaf, where a boolean disjunction must be able to reject (see buildOrMerge)
+    bool m_wantBoolLeaf = false;
 
     struct RangeDelayRejectInfo final {
         SvaStateVertex* startp = nullptr;
@@ -550,6 +532,7 @@ class SvaNfaBuilder final {
         if (cloneCount < kHoistThreshold) return nullptr;
         AstVar* const tempVarp
             = new AstVar{flp, VVarType::MODULETEMP, m_propTempNames.get(exprp), exprp->dtypep()};
+        tempVarp->lifetime(VLifetime::STATIC_EXPLICIT);
         m_modp->addStmtsp(tempVarp);
         AstAssign* const assignp = new AstAssign{flp, new AstVarRef{flp, tempVarp, VAccess::WRITE},
                                                  sampledClone(exprp)};
@@ -704,8 +687,9 @@ class SvaNfaBuilder final {
         rejectp->m_condVtxp = expiryMatchp;
     }
 
-    BuildResult buildSExpr(AstSExpr* sexprp, SvaStateVertex* entryVtxp,
-                           bool isTopLevelStep = false) {
+    BuildResult buildSExpr(AstSExpr* sexprp, SvaStateVertex* entryVtxp, bool isTopLevelStep,
+                           bool wantBoolLeaf) {
+        VL_RESTORER(m_wantBoolLeaf);
         AstDelay* const delayp = VN_CAST(sexprp->delayp(), Delay);
         if (!delayp || !delayp->isCycleDelay()) return BuildResult::fail();
 
@@ -716,6 +700,7 @@ class SvaNfaBuilder final {
         if (AstNodeExpr* const preExprp = sexprp->preExprp()) {
             VL_RESTORER(m_inSequencePrefix);
             m_inSequencePrefix = true;
+            m_wantBoolLeaf = wantBoolLeaf;  // E.g. (q || c) ##1 p
             const BuildResult pre = buildExpr(preExprp, currentp, isTopLevelStep);
             if (!pre.valid()) return BuildResult::fail(pre.errorEmitted);  // LCOV_EXCL_LINE
             if (pre.finalCondp) {
@@ -749,6 +734,9 @@ class SvaNfaBuilder final {
 
         // Multi-cycle RHS: recurse (only plain boolean is returned as finalCondp).
         if (exprp->isMultiCycleSva()) {
+            // After the delay, only a concatenation is a body leaf, e.g. x ##1 (q || c) ##1 p.
+            // A sequence 'or' there still needs the merge vertex
+            m_wantBoolLeaf = wantBoolLeaf && VN_IS(exprp, SExpr);
             const BuildResult result = buildExpr(exprp, currentp, isTopLevelStep);
             if (result.valid()) addFiniteRangeReject(rangeRejectInfo, result);
             return result;
@@ -1044,7 +1032,10 @@ class SvaNfaBuilder final {
 
     // Build done-latch combiner for SAnd/SIntersect (IEEE 1800-2023 16.9.5).
     BuildResult buildAndCombiner(AstNodeExpr* lhsExprp, AstNodeExpr* rhsExprp,
-                                 SvaStateVertex* entryVtxp, FileLine* flp) {
+                                 SvaStateVertex* entryVtxp, FileLine* flp, bool wantBoolLeaf) {
+        // An operand of a body conjunction is a body leaf too, e.g. p and (q || c)
+        VL_RESTORER(m_wantBoolLeaf);
+        m_wantBoolLeaf = wantBoolLeaf;
         // Snapshot-restore scope so LHS liveness does not leak into RHS.
         const bool savedScope = m_inUnboundedScope;
         const BuildResult lhs = buildExpr(lhsExprp, entryVtxp);
@@ -1368,7 +1359,10 @@ class SvaNfaBuilder final {
     }
 
     BuildResult buildThroughout(AstSThroughout* nodep, SvaStateVertex* entryVtxp,
-                                bool isTopLevelStep = false) {
+                                bool isTopLevelStep, bool wantBoolLeaf) {
+        // The operand of a body 'throughout' is a body leaf too, e.g. w throughout (q || c)
+        VL_RESTORER(m_wantBoolLeaf);
+        m_wantBoolLeaf = wantBoolLeaf;
         // The guard stack scopes what the operand creates. entryVtxp predates that scope, so
         // it is guarded explicitly to reject a guard that is false on the first tick.
         AstNodeExpr* const guardp = m_graph.addGuard(nodep->lhsp()->cloneTreePure(false));
@@ -1538,7 +1532,11 @@ class SvaNfaBuilder final {
     }
 
     BuildResult buildAbortOn(AstNodeExpr* condp, AstNodeExpr* bodyp, SvaStateVertex* entryVtxp,
-                             VAbortKind kind, FileLine* flp, bool isTopLevelStep) {
+                             VAbortKind kind, FileLine* flp, bool isTopLevelStep,
+                             bool wantBoolLeaf) {
+        // The body of a body abort is a body leaf too, e.g. reject_on(r) (q || c)
+        VL_RESTORER(m_wantBoolLeaf);
+        m_wantBoolLeaf = wantBoolLeaf;
         // Snapshot pre-body vertices/edges so post-build diff yields the body's sub-NFA.
         std::unordered_set<const V3GraphVertex*> preExisting;
         std::unordered_set<const V3GraphEdge*> preEdges;
@@ -1638,7 +1636,7 @@ public:
         const bool wantBoolLeaf = m_wantBoolLeaf;
         m_wantBoolLeaf = false;
         if (AstSExpr* const sexprp = VN_CAST(nodep, SExpr)) {
-            return buildSExpr(sexprp, entryVtxp, isTopLevelStep);
+            return buildSExpr(sexprp, entryVtxp, isTopLevelStep, wantBoolLeaf);
         }
         if (AstSConsRep* const repp = VN_CAST(nodep, SConsRep)) {
             return buildConsRep(repp, entryVtxp, isTopLevelStep);
@@ -1650,7 +1648,7 @@ public:
             return buildGotoRep(repp, entryVtxp);
         }
         if (AstSThroughout* const throughoutp = VN_CAST(nodep, SThroughout)) {
-            return buildThroughout(throughoutp, entryVtxp, isTopLevelStep);
+            return buildThroughout(throughoutp, entryVtxp, isTopLevelStep, wantBoolLeaf);
         }
         if (AstSOr* const orp = VN_CAST(nodep, SOr)) {
             return buildOrMerge(orp->lhsp(), orp->rhsp(), entryVtxp, orp->fileline(),
@@ -1661,7 +1659,8 @@ public:
                                 wantBoolLeaf);
         }
         if (AstSAnd* const andp = VN_CAST(nodep, SAnd)) {
-            return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline());
+            return buildAndCombiner(andp->lhsp(), andp->rhsp(), entryVtxp, andp->fileline(),
+                                    wantBoolLeaf);
         }
         if (AstSIntersect* const intp = VN_CAST(nodep, SIntersect)) {
             // IEEE 1800-2023 16.9.6: both operands match over one window with
@@ -1682,7 +1681,8 @@ public:
                     = conjoinFixedSeqs(intp->lhsp(), intp->rhsp(), intp->fileline())) {
                     return buildFromLoweringTree(conjp, entryVtxp, isTopLevelStep);
                 }
-                return buildAndCombiner(intp->lhsp(), intp->rhsp(), entryVtxp, intp->fileline());
+                return buildAndCombiner(intp->lhsp(), intp->rhsp(), entryVtxp, intp->fileline(),
+                                        wantBoolLeaf);
             }
             return buildVarLenIntersect(intp, entryVtxp, isTopLevelStep);
         }
@@ -1691,7 +1691,7 @@ public:
         }
         if (AstAbortOn* const ap = VN_CAST(nodep, AbortOn)) {
             return buildAbortOn(ap->condp(), ap->propp(), entryVtxp, ap->kind(), ap->fileline(),
-                                isTopLevelStep);
+                                isTopLevelStep, wantBoolLeaf);
         }
         if (VN_IS(nodep, SNonConsRep)) return BuildResult::fail();
         if (AstImplication* const implp = VN_CAST(nodep, Implication)) {
@@ -1776,7 +1776,7 @@ public:
         // An empty antecedent match must not start the consequent, but a zero-minimum
         // repetition's empty match is not handled here; keep the merge vertex for those
         VL_RESTORER(m_wantBoolLeaf);
-        m_wantBoolLeaf = !isFollowedBy && !hasZeroMinRep(antExprp);
+        m_wantBoolLeaf = !hasZeroMinRep(antExprp);
         return buildExpr(bodyExprp, bodyEntryp, /*isTopLevelStep=*/true);
     }
 
@@ -3086,7 +3086,6 @@ class AssertNfaVisitor final : public VNVisitor {
 
     // Install pass-action gating and replay simultaneous per-thread failures.
     void attachActionHandlers(AstAssert* const assertp, AstNodeExpr* matchExprp,
-                              AstSenTree* const threadFailReplaySenTreep,
                               AstNodeExpr* const threadFailCountp) {
         // Gate pass handler on match to prevent vacuous-pass firings.
         if (matchExprp) {
@@ -3105,35 +3104,37 @@ class AssertNfaVisitor final : public VNVisitor {
         }
 
         if (threadFailCountp) {
-            UASSERT_OBJ(threadFailReplaySenTreep, assertp,
-                        "Thread fail count missing sensitivity tree");
-            AstNodeStmt* const failsp = assertp->failsp();
             FileLine* const flp = assertp->fileline();
-            // IEEE 1800-2023 16.12 requires one action-block evaluation per failed
-            // thread. AstAssert handles the first, so replay the rest here.
-            AstVar* const remainingFailCountVarp
+            AstNodeStmt* actionsp = assertp->failsp()->unlinkFrBackWithNext();
+            // Without timing nothing waits, and no pass lowers the fork
+            if (v3Global.opt.timing().isSetTrue()) {
+                // Each action runs as its own process, so it delays neither the other actions
+                // nor the next check of the assertion.
+                AstFork* const forkp = new AstFork{flp, VJoinType::JOIN_NONE};
+                forkp->immediateStart(true);
+                forkp->addForksp(new AstForkItem{flp, actionsp});
+                actionsp = forkp;
+            }
+            // IEEE 1800-2023 16.12 requires one action-block evaluation per failed thread. The
+            // threads are counted before the first action runs, so an action cannot change it.
+            AstVar* const remainingVarp
                 = new AstVar{flp, VVarType::MODULETEMP, m_failCountNames.get(""),
                              m_modp->findBasicDType(VBasicDTypeKwd::UINT32)};
-            remainingFailCountVarp->lifetime(VLifetime::STATIC_EXPLICIT);
-            m_modp->addStmtsp(remainingFailCountVarp);
-            AstNodeStmt* const replayStmtsp = new AstAssign{
-                flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::WRITE}, threadFailCountp};
-            AstLoop* const replayLoopp = new AstLoop{flp};
-            replayLoopp->addStmtsp(new AstLoopTest{
-                flp, replayLoopp,
-                new AstGt{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::READ},
-                          newTypedConstp(flp, remainingFailCountVarp->dtypep(), 1)}});
-            replayLoopp->addStmtsp(newIfAssertFailOn(failsp->cloneTree(true), assertp->directive(),
-                                                     assertp->userType()));
-            AstSub* const decrementedFailCountp
-                = new AstSub{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::READ},
-                             newTypedConstp(flp, remainingFailCountVarp->dtypep(), 1)};
-            replayLoopp->addStmtsp(
-                new AstAssign{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::WRITE},
-                              decrementedFailCountp});
-            replayStmtsp->addNext(replayLoopp);
-            m_modp->addStmtsp(
-                newAssertAlways(flp, VAlwaysKwd::ALWAYS, threadFailReplaySenTreep, replayStmtsp));
+            remainingVarp->lifetime(VLifetime::STATIC_EXPLICIT);
+            m_modp->addStmtsp(remainingVarp);
+            AstLoop* const loopp = new AstLoop{flp};
+            loopp->addStmtsp(actionsp);
+            loopp->addStmtsp(
+                new AstLoopTest{flp, loopp,
+                                new AstGt{flp, new AstVarRef{flp, remainingVarp, VAccess::READ},
+                                          newTypedConstp(flp, remainingVarp->dtypep(), 1)}});
+            loopp->addStmtsp(
+                new AstAssign{flp, new AstVarRef{flp, remainingVarp, VAccess::WRITE},
+                              new AstSub{flp, new AstVarRef{flp, remainingVarp, VAccess::READ},
+                                         newTypedConstp(flp, remainingVarp->dtypep(), 1)}});
+            assertp->addFailsp(new AstAssign{
+                flp, new AstVarRef{flp, remainingVarp, VAccess::WRITE}, threadFailCountp});
+            assertp->addFailsp(loopp);
         }
     }
 
@@ -3146,8 +3147,8 @@ class AssertNfaVisitor final : public VNVisitor {
 
     // Takes ownership of outputp, and of matchp, matchCountp and threadFailCountp if non-null
     void finishDirective(AstNodeCoverOrAssert* assertp, const PropertyParts& parts,
-                         AstSenTree* senTreep, AstNodeExpr* outputp, AstNodeExpr* matchp,
-                         AstNodeExpr* matchCountp, AstNodeExpr* threadFailCountp) {
+                         AstNodeExpr* outputp, AstNodeExpr* matchp, AstNodeExpr* matchCountp,
+                         AstNodeExpr* threadFailCountp) {
         AstNodeExpr* outputExprp = outputp;
         FileLine* const flp = assertp->fileline();
         AstPropSpec* const propp = VN_AS(assertp->propp(), PropSpec);
@@ -3163,9 +3164,7 @@ class AssertNfaVisitor final : public VNVisitor {
         if (splitsImplicationPasssp(assertp, parts)) {
             splitImplicationPassActions(assertAssertp, parts, matchp);
         } else {
-            attachActionHandlers(assertAssertp, matchp,
-                                 threadFailCountp ? senTreep->cloneTree(false) : nullptr,
-                                 threadFailCountp);
+            attachActionHandlers(assertAssertp, matchp, threadFailCountp);
         }
 
         AstNode* const innerPropp = propp->propp();
@@ -3424,7 +3423,7 @@ class AssertNfaVisitor final : public VNVisitor {
         AstNodeExpr* const outputExprp = m_loweringp->assembleResult(
             assertp, negated, result.finalCondp, signals, needMatch ? &matchExprp : nullptr);
         if (result.finalCondp && !result.finalCondp->backp()) pushDeletep(result.finalCondp);
-        finishDirective(assertp, parts, senTreep, outputExprp, matchExprp, signals.matchCountp,
+        finishDirective(assertp, parts, outputExprp, matchExprp, signals.matchCountp,
                         signals.threadFailCountp);
         VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
 

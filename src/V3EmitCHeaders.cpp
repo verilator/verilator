@@ -213,11 +213,17 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
         }
     }
     void emitCtorDtorDecls(const AstNodeModule* modp) {
+        const std::string name = EmitCUtil::prefixNameProtect(modp);
         // Classes use CFuncs with isConstructor/isDestructor
-        if (VN_IS(modp, Class)) return;
+        if (VN_IS(modp, Class)) {
+            if (modp == v3Global.rootp()->stdPackageProcessp()) {
+                putns(modp, "VL_UNCOPYABLE(" + name + ");\n");
+                putns(modp, "VL_UNMOVABLE(" + name + ");\n");
+            }
+            return;
+        }
 
         // Proper modules use loose split ctor/dtor and are not copyable/movable
-        const std::string name = EmitCUtil::prefixNameProtect(modp);
         putsDecoration(nullptr, "\n// CONSTRUCTORS\n");
         putns(modp, name + "(" + EmitCUtil::symClassName() + "* symsp, const char* namep);\n");
         putns(modp, "~" + name + "();\n");

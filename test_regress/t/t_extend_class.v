@@ -10,6 +10,7 @@
 
 class Cls;
 `ifdef verilator
+ // verilator lint_off DEPRECATED
  `systemc_header
 #define DID_INT_HEADER 1
  `systemc_header_post
@@ -38,6 +39,7 @@ inline void `systemc_class_name::my_inline_function() {}
    printf("In systemc_dtor\n");
    printf(`finished);
  `verilog
+ // verilator lint_on DEPRECATED
 
 `endif  // verilator
 
