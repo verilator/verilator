@@ -16,5 +16,8 @@ module t;
   initial begin
     Cls2 c;
     c.memb3 = 3;  // Not found
+    c.missing.f = 1;
+    c.missing.a.f = 1;
+    c.missing.delete();
   end
 endmodule

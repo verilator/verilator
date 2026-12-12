@@ -5152,7 +5152,7 @@ class WidthVisitor final : public VNVisitor {
                            << nodep->fromp()->dtypep()->prettyTypeNameQ() << "'");
         }
         // Error handling
-        nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalse{}});
+        nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalseErroring{}});
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
     bool memberRefClass(AstMemberRef* nodep, AstClassRefDType* adtypep) {
@@ -5459,6 +5459,12 @@ class WidthVisitor final : public VNVisitor {
             VL_RESTORER(m_fromParentp);
             m_fromParentp = nodep;
             userIterate(nodep->fromp(), WidthVP{SELF, BOTH}.p());
+        }
+        // Propagate the receiver's error through subsequent selections and method calls.
+        if (nodep->fromp()->fileline()->erroringOn()) {
+            nodep->replaceWith(nodep->fromp()->unlinkFrBack());
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+            return;
         }
         // Args are checked within each particular method's decode
         // Any AstWith is checked later when know types, in methodWithClause
@@ -7957,7 +7963,9 @@ class WidthVisitor final : public VNVisitor {
             // An interface instance, or an array or slice of them, is not a variable
             if (const AstIfaceRefDType* const irefp
                 = VN_CAST(nodep->lhsp()->dtypep()->elemDTypep(), IfaceRefDType)) {
-                if (!irefp->isVirtual()) {
+                // A child instance selected through a virtual handle also has a virtual dtype.
+                const AstMemberRef* const memberp = VN_CAST(nodep->lhsp(), MemberRef);
+                if (!irefp->isVirtual() || (memberp && memberp->varp()->isIfaceParent())) {
                     nodep->v3error(
                         "Illegal assignment to an interface instance (IEEE 1800-2023 10.4)");
                     VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);

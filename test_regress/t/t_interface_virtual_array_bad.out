@@ -1,0 +1,15 @@
+%Error: t/t_interface_virtual_array_bad.v:21:9: Member 'children[0]' not found in interface 'parent_if'
+                                              : ... note: In instance 't'
+                                              : ... Suggested alternative: 'children[2]'
+   21 |     vif.children[0].value = 1;
+      |         ^~~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_interface_virtual_array_bad.v:22:21: Illegal assignment to an interface instance (IEEE 1800-2023 10.4)
+                                               : ... note: In instance 't'
+   22 |     vif.children[2] = vif.children[1];
+      |                     ^
+%Error: t/t_interface_virtual_array_bad.v:23:16: Illegal assignment to an interface instance (IEEE 1800-2023 10.4)
+                                               : ... note: In instance 't'
+   23 |     vif.single = vif.children[1];
+      |                ^
+%Error: Exiting due to

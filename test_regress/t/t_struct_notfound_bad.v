@@ -11,6 +11,7 @@ module t;
 
   initial begin
     s.nfmember = 0;  // Member not found
+    s.missing.m = 1;
     $finish;
   end
 endmodule

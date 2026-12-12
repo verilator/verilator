@@ -3582,6 +3582,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
         VSymEnt* m_dotSymp;  // SymEnt for dotted AstParse lookup
         AstVar* m_dotIfaceVarp;  // Interface port var for dotted modport lookup
         const AstDot* m_dotp;  // Current dot
+        bool m_ifaceMember;  // Looking up a member through a runtime interface receiver
         bool m_super;  // Starts with super reference
         bool m_unresolvedCell;  // Unresolved cell, needs help from V3Param
         bool m_unresolvedClass;  // Unresolved class reference, needs help from V3Param
@@ -3599,6 +3600,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
             m_dotSymp = curSymp;
             m_dotIfaceVarp = nullptr;
             m_dotp = nullptr;
+            m_ifaceMember = false;
             m_super = false;
             m_dotErr = false;
             m_dotText = "";
@@ -4266,30 +4268,57 @@ class LinkDotResolveVisitor final : public VNVisitor {
         m_ds.init(m_curSymp);
         iterateNull(nodep);
     }
-    static const AstNodeDType* getExprDTypep(const AstNodeExpr* selp) {
-        while (const AstNodePreSel* const sp = VN_CAST(selp, NodePreSel)) selp = sp->fromp();
-        if (const AstMemberRef* const memberRefp = VN_CAST(selp, MemberRef)) {
-            if (const AstNodeDType* dtypep = getExprDTypep(memberRefp->fromp())) {
-                if (const AstClassRefDType* const classRefp = VN_CAST(dtypep, ClassRefDType)) {
-                    const AstClass* const classp = classRefp->classp();
-                    const bool found = classp->existsMember(
-                        [&dtypep, name = selp->name()](const AstClass*, const AstVar* nodep) {
-                            dtypep = nodep->childDTypep();
-                            return nodep->name() == name;
-                        });
-                    if (found) return dtypep->elemDTypep();
-                    selp->v3error("Class " << classRefp->prettyNameQ()
-                                           << " does not contain field " << selp->prettyNameQ());
-                } else {
-                    selp->v3fatalSrc("Member selection on expression of type "
-                                     << dtypep->prettyDTypeNameQ()
-                                     << ", which is not a class type");
-                }
+    // Declaration types suffice for linking members without widthing their receivers.
+    const AstNodeDType* memberDeclDTypep(const AstNode* nodep, bool errorOnMissing = false) {
+        if (const AstNodeVarRef* const refp = VN_CAST(nodep, NodeVarRef)) {
+            return refp->varp() ? refp->varp()->subDTypep()->skipRefOrNullp() : nullptr;
+        }
+        if (const AstSelBit* const selp = VN_CAST(nodep, SelBit)) {
+            const AstNodeDType* const dtypep = memberDeclDTypep(selp->fromp(), errorOnMissing);
+            if (VN_IS(dtypep, NodeArrayDType) || VN_IS(dtypep, DynArrayDType)
+                || VN_IS(dtypep, QueueDType) || VN_IS(dtypep, BracketArrayDType)
+                || VN_IS(dtypep, WildcardArrayDType)) {
+                return dtypep->subDTypep()->skipRefOrNullp();
             }
-        } else if (const AstNodeVarRef* const varRefp = VN_CAST(selp, NodeVarRef)) {
-            return varRefp->varp()->childDTypep()->elemDTypep();
+            return nullptr;
+        }
+        if (const AstMemberRef* const memberRefp = VN_CAST(nodep, MemberRef)) {
+            if (memberRefp->varp()) return memberRefp->varp()->subDTypep()->skipRefOrNullp();
+            const AstNodeDType* const dtypep
+                = memberDeclDTypep(memberRefp->fromp(), errorOnMissing);
+            const AstClassRefDType* const classRefp = VN_CAST(dtypep, ClassRefDType);
+            if (!classRefp) return nullptr;
+            AstClass* const classp = classRefp->classp();
+            if (classp->extendsp()) classExtendImport(classp);
+            const VSymEnt* const symp
+                = m_statep->getNodeSym(classp)->findIdFlat(memberRefp->name());
+            const AstVar* const varp = symp ? VN_CAST(symp->nodep(), Var) : nullptr;
+            if (varp) return varp->subDTypep()->skipRefOrNullp();
+            if (errorOnMissing) {
+                if (m_statep->forPrimary() && m_extendsParam.count(classp)) {
+                    m_ds.m_unresolvedClass = true;
+                    return nullptr;
+                }
+                memberRefp->v3error("Class " << classRefp->prettyNameQ()
+                                             << " does not contain field "
+                                             << memberRefp->prettyNameQ());
+            }
         }
         return nullptr;
+    }
+    VSymEnt* ifaceScopep(const AstNodeDType* fromDTypep) {
+        const AstIfaceRefDType* const dtypep = VN_CAST(fromDTypep, IfaceRefDType);
+        if (!dtypep || !dtypep->ifaceViaCellp()) return nullptr;
+        return m_statep->getNodeSym(dtypep->ifaceViaCellp());
+    }
+    AstVar* ifaceMemberVarp(VSymEnt* symp) {
+        if (!symp) return nullptr;
+        if (const AstCell* const cellp = VN_CAST(symp->nodep(), Cell)) {
+            if (VN_IS(cellp->modp(), Iface)) {
+                return findIfaceTopVarp(symp->nodep(), symp->parentp(), cellp->name());
+            }
+        }
+        return foundToVarp(symp, symp->nodep(), VAccess::READ);
     }
     // Introduce implicit parameters for modules with generic interfaces
     void addImplicitParametersOfGenericIface(AstCell* const nodep) {
@@ -4782,6 +4811,16 @@ class LinkDotResolveVisitor final : public VNVisitor {
                 }
                 // UINFOTREE(9, nodep, "", "dot-lho");
             }
+            if (!m_ds.m_ifaceMember && m_ds.m_dotPos == DP_MEMBER) {
+                // Link members before V3Param expands instance arrays, while preserving
+                // the receiver expression that selects the interface instance at runtime.
+                if (VSymEnt* const scopep = ifaceScopep(memberDeclDTypep(nodep->lhsp()))) {
+                    m_ds.m_dotSymp = scopep;
+                    m_ds.m_ifaceMember = true;
+                    m_ds.m_dotPos = DP_SCOPE;
+                    m_ds.m_dotText = "";
+                }
+            }
             if (m_statep->forPrimary() && isParamedClassRef(nodep->lhsp())) {
                 // Dots of paramed classes will be linked after deparameterization
                 UINFO(9, indent() << "deferring until post-V3Param: " << nodep->lhsp());
@@ -5009,7 +5048,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
             VSymEnt* okSymp = nullptr;
             VSymEnt* lookupSymp = m_ds.m_dotSymp;
             // Restricted 'with (id_list)': only id_list names bind into target class.
-            if (m_randSymp
+            if (m_randSymp && !m_ds.m_ifaceMember
                 && (!m_currentWithp || m_currentWithp->nameResolvesToTarget(nodep->name()))) {
                 foundp = m_randSymp->findIdFlat(nodep->name());
                 if (foundp && m_currentWithp && m_currentWithp->restricted()) {
@@ -5113,7 +5152,24 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     foundp = getCreateClockingEventSymEnt(clockingp);
                 }
             }
-            if (!foundp) {
+            if (m_ds.m_ifaceMember) {
+                // Keep the access relative to the runtime receiver instead of a static cell path.
+                AstVar* const varp = ifaceMemberVarp(foundp);
+                AstNodeExpr* const receiverp
+                    = VN_AS(m_ds.m_dotp->lhsp()->unlinkFrBack(), NodeExpr);
+                AstMemberRef* const newp = new AstMemberRef{nodep->fileline(), receiverp,
+                                                            VFlagChildDType{}, nodep->name()};
+                newp->varp(varp);
+                nodep->replaceWith(newp);
+                VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                m_ds.m_ifaceMember = varp && varp->isIfaceRef();
+                m_ds.m_dotPos = m_ds.m_ifaceMember ? DP_SCOPE : DP_MEMBER;
+                if (m_ds.m_ifaceMember) {
+                    m_ds.m_dotSymp
+                        = ifaceScopep(LinkDotState::ifaceRefFromArray(varp->subDTypep()));
+                }
+                ok = true;
+            } else if (!foundp) {
             } else if (VN_IS(foundp->nodep(), Cell) || VN_IS(foundp->nodep(), NodeBlock)
                        || VN_IS(foundp->nodep(), GenBlock)
                        || VN_IS(foundp->nodep(), Netlist)  // for $root
@@ -5905,9 +5961,9 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     if (const AstNodeVarRef* const varRefp = VN_CAST(nodep->fromp(), NodeVarRef)) {
                         fromDtp = varRefp->varp()->subDTypep();
                     } else {
-                        fromDtp = getExprDTypep(nodep->fromp());
+                        fromDtp = memberDeclDTypep(nodep->fromp(), true);
                     }
-                    if (!fromDtp) {
+                    if (!fromDtp && !m_ds.m_unresolvedClass) {
                         if (nodep->withp()) {
                             nodep->v3warn(
                                 E_UNSUPPORTED,
@@ -6021,6 +6077,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
 
         VL_RESTORER(m_randSymp);
 
+        if (m_ds.m_ifaceMember) m_ds.m_dotPos = DP_MEMBER;
         bool first = !m_ds.m_dotp || m_ds.m_dotPos == DP_FIRST;
         bool staticAccess = false;
         if (m_ds.m_unresolvedClass) {
@@ -6333,28 +6390,43 @@ class LinkDotResolveVisitor final : public VNVisitor {
             || m_ds.m_dotPos
                    == DP_FIRST) {  // Already under dot, so this is {modulepart} DOT {modulepart}
             UINFO(9, indent() << "deferring until after a V3Param pass: " << nodep);
-            m_ds.m_dotText += "__BRA__??__KET__";
-            m_ds.m_unresolvedCell = true;
+            if (!m_ds.m_ifaceMember) {
+                // Static instance-array paths need deferred hierarchy text and AstCellRef
+                // wrapping. Virtual receivers must retain their runtime receiver in MemberRef
+                // instead.
+                m_ds.m_dotText += "__BRA__??__KET__";
+                m_ds.m_unresolvedCell = true;
+            }
             // And pass up m_ds.m_dotText
         }
-        // Pass dot state down to only fromp()
-        iterateAndNextNull(nodep->fromp());
         symIterateNull(nodep->bitp(), m_curSymp);
-        if (m_ds.m_unresolvedCell && (m_ds.m_dotPos == DP_SCOPE || m_ds.m_dotPos == DP_FIRST)
+        if ((m_ds.m_unresolvedCell || m_ds.m_ifaceMember)
+            && (m_ds.m_dotPos == DP_SCOPE || m_ds.m_dotPos == DP_FIRST)
             && !(dotFinal && isIfaceElemSelect(nodep))) {
             AstNodeExpr* const exprp = nodep->bitp()->unlinkFrBack();
-            if (AstCellArrayRef* const fromArrRefp = VN_CAST(nodep->fromp(), CellArrayRef)) {
-                // Multi-dim iface array access: append this select to the existing chain
-                fromArrRefp->addSelp(exprp);
-                AstCellArrayRef* const movedp = fromArrRefp->unlinkFrBack();
-                nodep->replaceWith(movedp);
-                VL_DO_DANGLING(pushDeletep(nodep), nodep);
+            AstUnlinkedRef* const unlinkedp
+                = m_ds.m_ifaceMember ? VN_CAST(nodep->fromp(), UnlinkedRef) : nullptr;
+            AstMemberRef* const memberp
+                = VN_CAST(unlinkedp ? unlinkedp->refp() : nodep->fromp(), MemberRef);
+            AstCellArrayRef* arrayp
+                = VN_CAST(unlinkedp ? unlinkedp->cellrefp() : nodep->fromp(), CellArrayRef);
+            AstNodeExpr* newp;
+            if (arrayp) {
+                arrayp->addSelp(exprp);
+                newp = nodep->fromp()->unlinkFrBack();
             } else {
-                AstCellArrayRef* const newp
-                    = new AstCellArrayRef{nodep->fileline(), nodep->fromp()->name(), exprp};
-                nodep->replaceWith(newp);
-                VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                arrayp = new AstCellArrayRef{nodep->fileline(), nodep->fromp()->name(), exprp};
+                newp = arrayp;
             }
+            if (memberp) {
+                memberp->name(memberp->name() + "__BRA__??__KET__");
+                if (!unlinkedp) {
+                    newp = new AstUnlinkedRef{nodep->fileline(), memberp->unlinkFrBack(),
+                                              memberp->name(), arrayp};
+                }
+            }
+            nodep->replaceWith(newp);
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
         }
     }
     void visit(AstNodePreSel* nodep) override {
@@ -6399,6 +6471,14 @@ class LinkDotResolveVisitor final : public VNVisitor {
         // checkNoDot not appropriate, can be under a dot
         LINKDOT_VISIT_START();
         iterateChildren(nodep);
+        if (!m_statep->forParamed()) return;
+        if (VSymEnt* const scopep = ifaceScopep(memberDeclDTypep(nodep->fromp()))) {
+            AstVar* const varp = ifaceMemberVarp(scopep->findIdFlat(nodep->name()));
+            nodep->varp(varp && !varp->isIfaceArraySplit() ? varp : nullptr);
+        } else if (!nodep->didWidth()) {
+            // An unresolved receiver may leave a primary link into the original interface.
+            nodep->varp(nullptr);
+        }
     }
     void visit(AstGenBlock* nodep) override {
         LINKDOT_VISIT_START();
