@@ -356,6 +356,9 @@ class SvaNfaBuilder final {
     bool m_noEosFailure = false;
     // The top-level followed-by has a negated consequent
     bool m_antecedentMissFails = false;
+    // Followed-by antecedent whose miss a cover cannot count: on the implication chain from
+    // the root a miss fails, or under `not` succeeds vacuously (IEEE 1800-2023 16.14.8)
+    const AstNodeExpr* m_uncountedMissAntp = nullptr;
     // IEEE 1800-2023 16.14.3 cover sequence: each end-of-match fires the action,
     // not just the first. Builder builds parallel-branch (no first-match-wins)
     // topology when true. Default false preserves cover_property semantics.
@@ -1619,12 +1622,13 @@ public:
 
     SvaNfaBuilder(SvaGraph& graph, AstNodeModule* modp, V3UniqueNames& propTempNames,
                   bool isCoverSeq = false, bool isSeqEvent = false, bool noEosFailure = false,
-                  bool antecedentMissFails = false)
+                  bool antecedentMissFails = false, const AstNodeExpr* uncountedMissAntp = nullptr)
         : m_graph{graph}
         , m_modp{modp}
         , m_propTempNames{propTempNames}
         , m_noEosFailure{noEosFailure}
         , m_antecedentMissFails{antecedentMissFails}
+        , m_uncountedMissAntp{uncountedMissAntp}
         , m_isCoverSeq{isCoverSeq}
         , m_isSeqEvent{isSeqEvent} {}
 
@@ -1762,9 +1766,9 @@ public:
         }
         entryConds.resize(entryCondsNum);
         // Followed-by non-vacuous fail: rejectOnFail fires when the attempt
-        // is live (termVtx reachable) and sampled(antecedent) is false. A miss at
-        // the attempt start is vacuous, so a cover never counts it, even under `not`.
-        if (isFollowedBy && !(m_noEosFailure && entryVtxp == m_graph.m_startVertexp)) {
+        // is live (termVtx reachable) and sampled(antecedent) is false.
+        const bool missUncounted = antExprp == m_uncountedMissAntp;
+        if (isFollowedBy && !missUncounted) {
             SvaStateVertex* const sinkVtxp = m_graph.createStateVertex();
             sinkVtxp->m_isRejectSink = true;
             SvaTransEdge* const rejEdgep = m_graph.addLink(antResult.termVertexp, sinkVtxp,
@@ -1781,6 +1785,9 @@ public:
             SvaStateVertex* const delayVtxp = m_graph.createStateVertex();
             m_graph.addClockedEdge(trigVtxp, delayVtxp);
             bodyEntryp = delayVtxp;
+        }
+        if (const AstImplication* const bodyImplp = VN_CAST(bodyExprp, Implication)) {
+            if (missUncounted) m_uncountedMissAntp = bodyImplp->lhsp();
         }
         // An empty antecedent match must not start the consequent, but a zero-minimum
         // repetition's empty match is not handled here; keep the merge vertex for those
@@ -3391,6 +3398,10 @@ class AssertNfaVisitor final : public VNVisitor {
 
         FileLine* const flp = assertp->fileline();
 
+        const AstImplication* const rootImplp = VN_CAST(seqBodyp, Implication);
+        const AstNodeExpr* const rootAntp = parts.hasImplication ? parts.triggerExprp
+                                            : rootImplp          ? rootImplp->lhsp()
+                                                                 : nullptr;
         SvaGraph graph;
         SvaNfaBuilder builder{graph,
                               m_modp,
@@ -3398,7 +3409,8 @@ class AssertNfaVisitor final : public VNVisitor {
                               isCoverSeq,
                               isSeqEvent,
                               coverp != nullptr,
-                              negated && parts.hasImplication};
+                              negated && parts.isFollowedBy,
+                              coverp ? rootAntp : nullptr};
 
         const BuildResult result = buildAssertionGraph(builder, graph, seqBodyp, parts, flp);
         if (result.valid()) wireMatchAndMidSources(graph, result, flp);
