@@ -76,6 +76,43 @@ class DistMixedBounds;
   }
 endclass
 
+// '$' upper bound on a part-select is the highest value of the 20-bit slice
+//   x[63:44] dist {0 :/ 1, [1:$] :/ 1}  ->  0: 50%,  1..2**20-1: 50%
+class DistUnboundedSlice;
+  rand bit [63:0] x;
+  constraint c {
+    x[63:44] dist {
+      0 :/ 1,
+      [1 : $] :/ 1
+    };
+  }
+endclass
+
+typedef bit signed [14:0] s15_t;
+
+// '$' bounds of a signed type are its lowest and highest values
+//   x dist {[$:-1] :/ 1, [0:$] :/ 1}  ->  -2**14..-1: 50%,  0..2**14-1: 50%
+class DistUnboundedSigned;
+  rand s15_t x;
+  constraint c {
+    x dist {
+      [$ : -1] :/ 1,
+      [0 : $] :/ 1
+    };
+  }
+endclass
+
+// ':=' on '$'-bounded ranges weights each of the 128 values equally
+class DistUnboundedEach;
+  rand bit [6:0] x;
+  constraint c {
+    x dist {
+      [$ : 31] := 1,
+      [32 : $] := 1
+    };
+  }
+endclass
+
 module t;
   parameter int N = 2000;  // randomize() calls per test
   parameter int TOL_PCT = 30;  // +-% tolerance on expected counts
@@ -197,6 +234,50 @@ module t;
         cnt[obj.x]++;
       end
       for (int v = 1; v <= 7; v++) `check_tol(cnt[v], N / 7)
+    end
+
+    // --- '$' upper bound on a part-select ---
+    // Nonzero values are uniform over [1:2**20-1], so half of them are in the upper half
+    begin
+      automatic DistUnboundedSlice obj = new();
+      automatic int cnt_zero = 0;
+      automatic int cnt_upper = 0;
+      repeat (N) begin
+        randomize_result = obj.randomize();
+        `checkd(randomize_result, 1);
+        if (obj.x[63:44] == 0) cnt_zero++;
+        if (obj.x[63:44] >= 20'h80000) cnt_upper++;
+      end
+      `check_tol(cnt_zero, N / 2)
+      `check_tol(cnt_upper, N / 4)
+    end
+
+    // --- '$' bounds of a signed type ---
+    // Uniform within each equally likely half, so each quarter of the type is N/4
+    // cnt[q] = count of x in [-2**14 + q*2**13 : -2**14 + (q+1)*2**13 - 1]
+    begin
+      automatic DistUnboundedSigned obj = new();
+      int cnt[4];
+      foreach (cnt[q]) cnt[q] = 0;
+      repeat (N) begin
+        randomize_result = obj.randomize();
+        `checkd(randomize_result, 1);
+        cnt[(obj.x+16384)/8192]++;
+      end
+      foreach (cnt[q]) `check_tol(cnt[q], N / 4)
+    end
+
+    // --- ':=' on '$'-bounded ranges ---
+    // Each of the 128 values is equally likely, so [0:31] gets a quarter of the samples
+    begin
+      automatic DistUnboundedEach obj = new();
+      automatic int cnt_low = 0;
+      repeat (N) begin
+        randomize_result = obj.randomize();
+        `checkd(randomize_result, 1);
+        if (obj.x <= 31) cnt_low++;
+      end
+      `check_tol(cnt_low, N / 4)
     end
 
     $write("*-* All Finished *-*\n");
