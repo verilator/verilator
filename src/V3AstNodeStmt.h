@@ -1485,17 +1485,22 @@ public:
 // === AstNodeBlock ===
 class AstBegin final : public AstNodeBlock {
     // A 'begin'/'end' named block.
-    const bool m_implied;  // Not inserted by user
+    const bool m_implied : 1;  // Not inserted by user
+    bool m_skipInHierName : 1;  // If true, the block name should be skipped in
+                                // hierarchical names
 public:
     AstBegin(FileLine* fl, const string& name, AstNodeStmt* stmtsp, bool implied)
         : ASTGEN_SUPER_Begin(fl, name)
-        , m_implied{implied} {
+        , m_implied{implied}
+        , m_skipInHierName{false} {
         addStmtsp(stmtsp);
     }
     ASTGEN_MEMBERS_AstBegin;
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     bool implied() const { return m_implied; }
+    bool skipInHierName() const { return m_skipInHierName; }
+    void skipInHierName(bool flag) { m_skipInHierName = flag; }
 };
 class AstFork final : public AstNodeBlock {
     // A 'fork'/'join*' named block. Note that this is a strict superset of
