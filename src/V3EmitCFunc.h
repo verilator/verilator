@@ -989,7 +989,14 @@ public:
         int argNum = 0;
         for (AstNode* const subnodep : nodep->pinspList()) {
             if (comma) puts(", ");
-            if (nodep->method() == VCMethod::RANDOMIZER_HARD && argNum == 2) {
+            const AstConst* const constp = VN_CAST(subnodep, Const);
+            if ((nodep->method() == VCMethod::RANDOMIZER_HARD
+                 || nodep->method() == VCMethod::RANDOMIZER_SOFT)
+                && argNum == 0 && constp) {
+                // A constant constraint is a C string: a std::string temporary in each of
+                // thousands of calls costs the C++ compiler several times more
+                putsQuoted(constp->num().toString());
+            } else if (nodep->method() == VCMethod::RANDOMIZER_HARD && argNum == 2) {
                 // For RANDOMIZER_HARD's filename argument (after the constraint and the
                 // variables it names), apply protect() similar to VL_STOP for --protected
                 if (const AstCExpr* const cexprp = VN_CAST(subnodep, CExpr)) {
