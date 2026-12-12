@@ -1393,6 +1393,17 @@ class WidthVisitor final : public VNVisitor {
                                "right side of bit range isn't a two-state constant"
                                " (IEEE 1800-2023 6.9.1)");
         if (m_vup->prelim()) {
+            // Range bounds are used as 32-bit signed integers. A C-style '[size]' too large
+            // for that is reported as huge instead.
+            for (const AstNodeExpr* const boundp : {nodep->leftp(), nodep->rightp()}) {
+                const AstConst* const constp = VN_AS(boundp, Const);
+                const bool writtenNegative = constp->isSigned() && constp->num().isNegative();
+                if (!nodep->fromBracket() && !writtenNegative && constp->toSInt() < 0) {
+                    constp->v3warn(NEGRANGE, "Range bound " << constp->num().ascii()
+                                                            << " converts to negative integer "
+                                                            << constp->toSInt());
+                }
+            }
             // Don't need to iterate because V3Const already constified
             const int width = nodep->elementsConst();
             if (nodep->fromBracket() && nodep->leftConst() > nodep->rightConst()) {
