@@ -711,12 +711,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             const int lo = std::max(m.m_local.m_lsb, lsb);
             const int len = std::min(mEnd, end) - lo;
             const int canonLsb = m.m_canon.m_lsb + (lo - m.m_local.m_lsb);
-            if (!pieces.empty() && pieces.back().m_varp == m.m_canon.m_varp
-                && pieces.back().m_lsb + pieces.back().m_width == canonLsb) {
-                pieces.back().m_width += len;
-            } else {
-                pieces.push_back(SlicePiece{m.m_canon.m_varp, canonLsb, len});
-            }
+            pieces.push_back(SlicePiece{m.m_canon.m_varp, canonLsb, len});
         }
         AstNodeExpr* resultp = nullptr;
         for (const SlicePiece& piece : pieces) {
@@ -831,8 +826,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                               const std::vector<std::pair<SlicePiece, SlicePiece>>& slicePairs,
                               const std::unordered_map<const AstVar*, size_t>& declRank) {
         struct VarBits final {
-            AstVar* m_varp;
-            size_t m_base;
+            AstVar* m_varp;  // Aliased variable
+            size_t m_base;  // Starting bit index in union-find arrays
         };
         std::vector<VarBits> vars;
         std::unordered_map<AstVar*, size_t> varToIdx;
