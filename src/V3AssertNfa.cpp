@@ -968,6 +968,36 @@ class SvaNfaBuilder final {
             [](const AstSConsRep* repp) { return getConstUInt(repp->countp()) == 0; });
     }
 
+    // Replace a single-cycle operand of 'and' or 'or' that is not syntactically boolean,
+    // 'b[*1]' or 'x ##0 y' of booleans, by its boolean, which they fold. Returns the operand.
+    AstNodeExpr* foldSingleCycleBool(AstNodeExpr* exprp) {
+        // Under 'throughout' a boolean first step rejects twice, so it keeps the sequence
+        if (!m_temporalGuardStack.empty()) return exprp;
+        const AstSConsRep* const repp = VN_CAST(exprp, SConsRep);
+        const AstSExpr* const sexprp = VN_CAST(exprp, SExpr);
+        const AstDelay* const delayp = sexprp ? VN_AS(sexprp->delayp(), Delay) : nullptr;
+        AstNodeExpr* boolp;
+        // V3Width canonicalised '[*1:1]' to '[*1]'
+        if (repp && getConstUInt(repp->countp()) == 1 && !repp->maxCountp()
+            && !repp->unbounded()) {
+            boolp = foldSingleCycleBool(repp->exprp());
+            if (boolp->isMultiCycleSva()) return exprp;
+            boolp->unlinkFrBack();
+        } else if (delayp && sexprp->preExprp() && !delayp->isRangeDelay()
+                   && getConstUInt(delayp->lhsp()) == 0) {
+            AstNodeExpr* const prep = foldSingleCycleBool(sexprp->preExprp());
+            AstNodeExpr* const postp = foldSingleCycleBool(sexprp->exprp());
+            if (prep->isMultiCycleSva() || postp->isMultiCycleSva()) return exprp;
+            boolp = new AstLogAnd{exprp->fileline(), prep->unlinkFrBack(), postp->unlinkFrBack()};
+            boolp->dtypeSetBit();
+        } else {
+            return exprp;
+        }
+        exprp->replaceWith(boolp);
+        VL_DO_DANGLING(exprp->deleteTree(), exprp);
+        return boolp;
+    }
+
     // True if a leaf's condition has no implication or multi-cycle sequence in it
     // (a leaf can be e.g. 'not (x |-> y)')
     static bool isPlainBoolean(const AstNodeExpr* condp) {
@@ -981,6 +1011,8 @@ class SvaNfaBuilder final {
         // A disjunction operand of a body disjunction is a body leaf too, e.g. x || y || z
         VL_RESTORER(m_wantBoolLeaf);
         m_wantBoolLeaf = wantBoolLeaf;
+        lhsp = foldSingleCycleBool(lhsp);
+        rhsp = foldSingleCycleBool(rhsp);
         const BuildResult lhs = buildExpr(lhsp, entryVtxp);
         const BuildResult rhs = buildExpr(rhsp, entryVtxp);
         if (!lhs.valid() || !rhs.valid()) {  // LCOV_EXCL_START -- sub-build fail bail
@@ -1033,6 +1065,8 @@ class SvaNfaBuilder final {
     // Build done-latch combiner for SAnd/SIntersect (IEEE 1800-2023 16.9.5).
     BuildResult buildAndCombiner(AstNodeExpr* lhsExprp, AstNodeExpr* rhsExprp,
                                  SvaStateVertex* entryVtxp, FileLine* flp, bool wantBoolLeaf) {
+        lhsExprp = foldSingleCycleBool(lhsExprp);
+        rhsExprp = foldSingleCycleBool(rhsExprp);
         // An operand of a body conjunction is a body leaf too, e.g. p and (q || c)
         VL_RESTORER(m_wantBoolLeaf);
         m_wantBoolLeaf = wantBoolLeaf;
