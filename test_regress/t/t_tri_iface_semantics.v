@@ -15,6 +15,9 @@
 
 // ---------------- Compare semantics (=== / !==) ----------------
 interface ifc_cmp;
+  // A class does not change the interface owning the tristate net below.
+  class Cls;
+  endclass
   logic we;
   tri [7:0] d;
 endinterface
@@ -39,6 +42,9 @@ module chk_cmp (
 endmodule
 
 interface ifc_cmp_mp;
+  // A covergroup does not change the interface owning the tristate net below.
+  covergroup Cg;
+  endgroup
   logic we;
   tri [7:0] d;
   modport drv_mp(input we, inout d);

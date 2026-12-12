@@ -1633,8 +1633,11 @@ string AstNode::instanceStr() const {
     constexpr unsigned maxIterations = 10000;
     unsigned iterCount = 0;
     // Walk 'backp' chain
-    for (const AstNode* currp = this; currp; currp = currp->backp(), ++iterCount) {
+    const AstNode* belowp = this;  // Node stepped from; no node is its own next
+    for (const AstNode* currp = this; currp; belowp = currp, currp = currp->backp(), ++iterCount) {
         if (VL_UNCOVERABLE(iterCount >= maxIterations)) return "";  // LCOV_EXCL_LINE
+        // An earlier node in a list does not enclose this node.
+        if (currp->nextp() == belowp) continue;
         // Prefer the enclosing scope, if there is one. This is always under the enclosing module,
         // so just pick it up when encountered
         if (const AstScope* const scopep = VN_CAST(currp, Scope)) {

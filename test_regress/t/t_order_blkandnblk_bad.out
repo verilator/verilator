@@ -60,7 +60,6 @@
    86 |   always @(posedge clk) ifc1.y <= i;
       |                              ^
 %Error-BLKANDNBLK: t/t_order_blkandnblk_bad.v:105:15: Unsupported: Blocking and non-blocking assignments to potentially overlapping bits of same packed variable: 'x'
-                                                    : ... note: In instance 't'
   105 |   logic [3:0] x;
       |               ^
                    t/t_order_blkandnblk_bad.v:79:18: ... Location of blocking assignment (bits [3:0])

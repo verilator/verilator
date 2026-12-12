@@ -632,7 +632,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             // If the variable belongs to a different module (e.g. interface),
             // create __en in that module so VarXRefs with the same dotted path can reach it.
             AstNodeModule* const ownerModp = findParentModule(invarp);
-            if (ownerModp && ownerModp != m_modp) {
+            if (ownerModp != m_modp) {
                 ownerModp->addStmtsp(newp);
                 // Add __en to any modports that reference the original var,
                 // so VarXRefs through modport paths can resolve it.
@@ -939,7 +939,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                 // Check if the var is owned by a different module (cross-module reference).
                 // For interface vars this is expected; for regular modules it's unsupported.
                 AstNodeModule* const ownerModp = findParentModule(invarp);
-                const bool isCrossModule = ownerModp && ownerModp != nodep;
+                const bool isCrossModule = ownerModp != nodep;
                 const bool isIfaceTri = isCrossModule && VN_IS(ownerModp, Iface);
 
                 if (isCrossModule && !isIfaceTri) {
@@ -1283,7 +1283,6 @@ class TristateVisitor final : public TristateBaseVisitor {
             // MULTIDRIVEN warnings for this lowered tristate pattern.
             invarp->setDfgAllowMultidriveTri();
             AstNodeModule* const ifaceModp = findParentModule(invarp);
-            UASSERT_OBJ(ifaceModp, invarp, "Interface tristate var has no parent module");
             const int contribIdx = static_cast<int>(m_ifaceContribs[invarp].size());
             FileLine* const fl = invarp->fileline();
 
@@ -2607,7 +2606,6 @@ class TristateVisitor final : public TristateBaseVisitor {
             AstVar* const invarp = kv.first;
             const std::vector<std::pair<AstVar*, AstVar*>>& contribs = kv.second;
             AstNodeModule* const ifaceModp = findParentModule(invarp);
-            UASSERT_OBJ(ifaceModp, invarp, "Interface tristate var has no parent module");
             FileLine* const fl = invarp->fileline();
 
             UINFO(8, "  IFACE COMBINE " << contribs.size() << " contribs for " << invarp);
