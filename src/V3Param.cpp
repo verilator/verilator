@@ -76,6 +76,10 @@
 #include <unordered_map>
 #include <vector>
 
+#ifdef VL_ASAN
+#include <sanitizer/asan_interface.h>
+#endif
+
 VL_DEFINE_DEBUG_FUNCTIONS;
 
 static void cleanTwoStateParamValue(AstVar* varp) {
@@ -3014,6 +3018,42 @@ public:
 //######################################################################
 // Process parameter top state
 
+//######################################################################
+// With --debug-template-protect, trap writes to the original AST node bodies
+// while their clones are elaborated.
+
+#ifdef VL_ASAN_WRITES
+class ParamTemplateLock final {
+    // STATE
+    std::vector<std::pair<const AstNode*, size_t>> m_nodes;  // Locked nodes and their sizes
+
+public:
+    // Lock every node of every template
+    void lock(AstNetlist* netlistp) {
+        if (!v3Global.opt.debugTemplateProtect()) return;
+        netlistp->foreach([this](const AstNodeModule* modp) {
+            if (elaboratesOnClones(modp) && !modp->dead()) lockTree(modp);
+        });
+    }
+    // Lock 'nodep' and every node below it
+    void lockTree(const AstNode* nodep) {
+        nodep->foreach([this](const AstNode* np) {
+            const size_t size = VNType::typeInfo(np->type()).m_sizeof;
+            m_nodes.emplace_back(np, size);
+            ASAN_POISON_MEMORY_REGION(np, size);
+        });
+    }
+    // Unlock, as retiring the templates comes next
+    void unlock() {
+        for (const auto& it : m_nodes) ASAN_UNPOISON_MEMORY_REGION(it.first, it.second);
+        m_nodes.clear();
+    }
+    ~ParamTemplateLock() { unlock(); }
+    VL_UNCOPYABLE(ParamTemplateLock);
+    ParamTemplateLock() = default;
+};
+#endif
+
 class ParamState final {
 public:
     // STATE - across all visitors
@@ -4107,7 +4147,6 @@ public:
     explicit ParamVisitor(ParamState& state, AstNetlist* netlistp)
         : m_state{state}
         , m_processor{netlistp} {
-
         // Roots become specializations before their bodies are elaborated.
         m_processor.cloneRoots(netlistp);
         // Relies on modules already being in top-down-order
@@ -4204,6 +4243,10 @@ class ParamTop final : VNDeleter {
 public:
     // CONSTRUCTORS
     explicit ParamTop(AstNetlist* netlistp) {
+#ifdef VL_ASAN_WRITES
+        ParamTemplateLock templateLock;
+        templateLock.lock(netlistp);
+#endif
         // Generate if/case folding deletes the losing alternatives, so unlink every reference
         // that may point into one before any is deleted. V3LinkDot relinks them after.
         netlistp->foreach([](AstNodeExpr* nodep) {
@@ -4258,6 +4301,9 @@ public:
 
         relinkDots();
 
+#ifdef VL_ASAN_WRITES
+        templateLock.unlock();
+#endif
         // Retire every definition; only specializations reach later passes.
         paramVisitor.processor().retireSourceModules(netlistp);
 
@@ -4363,4 +4409,35 @@ void V3Param::checkTemplateIsolation(AstNetlist* rootp) {
     }
     if (rootp->filesp()) rootp->filesp()->foreachAndNext(checkNode);
     if (rootp->miscsp()) rootp->miscsp()->foreachAndNext(checkNode);
+}
+
+void V3Param::selfTest() {
+    // Check clone links across generations, optionally with the original nodes locked.
+    FileLine* const fl = new FileLine{FileLine::commandLineFilename()};
+    AstModule* const modp = new AstModule{fl, "__Vlocktest", "__Vlocktest"};
+    modp->addStmtsp(new AstBegin{fl, "first", nullptr, false});
+    modp->addStmtsp(new AstBegin{fl, "second", nullptr, false});
+#ifdef VL_ASAN_WRITES
+    ParamTemplateLock lock;
+    if (v3Global.opt.debugTemplateProtect()) lock.lockTree(modp);
+#endif
+    AstModule* const clonep = modp->cloneTree(false);
+    UASSERT_OBJ(clonep->sameTree(modp) && clonep->name() == modp->name(), modp,
+                "Clone differs from its original");
+    UASSERT_OBJ(modp->stmtsp()->clonep() == clonep->stmtsp()
+                    && clonep->stmtsp()->clonep() == modp->stmtsp(),
+                modp, "Clone mapping lost a template member");
+    AstNode* const memberp = modp->stmtsp()->cloneTree(false);
+    UASSERT_OBJ(!modp->clonep() && !clonep->clonep() && modp->stmtsp()->clonep() == memberp
+                    && memberp->clonep() == modp->stmtsp(),
+                modp, "Clone mapping retained a previous tree");
+    VL_DO_DANGLING(memberp->deleteTree(), memberp);
+#ifdef VL_ASAN_WRITES
+    if (v3Global.opt.debugTemplateProtect() && v3Global.opt.debugTemplateProtectWrite()) {
+        modp->level(modp->level() + 1);
+    }
+    lock.unlock();
+#endif
+    VL_DO_DANGLING(clonep->deleteTree(), clonep);
+    VL_DO_DANGLING(modp->deleteTree(), modp);
 }

@@ -473,7 +473,12 @@ class AstNode VL_NOT_FINAL {
     // field masking resulting in unnecessary read-modify-write ops.
     uint8_t m_brokenState = 0;
 
-    int m_cloneCnt = 0;  // Sequence number for when last clone was made
+#ifdef VL_ASAN_WRITES
+    // A fresh node must not inherit a forward link for a reused address.
+    uint32_t m_cloneCnt = s_cloneCntGbl;
+#else
+    uint32_t m_cloneCnt = 0;  // Generation of the last clone link
+#endif
 
 #if defined(__x86_64__) && defined(__gnu_linux__)
     // Only assert this on known platforms, as it only affects performance, not correctness
@@ -493,8 +498,8 @@ class AstNode VL_NOT_FINAL {
     static uint64_t s_editCntGbl;  // Global edit counter
     static uint64_t s_editCntLast;  // Last committed value of global edit counter
 
-    AstNode* m_clonep = nullptr;  // Pointer to clone/source of node (only for *LAST* cloneTree())
-    static int s_cloneCntGbl;  // Count of which userp is set
+    AstNode* m_clonep = nullptr;  // Clone link for m_cloneCnt (backlink only in writes-only ASan)
+    static uint32_t s_cloneCntGbl;  // Generation of the most recent cloneTree()
 
     // This member ordering both allows 64 bit alignment and puts associated data together
     // (under VL_USER_TYPE_CHECKS a VNUser is larger than 64 bits, so this packing no
@@ -585,14 +590,14 @@ protected:
     void prependNOp4p(AstNode* newp) { if (newp) prependOp4p(newp); }
     // clang-format on
 
-    void clonep(AstNode* nodep) {
-        m_clonep = nodep;
-        m_cloneCnt = s_cloneCntGbl;
-    }
+#ifdef VL_ASAN_WRITES
+    static void cloneClearTree();
+#else
     static void cloneClearTree() {
         s_cloneCntGbl++;
         UASSERT_STATIC(s_cloneCntGbl, "Rollover");
     }
+#endif
 
     // Use instead isSame(), this is for each Ast* class, and assumes node is of same type
     virtual bool sameNode(const AstNode*) const { return true; }
@@ -622,7 +627,11 @@ public:
     AstNode* op3p() const VL_MT_STABLE { return m_op3p; }
     AstNode* op4p() const VL_MT_STABLE { return m_op4p; }
     AstNodeDType* dtypep() const VL_MT_STABLE { return m_dtypep; }
-    AstNode* clonep() const { return ((m_cloneCnt == s_cloneCntGbl) ? m_clonep : nullptr); }
+#ifdef VL_ASAN_WRITES
+    AstNode* clonep() const;
+#else
+    AstNode* clonep() const { return m_cloneCnt == s_cloneCntGbl ? m_clonep : nullptr; }
+#endif
     AstNode* firstAbovep() const {  // Returns nullptr when second or later in list
         return ((backp() && backp()->nextp() != this) ? backp() : nullptr);
     }
@@ -982,8 +991,7 @@ public:
     void cloneRelinkNode() { cloneRelink(); }
 
     // METHODS - Iterate on a tree
-    AstNode* cloneTree(bool cloneNextLink,
-                       bool needPure = false);  // Not const, as sets clonep() on original nodep
+    AstNode* cloneTree(bool cloneNextLink, bool needPure = false);
     AstNode* cloneTreePure(bool cloneNextLink) { return cloneTree(cloneNextLink, true); }
     bool gateTree() { return gateTreeIter(); }  // Is tree isGateOptimizable?
     inline bool sameTree(const AstNode* node2p) const;  // Does tree of this == node2p?

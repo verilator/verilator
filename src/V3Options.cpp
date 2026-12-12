@@ -886,6 +886,8 @@ string V3Options::getSupported(const string& var) {
         return "1";
     } else if (var == "DEV_ASAN" && devAsan()) {
         return "1";
+    } else if (var == "DEV_ASAN_WRITES") {
+        return devAsanWrites() ? "1" : "";
     } else if (var == "DEV_GCOV" && devGcov()) {
         return "1";
         // cppcheck-suppress knownConditionTrueFalse
@@ -925,6 +927,14 @@ bool V3Options::devAsan() {
 #endif
 }
 
+bool V3Options::devAsanWrites() {
+#ifdef VL_ASAN_WRITES
+    return true;
+#else
+    return false;
+#endif
+}
+
 bool V3Options::devGcov() {
 #ifdef HAVE_DEV_GCOV
     return true;
@@ -953,6 +963,13 @@ void V3Options::notify() VL_MT_DISABLED {
         v3fatal("verilator: Need --binary, --cc, --sc, --dpi-hdr-only, --lint-only, "
                 "--json-only or --E option");
     }
+
+#ifndef VL_ASAN_WRITES
+    if (debugTemplateProtect()) {
+        v3fatal("--debug-template-protect requires a build configured with"
+                " --enable-dev-asan=writes");
+    }
+#endif
 
     if (m_build && (m_gmake || m_makeJson)) {
         cmdfl->v3error("--make cannot be used together with --build. Suggest see manual");
@@ -1456,6 +1473,9 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-debug-self-test", OnOff, &m_debugSelfTest).undocumented();
     DECL_OPTION("-debug-sigsegv", CbCall, throwSigsegv).undocumented();  // See also --debug-abort
     DECL_OPTION("-debug-stack-check", OnOff, &m_debugStackCheck).undocumented();
+    DECL_OPTION("-debug-template-protect", OnOff, &m_debugTemplateProtect).undocumented();
+    DECL_OPTION("-debug-template-protect-write", OnOff, &m_debugTemplateProtectWrite)
+        .undocumented();
     DECL_OPTION("-debug-width", OnOff, &m_debugWidth).undocumented();
     DECL_OPTION("-decoration", CbCall, [this, fl]() { decorations(fl, "medium"); });
     DECL_OPTION("-decorations", CbVal, [this, fl](const char* optp) { decorations(fl, optp); });

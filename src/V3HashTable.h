@@ -332,6 +332,7 @@ public:
     // METHODS
     size_t size() const { return m_size; }
     bool empty() const { return !m_size; }
+    size_t capacity() const { return m_capacity; }
 
     iterator begin() const {
         Slot* const endp = m_table.get() + m_capacity;

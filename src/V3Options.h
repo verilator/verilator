@@ -292,6 +292,8 @@ private:
     bool m_debugProtect = false;    // main switch: --debug-protect
     bool m_debugSelfTest = false;   // main switch: --debug-self-test
     bool m_debugStackCheck = false;  // main switch: --debug-stack-check
+    bool m_debugTemplateProtect = false;  // main switch: --debug-template-protect
+    bool m_debugTemplateProtectWrite = false;  // main switch: --debug-template-protect-write
     int m_debugRuntimeTimeout = 0;  // main switch: --debug-runtime-timeout <n>
     bool m_debugWidth = false;      // main switch: --debug-width
     bool m_decoration = true;       // main switch: --decoration
@@ -610,6 +612,10 @@ public:
     int debugRuntimeTimeout() const { return m_debugRuntimeTimeout; }
     bool debugSelfTest() const { return m_debugSelfTest; }
     bool debugStackCheck() const { return m_debugStackCheck; }
+    bool debugTemplateProtect() const { return m_debugTemplateProtect; }
+#ifdef VL_ASAN_WRITES
+    bool debugTemplateProtectWrite() const { return m_debugTemplateProtectWrite; }
+#endif
     bool debugWidth() const VL_PURE { return m_debugWidth; }
     bool decoration() const VL_MT_SAFE { return m_decoration; }
     bool decorationNodes() const VL_MT_SAFE { return m_decorationNodes; }
@@ -902,6 +908,7 @@ public:
     static bool systemCFound();  // SystemC installed, or environment points to it
     static bool coroutineSupport();  // Configured C++ compiler supports coroutines
     static bool devAsan();  // 'verilator_bin' built with AddressSanitizer
+    static bool devAsanWrites();  // Built with --enable-dev-asan=writes
     static bool devGcov();  // 'verilator_bin' built with code coverage for gcov
     static bool tsanSupport();  // Configured C++ compiler supports ThreadSanitizer
 

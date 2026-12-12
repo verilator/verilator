@@ -30,6 +30,7 @@ public:
     static void finalizeDeferredParams(AstNetlist* rootp) VL_MT_DISABLED;
     // Internal error if any live node refers into a retired template
     static void checkTemplateIsolation(AstNetlist* rootp) VL_MT_DISABLED;
+    static void selfTest() VL_MT_DISABLED;
 };
 
 #endif  // Guard

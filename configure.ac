@@ -61,13 +61,16 @@ AC_MSG_RESULT($CFG_ENABLE_PARTIAL_STATIC)
 # Flag to enable compiling with AddressSanitizer
 AC_MSG_CHECKING(whether to use AddressSanitizer)
 AC_ARG_ENABLE([dev-asan],
-              [AS_HELP_STRING([--enable-dev-asan],
+              [AS_HELP_STRING([--enable-dev-asan@<:@=writes@:>@],
                               [Enable compiling Verilator with ASAN
                                AddressSanitizer for memory error detection.
                                This disables tcmalloc and jemalloc.  Does not
-                               affect Verilated models using ASAN.])],
+                               affect Verilated models using ASAN.  With
+                               'writes', check only writes, as required by
+                               --debug-template-protect.])],
               [case "${enableval}" in
                 yes) CFG_WITH_DEV_ASAN=yes ;;
+                writes) CFG_WITH_DEV_ASAN=yes; CFG_WITH_DEV_ASAN_WRITES=yes ;;
                 no)  CFG_WITH_DEV_ASAN=no ;;
                 *)   AC_MSG_ERROR([bad value '${enableval}' for --enable-dev-asan]) ;;
                esac],
@@ -605,11 +608,27 @@ AC_SUBST(HAVE_TSAN)
 
 # Flags for compiling Verilator internals including parser always
 if test "$CFG_WITH_DEV_ASAN" = "yes"; then
-  _MY_CXX_CHECK_IFELSE(-fsanitize=address -DVL_ASAN,
-    [CFG_CXXFLAGS_SRC="$CFG_CXXFLAGS_SRC -fsanitize=address -DVL_ASAN"
+  asan_flags="-fsanitize=address -DVL_ASAN"
+  if test "$CFG_WITH_DEV_ASAN_WRITES" = "yes"; then
+    # Only the copy callbacks have destination-only wrappers; keep scalar stores inline.
+    asan_flags="$asan_flags -DVL_ASAN_WRITES -fsanitize-recover=address -mllvm -asan-instrument-reads=0 \
+-mllvm -asan-memory-access-callback-prefix=__vlasan_ -mllvm -asan-instrumentation-with-call-threshold=-1"
+  fi
+  AC_MSG_CHECKING([whether $CXX links a store with $asan_flags])
+  _my_save_cxxflags="$CXXFLAGS"
+  CXXFLAGS="$CXXFLAGS $CFG_CXXFLAGS_SRC $asan_flags -Werror"
+  AC_LINK_IFELSE(
+    [AC_LANG_PROGRAM([[void store(volatile int* p) { *p = 1; }]],
+                     [[int value; store(&value); return value;]])],
+    [AC_MSG_RESULT(yes)
+     CFG_CXXFLAGS_SRC="$CFG_CXXFLAGS_SRC $asan_flags"
      CFG_LDFLAGS_SRC="$CFG_LDFLAGS_SRC -fsanitize=address"
-     AC_DEFINE([HAVE_DEV_ASAN],[1],[Defined if built with AddresSanitizer])]
-  )
+     AC_DEFINE([HAVE_DEV_ASAN],[1],[Defined if built with AddressSanitizer])],
+    [AC_MSG_RESULT(no)
+     if test "$CFG_WITH_DEV_ASAN_WRITES" = "yes"; then
+       AC_MSG_ERROR([--enable-dev-asan=writes requires Clang to link an instrumented store without an outlined store callback])
+     fi])
+  CXXFLAGS="$_my_save_cxxflags"
 fi
 AC_SUBST(HAVE_DEV_ASAN)
 _MY_CXX_CHECK_OPT(CFG_CXXFLAGS_SRC,-Qunused-arguments)

@@ -385,3 +385,46 @@ void v3errorEndFatal(std::ostringstream& sstr) VL_RELEASE(V3Error::s().m_mutex) 
     assert(0);  // LCOV_EXCL_LINE
     VL_UNREACHABLE;
 }
+
+//======================================================================
+// Address sanitizer support
+
+#ifdef VL_ASAN_WRITES
+#include <sanitizer/asan_interface.h>
+
+// In an --enable-dev-asan=writes build the compiler calls these, not the sanitizer's, for the
+// copies it generates. The sanitizer's also check the source, which reports a copy out of
+// memory locked against writes; these check only the destination.
+#define VL_ASAN_COPY __attribute__((no_sanitize("address"), noinline, optnone))
+VL_ASAN_COPY static void vlAsanCheckWrite(void* destp, size_t n, void* callerp) {
+    if (VL_LIKELY(!n || !__asan_region_is_poisoned(destp, n))) return;
+    __asan_report_error(callerp, __builtin_frame_address(0), __builtin_frame_address(0),
+                        __asan_region_is_poisoned(destp, n), /* is_write: */ 1, n);
+}
+extern "C" {
+VL_ASAN_COPY void* __vlasan_memcpy(void* destp, const void* srcp, size_t n) {
+    vlAsanCheckWrite(destp, n, __builtin_return_address(0));
+    char* dp = static_cast<char*>(destp);
+    const char* sp = static_cast<const char*>(srcp);
+    for (size_t i = 0; i < n; ++i) dp[i] = sp[i];
+    return destp;
+}
+VL_ASAN_COPY void* __vlasan_memmove(void* destp, const void* srcp, size_t n) {
+    vlAsanCheckWrite(destp, n, __builtin_return_address(0));
+    char* dp = static_cast<char*>(destp);
+    const char* sp = static_cast<const char*>(srcp);
+    if (dp < sp) {
+        for (size_t i = 0; i < n; ++i) dp[i] = sp[i];
+    } else {
+        for (size_t i = n; i > 0; --i) dp[i - 1] = sp[i - 1];
+    }
+    return destp;
+}
+VL_ASAN_COPY void* __vlasan_memset(void* destp, int value, size_t n) {
+    vlAsanCheckWrite(destp, n, __builtin_return_address(0));
+    char* dp = static_cast<char*>(destp);
+    for (size_t i = 0; i < n; ++i) dp[i] = static_cast<char>(value);
+    return destp;
+}
+}
+#endif
