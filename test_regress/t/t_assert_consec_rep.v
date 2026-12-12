@@ -97,7 +97,7 @@ module t (
   // Parenthesized sampled-value functions followed by consecutive repetition
   assert property (@(posedge clk) ($stable(1'b0)) [+]);
   assert property (@(posedge clk) ($stable(a)) [+] |-> 1'b1);
-  assert property (@(posedge clk) ($stable(a, clk)) [+] |-> 1'b1);
+  assert property (@(posedge clk) ($stable(a, @clk)) [+] |-> 1'b1);
   assert property (@(posedge clk) ($fell(a)) [+] |-> 1'b1);
   assert property (@(posedge clk) ($past(a)) [+] |-> 1'b1);
   assert property (@(posedge clk) ($rose(a)) [+] |-> 1'b1);

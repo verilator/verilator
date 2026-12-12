@@ -1,0 +1,7 @@
+%Warning-NONSTD: t/t_assert_sampled_clock_nonstd.v:11:38: Non-standard clocking event without '@', treating as '@(...)' (IEEE 1800-2023 16.9.3)
+                                                        : ... Suggest use equivalent '@(...)'
+   11 |   always @(posedge clk) if ($rose(a, clk)) $display("rose");
+      |                                      ^~~
+                 ... For warning description see https://verilator.org/warn/NONSTD?v=latest
+                 ... Use "/* verilator lint_off NONSTD */" and lint_on around source to disable this message.
+%Error: Exiting due to

@@ -112,11 +112,12 @@ module Test (  /*AUTOARG*/
   always @($global_clock) $display("gc in=%0d", in);
   always @(posedge clk) begin
     if (in == 1) begin
-      `checkd($rose(stable1, $global_clock), 0);
-      `checkd($fell(fell1, $global_clock), 1);
-      `checkd($stable(stable1, $global_clock), 1);
-      `checkd($changed(stable1, $global_clock), 0);
+      `checkd($rose(stable1, @$global_clock), 0);
+      `checkd($fell(fell1, @$global_clock), 1);
+      `checkd($stable(stable1, @$global_clock), 1);
+      `checkd($changed(stable1, @$global_clock), 0);
       `checkd($past_gclk(stable1), 1);
+      `checkd($past(stable1, 1, , @$global_clock), 1);
       `checkd($rose_gclk(stable1), 0);
       `checkd($fell_gclk(fell1), 1);
       `checkd($stable_gclk(stable1), 1);
@@ -124,16 +125,17 @@ module Test (  /*AUTOARG*/
     end
   end
   //
-  assert property (@(posedge clk) $rose(dly0, $global_clock) || dly0 % 2 == 0 || dly2 < 3);
-  assert property (@(posedge clk) $fell(dly1, $global_clock) || dly1 % 2 == 1 || dly2 < 3);
-  assert property (@(posedge clk) !$stable(dly2, $global_clock) || dly2 < 3);
-  assert property (@(posedge clk) $changed(dly2, $global_clock) || dly2 < 3);
+  assert property (@(posedge clk) $rose(dly0, @($global_clock)) || dly0 % 2 == 0 || dly2 < 3);
+  assert property (@(posedge clk) $fell(dly1, @($global_clock)) || dly1 % 2 == 1 || dly2 < 3);
+  assert property (@(posedge clk) !$stable(dly2, @($global_clock)) || dly2 < 3);
+  assert property (@(posedge clk) $changed(dly2, @($global_clock)) || dly2 < 3);
   //
   assert property (@(posedge clk) $rose_gclk(dly0) || dly0 % 2 == 0 || dly2 < 3);
   assert property (@(posedge clk) $fell_gclk(dly1) || dly1 % 2 == 1 || dly2 < 3);
   assert property (@(posedge clk) $past_gclk(dly1) == dly2 || dly2 < 3);
   assert property (@(posedge clk) !$stable_gclk(dly2) || dly2 < 3);
   assert property (@(posedge clk) $changed_gclk(dly2) || dly2 < 3);
+  assert property (@$global_clock $rose(dly0) == $rose_gclk(dly0));
 
   // global_clocking_future_functions are not supported yet:
   // $changing_gclk     global_clocking_future_function
