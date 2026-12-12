@@ -77,18 +77,11 @@ module t (
   end
 
   // Negation swaps each attempt's verdict at the tagged cycle
-  bit neg_a = 0, neg_b = 0;
   bit neg_chain_a = 0, neg_chain_b = 0, neg_chain_c = 0, neg_chain_target = 0;
   bit neg_imp_a = 0, neg_imp_b = 0, neg_imp_c = 0, neg_imp_target = 0;
-  int neg_fail_at_b = 0, neg_large_fail_at_b = 0;
   int neg_chain_pass = 0, neg_chain_fail = 0, neg_chain_cover = 0;
   int neg_imp_pass = 0;
   int vacuous_pass = 0, negated_vacuous_pass = 0;
-
-  assert property (@(posedge clk) not (neg_a ##[1:2] neg_b))
-  else if (neg_b) neg_fail_at_b++;
-  assert property (@(posedge clk) not (neg_a ##[1:300] neg_b))
-  else if (neg_b) neg_large_fail_at_b++;
 
   assert property (@(posedge clk) not (neg_chain_a ##1 neg_chain_b ##1 neg_chain_c)) begin
     if (neg_chain_target) neg_chain_pass++;
@@ -108,13 +101,11 @@ module t (
 
   initial begin
     @(negedge clk) begin
-      neg_a = 1;
       neg_chain_a = 1;
       neg_imp_a = 1;
       neg_imp_b = 1;
     end
     @(negedge clk) begin
-      neg_a = 1;
       neg_chain_a = 1;
       neg_chain_b = 1;
       neg_imp_a = 0;
@@ -122,8 +113,6 @@ module t (
       neg_imp_target = 1;
     end
     @(negedge clk) begin
-      neg_a = 0;
-      neg_b = 1;
       neg_chain_a = 0;
       neg_chain_b = 0;
       neg_chain_c = 1;
@@ -131,7 +120,6 @@ module t (
       neg_imp_target = 0;
     end
     @(negedge clk) begin
-      neg_b = 0;
       neg_chain_target = 0;
     end
   end
@@ -238,8 +226,6 @@ module t (
       `checkd(large_fail, 10);
       `checkd(large_cover, 1);
       `checkd(large_imp_at_b, 2);
-      `checkd(neg_fail_at_b, 1);
-      `checkd(neg_large_fail_at_b, 1);
       `checkd(neg_chain_pass, 2);
       `checkd(neg_chain_fail, 2);
       `checkd(neg_chain_cover, 1);

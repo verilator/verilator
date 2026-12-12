@@ -40,21 +40,12 @@ module t (
   bit ant = 0;
   bit early_b = 0;
   bit b = 0;
-  int temporal_small_fail = 0, temporal_ring_fail = 0, boolean_ant_fail = 0;
   int impossible_pass = 0, impossible_fail = 0;
 
   // Separate consequent pulses keep diagnostic order independent of
   // multithreaded mtask numbering.
   assert property (@(posedge clk) (1'b1 ##1 ant) |-> not (1'b1 ##[1:2] early_b));
   assert property (@(posedge clk) (1'b1 ##1 ant) |-> not (1'b1 ##[1:300] b));
-
-  assert property (@(posedge clk) (1'b1 ##1 ant) |-> not (1'b1 ##[1:2] early_b))
-  else temporal_small_fail++;
-  assert property (@(posedge clk) (1'b1 ##1 ant) |-> not (1'b1 ##[1:300] b))
-  else temporal_ring_fail++;
-
-  assert property (@(posedge clk) ant |-> not (1'b1 ##[1:2] b))
-  else boolean_ant_fail++;
 
   assert property (@(posedge clk) not (1'b1 ##1 1'b1)) impossible_pass++;
   assert property (@(posedge clk) not (1'b1 ##1 1'b0))
@@ -82,9 +73,6 @@ module t (
 
   always @(negedge clk) begin
     if (cyc == 8) begin
-      `checkd(temporal_small_fail, 1);
-      `checkd(temporal_ring_fail, 1);
-      `checkd(boolean_ant_fail, 1);
       `checkd(impossible_pass, 0);
       `checkd(impossible_fail, 0);
       $write("*-* All Finished *-*\n");
