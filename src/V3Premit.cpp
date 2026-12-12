@@ -376,6 +376,23 @@ class PremitVisitor final : public VNVisitor {
         iterateChildren(nodep);
         checkNode(nodep);
     }
+    void visit(AstNodeCCall* nodep) override {
+        if (AstCMethodCall* const mcallp = VN_CAST(nodep, CMethodCall)) {
+            iterateAndNextNull(mcallp->fromp());
+        }
+        // An argument declared ref should be treated as an lvalue, as the callee must see the
+        // caller's storage, not a copy. Uses the declared direction, as DPI wrappers pass
+        // wide inputs as const ref without them being references. Arguments bind to the
+        // ports in order, as emitted.
+        const AstVar* portp = nodep->funcp()->argsp();
+        for (AstNodeExpr* const argp : nodep->argspList()) {
+            UASSERT_OBJ(portp, argp, "Call has more arguments than its function has ports");
+            VL_RESTORER(m_assignLhs);
+            m_assignLhs = portp->declDirection().isRef() || portp->declDirection().isConstRef();
+            iterate(argp);
+            portp = VN_AS(portp->nextp(), Var);
+        }
+    }
     void visit(AstCvtArrayToPacked* nodep) override {
         iterateChildren(nodep);
         checkNode(nodep);
@@ -403,7 +420,7 @@ class PremitVisitor final : public VNVisitor {
         }
         checkNode(nodep);
     }
-    void visit(AstArraySel* nodep) override {
+    void visit(AstNodeSel* nodep) override {
         iterateAndNextNull(nodep->fromp());
         {  // Only the 'from' is part of the assignment LHS
             VL_RESTORER(m_assignLhs);
@@ -411,15 +428,7 @@ class PremitVisitor final : public VNVisitor {
             iterateAndNextNull(nodep->bitp());
         }
         // ArraySel are just pointer arithmetic and should never be replaced
-    }
-    void visit(AstAssocSel* nodep) override {
-        iterateAndNextNull(nodep->fromp());
-        {  // Only the 'from' is part of the assignment LHS
-            VL_RESTORER(m_assignLhs);
-            m_assignLhs = false;
-            iterateAndNextNull(nodep->bitp());
-        }
-        checkNode(nodep);
+        if (!VN_IS(nodep, ArraySel)) checkNode(nodep);
     }
     void visit(AstNodeCons* nodep) override {
         // Only lift whole values, as editing the parts of a constant would make it non-constant
