@@ -17,10 +17,10 @@ module t (
 
   logic a = 0, b = 0, c = 0, x = 0;
   int cyc = 0;
-  int np1 = 0, nf1 = 0, nc2 = 0, nc3 = 0, nf4 = 0, nc5 = 0;
+  int np1 = 0, nc2 = 0, nc3 = 0, nf4 = 0, nc5 = 0;
 
   // verilog_format: off
-  assert property (@(posedge clk) not (##[1:$] b)) np1 = np1 + 1; else nf1 = nf1 + 1;
+  assert property (@(posedge clk) not (##[1:$] b)) np1 = np1 + 1;
 
   cover property (@(posedge clk) accept_on (x) c) nc2 = nc2 + 1;
 
@@ -42,7 +42,6 @@ module t (
 
   final begin
     `checkd(np1, 19);
-    `checkd(nf1, 2);
     `checkd(nc2, 1);
     `checkd(nc3, 5);
     `checkd(nf4, 0);

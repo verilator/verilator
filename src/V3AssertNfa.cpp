@@ -227,6 +227,23 @@ public:
         }
         return result;
     }
+    // Whether a path from the start to vtxp passes a vertex waiting on a self-loop, as of a
+    // goto, where the threads of several attempts merge and then reach vtxp together
+    static bool reachesWaited(const SvaStateVertex* vtxp,
+                              std::unordered_set<const SvaStateVertex*>& visited) {
+        if (!visited.insert(vtxp).second) return false;
+        if (vtxp->m_isAndCombiner) {
+            return reachesWaited(vtxp->m_andLhsTermp, visited)
+                   || reachesWaited(vtxp->m_andRhsTermp, visited);
+        }
+        for (const V3GraphEdge& edger : vtxp->inEdges()) {
+            if (edger.fromp() == vtxp
+                || reachesWaited(static_cast<const SvaStateVertex*>(edger.fromp()), visited)) {
+                return true;
+            }
+        }
+        return false;
+    }
 };
 
 //######################################################################
@@ -349,6 +366,8 @@ class SvaNfaBuilder final {
     // (IEEE 1800-2023 16.12.14 outer-wraps-inner).
     std::vector<AstNodeExpr*> m_outerAbortStack;
     bool m_inUnboundedScope = false;  // Sticky: nodes created after inherit liveness
+    // Each failing attempt rejects once, and no other attempt rejects
+    bool m_rejectsExact = true;
     bool m_markStrongPending = false;  // Mark new vertices as strong s_always in-window
     // A cover only records matches, so a pending obligation at $finish is not a failure
     bool m_noEosFailure = false;
@@ -646,6 +665,8 @@ class SvaNfaBuilder final {
                 const int rhsLen = fixedLength(rhsExprp);
                 if (rhsLen >= 0) *rangeRejectInfop = {currentp, range, rhsLen};
             }
+            // A candidate's own check rejects too, besides the range expiry
+            rejectsInexact();
             SvaStateVertex* const tailp = addDelayChain(currentp, range + 1U, false);
             SvaStateVertex* const mergeVtxp = scopedCreateVertex();
             mergeVtxp->m_isUnbounded = true;
@@ -703,6 +724,11 @@ class SvaNfaBuilder final {
             m_wantBoolLeaf = wantBoolLeaf;  // E.g. (q || c) ##1 p
             const BuildResult pre = buildExpr(preExprp, currentp, isTopLevelStep);
             if (!pre.valid()) return BuildResult::fail(pre.errorEmitted);  // LCOV_EXCL_LINE
+            // Checks after a goto or unbounded repetition never reject, though IEEE ones can;
+            // neither rejects after an unbounded delay
+            if (pre.termVertexp->m_isUnbounded && !pre.finalCondp && !delayp->isUnbounded()) {
+                rejectsInexact();
+            }
             if (pre.finalCondp) {
                 SvaStateVertex* const condVtxp = scopedCreateVertex();
                 SvaTransEdge* const edgep
@@ -818,6 +844,9 @@ class SvaNfaBuilder final {
             currentp->m_isUnbounded = true;
             m_inUnboundedScope = true;
         } else if (repp->maxCountp()) {
+            // Each end position starts its own thread for what follows, which can reject while
+            // another thread of the attempt still matches
+            if (m_inSequencePrefix) rejectsInexact();
             const unsigned maxN = getConstUInt(repp->maxCountp());
             SvaStateVertex* const mergeVtxp = scopedCreateVertex();
             guardedLink(currentp, mergeVtxp);
@@ -1015,6 +1044,8 @@ class SvaNfaBuilder final {
             }
         }
         SvaStateVertex* const mergeVtxp = scopedCreateVertex();
+        // An operand miss cannot reject while the other operand may still match
+        rejectsInexact();
         if (booleanOnly) {
             UASSERT_OBJ(lhs.finalCondp && rhs.finalCondp, lhsp,
                         "Single-cycle SOr operands must have finalCondp");
@@ -1074,6 +1105,7 @@ class SvaNfaBuilder final {
         }
         SvaStateVertex* const combVtxp = scopedCreateVertex();
         combVtxp->m_isAndCombiner = true;
+        rejectsInexact();  // Each operand rejects on its own
         combVtxp->m_andLhsTermp = lhs.termVertexp;
         combVtxp->m_andRhsTermp = rhs.termVertexp;
         if (lhs.finalCondp) combVtxp->m_andLhsCondp = lhs.finalCondp->cloneTreePure(false);
@@ -1622,11 +1654,15 @@ public:
         , m_isCoverSeq{isCoverSeq}
         , m_isSeqEvent{isSeqEvent} {}
 
+    bool rejectsExact() const { return m_rejectsExact; }
+    void rejectsInexact() { m_rejectsExact = false; }
+
     // Reset scope between antecedent and consequent: liveness must not leak.
     // m_outerAbortStack survives: an abort wrapping the implication covers the
     // consequent too (IEEE 1800-2023 16.12.14).
     void resetScope() {
         m_inUnboundedScope = false;
+        m_rejectsExact = true;  // Antecedent rejects are not the property's
         m_temporalGuardStack.clear();
     }
 
@@ -3392,10 +3428,23 @@ class AssertNfaVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
             return;
         }
+        AstAssert* const assertAssertp = VN_CAST(assertp, Assert);
+        std::unordered_set<const SvaStateVertex*> visited;
+        string unsupported;
+        if (negated && !builder.rejectsExact()
+            && (coverp || (assertAssertp && assertAssertp->passsp()))) {
+            // A negation passes on the sequence's rejects, which then must each be one attempt's
+            unsupported = "pass action or cover of a negation of this sequence";
+        } else if (negated && assertAssertp && assertAssertp->failsp()
+                   && SvaGraph::reachesWaited(graph.m_matchVertexp, visited)) {
+            // A negation fails on the sequence's matches, which a wait merges across attempts
+            unsupported = "fail action of a negation of a sequence with a wait";
+        } else if (propertyControlp) {
+            unsupported = "temporal property if/case with "s + propertyControlp;
+        }
         // After the build, so a construct the builder rejects reports itself.
-        if (propertyControlp) {
-            seqBodyp->v3warn(E_UNSUPPORTED,
-                             "Unsupported: temporal property if/case with " << propertyControlp);
+        if (!unsupported.empty()) {
+            seqBodyp->v3warn(E_UNSUPPORTED, "Unsupported: " << unsupported);
             replaceBodyOnBuildError(flp, propp, /*errorEmitted=*/true);
             VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
             return;
@@ -3409,7 +3458,6 @@ class AssertNfaVisitor final : public VNVisitor {
             return;
         }
 
-        AstAssert* const assertAssertp = VN_CAST(assertp, Assert);
         const bool splitImplicationPasssp = splitsImplicationPasssp(assertp, parts);
         const bool needMatch = assertAssertp && assertAssertp->passsp()
                                && (!parts.hasImplication || splitImplicationPasssp);

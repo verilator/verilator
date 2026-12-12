@@ -73,4 +73,41 @@ module t (
   // A goto repetition with no clocking event
   assert property (a |-> b[->2]);
 
+  // A negation passes on its sequence's rejects, which must each be one attempt's
+  assert property (@(posedge clk) not (a [-> 2] ##1 b)) $display("pass");
+  assert property (@(posedge clk) not (a ##[1:2] (b ##[1:2] c))) $display("pass");
+  assert property (@(posedge clk) not ((a ##1 b) or (c ##1 a [*1:$]))) $display("pass");
+  assert property (@(posedge clk) not ((a ##1 b) within (c ##3 d))) $display("pass");
+
+  // A repetition range, or an empty match, leaves several threads per attempt
+  assert property (@(posedge clk) not (a [*1:2] ##1 b)) $display("pass");
+  cover property (@(posedge clk) not (a [*0:1] ##1 b));
+  assert property (@(posedge clk) a |-> not (b [*1:2] ##1 c)) $display("pass");
+  // Each operand of a variable-length 'and' rejects on its own
+  assert property (@(posedge clk) not ((a ##1 b) and (c ##1 d [->1]))) $display("pass");
+  // Supported: checks after an unbounded delay never reject, nor do they in IEEE
+  assert property (@(posedge clk) not (a [->1] ##[1:$] b)) $display("pass");
+  assert property (@(posedge clk) not ((a ##[1:$] b) ##1 c)) $display("pass");
+  // Supported: antecedent rejects are not the property's
+  assert property (@(posedge clk) (a or (b ##1 c)) |-> not (d ##1 e)) $display("pass");
+  // Supported: without a pass action, a negation fails on its sequence's matches
+  assert property (@(posedge clk) not ((a ##1 b) or (c ##2 d))) else $display("fail");
+  assert property (@(posedge clk) not (a [*1:2] ##1 b));
+
+  // A ranged delay's candidate rejects on its own checks, not only at the range's end
+  assert property (@(posedge clk) not (a ##[1:2] b ##1 c)) $display("pass");
+  cover property (@(posedge clk) not (a ##[1:3] (b ##1 c)));
+  // Supported: a single-cycle check after the range rejects only at the range's end
+  assert property (@(posedge clk) not (a ##[1:3] b)) $display("pass");
+  assert property (@(posedge clk) not (a ##[1:2] b ##1 c)) else $display("fail");
+  // A negation fails on its sequence's matches, which a wait merges across attempts
+  assert property (@(posedge clk) a |-> not (b [->1])) else $display("fail");
+  assert property (@(posedge clk) a |-> not (b [->1])) $display("pass");
+  else $display("fail");
+  assert property (@(posedge clk) not (a [-> 1] or b)) else $display("fail");
+  assert property (@(posedge clk) not ((a ##[1:$] b) and c)) else $display("fail");
+  // Supported: a negation without a fail action, or without a wait
+  assert property (@(posedge clk) a |-> not (b [->1]));
+  assert property (@(posedge clk) not (b [*1:2])) else $display("fail");
+
 endmodule
