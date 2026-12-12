@@ -24,4 +24,7 @@ test.compile(make_top_shell=False,
 
 test.execute()
 
+test.file_grep(test.obj_dir + "/Vselected_array_io/selected_array_io.sv",
+               r'\binout\s+logic\s+\[6:0\]\s+pad\s*\[0:2\]')
+
 test.passes()
