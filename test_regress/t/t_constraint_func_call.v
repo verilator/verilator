@@ -39,6 +39,12 @@ class LocalVarFuncTest;
   rand int chained_val;
   rand int init_val;
   rand int block_val;
+  rand int reassigned_val;
+  rand int ret_assigned_val;
+  rand int compound_val;
+  rand int ret_compound_val;
+  rand int disable_val;
+  rand int write_val;
 
   function int max_of(int x, int y);
     int mv;
@@ -67,6 +73,51 @@ class LocalVarFuncTest;
     return t;
   endfunction
 
+  function int reassigned(int x);
+    int t;
+    t = x + 1;
+    t = x + 2;
+    return t;
+  endfunction
+
+  function int ret_assigned(int x);
+    ret_assigned = x + 1;
+    ret_assigned = x + 2;
+    ret_assigned = x + 3;
+    return ret_assigned;
+  endfunction
+
+  function int compound_assigned(int x);
+    int t;
+    t = x;
+    t += 2;
+    return t;
+  endfunction
+
+  function int ret_compound_assigned(int x);
+    ret_compound_assigned = x;
+    ret_compound_assigned += 2;
+    return ret_compound_assigned;
+  endfunction
+
+  function int disabled_block(int x);
+    int t;
+    begin : disable_blk
+      t = x + 1;
+      disable disable_blk;
+      t = x + 100;
+    end
+    t = t + 2;
+    return t;
+  endfunction
+
+  function int writes_statement(int x);
+    int t;
+    t = x + 1;
+    $write("ignored");
+    return t;
+  endfunction
+
   constraint local_con {
     a inside {[0 : 9]};
     b inside {[0 : 9]};
@@ -74,6 +125,12 @@ class LocalVarFuncTest;
     chained_val == chained(a, b);
     init_val == initialized(a);
     block_val == blocked(a);
+    reassigned_val == reassigned(a);
+    ret_assigned_val == ret_assigned(a);
+    compound_val == compound_assigned(a);
+    ret_compound_val == ret_compound_assigned(a);
+    disable_val == disabled_block(a);
+    write_val == writes_statement(a);
   }
 endclass
 
@@ -104,6 +161,12 @@ module t;
       `checkd(lvf.chained_val, (lvf.a + 1) * 2 + lvf.b)
       `checkd(lvf.init_val, lvf.a + 1)
       `checkd(lvf.block_val, lvf.a + 1)
+      `checkd(lvf.reassigned_val, lvf.a + 2)
+      `checkd(lvf.ret_assigned_val, lvf.a + 3)
+      `checkd(lvf.compound_val, lvf.a + 2)
+      `checkd(lvf.ret_compound_val, lvf.a + 2)
+      `checkd(lvf.disable_val, lvf.a + 3)
+      `checkd(lvf.write_val, lvf.a + 1)
     end
 
     $write("*-* All Finished *-*\n");

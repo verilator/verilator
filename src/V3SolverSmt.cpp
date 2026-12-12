@@ -667,26 +667,20 @@ class ConstraintExprVisitor final : public VNVisitor {
         return clonedp;
     }
 
-    // Extract the value a function returns, or nullptr if the body is too complex. The
-    // returned expression is detached and references no variable declared inside the
-    // function, as the function body is discarded once the call is inlined.
-    //
-    // Only a straight-line body of assignments is handled: the value of each local assignment
-    // is substituted into the expressions that follow it, and the last assignment to the
-    // return variable is the return value (an earlier one is the default initializer).
+    // Return a detached copy of the value funcp returns, with locals substituted,
+    // or nullptr if the body is not a straight-line sequence of assignments.
     AstNodeExpr* extractReturnExpr(AstFunc* funcp) {
         AstVar* const retVarp = funcp->fvarp();
         if (!retVarp) return nullptr;
         std::unordered_map<const AstVar*, AstNodeExpr*> localValueps;  // Substituted, owned values
-        AstNodeExpr* retExprp = nullptr;
-        int retAssignCount = 0;
         bool simple = true;
-        bool terminated = false;
 
-        // Walk a straight-line statement list. A return wraps the remaining body in a jump
-        // block, so nested blocks are flattened in place; a jump ends the reachable sequence.
-        const auto process = [&](auto&& self, AstNode* stmtp) -> void {
-            for (; stmtp && !terminated; stmtp = stmtp->nextp()) {
+        // Walk a straight-line statement list, returning the block the list jumped to, or
+        // nullptr if it ran to completion. Nested blocks are flattened in place. A jump to the
+        // end of the block being walked continues after that block, so a 'disable' skips part
+        // of the body while a 'return' ends it.
+        const auto process = [&](auto&& self, AstNode* stmtp) -> AstJumpBlock* {
+            for (; stmtp; stmtp = stmtp->nextp()) {
                 // Declarations and comments carry no value
                 if (VN_IS(stmtp, Comment) || VN_IS(stmtp, Var)) continue;
                 if (const AstInitialAutomaticStmt* const initp
@@ -701,53 +695,54 @@ class ConstraintExprVisitor final : public VNVisitor {
                         const AstAssign* const assignp = VN_CAST(itemp, Assign);
                         if (!assignp || !VN_IS(assignp->rhsp(), CReset)) {
                             simple = false;
-                            return;
+                            return nullptr;
                         }
                     }
                     continue;
                 }
                 if (const AstJumpBlock* const blockp = VN_CAST(stmtp, JumpBlock)) {
-                    self(self, blockp->stmtsp());
+                    AstJumpBlock* const targetp = self(self, blockp->stmtsp());
+                    if (targetp && targetp != blockp) return targetp;
                     continue;
                 }
                 if (const AstBegin* const beginp = VN_CAST(stmtp, Begin)) {
-                    self(self, beginp->stmtsp());
+                    if (AstJumpBlock* const targetp = self(self, beginp->stmtsp())) return targetp;
                     continue;
                 }
-                // An unconditional jump out of the function ends the straight-line sequence;
-                // anything else means the value depends on control flow
-                if (VN_IS(stmtp, JumpGo)) {
-                    terminated = true;
-                    return;
-                }
+                if (const AstJumpGo* const jumpp = VN_CAST(stmtp, JumpGo)) return jumpp->blockp();
                 const AstAssign* const assignp = VN_CAST(stmtp, Assign);
                 const AstVarRef* const lhsp = assignp ? VN_CAST(assignp->lhsp(), VarRef) : nullptr;
                 if (!lhsp) {
+                    // A statement that writes nothing, such as $write, does not affect the
+                    // returned value; control flow that writes a variable does.
+                    bool writes = false;
+                    stmtp->foreach(
+                        [&](AstNodeVarRef* refp) { writes |= refp->access().isWriteOrRW(); });
+                    if (!writes) continue;
                     simple = false;
-                    return;
+                    return nullptr;
                 }
                 // Every automatic local gets a reset initializer, which carries no value
                 if (VN_IS(assignp->rhsp(), CReset)) continue;
-                AstVar* const varp = lhsp->varp();
+                // Substitute earlier values before replacing any, so a read of the assigned
+                // variable sees its value from before this assignment
                 AstNodeExpr* const valuep = cloneSubstLocals(assignp->rhsp(), localValueps);
-                if (varp == retVarp) {
-                    if (++retAssignCount > 2) {  // Initializer and return only
-                        valuep->deleteTree();
-                        simple = false;
-                        return;
-                    }
-                    if (retExprp) retExprp->deleteTree();
-                    retExprp = valuep;
-                } else if (!localValueps.emplace(varp, valuep).second) {
-                    // Assigned more than once, so it has no single value to substitute
-                    valuep->deleteTree();
-                    simple = false;
-                    return;
-                }
+                AstNodeExpr*& oldValuep = localValueps[lhsp->varp()];
+                if (oldValuep) oldValuep->deleteTree();
+                oldValuep = valuep;
             }
+            return nullptr;
         };
         process(process, funcp->stmtsp());
-        for (const auto& pair : localValueps) pair.second->deleteTree();
+
+        AstNodeExpr* retExprp = nullptr;
+        if (const auto it = localValueps.find(retVarp); it != localValueps.end()) {
+            retExprp = it->second;
+            it->second = nullptr;
+        }
+        for (const auto& pair : localValueps) {
+            if (pair.second) pair.second->deleteTree();
+        }
         if (!simple || !retExprp) {
             if (retExprp) retExprp->deleteTree();
             return nullptr;
