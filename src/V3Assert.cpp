@@ -1475,6 +1475,29 @@ class AssertVisitor final : public VNVisitor {
             }
         }
     }
+    void visit(AstMemberRef* nodep) override {
+        // A member read through a virtual interface is sampled as a whole: the sampled handle
+        // alone would still select the current value of the member (IEEE 1800-2023 16.5.1)
+        const AstIfaceRefDType* const dtypep
+            = VN_CAST(nodep->fromp()->dtypep()->skipRefp(), IfaceRefDType);
+        // A call or a temporary in the handle cannot move to the 'sample' function, so then
+        // the variables are sampled one by one instead
+        if (!m_inSampled || !dtypep || !dtypep->isVirtual() || !nodep->access().isReadOnly()
+            || nodep->fromp()->exists([](const AstNode* np) {
+                   if (VN_IS(np, NodeFTaskRef)) return true;
+                   const AstNodeVarRef* const refp = VN_CAST(np, NodeVarRef);
+                   return refp && (refp->user2() || refp->varp()->isTemp());
+               })) {
+            iterateChildren(nodep);
+            return;
+        }
+        VNRelinker relinkHandle;
+        nodep->unlinkFrBack(&relinkHandle);
+        AstSampled* const newp = newSampledExpr(nodep);
+        relinkHandle.relink(newp);
+        newp->user1(1);
+        v3Global.setHasSampled();
+    }
     // Don't sample sensitivities
     void visit(AstSenItem* nodep) override {
         VL_RESTORER(m_inSampled);
