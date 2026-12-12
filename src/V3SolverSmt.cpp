@@ -1841,8 +1841,244 @@ class ConstraintExprVisitor final : public VNVisitor {
 
         editSMT(nodep, nodep->fromp(), lsbp, msbp);
     }
+    static bool hasRandIndex(const AstNodeSel* selp) {
+        return selp->bitp()->exists([](const AstNodeVarRef* vrefp) {
+            return vrefp->varp()->rand().isRandomizable() || vrefp->varp()->isStdRandomizeArg();
+        });
+    }
+    // Element select of an unpacked or dynamic array, or of a queue counted from the front:
+    // the arrays whose elements lowerRandIndexedStructSel() can iterate by position
+    static bool isLowerableArraySel(const AstNode* nodep) {
+        return VN_IS(nodep, ArraySel) || isFrontElementSel(nodep);
+    }
+    // The array element select fromp is, or fromp is a possibly nested member of, or nullptr
+    static AstNodeSel* nextArraySelp(AstNodeExpr* fromp) {
+        while (const AstStructSel* const structSelp = VN_CAST(fromp, StructSel)) {
+            fromp = structSelp->fromp();
+        }
+        return VN_CAST(fromp, NodeSel);
+    }
+    // Return the outermost array element select a struct member select (arr[i][j].a,
+    // arr[i].s.a) takes its element from whose index depends on a random variable, or nullptr
+    static AstNodeSel* randIndexedArraySelp(AstStructSel* nodep) {
+        for (AstNodeSel* selp = nextArraySelp(nodep->fromp()); selp;
+             selp = nextArraySelp(selp->fromp())) {
+            if (hasRandIndex(selp)) return selp;
+        }
+        return nullptr;
+    }
+    // Offset of the element of foreach variable loopVarp in an array with lower bound lo, at
+    // the given width, as V3WidthSel computes from an index
+    static AstNodeExpr* newElementOffsetp(FileLine* fl, AstVar* loopVarp, int lo, int width) {
+        AstNodeExpr* offsetp = new AstVarRef{fl, loopVarp, VAccess::READ};
+        if (lo > 0) {
+            offsetp = new AstSub{fl, offsetp, new AstConst{fl, static_cast<uint32_t>(lo)}};
+        } else if (lo < 0) {
+            offsetp = new AstAdd{fl, offsetp, new AstConst{fl, static_cast<uint32_t>(-lo)}};
+        }
+        if (width < offsetp->width()) return new AstSel{fl, offsetp, 0, width};
+        if (width > offsetp->width()) return new AstExtend{fl, offsetp, width};
+        return offsetp;
+    }
+    // Each struct array element member is a solver variable of its own (arr.<index>.member),
+    // so the member of the element at random index e becomes a chain over the current
+    // elements, built at runtime: (ite (= e 0) arr.0.member (ite (= e 1) arr.1.member ... 0)).
+    // guardRandIndexedStructSels() keeps e within the array where it is evaluated.
+    void lowerRandIndexedStructSel(AstStructSel* nodep) {
+        FileLine* const fl = nodep->fileline();
+        AstStructSel* const elemp = nodep->cloneTree(false);
+        AstNodeSel* const arraySelp = randIndexedArraySelp(elemp);
+        AstNodeExpr* const arrayp = arraySelp->fromp();
+        AstNodeExpr* const indexp = arraySelp->bitp()->unlinkFrBack();
+        const bool arrayIsRand = arrayp->user1();
+        AstVar* const loopVarp = new AstVar{fl, VVarType::BLOCKTEMP, m_uniqueNames.get("__Vindex"),
+                                            nodep->findIntDType()};
+        AstForeachHeader* const headerp
+            = new AstForeachHeader{fl, arrayp->cloneTreePure(false), loopVarp};
+        const AstUnpackArrayDType* const unpackDtp
+            = VN_CAST(arrayp->dtypep()->skipRefp(), UnpackArrayDType);
+        const int lo = unpackDtp ? unpackDtp->lo() : 0;
+        // The member of the iteration's element; a member of a non-random element is state.
+        // An unpacked array is indexed at the width V3WidthSel gave the index, other arrays
+        // with an int.
+        const int selWidth = unpackDtp ? indexp->width() : loopVarp->width();
+        AstNodeExpr* const loopSelp
+            = newSel(fl, arrayp->unlinkFrBack(), newElementOffsetp(fl, loopVarp, lo, selWidth));
+        loopSelp->user1(arrayIsRand);
+        arraySelp->replaceWith(loopSelp);
+        VL_DO_DANGLING(pushDeletep(arraySelp), arraySelp);
+        elemp->user1(arrayIsRand);
+        const int cmpWidth = std::max(indexp->width(), selWidth);
+        AstNodeExpr* cmpIndexp = indexp;
+        if (cmpIndexp->width() < cmpWidth) {
+            cmpIndexp = new AstExtend{fl, cmpIndexp, cmpWidth};
+            cmpIndexp->user1(true);
+        }
+        AstEq* const eqp = new AstEq{fl, cmpIndexp, newElementOffsetp(fl, loopVarp, lo, cmpWidth)};
+        eqp->dtypeSetBit();
+        eqp->user1(true);
+        // The chain built by the previous iterations
+        AstVar* const textVarp = newTextVarp(nodep);
+        AstSFormatF* const prevFmtp
+            = new AstSFormatF{fl, "%s", false, new AstVarRef{fl, textVarp, VAccess::READ}};
+        prevFmtp->user1(true);
+        AstCond* const condp = new AstCond{fl, eqp, elemp, prevFmtp};
+        condp->dtypeFrom(nodep);
+        condp->user1(true);
+        AstAssign* const assignp
+            = new AstAssign{fl, new AstVarRef{fl, textVarp, VAccess::WRITE},
+                            VN_AS(iterateSubtreeReturnEdits(condp), NodeExpr)};
+        // The chain ends in 0, formatted as getConstFormat() does
+        const int width = nodep->width();
+        const std::string zero
+            = (width & 3) ? "#b" + std::string(width, '0') : "#x" + std::string(width / 4, '0');
+        nodep->replaceWith(newTextBuildp(fl, textVarp, zero, new AstForeach{fl, headerp, assignp},
+                                         new AstVarRef{fl, textVarp, VAccess::READ}));
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    static AstNodeExpr* newLogAndp(FileLine* fl, AstNodeExpr* lhsp, AstNodeExpr* rhsp) {
+        if (!lhsp) return rhsp;
+        AstLogAnd* const andp = new AstLogAnd{fl, lhsp, rhsp};
+        andp->dtypeSetBit();
+        andp->user1(true);
+        return andp;
+    }
+    static AstNodeExpr* newLogIfp(FileLine* fl, AstNodeExpr* condp, AstNodeExpr* rhsp) {
+        if (!condp) return rhsp;
+        AstLogIf* const ifp = new AstLogIf{fl, condp, rhsp};
+        ifp->dtypeSetBit();
+        ifp->user1(true);
+        return ifp;
+    }
+    static AstNodeExpr* newLogNotp(FileLine* fl, AstNodeExpr* lhsp) {
+        AstLogNot* const notp = new AstLogNot{fl, lhsp};
+        notp->dtypeSetBit();
+        notp->user1(true);
+        return notp;
+    }
+    // Condition under which nodep within exprp is evaluated, or nullptr if always: the taken
+    // branches of the ?:, &&, || and -> it lies in
+    static AstNodeExpr* newEvaluatedCondp(AstNode* nodep, const AstNode* exprp) {
+        AstNodeExpr* condp = nullptr;
+        for (; nodep != exprp; nodep = nodep->backp()) {
+            const AstNode* const abovep = nodep->backp();
+            FileLine* const fl = abovep->fileline();
+            AstNodeExpr* termp = nullptr;
+            if (const AstCond* const cp = VN_CAST(abovep, Cond)) {
+                if (nodep == cp->thenp()) termp = cp->condp()->cloneTreePure(false);
+                if (nodep == cp->elsep()) {
+                    termp = newLogNotp(fl, cp->condp()->cloneTreePure(false));
+                }
+            } else if (const AstLogAnd* const andp = VN_CAST(abovep, LogAnd)) {
+                if (nodep == andp->rhsp()) termp = andp->lhsp()->cloneTreePure(false);
+            } else if (const AstLogIf* const ifp = VN_CAST(abovep, LogIf)) {
+                if (nodep == ifp->rhsp()) termp = ifp->lhsp()->cloneTreePure(false);
+            } else if (const AstLogOr* const orp = VN_CAST(abovep, LogOr)) {
+                if (nodep == orp->rhsp()) {
+                    termp = newLogNotp(fl, orp->lhsp()->cloneTreePure(false));
+                }
+            }
+            if (termp) condp = newLogAndp(fl, condp, termp);
+        }
+        return condp;
+    }
+    // 'index < size', compared unsigned at a width holding both, so a negative index is out of
+    // range
+    static AstNodeExpr* newIndexInRangep(FileLine* fl, AstNodeExpr* indexp, AstNodeExpr* sizep) {
+        const int width = std::max(indexp->width(), sizep->width());
+        if (indexp->width() < width) {
+            AstNodeExpr* const extendp = new AstExtend{fl, indexp, width};
+            extendp->user1(indexp->user1());
+            indexp = extendp;
+        }
+        if (sizep->width() < width) {
+            AstNodeExpr* const extendp = new AstExtend{fl, sizep, width};
+            extendp->user1(sizep->user1());
+            sizep = extendp;
+        }
+        AstLt* const ltp = new AstLt{fl, indexp, sizep};
+        ltp->user1(true);
+        return ltp;
+    }
+    // Number of elements an array has when the constraints are set up
+    static AstNodeExpr* newCurrentSizep(FileLine* fl, AstNodeExpr* arrayp) {
+        if (const AstUnpackArrayDType* const unpackDtp
+            = VN_CAST(arrayp->dtypep()->skipRefp(), UnpackArrayDType)) {
+            return new AstConst{fl, static_cast<uint32_t>(unpackDtp->elementsConst())};
+        }
+        AstCMethodHard* const sizep
+            = new AstCMethodHard{fl, arrayp->cloneTreePure(false), VCMethod::DYN_SIZE};
+        sizep->dtypeSetInt();
+        return sizep;
+    }
+    // A random index into a struct array must address an element wherever it is evaluated, so
+    // a constraint item 'expr' using arr[e].member, evaluated under condition c, becomes:
+    //   (c -> e < arr.size()) && ((c -> e < current arr.size()) -> expr)
+    // The second implication is only needed for a size-constrained array, whose randomize()
+    // solves twice. The first solve determines the sizes, but it contains all constraints,
+    // including those on elements, while the array still has its previous size. An element
+    // beyond that size does not exist yet and reads as 0 in the chain, so 'expr' on it could
+    // make the size solve fail (e.g. arr[e].a > 0 with an empty arr). The implication skips
+    // 'expr' for such elements in the first solve. The second solve runs after the resize, with
+    // the size pinned to the current size, so there the implication always holds.
+    // A unique {} element list arrives here as != items made by expandUniqueElementList().
+    void guardRandIndexedStructSels(AstConstraintExpr* nodep) {
+        AstNodeExpr* const exprp = nodep->exprp();
+        AstNodeExpr* inRangep = nullptr;
+        AstNodeExpr* inCurrentRangep = nullptr;
+        std::unordered_set<const AstNodeSel*> guarded;  // Also reached from nested members
+        exprp->foreach([&](AstStructSel* structSelp) {
+            for (AstNodeSel* selp = nextArraySelp(structSelp->fromp()); selp;
+                 selp = nextArraySelp(selp->fromp())) {
+                if (!hasRandIndex(selp) || !isLowerableArraySel(selp)) continue;
+                if (!guarded.insert(selp).second) continue;
+                FileLine* const fl = selp->fileline();
+                AstNodeExpr* const arrayp = selp->fromp();
+                AstNodeExpr* const indexp = selp->bitp();
+                AstNodeExpr* const evalCondp = newEvaluatedCondp(selp, exprp);
+                AstNodeExpr* sizep = newCurrentSizep(fl, arrayp);
+                const AstVarRef* const arrayRefp = VN_CAST(arrayp, VarRef);
+                if (AstVar* const sizeVarp
+                    = arrayRefp ? VN_CAST(arrayRefp->varp()->user4p(), Var) : nullptr) {
+                    inCurrentRangep = newLogAndp(
+                        fl, inCurrentRangep,
+                        newLogIfp(fl, evalCondp ? evalCondp->cloneTreePure(false) : nullptr,
+                                  newIndexInRangep(fl, indexp->cloneTreePure(false), sizep)));
+                    sizep = new AstVarRef{fl, VN_AS(sizeVarp->user2p(), NodeModule), sizeVarp,
+                                          VAccess::READ};
+                    sizep->user1(true);
+                }
+                inRangep = newLogAndp(
+                    fl, inRangep,
+                    newLogIfp(fl, evalCondp,
+                              newIndexInRangep(fl, indexp->cloneTreePure(false), sizep)));
+            }
+        });
+        if (!inRangep) return;
+        FileLine* const fl = nodep->fileline();
+        exprp->unlinkFrBack();
+        nodep->exprp(newLogAndp(fl, inRangep, newLogIfp(fl, inCurrentRangep, exprp)));
+    }
     void visit(AstStructSel* nodep) override {
         if (editFormat(nodep)) return;
+        if (AstNodeSel* const selp = randIndexedArraySelp(nodep)) {
+            if (isLowerableArraySel(selp)) {
+                lowerRandIndexedStructSel(nodep);
+                return;
+            }
+            if (VN_IS(selp, QueueSel)) {
+                selp->v3warn(E_UNSUPPORTED, "Unsupported: Random index from the end of a queue"
+                                            " selecting a struct member in a constraint");
+            } else {
+                selp->v3warn(E_UNSUPPORTED,
+                             "Unsupported: Random index into "
+                                 << selp->fromp()->dtypep()->skipRefp()->prettyDTypeNameQ()
+                                 << " selecting a struct member in a constraint");
+            }
+            nodep->user1(false);
+            editFormat(nodep);
+            return;
+        }
         const bool outermost = !m_deferRandModeHoist;
         AstNodeExpr* const origp = outermost ? nodep->cloneTree(false) : nullptr;
         VL_RESTORER(m_structSel);
@@ -2551,6 +2787,7 @@ class ConstraintExprVisitor final : public VNVisitor {
                 nodep->exprp(neqp);
             }
         }
+        guardRandIndexedStructSels(nodep);
         iterateChildren(nodep);
         if (m_wantSingle) {
             nodep->replaceWith(nodep->exprp()->unlinkFrBack());
