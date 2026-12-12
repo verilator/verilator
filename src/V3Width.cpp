@@ -7759,15 +7759,81 @@ class WidthVisitor final : public VNVisitor {
         VL_DO_DANGLING(pushDeletep(exprap), exprap);
     }
 
+    static bool hasNullDType(const AstNode* const nodep) {
+        const AstBasicDType* const dtypep = VN_CAST(nodep->dtypep()->skipRefp(), BasicDType);
+        return dtypep && dtypep->keyword() == VBasicDTypeKwd::NULLTYPE;
+    }
+
+    static AstNodeDType* caseClassCommonDTypep(AstNode* const exprp, AstNode* const itemp) {
+        const bool exprNull = hasNullDType(exprp);
+        const bool itemNull = hasNullDType(itemp);
+        if (exprNull) {
+            if (itemNull) return exprp->dtypep();
+            return itemp->isClassHandleValue() ? itemp->dtypep() : nullptr;
+        }
+        if (itemNull) return exprp->isClassHandleValue() ? exprp->dtypep() : nullptr;
+        if (!exprp->isClassHandleValue() || !itemp->isClassHandleValue()) return nullptr;
+
+        const VCastable itemToExpr
+            = AstNode::computeCastable(exprp->dtypep(), itemp->dtypep(), itemp);
+        const VCastable exprToItem
+            = AstNode::computeCastable(itemp->dtypep(), exprp->dtypep(), exprp);
+        if (!(itemToExpr.isSameish() || itemToExpr.isCompatible() || exprToItem.isSameish()
+              || exprToItem.isCompatible())) {
+            return nullptr;
+        }
+        return AstNode::getCommonClassTypep(exprp, itemp);
+    }
+
     template <typename CaseItem>
     void handleCase(AstNode* casep, AstNodeExpr* exprp, CaseItem* itemsp) {
         // IEEE-2012 12.5:
         //    Width: MAX(expr, all items)
         //    Signed: Only if expr, and all items signed
         // Take width as maximum across all items, if any is real whole thing is real
+        // Class and null case operands are compared pairwise; integral max-width rules do not
+        // apply. Report incompatible pairs before final widthing.
+        if (exprp->isClassHandleValue() || hasNullDType(exprp)) {
+            for (CaseItem* const itemp : VNList<CaseItem>{itemsp}) {
+                for (AstNode* const condp : itemp->condspList()) {
+                    AstNodeDType* const commonDTypep = caseClassCommonDTypep(exprp, condp);
+                    if (!commonDTypep
+                        && (VN_IS(exprp->dtypep()->skipRefp(), ClassRefDType)
+                            || VN_IS(condp->dtypep()->skipRefp(), ClassRefDType))) {
+                        condp->v3error(
+                            "Case comparison requires assignment-compatible class handles or a "
+                            "class handle and null (IEEE 1800-2023 8.4)."
+                            << warnDTypes(condp, exprp->dtypep(), condp->dtypep(),
+                                          "Case expression", "Case item"));
+                    }
+                    AstNodeDType* const itemDTypep
+                        = hasNullDType(exprp) && condp->dtypep()->skipRefp()->isAggregateType()
+                              ? casep->findBitDType()
+                              : (commonDTypep ? commonDTypep : condp->dtypep());
+                    iterateCheck(casep, "Case Item", condp, CONTEXT_DET, FINAL, itemDTypep,
+                                 EXTEND_EXP);
+                }
+            }
+            iterateCheck(casep, "Case expression", exprp, CONTEXT_DET, FINAL, exprp->dtypep(),
+                         EXTEND_EXP);
+            return;
+        }
+
         AstNodeDType* subDTypep = exprp->dtypep();
+        const AstNodeDType* const exprRawDTypep = subDTypep->skipRefp();
+        const AstBasicDType* const exprBasicp = VN_CAST(exprRawDTypep, BasicDType);
+        const AstIfaceRefDType* const exprIfacep = VN_CAST(exprRawDTypep, IfaceRefDType);
+        const bool checkNullPair
+            = exprRawDTypep->isAggregateType()
+              || (exprBasicp && exprBasicp->keyword() == VBasicDTypeKwd::CHANDLE)
+              || (exprIfacep && exprIfacep->isVirtual());
+        bool foundNull = false;
         for (CaseItem* const itemp : VNList<CaseItem>{itemsp}) {
             for (AstNode* const condp : itemp->condspList()) {
+                if (checkNullPair && hasNullDType(condp)) {
+                    foundNull = true;
+                    continue;
+                }
                 if (condp->dtypep() == subDTypep) continue;
 
                 if (condp->dtypep()->isDouble() || subDTypep->isDouble()) {
@@ -7786,10 +7852,15 @@ class WidthVisitor final : public VNVisitor {
         }
 
         // Apply width
-        iterateCheck(casep, "Case expression", exprp, CONTEXT_DET, FINAL, subDTypep, EXTEND_EXP);
+        AstNodeDType* const expDTypep
+            = foundNull && exprRawDTypep->isAggregateType() ? casep->findBitDType() : subDTypep;
+        iterateCheck(casep, "Case expression", exprp, CONTEXT_DET, FINAL, expDTypep, EXTEND_EXP);
         for (CaseItem* const itemp : VNList<CaseItem>{itemsp}) {
             for (AstNode* const condp : itemp->condspList()) {
-                iterateCheck(casep, "Case Item", condp, CONTEXT_DET, FINAL, subDTypep, EXTEND_EXP);
+                AstNodeDType* const itemDTypep
+                    = checkNullPair && hasNullDType(condp) ? condp->dtypep() : subDTypep;
+                iterateCheck(casep, "Case Item", condp, CONTEXT_DET, FINAL, itemDTypep,
+                             EXTEND_EXP);
             }
         }
     }

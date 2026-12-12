@@ -1,0 +1,22 @@
+%Error: t/t_case_class_bad.v:21:7: Case comparison requires assignment-compatible class handles or a class handle and null (IEEE 1800-2023 8.4).
+                                 : ... note: In instance 't'
+                                 : ... Case expression data type: 'class Cls'
+                                 : ... Case item data type: 'bit'
+   21 |       1'b1: ;
+      |       ^~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_case_class_bad.v:25:7: Case comparison requires assignment-compatible class handles or a class handle and null (IEEE 1800-2023 8.4).
+                                 : ... note: In instance 't'
+                                 : ... Case expression data type: 'class Cls'
+                                 : ... Case item data type: 'class Other'
+   25 |       other: ;
+      |       ^~~~~
+%Error: t/t_case_class_bad.v:30:7: Operator CASE expects a numeric Case Item operand, but it has data type 'bit$[0:1]' (IEEE 1800-2023 11.3)
+                                 : ... note: In instance 't'
+   30 |       case (null)
+      |       ^~~~
+%Error: t/t_case_class_bad.v:34:7: Operator CASE expects a numeric Case expression operand, but it has data type 'bit$[0:1]' (IEEE 1800-2023 11.3)
+                                 : ... note: In instance 't'
+   34 |       case (null_item_array)
+      |       ^~~~
+%Error: Exiting due to

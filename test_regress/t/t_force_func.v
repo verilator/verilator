@@ -45,6 +45,24 @@ module t;
     b = 2;
     `checkh(b, 2);
 
+    begin : format_force_test
+      int a;
+      bit y;
+
+      a = 2;
+      // verilator lint_off SIDEEFFECT
+      force y = $sformatf("%0d:%0d", a, $c32("0")) == "9:0";
+      // verilator lint_on SIDEEFFECT
+      #1;
+      `checkh(y, 0);
+      a = 9;
+      #1;
+      `checkh(y, 1);
+      release y;
+      y = 0;
+      `checkh(y, 0);
+    end
+
     #1 $finish;
   end
 

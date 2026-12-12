@@ -4103,6 +4103,12 @@ void AstSFormatF::dumpJson(std::ostream& str) const {
     if (missingArgChar() != 'd')
         dumpJsonStr(str, "missingArgChar", std::to_string(missingArgChar()));
 }
+bool AstSFormatF::isPure() {
+    for (AstNodeExpr* const exprp : exprspList()) {
+        if (!exprp->isPure()) return false;
+    }
+    return true;
+}
 void AstSampleQueueDType::dumpSmall(std::ostream& str) const {
     Super::dumpSmall(str);
     str << "[*]";

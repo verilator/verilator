@@ -33,6 +33,30 @@ module t (
     assign generate_hit = 1'b0;
   endcase
 
+  initial begin
+    bit [2:0] matched;
+    // A widened item with an X bit must not match a known selector.
+    // verilator lint_off CASEWITHX
+    for (int i = 0; i < 2; ++i) begin
+      case (4'b0000)
+        4'({(i[0] ? 2'bx0 : 2'b10), 1'b0}): matched[0] = 1;
+        default: matched[0] = 0;
+      endcase
+
+      case (i[0] ? 4'b0000 : 4'b0100)
+        {(i[0] ? 2'bx0 : 2'b10), 1'b0}: matched[1] = 1;
+        default: matched[1] = 0;
+      endcase
+
+      case ($signed(i[0] ? 4'b0000 : 4'b1100))
+        $signed({(i[0] ? 2'bx0 : 2'b10), 1'b0}): matched[2] = 1;
+        default: matched[2] = 0;
+      endcase
+      `checkh(matched, i[0] ? 3'b000 : 3'b110);
+    end
+    // verilator lint_on CASEWITHX
+  end
+
   always @* begin
     // Original reproducer, then its runtime-variable counterpart.
     case (a)
