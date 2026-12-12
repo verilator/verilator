@@ -1,0 +1,13 @@
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:29:25: Unsupported: Aliased port connected to ADD
+                                                : ... note: In instance 't'
+   29 |   dir_alias u_dir (.a(x + 8'd1), .b(y));
+      |                         ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:31:16: Unsupported: Hierarchical reference to aliased net: 'b'
+                                                : ... note: In instance 't'
+   31 |   assign u_sub.b[1] = 1'b1;
+      |                ^
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:24:22: Unsupported: Primary IO port in alias: 'pb'
+   24 |     inout wire [7:0] pb,
+      |                      ^~
+%Error: Exiting due to

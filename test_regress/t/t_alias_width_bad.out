@@ -3,4 +3,8 @@
    18 |   alias a = b;
       |             ^
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_alias_width_bad.v:22:20: Incompatible data types of nets used for net alias. First operand has the type 'logic[6:0]', other has 'logic[5:0]'
+                                   : ... note: In instance 't'
+   22 |   alias c[6:0] = {d, e};
+      |                    ^
 %Error: Exiting due to

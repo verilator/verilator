@@ -415,7 +415,8 @@ class WidthVisitor final : public VNVisitor {
     std::map<std::pair<const AstNodeDType*, VNumRange>, AstUnpackArrayDType*>
         m_unpackedConversionDTypes;
     ContainingClassFinder m_containingClassFinder;  // Finds the class containing a node
-    std::unordered_map<const AstVar*, std::vector<std::pair<int, int>>> m_aliasedVars;  // Variables referenced in alias
+    // Per-variable aliased [lsb, msb+1) bit ranges for overlap checks
+    std::unordered_map<const AstVar*, std::vector<std::pair<int, int>>> m_aliasedVars;
     std::unordered_set<const AstVar*> m_seqUntypedFormals;  // Untyped formals of current sequence
     std::unordered_set<const AstVar*> m_curModVars;  // Variables declared in current module
     std::unordered_map<const AstNodeDType*, AstNodeDType*>
@@ -1698,7 +1699,6 @@ class WidthVisitor final : public VNVisitor {
             return false;
         }
         if (const AstConcat* const concatp = VN_CAST(exprp, Concat)) {
-            if (!concatp->lhsp()->dtypep() || !concatp->rhsp()->dtypep()) return false;
             const int rW = concatp->rhsp()->width();
             const int subEnd = subLsb + subWidth;
             bool ok = true;
@@ -1748,15 +1748,12 @@ class WidthVisitor final : public VNVisitor {
             userIterateAndNext(nodep->itemsp(), WidthVP{SELF, BOTH}.p());
         }
 
-        const auto checkIfExprOk = [this](AstNodeExpr* const exprp) {
-            const int w = exprp->dtypep() ? std::max(exprp->width(), 1) : 1;
-            return checkNetAliasExprOk(exprp, 0, w);
-        };
-
-        checkIfExprOk(nodep->itemsp());
-        AstNodeDType* const firstItemDtypep = nodep->itemsp()->dtypep();
-        for (AstNode* const itemp : VNList<AstNode>{nodep->itemsp()->nextp()}) {
-            checkIfExprOk(VN_AS(itemp, NodeExpr));
+        AstNodeExpr* const firstItemp = nodep->itemsp();
+        checkNetAliasExprOk(firstItemp, 0, firstItemp->width());
+        AstNodeDType* const firstItemDtypep = firstItemp->dtypep();
+        for (AstNode* const itemp : VNList<AstNode>{firstItemp->nextp()}) {
+            AstNodeExpr* const itemExprp = VN_AS(itemp, NodeExpr);
+            checkNetAliasExprOk(itemExprp, 0, itemExprp->width());
             const bool hasExpr = !VN_IS(nodep->itemsp(), VarRef) || !VN_IS(itemp, VarRef);
             const bool packedOk = hasExpr && firstItemDtypep->skipRefp()->isIntegralOrPacked()
                                   && itemp->dtypep()->skipRefp()->isIntegralOrPacked()
