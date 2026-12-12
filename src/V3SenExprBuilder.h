@@ -41,6 +41,8 @@ public:
     };
 
 private:
+    class GuardVisitor;
+
     // STATE
     AstScope* const m_scopep;  // The scope
 
@@ -59,19 +61,10 @@ private:
     static bool isSimpleExpr(const AstNode* exprp) VL_MT_DISABLED;
     // Whether a reference may be null: a class reference or a virtual interface
     static bool isNullableRef(const AstNodeExpr* refp) VL_MT_DISABLED;
-    // Bases of member accesses and method calls through nullable references, in traversal
-    // order. makeNullGuard walks this backwards so an outer base is checked before a nested one.
-    static std::vector<const AstNodeExpr*> nullableBases(const AstNodeExpr* exprp) VL_MT_DISABLED;
-    static AstNodeExpr* makeNullGuard(FileLine* flp,
-                                      const std::vector<const AstNodeExpr*>& bases) VL_MT_DISABLED;
-    // Wrap a statement with null checks: if (base1 != null && base2 != null) stmt
-    AstNodeStmt*
-    wrapStmtWithNullChecks(FileLine* flp, AstNodeStmt* stmtp,
-                           const std::vector<const AstNodeExpr*>& bases) VL_MT_DISABLED;
-    // Wrap a trigger expression with null checks: (base1 != null && base2 != null) ? expr : 0
-    AstNodeExpr*
-    wrapExprWithNullChecks(FileLine* flp, AstNodeExpr* exprp,
-                           const std::vector<const AstNodeExpr*>& bases) VL_MT_DISABLED;
+    // Whether the node accesses a member or calls a method through a nullable reference
+    static bool hasNullableBase(const AstNode* nodep) VL_MT_DISABLED;
+    // Run the statement only as far as its nullable references are not null
+    AstNodeStmt* guardStmt(AstNodeStmt* stmtp) VL_MT_DISABLED;
 
     AstVarScope* createTemp(AstNodeExpr* exprp) VL_MT_DISABLED;
     AstNodeExpr* getCurr(AstNodeExpr* exprp) VL_MT_DISABLED;

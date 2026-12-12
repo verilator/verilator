@@ -1615,6 +1615,7 @@ private:
     }
 
     void visit(AstComment*) override {}
+    void visit(AstTypedef*) override {}
 
     void visit(AstStmtExpr* nodep) override {
         if (jumpingOver()) return;

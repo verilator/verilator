@@ -40,7 +40,13 @@ The main flow of Verilator can be followed by reading the Verilator.cpp
 #. Functions, variable, and other references are linked to their
    definitions.
 
-#. Parameters are resolved, and the design is elaborated.
+#. Parameters are resolved, and the design is elaborated. ``V3Param``
+   elaborates copies of modules, interfaces and parameterized classes,
+   including the top module and instances that use all default parameters.
+   Matching instances share a copy, never the source definition.
+   Hierarchical references that still point into a source definition are
+   unlinked for the next linking pass. After that pass, a check reports an
+   internal error if a live AST link still points into a source definition.
 
 #. Verilator then performs additional edits and optimizations on the
    hierarchical design. This includes coverage, assertions, X elimination,

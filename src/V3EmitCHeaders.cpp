@@ -19,7 +19,6 @@
 #include "V3EmitC.h"
 #include "V3EmitCBase.h"
 #include "V3File.h"
-#include "V3MemberMap.h"
 #include "V3SolverBackend.h"
 #include "V3UniqueNames.h"
 
@@ -36,7 +35,6 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 
 class EmitCHeader final : public EmitCBaseVisitorConst {
     V3UniqueNames m_names;  // Generates unique names
-    VMemberMap m_memberMap;  // Finds members of classes
     // METHODS
 
     class CoverCountVisitor final : public VNVisitorConst {
@@ -215,11 +213,17 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
         }
     }
     void emitCtorDtorDecls(const AstNodeModule* modp) {
+        const std::string name = EmitCUtil::prefixNameProtect(modp);
         // Classes use CFuncs with isConstructor/isDestructor
-        if (VN_IS(modp, Class)) return;
+        if (VN_IS(modp, Class)) {
+            if (modp == v3Global.rootp()->stdPackageProcessp()) {
+                putns(modp, "VL_UNCOPYABLE(" + name + ");\n");
+                putns(modp, "VL_UNMOVABLE(" + name + ");\n");
+            }
+            return;
+        }
 
         // Proper modules use loose split ctor/dtor and are not copyable/movable
-        const std::string name = EmitCUtil::prefixNameProtect(modp);
         putsDecoration(nullptr, "\n// CONSTRUCTORS\n");
         putns(modp, name + "(" + EmitCUtil::symClassName() + "* symsp, const char* namep);\n");
         putns(modp, "~" + name + "();\n");
@@ -268,51 +272,6 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
             decorateFirst(first, section);
             puts("void " + protect("__Vserialize") + "(VerilatedSerialize& os);\n");
             puts("void " + protect("__Vdeserialize") + "(VerilatedDeserialize& os);\n");
-        }
-
-        // Polymorphic clone for concrete (non-abstract, non-interface) classes
-        if (const AstClass* const classp = VN_CAST(modp, Class)) {
-            if (!classp->isInterfaceClass() && !classp->isVirtual()) {
-                decorateFirst(first, section);
-                using EmbeddedCovergroupVar = std::pair<const AstClass*, const AstVar*>;
-                std::vector<EmbeddedCovergroupVar> embeddedCovergroupVars;
-                const auto hasEnclosingBackPointer = [](const AstClass* covergroupp) {
-                    return covergroupp->exists([](const AstVar* const varp) {
-                        const AstClassRefDType* const refp
-                            = VN_CAST(varp->dtypep()->skipRefp(), ClassRefDType);
-                        return refp && refp->rawPointer();
-                    });
-                };
-                const_cast<AstClass*>(classp)->foreachMember(
-                    [&](AstClass* const memberClassp, AstVar* const varp) {
-                        const AstClassRefDType* const refp
-                            = VN_CAST(varp->dtypep()->skipRefp(), ClassRefDType);
-                        if (refp && refp->classp()->isCovergroup()
-                            && hasEnclosingBackPointer(refp->classp())) {
-                            embeddedCovergroupVars.emplace_back(memberClassp, varp);
-                        }
-                    });
-                const string className = EmitCUtil::prefixNameProtect(classp);
-                if (embeddedCovergroupVars.empty() && !classp->hasRandVarsUpdate()) {
-                    putns(classp,
-                          "VlClass* clone() const { return new " + className + "(*this); }\n");
-                } else {
-                    putns(classp, "VlClass* clone() const { " + className + "* const clonep = new "
-                                      + className + "(*this); ");
-                    if (classp->hasRandVarsUpdate()) {
-                        const string updateName = "__VnoInFunc___VupdateRandVars";
-                        AstCFunc* const updatep
-                            = VN_AS(m_memberMap.findMember(classp, updateName), CFunc);
-                        UASSERT_OBJ(updatep, classp, "Missing updateRandVars method");
-                        puts("clonep->" + updatep->nameProtect() + "();\n");
-                    }
-                    for (const EmbeddedCovergroupVar& item : embeddedCovergroupVars) {
-                        puts("clonep->" + EmitCUtil::prefixNameProtect(item.first)
-                             + "::" + item.second->nameProtect() + " = VlNull{}; ");
-                    }
-                    puts("return clonep; }\n");
-                }
-            }
         }
     }
     void emitEnums(const AstNodeModule* modp) {

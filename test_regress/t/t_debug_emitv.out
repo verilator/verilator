@@ -87,8 +87,8 @@ module t;
                 $write("");
             end
             $display("%p", $_EXPRSTMT(
-                    __Venum_ha0f45658__0 = in;
-                    , __Venum_ha0f45658__0);
+                    __Venum_ha0f452be__0 = in;
+                    , __Venum_ha0f452be__0);
             );
             if ((| $value$plusargs("TEST=%d", i1))) begin
                 $display("value was %d", i1);
@@ -1585,11 +1585,25 @@ module t;
             killer = new(self());
         end
     end
+    initial begin
+        begin
+            fork
+            begin
+                begin : unnamedblk6
+                    int snapshot;
+                    snapshot = 32'sh1;
+                    #1;
+                    $display("fork snapshot %0d", snapshot);
+                end
+            end
+            join_none
+        end
+    end
     Iface bound_iface ();
     enum logic [2:0] {
         ZERO = 3'h0,
         ONE = 3'h1
-    } __Venum_ha0f45658__0;
+    } __Venum_ha0f452be__0;
 endmodule
 class Cls;
     bit cg_clk;
@@ -2074,19 +2088,15 @@ package std;
             KILLED = 32'h4
         } state;
         protected chandle m_process;
+        function new();
+            $c(m_process = vlProcess;);
+        endfunction
         static function process self();
             process p;
             begin : label11
                 self = /*CRESET*/;
                 p = /*CRESET*/;
-                $c(vlProcess->initFromSelf(p););
-                if ((p == null)) begin
-                    begin
-                        p = new();
-                        $c(p.m_process = vlProcess;);
-                        $c(vlProcess->setSelf(&*p););
-                    end
-                end
+                $c(VlProcess::self(p, vlProcess, vlSymsp););
                 self = p;
                 disable label11;
             end
@@ -2152,8 +2162,6 @@ package std;
         task set_randstate(input string s);
             $c(m_process->randstate(s););
         endtask
-        function new();
-        endfunction
         process::FINISHEDprocess::KILLEDprocess::RUNNINGprocess::SUSPENDEDprocess::WAITINGendclass
     class semaphore;
         typedef struct {

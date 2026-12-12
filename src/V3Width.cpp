@@ -2025,6 +2025,8 @@ class WidthVisitor final : public VNVisitor {
                 } else if (maxConstp->toSInt() < 1) {
                     nodep->v3warn(E_UNSUPPORTED, "Unsupported: [*N:0] consecutive repetition"
                                                  " with zero max count");
+                } else if (minConstp && maxConstp->toSInt() == minConstp->toSInt()) {
+                    pushDeletep(nodep->maxCountp()->unlinkFrBack());
                 }
             }
             nodep->dtypeSetBit();
@@ -6605,6 +6607,13 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
+    // IEEE 1800-2023 9.7: Only process::self() creates process objects
+    void processNewCheck(AstNodeExpr* nodep) {
+        const AstClassRefDType* const refp = VN_CAST(nodep->dtypep()->skipRefp(), ClassRefDType);
+        if (!refp || refp->classp() != v3Global.rootp()->stdPackageProcessp()) return;
+        nodep->v3error(
+            "Illegal to create a 'std::process' object with 'new' (IEEE 1800-2023 9.7)");
+    }
     void visit(AstNew* nodep) override {
         if (nodep->didWidth()) return;
         AstClass* classp = nullptr;
@@ -6638,6 +6647,7 @@ class WidthVisitor final : public VNVisitor {
                 return;
             }
             nodep->dtypep(refp);
+            processNewCheck(nodep);
 
             classp = refp->classp();
             UASSERT_OBJ(classp, nodep, "Unlinked");
@@ -6670,6 +6680,7 @@ class WidthVisitor final : public VNVisitor {
         userIterateChildren(nodep, WidthVP{SELF, BOTH}.p());
         // IEEE 1800-2023 8.12: The copy has the type of the source; the assignment checks it
         nodep->dtypeFrom(nodep->rhsp());
+        processNewCheck(nodep);
     }
     void visit(AstNewDynamic* nodep) override {
         if (nodep->didWidthAndSet()) return;
@@ -8434,6 +8445,14 @@ class WidthVisitor final : public VNVisitor {
         iterateCheckBool(nodep, "Property", nodep->propp(), BOTH);  // it's like an if() condition.
     }
 
+    // Skip references of a port or connection data type, keeping enums so the connection is
+    // checked like an assignment (IEEE 1800-2023 6.19.3). Hierarchical block wrappers declare
+    // enum ports by their base type, so skip enums for them.
+    AstNodeDType* pinSkipRefp(AstNodeDType* const dtypep) const {
+        if (v3Global.opt.hierBlocks().count(m_cellp->modp()->name())) return dtypep->skipRefp();
+        return dtypep->skipRefToEnump();
+    }
+
     // Select the part of a pin connection that belongs to an element of an instance array,
     // one dimension at a time, starting with 'rangep'. 'idx' is the row-major position of the
     // element in the dimensions from 'rangep' inwards, each counted from the left. The
@@ -8441,11 +8460,11 @@ class WidthVisitor final : public VNVisitor {
     // selected connection matches the port, or there was an error), false if the pin still
     // needs the usual checks.
     bool pinInstArrayElement(AstPin* nodep, const AstRange* rangep, int idx) {
-        AstNodeDType* const modDTypep = nodep->modVarp()->dtypep()->skipRefp();
-        AstNodeDType* const conDTypep = nodep->exprp()->dtypep()->skipRefp();
+        AstNodeDType* const modDTypep = pinSkipRefp(nodep->modVarp()->dtypep());
+        AstNodeDType* const conDTypep = pinSkipRefp(nodep->exprp()->dtypep());
 
         // If types match, then nothing else to do
-        if (conDTypep == modDTypep || similarDTypeRecurse(conDTypep, modDTypep)) return true;
+        if (conDTypep == modDTypep || conDTypep->similarDType(modDTypep)) return true;
         // Types don't match, but all dimensions done, still need the usual checks
         if (!rangep) return false;
 
@@ -8488,7 +8507,16 @@ class WidthVisitor final : public VNVisitor {
                 nodep->exprp(elemp);
                 VL_DO_DANGLING(pushDeletep(fromp), fromp);
             } else {
-                AstArraySel* const selp = new AstArraySel{fromp->fileline(), fromp, bit};
+                FileLine* const flp = fromp->fileline();
+                AstNodeExpr* basep = fromp;
+                int index = bit;
+                if (AstSliceSel* const slicep = VN_CAST(fromp, SliceSel)) {
+                    // Index the original array so output connections write through to it.
+                    basep = slicep->fromp()->unlinkFrBack();
+                    index += slicep->declRange().lo();
+                    VL_DO_DANGLING(pushDeletep(slicep), slicep);
+                }
+                AstArraySel* const selp = new AstArraySel{flp, basep, index};
                 selp->didWidth(true);
                 nodep->exprp(selp);
             }
@@ -8589,8 +8617,8 @@ class WidthVisitor final : public VNVisitor {
             AstNodeDType* conDTypep = nodep->exprp()->dtypep();
             UASSERT_OBJ(modDTypep, nodep, "Unlinked pin data type");
             UASSERT_OBJ(conDTypep, nodep, "Unlinked pin data type");
-            modDTypep = modDTypep->skipRefp();
-            conDTypep = conDTypep->skipRefp();
+            modDTypep = pinSkipRefp(modDTypep);
+            conDTypep = pinSkipRefp(conDTypep);
             // An interface port, or an array of them, needs interface instances, not virtual
             // interfaces
             if (const AstIfaceRefDType* const modIrefp
@@ -8607,7 +8635,7 @@ class WidthVisitor final : public VNVisitor {
             const int modwidth = modDTypep->width();
             int conwidth = conDTypep->width();
             if (conDTypep == modDTypep  // If match, we're golden
-                || similarDTypeRecurse(conDTypep, modDTypep)) {
+                || conDTypep->similarDType(modDTypep)) {
                 userIterateAndNext(nodep->exprp(),
                                    WidthVP{subDTypep, FINAL, STREAM_USE_ASSIGN}.p());
             } else {
@@ -8618,7 +8646,7 @@ class WidthVisitor final : public VNVisitor {
                         if (nodep->modVarp()->isIfaceArraySplit()) expandIfaceArrayPin(nodep);
                         return;
                     }
-                    conDTypep = nodep->exprp()->dtypep()->skipRefp();
+                    conDTypep = pinSkipRefp(nodep->exprp()->dtypep());
                     conwidth = conDTypep->width();
                 }
                 if (nodep->modVarp()->direction() == VDirection::REF) {
@@ -9542,35 +9570,30 @@ class WidthVisitor final : public VNVisitor {
     void visitClass(AstClass* nodep) {
         if (nodep->didWidthAndSet()) return;
 
-        // If the class is std::process
-        if (nodep->name() == "process") {
-            AstPackage* const packagep = getItemPackage(nodep);
-            if (packagep && packagep->name() == "std") {
-                // Change type of m_process to VlProcessRef
-                if (AstVar* const varp
-                    = VN_CAST(m_memberMap.findMember(nodep, "m_process"), Var)) {
-                    AstNodeDType* const dtypep = varp->getChildDTypep();
-                    if (!varp->dtypep()) {
-                        VL_DO_DANGLING(pushDeletep(dtypep->unlinkFrBack()), dtypep);
-                    }
-                    AstBasicDType* const newdtypep = new AstBasicDType{
-                        nodep->fileline(), VBasicDTypeKwd::PROCESS_REFERENCE, VSigning::UNSIGNED};
-                    v3Global.rootp()->typeTablep()->addTypesp(newdtypep);
-                    varp->dtypep(newdtypep);
-                }
-                // Mark that self requires process instance
-                if (AstNodeFTask* const ftaskp
-                    = VN_CAST(m_memberMap.findMember(nodep, "self"), NodeFTask)) {
-                    ftaskp->setNeedsVlProcess();
-                    v3Global.setUsesTiming();
-                }
-                // Mark std::process::kill()
-                AstNodeFTask* const ftaskp
-                    = VN_AS(m_memberMap.findMember(nodep, "kill"), NodeFTask);
-                UASSERT_OBJ(ftaskp, nodep, "Missing std::process::kill()");
-                ftaskp->setNeedsVlProcess();
-                ftaskp->isProcessKill(true);
-            }
+        if (nodep == v3Global.rootp()->stdPackageProcessp()) {
+            // Change type of m_process to VlProcessRef
+            AstVar* const varp = VN_AS(m_memberMap.findMember(nodep, "m_process"), Var);
+            UASSERT_OBJ(varp, nodep, "Missing std::process::m_process");
+            AstNodeDType* const dtypep = varp->getChildDTypep();
+            if (!varp->dtypep()) VL_DO_DANGLING(pushDeletep(dtypep->unlinkFrBack()), dtypep);
+            AstBasicDType* const newdtypep = new AstBasicDType{
+                nodep->fileline(), VBasicDTypeKwd::PROCESS_REFERENCE, VSigning::UNSIGNED};
+            v3Global.rootp()->typeTablep()->addTypesp(newdtypep);
+            varp->dtypep(newdtypep);
+            // VlProcess::self() passes the process to the constructor
+            AstNodeFTask* const ctorp = VN_AS(m_memberMap.findMember(nodep, "new"), NodeFTask);
+            UASSERT_OBJ(ctorp, nodep, "Missing std::process::new()");
+            ctorp->setNeedsVlProcess();
+            // Mark that self requires process instance
+            AstNodeFTask* const selfp = VN_AS(m_memberMap.findMember(nodep, "self"), NodeFTask);
+            UASSERT_OBJ(selfp, nodep, "Missing std::process::self()");
+            selfp->setNeedsVlProcess();
+            v3Global.setUsesTiming();
+            // Mark std::process::kill()
+            AstNodeFTask* const killp = VN_AS(m_memberMap.findMember(nodep, "kill"), NodeFTask);
+            UASSERT_OBJ(killp, nodep, "Missing std::process::kill()");
+            killp->setNeedsVlProcess();
+            killp->isProcessKill(true);
         }
 
         // Must do extends first, as we may in functions under this class
@@ -11061,12 +11084,21 @@ class WidthVisitor final : public VNVisitor {
                 = AstNode::computeCastable(targetEnump, sourceDTypep, sourceExprp);
             if (!castable.isSameish() && !castable.isCompatible()
                 && castable != VCastable::ENUM_IMPLICIT) {
-                nodep->v3warn(ENUMVALUE, "Implicit conversion to enum "
-                                             << targetDTypep->prettyDTypeNameQ() << " from "
-                                             << sourceDTypep->prettyDTypeNameQ()
-                                             << " (IEEE 1800-2023 6.19.3)\n"
-                                             << parentp->warnMore()
-                                             << "... Suggest use enum's mnemonic, or static cast");
+                nodep->v3warn(
+                    ENUMVALUE,
+                    "Implicit conversion to enum "
+                        << targetDTypep->prettyDTypeNameQ() << " from "
+                        << sourceDTypep->prettyDTypeNameQ() << " (IEEE 1800-2023 6.19.3)\n"
+                        << nodep->warnMore() << "... Suggest use enum's mnemonic, or static cast\n"
+                        << nodep->warnContextPrimary() << '\n'  //
+                        << sourceDTypep->warnOther()
+                        << "... Source data type: " << sourceDTypep->prettyDTypeNameQ() << '\n'
+                        << sourceDTypep->warnContextSecondary()  //
+                        << targetEnump->warnOther()
+                        << "... Target enum data type: " << targetEnump->prettyDTypeNameQ() << '\n'
+                        << targetEnump->warnContextSecondary());
+                UINFO(9, "-targetDtp " << targetEnump);
+                UINFO(9, "-sourceDtp " << sourceDTypep);
             }
         }
     }

@@ -2286,11 +2286,6 @@ class VlTest:
             if self.sc:
                 fh.write("extern int sc_main(int argc, char** argv);\n")
                 fh.write("int sc_main(int argc, char** argv) {\n")
-                if 'fastclk' in self._inputs:
-                    if self.pins_sc_uint_bool:
-                        fh.write("    sc_signal<sc_dt::sc_uint<1>> fastclk;\n")
-                    else:
-                        fh.write("    sc_signal<bool> fastclk;\n")
                 if 'clk' in self._inputs:
                     if self.pins_sc_uint_bool:
                         fh.write("    sc_signal<sc_dt::sc_uint<1>> clk;\n")
@@ -2302,7 +2297,7 @@ class VlTest:
                          self.sc_time_resolution + ");\n")
             else:
                 fh.write("int main(int argc, char** argv) {\n")
-                fh.write("    uint64_t sim_time = " + str(self.sim_time) + ";\n")
+                fh.write("    const uint64_t sim_time = " + str(self.sim_time) + ";\n")
 
             fh.write(
                 "    const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};\n")
@@ -2324,8 +2319,6 @@ class VlTest:
                 fh.write("    contextp->internalsDump()\n;")
 
             if self.sc:
-                if 'fastclk' in self._inputs:
-                    fh.write("    topp->fastclk(fastclk);\n")
                 if 'clk' in self._inputs:
                     fh.write("    topp->clk(clk);\n")
                 setp = ""
@@ -2387,8 +2380,6 @@ class VlTest:
             else:
                 fh.write("    {\n")
 
-            if 'fastclk' in self._inputs:
-                fh.write("        " + setp + "fastclk = false;\n")
             if 'clk' in self._inputs:
                 fh.write("        " + setp + "clk = false;\n")
             if not timing_loop:
@@ -2432,13 +2423,6 @@ class VlTest:
             else:
                 for i in range(5):
                     action = False
-                    if 'fastclk' in self._inputs:
-                        if self.pins_sc_uint_bool:
-                            fh.write("        " + setp + "fastclk.write(!" + setp +
-                                     "fastclk.read());\n")
-                        else:
-                            fh.write("        " + setp + "fastclk = !" + setp + "fastclk;\n")
-                        action = True
                     if i == 0 and 'clk' in self._inputs:
                         if self.pins_sc_uint_bool:
                             fh.write("        " + setp + "clk.write(!" + setp + "clk.read());\n")
@@ -2533,20 +2517,14 @@ class VlTest:
             # Test
             fh.write("\n")
             fh.write("    initial begin\n")
-            if 'fastclk' in self._inputs:
-                fh.write("        fastclk = 0;\n")
             if 'clk' in self._inputs:
                 fh.write("        clk = 0;\n")
             fh.write("        #10;\n")
-            if 'fastclk' in self._inputs:
-                fh.write("        fastclk = 1;\n")
             if 'clk' in self._inputs:
                 fh.write("        clk = 1;\n")
             fh.write("        while ($time < " + str(self.sim_time) + ") begin\n")
             for i in range(6):
                 fh.write("          #1;\n")
-                if 'fastclk' in self._inputs:
-                    fh.write("          fastclk = !fastclk;\n")
                 if i == 4 and 'clk' in self._inputs:
                     fh.write("          clk = !clk;\n")
             fh.write("        end\n")

@@ -321,7 +321,7 @@ void (*vlog_startup_routines[])() = {vpi_compat_bootstrap, 0};
 int main(int argc, char** argv) {
     const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};
 
-    uint64_t sim_time = 100;
+    const uint64_t sim_time = 100;
     bool cbs_called;
     contextp->commandArgs(argc, argv);
 
