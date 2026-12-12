@@ -205,7 +205,8 @@ class AssertDeFutureVisitor final : public VNVisitor {
     AstNodeModule* const m_modp;  // Module future is underneath
     const AstFuture* m_futurep;  // First AstFuture found
     const unsigned m_pastNum;  // Prefix unique number for this module
-    std::map<AstVar*, AstVar*> m_delayedVars;  // Old to delayed variable mapping
+    // Reference to delayed variable mapping. Instances of one module reference the same AstVar
+    SameTreeAndVarsMap<AstNodeVarRef, AstVar*> m_delayedVars;
     // STATE - for current visit position (use VL_RESTORER)
     bool m_inFuture = false;  // Inside a future
     bool m_unsupported = false;  // Printed unsupported
@@ -235,7 +236,7 @@ class AssertDeFutureVisitor final : public VNVisitor {
             unsupported(nodep);
             return;
         }
-        auto it = m_delayedVars.find(nodep->varp());
+        auto it = m_delayedVars.find(*nodep);
         AstVar* outvarp;
         if (it == m_delayedVars.end()) {
             AstSenTree* const sentreep = m_futurep->sentreep();
@@ -243,7 +244,8 @@ class AssertDeFutureVisitor final : public VNVisitor {
                                                      sentreep->cloneTree(false), nullptr};
             m_modp->addStmtsp(alwaysp);
             outvarp = new AstVar{nodep->fileline(), VVarType::MODULETEMP,
-                                 "__Vnotfuture" + cvtToStr(m_pastNum) + "_" + nodep->name(),
+                                 "__Vnotfuture" + cvtToStr(m_pastNum) + "_"
+                                     + std::to_string(m_delayedVars.size()) + "_" + nodep->name(),
                                  nodep->dtypep()};
             m_modp->addStmtsp(outvarp);
             // Until the first tick writes it, the delayed copy holds the variable's initial value
@@ -259,7 +261,7 @@ class AssertDeFutureVisitor final : public VNVisitor {
             AstNodeStmt* const assp
                 = new AstAssignDly{nodep->fileline(), varRefAWritep, varRefAReadp};
             alwaysp->addStmtsp(assp);
-            m_delayedVars.emplace(nodep->varp(), outvarp);
+            m_delayedVars.emplace(*nodep, outvarp);
         } else {
             outvarp = it->second;
         }
