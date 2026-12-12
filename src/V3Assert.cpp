@@ -94,6 +94,22 @@ public:
 
 }  // namespace
 
+void V3AssertCommon::checkSampledDType(AstNode* nodep, const AstNodeDType* dtypep,
+                                       bool allowUnpacked) {
+    dtypep = allowUnpacked ? sampledElementDTypep(dtypep) : dtypep->skipRefp();
+    if (dtypep->isIntegralOrPacked()) return;
+    nodep->v3error("Expected numeric type, but got a " << dtypep->prettyDTypeNameQ()
+                                                       << " data type");
+}
+
+const AstNodeDType* V3AssertCommon::sampledElementDTypep(const AstNodeDType* dtypep) {
+    dtypep = dtypep->skipRefp();
+    while (const AstUnpackArrayDType* const arrayp = VN_CAST(dtypep, UnpackArrayDType)) {
+        dtypep = arrayp->subDTypep()->skipRefp();
+    }
+    return dtypep;
+}
+
 void V3AssertCommon::collectDefaultDisable(AstNetlist* nodep) {
     { DefaultDisableLocalVisitor{nodep}; }
     { DefaultDisablePropagateVisitor{nodep}; }
@@ -299,32 +315,48 @@ public:
 // Prepare one default sampled expression.
 class DefaultSampledValueVisitor final : public VNVisitor {
     // STATE
+    AstNodeModule* const m_modp;  // Module of the expression
+    // Variable holding the default value of each data type, in this module
+    std::unordered_map<const AstNodeDType*, AstVar*>& m_dtype2Defaultpr;
     bool m_defaulted = false;  // A reference below was replaced by its default
 
     // METHODS
-    AstConst* newTypeDefault(AstNodeExpr* nodep) {
+    AstNodeExpr* newTypeDefault(AstNodeExpr* nodep) {
         m_defaulted = true;
-        AstConst* const constp
-            = new AstConst{nodep->fileline(), AstConst::DTyped{}, nodep->dtypep()};
-        if (nodep->dtypep()->isFourstate()) constp->num().setAllBitsX();
-        constp->dtypeFrom(nodep);
-        return constp;
+        FileLine* const flp = nodep->fileline();
+        AstNodeDType* const dtypep = nodep->dtypep()->skipRefp();
+        if (dtypep->isIntegralOrPacked()) {
+            // A constant keeps the X bits of a 4-state default
+            AstConst* const constp = new AstConst{flp, AstConst::DTyped{}, dtypep};
+            if (dtypep->isFourstate()) constp->num().setAllBitsX();
+            constp->dtypeFrom(nodep);
+            return constp;
+        }
+        AstVar*& varpr = m_dtype2Defaultpr[dtypep];
+        if (!varpr) {
+            // Never written, so it keeps the value its constructor AstCReset gives
+            const string name = "__VpastDefault" + std::to_string(m_dtype2Defaultpr.size());
+            varpr = new AstVar{flp, VVarType::XTEMP, name, dtypep};
+            varpr->lifetime(VLifetime::STATIC_EXPLICIT);
+            m_modp->addStmtsp(varpr);
+        }
+        return new AstVarRef{flp, varpr, VAccess::READ};
     }
 
-    void visitSelect(AstNodeExpr* nodep) {
-        // A select of a replaced value or index is itself the default of its type
-        bool setDefaulted;
+    void visitSelect(AstNodeBiop* nodep) {
+        // A select at a replaced index is itself the default of its type. A select of a replaced
+        // value is computed from that value, which is already the right default.
+        iterateAndNextNull(nodep->lhsp());  // Selected value
+        bool indexDefaulted;
         {
             VL_RESTORER(m_defaulted);
             m_defaulted = false;
-            iterateChildren(nodep);
-            setDefaulted = m_defaulted;
+            iterateAndNextNull(nodep->rhsp());  // Index
+            indexDefaulted = m_defaulted;
         }
-        if (setDefaulted) {
-            m_defaulted = true;  // Propagate up that replacement was made
+        if (indexDefaulted) {
             nodep->replaceWith(newTypeDefault(nodep));
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
-            return;
         }
     }
 
@@ -339,6 +371,8 @@ class DefaultSampledValueVisitor final : public VNVisitor {
     }
     void visit(AstNodeVarRef* nodep) override {
         AstVar* const varp = nodep->varp();
+        // Assigned within the expression, or already a default, so not a sampled variable
+        if (varp->isXTemp()) return;
         if (varp->isParam()
             || (!varp->isNet() && varp->lifetime().isStatic() && varp->hasUserInit())) {
             return;
@@ -351,7 +385,12 @@ class DefaultSampledValueVisitor final : public VNVisitor {
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
 public:
-    explicit DefaultSampledValueVisitor(AstNode* nodep) { iterate(nodep); }
+    DefaultSampledValueVisitor(AstNode* nodep, AstNodeModule* modp,
+                               std::unordered_map<const AstNodeDType*, AstVar*>& dtype2Defaultpr)
+        : m_modp{modp}
+        , m_dtype2Defaultpr{dtype2Defaultpr} {
+        iterate(nodep);
+    }
 };
 
 //######################################################################
@@ -415,6 +454,8 @@ class AssertVisitor final : public VNVisitor {
         m_modExpr2Sen2DefaultDelayedAlwaysp;
     // Map from delayed-value AstAlways to its last-sampling-tick time variable
     std::unordered_map<const AstAlways*, AstVar*> m_delayedAlways2TickTimep;
+    // Map from data type to the variable holding its default value
+    std::unordered_map<const AstNodeDType*, AstVar*> m_modDType2Defaultp;
 
     // METHODS
     static const char* assertPassOnQuery(bool vacuous) {
@@ -1408,7 +1449,7 @@ class AssertVisitor final : public VNVisitor {
     void visit(AstPast* nodep) override {
         if (!nodep->propertyTiming()) {
             nodep->initp(nodep->exprp()->cloneTreePure(false));
-            { DefaultSampledValueVisitor{nodep->initp()}; }
+            { DefaultSampledValueVisitor{nodep->initp(), m_modp, m_modDType2Defaultp}; }
         }
         AstNodeExpr* const initp = nodep->initp() ? nodep->initp()->unlinkFrBack() : nullptr;
         iterateChildren(nodep);
@@ -1785,6 +1826,7 @@ class AssertVisitor final : public VNVisitor {
         VL_RESTORER_CLEAR(m_modExpr2Sen2DelayedAlwaysp);
         VL_RESTORER_CLEAR(m_modExpr2Sen2DefaultDelayedAlwaysp);
         VL_RESTORER_CLEAR(m_delayedAlways2TickTimep);
+        VL_RESTORER_CLEAR(m_modDType2Defaultp);
         m_modp = nodep;
         m_modPastNum = 0;
         m_obsNames.reset();
