@@ -40,6 +40,7 @@ module t (
   );
 
   UnpackedSamples unpacked_samples(clk, in);
+  UnpackedStable unpacked_stable (clk);
 
   // Test loop
   always @(posedge clk) begin
@@ -282,6 +283,20 @@ module UnpackedSamples(input clk, input [31:0] in);
             previous_summary)
     `checkh($past(items[0].init), previous_init)
   end
+endmodule
+
+// An array set once is stable after the first sample
+module UnpackedStable (
+    input clk
+);
+  bit started = 0;
+  logic [7:0] values[2];
+  initial values = '{8'h11, 8'h22};
+  always @(negedge clk) started <= 1;
+  assert property (@(posedge clk) disable iff (!started) $stable(values))
+  else `stop;
+  assert property (@(posedge clk) disable iff (!started) values == $past(values))
+  else `stop;
 endmodule
 
 module Test (  /*AUTOARG*/

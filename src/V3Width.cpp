@@ -10913,19 +10913,17 @@ class WidthVisitor final : public VNVisitor {
         if (stage & PRELIM) {
             underp = userIterateSubtreeReturnEdits(underp, WidthVP{SELF, PRELIM}.p());
         }
-        // A sampled array's element type is checked below, rather than converting a real array
-        if (VN_IS(underp, NodeExpr)
-            && !(allowUnpacked && VN_IS(underp->dtypep()->skipRefp(), UnpackArrayDType))) {
-            underp = checkCvtUS(VN_AS(underp, NodeExpr), false);
+        if (AstNodeExpr* const exprp = VN_CAST(underp, NodeExpr)) {
+            // A sampled array's element type is checked below, rather than converting a real array
+            if (!(allowUnpacked && VN_IS(exprp->dtypep()->skipRefp(), UnpackArrayDType))) {
+                underp = checkCvtUS(exprp, false);
+            }
         }
         AstNodeDType* const expDTypep = underp->dtypep();
         underp = iterateCheck(parentp, side, underp, SELF, FINAL, expDTypep, EXTEND_EXP);
-        AstNodeDType* checkDtp = expDTypep->skipRefToEnump();
-        if (allowUnpacked) {
-            while (const AstUnpackArrayDType* const arrayp = VN_CAST(checkDtp, UnpackArrayDType)) {
-                checkDtp = arrayp->subDTypep()->skipRefToEnump();
-            }
-        }
+        const AstNodeDType* const checkDtp = allowUnpacked
+                                                 ? V3AssertCommon::sampledElementDTypep(expDTypep)
+                                                 : expDTypep->skipRefToEnump();
         // Sampling functions may still reference an untyped property formal here.
         // V3AssertPre checks the actual type after property argument substitution.
         if (!checkDtp->isIntegralOrPacked()

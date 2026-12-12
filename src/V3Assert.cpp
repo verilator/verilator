@@ -96,16 +96,18 @@ public:
 
 void V3AssertCommon::checkSampledDType(AstNode* nodep, const AstNodeDType* dtypep,
                                        bool allowUnpacked) {
-    dtypep = dtypep->skipRefp();
-    if (allowUnpacked) {
-        while (const AstUnpackArrayDType* const arrayp = VN_CAST(dtypep, UnpackArrayDType)) {
-            dtypep = arrayp->subDTypep()->skipRefp();
-        }
-    }
-    // An untyped property formal is checked once its actual is substituted
-    if (dtypep->isIntegralOrPacked() || (dtypep->basicp() && dtypep->basicp()->untyped())) return;
+    dtypep = allowUnpacked ? sampledElementDTypep(dtypep) : dtypep->skipRefp();
+    if (dtypep->isIntegralOrPacked()) return;
     nodep->v3error("Expected numeric type, but got a " << dtypep->prettyDTypeNameQ()
                                                        << " data type");
+}
+
+const AstNodeDType* V3AssertCommon::sampledElementDTypep(const AstNodeDType* dtypep) {
+    dtypep = dtypep->skipRefp();
+    while (const AstUnpackArrayDType* const arrayp = VN_CAST(dtypep, UnpackArrayDType)) {
+        dtypep = arrayp->subDTypep()->skipRefp();
+    }
+    return dtypep;
 }
 
 void V3AssertCommon::collectDefaultDisable(AstNetlist* nodep) {
@@ -322,8 +324,8 @@ class DefaultSampledValueVisitor final : public VNVisitor {
     AstNodeExpr* newTypeDefault(AstNodeExpr* nodep) {
         m_defaulted = true;
         FileLine* const flp = nodep->fileline();
-        AstNodeDType* const dtypep = nodep->dtypep();
-        if (dtypep->skipRefp()->isIntegralOrPacked()) {
+        AstNodeDType* const dtypep = nodep->dtypep()->skipRefp();
+        if (dtypep->isIntegralOrPacked()) {
             // A constant keeps the X bits of a 4-state default
             AstConst* const constp = new AstConst{flp, AstConst::DTyped{}, dtypep};
             if (dtypep->isFourstate()) constp->num().setAllBitsX();
