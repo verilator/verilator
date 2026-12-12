@@ -177,6 +177,24 @@ bool V3AssertCommon::refsSvaFormal(const AstNode* nodep) {
     });
 }
 
+// Key equality for the delayed value maps. AstNode::sameTree is not enough, as
+// AstVar::sameNode compares only names, and before V3Begin distinct variables in
+// different scopes (e.g. generate blocks) can have the same name.
+struct SameTreeAndVars final {
+    static std::vector<const AstVar*> varps(const AstNode& node) {
+        std::vector<const AstVar*> varps;
+        node.foreach([&](const AstVarRef* refp) { varps.push_back(refp->varp()); });
+        return varps;
+    }
+    template <typename T_Node>
+    bool operator()(VNRef<T_Node> ar, VNRef<T_Node> br) const {
+        return ar.get().sameTree(&br.get()) && varps(ar.get()) == varps(br.get());
+    }
+};
+template <typename T_Node, typename T_Value>
+using SameTreeAndVarsMap
+    = std::unordered_map<VNRef<T_Node>, T_Value, std::hash<VNRef<T_Node>>, SameTreeAndVars>;
+
 //######################################################################
 // AssertDeFutureVisitor
 // If any AstFuture, then move all non-future varrefs to be one cycle behind,
@@ -187,7 +205,8 @@ class AssertDeFutureVisitor final : public VNVisitor {
     AstNodeModule* const m_modp;  // Module future is underneath
     const AstFuture* m_futurep;  // First AstFuture found
     const unsigned m_pastNum;  // Prefix unique number for this module
-    std::map<AstVar*, AstVar*> m_delayedVars;  // Old to delayed variable mapping
+    // Reference to delayed variable mapping. Instances of one module reference the same AstVar
+    SameTreeAndVarsMap<AstNodeVarRef, AstVar*> m_delayedVars;
     // STATE - for current visit position (use VL_RESTORER)
     bool m_inFuture = false;  // Inside a future
     bool m_unsupported = false;  // Printed unsupported
@@ -217,7 +236,7 @@ class AssertDeFutureVisitor final : public VNVisitor {
             unsupported(nodep);
             return;
         }
-        auto it = m_delayedVars.find(nodep->varp());
+        auto it = m_delayedVars.find(*nodep);
         AstVar* outvarp;
         if (it == m_delayedVars.end()) {
             AstSenTree* const sentreep = m_futurep->sentreep();
@@ -225,7 +244,8 @@ class AssertDeFutureVisitor final : public VNVisitor {
                                                      sentreep->cloneTree(false), nullptr};
             m_modp->addStmtsp(alwaysp);
             outvarp = new AstVar{nodep->fileline(), VVarType::MODULETEMP,
-                                 "__Vnotfuture" + cvtToStr(m_pastNum) + "_" + nodep->name(),
+                                 "__Vnotfuture" + cvtToStr(m_pastNum) + "_"
+                                     + std::to_string(m_delayedVars.size()) + "_" + nodep->name(),
                                  nodep->dtypep()};
             m_modp->addStmtsp(outvarp);
             // Until the first tick writes it, the delayed copy holds the variable's initial value
@@ -241,7 +261,7 @@ class AssertDeFutureVisitor final : public VNVisitor {
             AstNodeStmt* const assp
                 = new AstAssignDly{nodep->fileline(), varRefAWritep, varRefAReadp};
             alwaysp->addStmtsp(assp);
-            m_delayedVars.emplace(nodep->varp(), outvarp);
+            m_delayedVars.emplace(*nodep, outvarp);
         } else {
             outvarp = it->second;
         }
@@ -387,23 +407,6 @@ class AssertVisitor final : public VNVisitor {
     V3UniqueNames m_caseTempNames{"__VCase"};  // Unique names for case temporaries
     V3UniqueNames m_matchCountNames{"__VnfaRemainingMatchCount"};  // Match replay counter names
     V3UniqueNames m_obsNames{"__VassertObs"};  // Observed deferred assertion temp names
-    // Key equality for the delayed value maps. AstNode::sameTree is not enough, as
-    // AstVar::sameNode compares only names, and before V3Begin distinct variables in
-    // different scopes (e.g. generate blocks) can have the same name.
-    struct SameTreeAndVars final {
-        static std::vector<const AstVar*> varps(const AstNode& node) {
-            std::vector<const AstVar*> varps;
-            node.foreach([&](const AstVarRef* refp) { varps.push_back(refp->varp()); });
-            return varps;
-        }
-        template <typename T_Node>
-        bool operator()(VNRef<T_Node> ar, VNRef<T_Node> br) const {
-            return ar.get().sameTree(&br.get()) && varps(ar.get()) == varps(br.get());
-        }
-    };
-    template <typename T_Node, typename T_Value>
-    using SameTreeAndVarsMap
-        = std::unordered_map<VNRef<T_Node>, T_Value, std::hash<VNRef<T_Node>>, SameTreeAndVars>;
     // Maps from (expression, senTree) to the AstAlways that computes its delayed values.
     SameTreeAndVarsMap<AstNodeExpr, SameTreeAndVarsMap<AstSenTree, AstAlways*>>
         m_modExpr2Sen2DelayedAlwaysp;

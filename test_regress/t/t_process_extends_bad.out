@@ -1,0 +1,9 @@
+%Error: t/t_process_extends_bad.v:7:19: Class 'Cls' is being extended from class marked ':final' (IEEE 1800-2023 8.20)
+                                      : ... note: In instance 't'
+    7 | class Cls extends process;
+      |                   ^~~~~~~
+        verilated_std.sv:105:3: ... Location of ':final' class being extended
+  105 |   class :final process;
+      |   ^~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

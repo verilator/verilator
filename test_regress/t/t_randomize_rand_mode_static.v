@@ -2,6 +2,7 @@
 //
 // This file ONLY is placed under the Creative Commons Public Domain.
 // SPDX-FileCopyrightText: 2026 PlanV GmbH
+// SPDX-FileCopyrightText: 2026 Antmicro
 // SPDX-License-Identifier: CC0-1.0
 
 // verilog_format: off
@@ -28,9 +29,7 @@ begin \
 end
 // verilog_format: on
 
-// Tests rand_mode() support for `static rand` class members per IEEE 1800-2023
-// Section 18.5.10 and Section 18.4. Static rand_mode state is shared across all
-// instances of a class.
+// IEEE 1800-2023 18.8: the rand_mode of a static random variable is shared across instances.
 
 class Simple;
   static rand int sx;
@@ -120,6 +119,31 @@ endclass
 class ModeStaticHolder;
   rand ModeCfg s = new;
   static rand bit [3:0] k;
+endclass
+
+package array_choice_pkg;
+  bit use_left[] = '{1, 0};
+  let second(values) = values[1];
+endpackage
+
+class StaticLookup;
+  static rand bit [3:0] entries[2];
+  static rand bit [3:0] dyn_entries[];
+  static rand bit [3:0] queue_entries[$];
+  static rand bit [3:0] assoc_entries[int];
+  rand bit [3:0] selected, dyn_selected, queue_selected, assoc_selected;
+  rand bit [3:0] left[2], right[2];
+  bit use_left[] = '{0, 1};
+  int index;
+  constraint lookup {
+    entries[0] == 3;
+    selected == entries[index];
+    dyn_selected == dyn_entries[index];
+    queue_selected == queue_entries[index];
+    assoc_selected == assoc_entries[index];
+    array_choice_pkg::second(use_left[index] ? left : right) == 3;
+    array_choice_pkg::second(array_choice_pkg::use_left[index] ? left : right) == 9;
+  }
 endclass
 
 module t;
@@ -397,6 +421,45 @@ module t;
         `checkd(ModeCfg::g != 0, 1);
         `checkd(ModeStaticHolder::k, 5);
       end
+    end
+
+    begin : frozen_static_array
+      automatic StaticLookup lookup1 = new;
+      automatic StaticLookup lookup2 = new;
+      StaticLookup::entries = '{3, 9};
+      StaticLookup::dyn_entries = '{1, 2};
+      StaticLookup::queue_entries = '{4, 5};
+      StaticLookup::assoc_entries = '{0: 6, 1: 7};
+      lookup1.entries.rand_mode(0);
+      lookup1.dyn_entries.rand_mode(0);
+      lookup1.queue_entries.rand_mode(0);
+      lookup1.assoc_entries.rand_mode(0);
+      lookup2.index = 1;
+      rok = lookup2.randomize();
+      `checkd(rok, 1);
+      `checkd(lookup2.selected, 9);
+      `checkd(lookup2.dyn_selected, 2);
+      `checkd(lookup2.queue_selected, 5);
+      `checkd(lookup2.assoc_selected, 7);
+      `checkd(lookup2.left[1], 3);
+      `checkd(lookup2.right[1], 9);
+
+      StaticLookup::entries[0] = 4;
+      rok = lookup2.randomize();
+      `checkd(rok, 0);
+      `checkd(lookup1.entries[0], 4);
+      `checkd(lookup1.entries[1], 9);
+
+      lookup2.entries.rand_mode(1);
+      rok = lookup1.randomize();
+      `checkd(rok, 1);
+      `checkd(lookup1.selected, 3);
+      `checkd(lookup1.dyn_selected, 1);
+      `checkd(lookup1.queue_selected, 4);
+      `checkd(lookup1.assoc_selected, 6);
+      `checkd(lookup1.left[1], 9);
+      `checkd(lookup1.right[1], 3);
+      `checkd(lookup2.entries[0], 3);
     end
 
     $write("*-* All Finished *-*\n");
