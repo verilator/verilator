@@ -261,6 +261,60 @@ class LinkParseVisitor final : public VNVisitor {
         }
     }
 
+    static void checkModulePorts(AstNode* nodeListp) {
+        bool hasAnsi = false;
+        bool hasComplexNonAnsi = false;
+        bool mixReported = false;
+        for (AstNode* const nodep : VNList<AstNode>{nodeListp}) {
+            if (AstPort* const portp = VN_CAST(nodep, Port)) {
+                const bool isComplexNonAnsi
+                    = !portp->isAnsi() && (portp->isExplicit() || portp->isUnnamed());
+                if (((portp->isAnsi() && hasComplexNonAnsi) || (isComplexNonAnsi && hasAnsi))
+                    && !mixReported) {
+                    mixReported = true;
+                    portp->v3error("Mixing ANSI and non-ANSI port declarations in module "
+                                   "header (IEEE 1800-2023 23.2.2)");
+                }
+                if (portp->isAnsi()) {
+                    hasAnsi = true;
+                } else if (isComplexNonAnsi) {
+                    hasComplexNonAnsi = true;
+                }
+                if (!portp->isAnsi() && portp->valuep()) {
+                    AstNodeExpr* const valp = portp->valuep()->unlinkFrBack();
+                    valp->v3error("Default port value is only allowed in ANSI port declarations "
+                                  "(IEEE 1800-2023 23.2.2.2)");
+                    VL_DO_DANGLING(valp->deleteTree(), valp);
+                }
+                if (!portp->isAnsi() && portp->childDTypep()) {
+                    AstNodeDType* const dtp = portp->childDTypep()->unlinkFrBack();
+                    dtp->v3error("Illegal array dimension in non-ANSI port expression "
+                                 "(IEEE 1800-2023 23.2.2.1)");
+                    VL_DO_DANGLING(dtp->deleteTree(), dtp);
+                }
+            } else if (AstVar* const varp = VN_CAST(nodep, Var)) {
+                if (!varp->isIO() || !varp->isAnsi()) continue;
+                for (AstNodeDType* dtp = varp->childDTypep(); dtp;) {
+                    AstNodeDType* const subp = VN_IS(dtp, NodeArrayDType)
+                                                   ? VN_AS(dtp, NodeArrayDType)->childDTypep()
+                                               : VN_IS(dtp, BracketArrayDType)
+                                                   ? VN_AS(dtp, BracketArrayDType)->childDTypep()
+                                                   : nullptr;
+                    if (AstBracketArrayDType* const brp = VN_CAST(dtp, BracketArrayDType)) {
+                        if (VN_IS(brp->elementsp(), SelPlus)
+                            || VN_IS(brp->elementsp(), SelMinus)) {
+                            brp->v3error("Indexed part-select not allowed in ANSI port "
+                                         "declaration (IEEE 1800-2023 23.2.2.2)");
+                            if (subp) brp->replaceWith(subp->unlinkFrBack());
+                            VL_DO_DANGLING(brp->deleteTree(), brp);
+                        }
+                    }
+                    dtp = subp;
+                }
+            }
+        }
+    }
+
     AstNodeStmt* getBlockAdds() {
         AstNodeStmt* addsp = nullptr;
         // Add a single AstInitial...Stmt as the statements within may
@@ -944,6 +998,7 @@ class LinkParseVisitor final : public VNVisitor {
         }
 
         VL_RESTORER_COPY(m_portDups);
+        checkModulePorts(nodep->stmtsp());
         collectPorts(nodep->stmtsp());
 
         iterateChildren(nodep);

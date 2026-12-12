@@ -547,12 +547,20 @@ public:
 class AstAlias final : public AstNode {
     // Alias construct - Used for source level net alias, and also for variable aliases internally
     // @astgen op1 := itemsp : List[AstNodeExpr]  // Alias operands
+    bool m_isRefPort = false;  // True when created from ANSI/non-ANSI ref port expression
+    bool m_isInoutPort = false;  // True when created from ANSI/non-ANSI inout port expression
 public:
     AstAlias(FileLine* fl, AstNodeExpr* itemsp)
         : ASTGEN_SUPER_Alias(fl) {
         addItemsp(itemsp);
     }
     ASTGEN_MEMBERS_AstAlias;
+    void dump(std::ostream& str) const override;
+    void dumpJson(std::ostream& str) const override;
+    bool isRefPort() const { return m_isRefPort; }
+    void isRefPort(bool flag) { m_isRefPort = flag; }
+    bool isInoutPort() const { return m_isInoutPort; }
+    void isInoutPort(bool flag) { m_isInoutPort = flag; }
 };
 class AstAliasScope final : public AstNode {
     // Like AstAlias, but aliases two scopes instead of nets/variables
@@ -1856,16 +1864,37 @@ public:
 class AstPort final : public AstNode {
     // A port (in/out/inout) on a module
     // @astgen op1 := exprp : Optional[AstNodeExpr] // Expression connected to port
+    // @astgen op2 := childDTypep : Optional[AstNodeDType] // Explicit ANSI port data type
+    // @astgen op3 := valuep : Optional[AstNodeExpr] // Default input value
+    // @astgen op4 := attrsp : List[AstAttrOf] // Attributes during early parse
     const int m_pinNum;  // Pin number
-    const string m_name;  // Name of pin
+    string m_name;  // Name of pin (empty for unnamed non-ANSI port)
+    VDirection m_direction = VDirection::NONE;  // Declared ANSI direction
+    VVarType m_varType = VVarType::PORT;  // Declared ANSI var/net type
+    bool m_ansi = false;  // Declared in ANSI port list
+    bool m_unnamed = false;  // Unnamed non-ANSI port expression
+    bool m_explicit = false;  // Explicit .port(expr) syntax
 public:
     AstPort(FileLine* fl, int pinnum, const string& name)
         : ASTGEN_SUPER_Port(fl)
         , m_pinNum{pinnum}
         , m_name{name} {}
     ASTGEN_MEMBERS_AstPort;
+    void dump(std::ostream& str) const override;
+    void dumpJson(std::ostream& str) const override;
     string name() const override VL_MT_STABLE { return m_name; }  // * = Port name
+    void name(const string& name) override { m_name = name; }
     int pinNum() const { return m_pinNum; }  // * = Pin number, for order based instantiation
+    VDirection direction() const { return m_direction; }
+    void direction(const VDirection& flag) { m_direction = flag; }
+    VVarType varType() const { return m_varType; }
+    void varType(VVarType type) { m_varType = type; }
+    bool isAnsi() const { return m_ansi; }
+    void ansi(bool flag) { m_ansi = flag; }
+    bool isUnnamed() const { return m_unnamed; }
+    void unnamed(bool flag) { m_unnamed = flag; }
+    bool isExplicit() const { return m_explicit; }
+    void explicitPort(bool flag) { m_explicit = flag; }
 };
 class AstPragma final : public AstNode {
     const VPragmaType m_pragType;  // Type of pragma
@@ -2503,6 +2532,7 @@ class AstVar final : public AstNode {
     bool m_isStdRandomizeArg : 1;  // Argument variable created for std::randomize (__Varg*)
     bool m_processQueue : 1;  // Process queue variable
     bool m_mtaskCacheLineAlign : 1;  // Start MTask affinity group on a cache line
+    bool m_isPortProxy : 1;  // Synthesized external boundary proxy for complex/explicit port
     void init() {
         m_libInoutEnable = false;
         m_ansi = false;
@@ -2572,6 +2602,7 @@ class AstVar final : public AstNode {
         m_isStdRandomizeArg = false;
         m_processQueue = false;
         m_mtaskCacheLineAlign = false;
+        m_isPortProxy = false;
     }
 
 public:
@@ -2792,6 +2823,8 @@ public:
     bool globalConstrained() const { return m_globalConstrained; }
     bool isStdRandomizeArg() const { return m_isStdRandomizeArg; }
     void setStdRandomizeArg() { m_isStdRandomizeArg = true; }
+    bool isPortProxy() const { return m_isPortProxy; }
+    void isPortProxy(bool flag) { m_isPortProxy = flag; }
     // METHODS
     void name(const string& name) override { m_name = name; }
     void tag(const string& text) override { m_tag = text; }
