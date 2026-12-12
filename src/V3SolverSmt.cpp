@@ -736,9 +736,10 @@ class ConstraintExprVisitor final : public VNVisitor {
         process(process, funcp->stmtsp());
 
         AstNodeExpr* retExprp = nullptr;
-        if (const auto it = localValueps.find(retVarp); it != localValueps.end()) {
-            retExprp = it->second;
-            it->second = nullptr;
+        const auto retIt = localValueps.find(retVarp);
+        if (retIt != localValueps.end()) {
+            retExprp = retIt->second;
+            retIt->second = nullptr;
         }
         for (const auto& pair : localValueps) {
             if (pair.second) pair.second->deleteTree();
