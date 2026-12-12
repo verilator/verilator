@@ -15,4 +15,8 @@
                                     : ... note: In instance 't'
    20 |   alias b = a;
       |             ^
+%Error: t/t_alias_cyclic_bad.v:25:9: Alias is specified more than once (IEEE 1800-2023 10.11): 'p'
+                                   : ... note: In instance 't'
+   25 |   alias p[3:0] = r;
+      |         ^
 %Error: Exiting due to

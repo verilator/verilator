@@ -17,4 +17,8 @@ module t (  /*AUTOARG*/
 
   alias a = b;
 
+  wire [7:0] c;
+  wire [2:0] d, e;
+  alias c[6:0] = {d, e};
+
 endmodule

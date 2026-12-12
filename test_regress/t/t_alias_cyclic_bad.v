@@ -19,6 +19,11 @@ module t (  /*AUTOARG*/
   alias a = b;
   alias b = a;
 
+  wire [5:0] p;
+  wire [3:0] q, r;
+  alias p[5:2] = q;
+  alias p[3:0] = r;
+
   always @(posedge clk) begin
 `ifdef TEST_VERBOSE
     $write("a = %x, b = %x\n", a, b);
