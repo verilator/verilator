@@ -752,6 +752,18 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dump(uint64_t timeui) VL_MT_SAFE_EXCLUD
     // Not really VL_MT_SAFE but more VL_MT_UNSAFE_ONE.
     // This does get the mutex, but if multiple threads are trying to dump
     // chances are the data being dumped will have other problems
+
+    // Compute the values only read via the descriptors from the current state. That state is
+    // only valid after the first evaluation.
+    for (VerilatedModel* const modelp : m_modelps) {
+        if (VL_UNLIKELY(!modelp->m_didInit)) {
+            VL_FATAL_MT("", 0, "",
+                        "Testbench C call to 'VerilatedTrace*::dump()' must not be called before "
+                        "the first evaluation of each traced model");
+        }
+        modelp->evalRtmdcomb();
+    }
+
     const VerilatedLockGuard lock{m_mutex};
     if (VL_UNCOVERABLE(m_didSomeDump && timeui <= m_timeLastDump)) {  // LCOV_EXCL_START
         VL_PRINTF_MT("%%Warning: previous dump at t=%" PRIu64 ", requesting t=%" PRIu64

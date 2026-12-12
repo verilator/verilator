@@ -3499,10 +3499,12 @@ void AstNodeProcedure::dump(std::ostream& str) const {
     Super::dump(str);
     if (isSuspendable()) str << " [SUSP]";
     if (needsVlProcess()) str << " [NPRC]";
+    if (rtmdOnlyComb()) str << " [RTMDONLYCOMB]";
 }
 void AstNodeProcedure::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isSuspendable);
     dumpJsonBoolFuncIf(str, needsVlProcess);
+    dumpJsonBoolFuncIf(str, rtmdOnlyComb);
     dumpJsonGen(str);
 }
 const char* AstNodeQuadop::broken() const {

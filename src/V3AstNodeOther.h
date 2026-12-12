@@ -464,11 +464,13 @@ class AstNodeProcedure VL_NOT_FINAL : public AstNode {
     // @astgen op2 := stmtsp : List[AstNodeStmt] // Note: op1 is used in some sub-types only
     bool m_suspendable : 1;  // Is suspendable by a Delay, EventControl, etc.
     bool m_needsVlProcess : 1;  // Uses VlProcess
+    bool m_rtmdOnlyComb : 1;  // Is combinational logic with outputs only read through the RTMD
 protected:
     AstNodeProcedure(VNType t, FileLine* fl, AstNodeStmt* stmtsp)
         : AstNode{t, fl} {
         m_needsVlProcess = false;
         m_suspendable = false;
+        m_rtmdOnlyComb = false;
         addStmtsp(stmtsp);
     }
 
@@ -481,6 +483,8 @@ public:
     void setSuspendable() { m_suspendable = true; }
     bool needsVlProcess() const { return m_needsVlProcess; }
     void setNeedsVlProcess() { m_needsVlProcess = true; }
+    bool rtmdOnlyComb() const { return m_rtmdOnlyComb; }
+    void setRtmdOnlyComb() { m_rtmdOnlyComb = true; }
 };
 class AstNodeRange VL_NOT_FINAL : public AstNode {
     // A range, sized or unsized

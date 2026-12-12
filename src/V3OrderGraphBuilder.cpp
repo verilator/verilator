@@ -378,9 +378,9 @@ class OrderGraphBuilder final : public VNVisitorConst {
 
     // CONSTRUCTOR
     OrderGraphBuilder(const std::vector<V3Sched::ProcessList*>& coll,
-                      const V3Sched::TriggerKit& trigKit, AstVarScope* trigVscp,
+                      const V3Sched::TriggerKit* trigKitp, AstVarScope* trigVscp,
                       const V3Sched::CovergroupRefBindings& cgRefBindings, bool parallel)
-        : m_graphp{new OrderGraph{trigKit, trigVscp}}
+        : m_graphp{new OrderGraph{trigKitp, trigVscp}}
         , m_parallel{parallel}
         , m_cgRefBindings{cgRefBindings} {
         // Build the graph
@@ -416,20 +416,20 @@ public:
     // Process the netlist and return the constructed ordering graph. It's 'process' because
     // this visitor does change the tree (removes some nodes related to DPI export trigger).
     static std::unique_ptr<OrderGraph> apply(const std::vector<V3Sched::ProcessList*>& coll,
-                                             const V3Sched::TriggerKit& trigKit,
+                                             const V3Sched::TriggerKit* trigKitp,
                                              AstVarScope* trigVscp,
                                              const V3Sched::CovergroupRefBindings& cgRefBindings,
                                              bool parallel) {
         return std::unique_ptr<OrderGraph>{
-            OrderGraphBuilder{coll, trigKit, trigVscp, cgRefBindings, parallel}.m_graphp};
+            OrderGraphBuilder{coll, trigKitp, trigVscp, cgRefBindings, parallel}.m_graphp};
     }
 };
 
 std::unique_ptr<OrderGraph>
-V3Order::buildOrderGraph(const V3Sched::TriggerKit& trigKit,  //
+V3Order::buildOrderGraph(const V3Sched::TriggerKit* trigKitp,  //
                          AstVarScope* trigVscp,  //
                          const std::vector<V3Sched::ProcessList*>& coll,  //
                          const V3Sched::CovergroupRefBindings& cgRefBindings,  //
                          bool parallel) {
-    return OrderGraphBuilder::apply(coll, trigKit, trigVscp, cgRefBindings, parallel);
+    return OrderGraphBuilder::apply(coll, trigKitp, trigVscp, cgRefBindings, parallel);
 }

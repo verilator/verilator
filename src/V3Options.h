@@ -485,6 +485,7 @@ private:
     bool m_fOutline = true;  // main switch: -fno-outline: outline parts of large functions
     bool m_fReloop;      // main switch: -fno-reloop: reform loops
     bool m_fReorder;     // main switch: -fno-reorder: reorder assignments in blocks
+    bool m_fRtmdOnDemand;  // main switch: -fno-rtmd-ondemand: logic only for RTMD on demand
     bool m_fSlice = true;  // main switch: -fno-slice: array assignment slicing
     int  m_fSliceElementLimit = 256;  // main switch: --fslice-element-limit
     bool m_fSplit;       // main switch: -fno-split: always assignment splitting
@@ -845,6 +846,7 @@ public:
     bool fOutline() const { return m_fOutline; }
     bool fReloop() const { return m_fReloop; }
     bool fReorder() const { return m_fReorder; }
+    bool fRtmdOnDemand() const { return m_fRtmdOnDemand; }
     bool fSlice() const { return m_fSlice; }
     int fSliceElementLimit() const { return m_fSliceElementLimit; }
     bool fSplit() const { return m_fSplit; }
