@@ -312,6 +312,9 @@ public:
     // METHODS
     // Preprocess and read the Verilog file specified into the netlist database
     int tokenToBison() VL_MT_DISABLED;  // Pass token to bison
+    // Associate a parsed expression with its complete range in the input stream.
+    void setExprSource(AstNodeExpr* nodep, int firstLine, int firstColumn, int lastLine,
+                       int lastColumn);
 
     void parseFile(FileLine* fileline, const string& modfilename, bool inLibrary, bool inLibMap,
                    const string& libname, const string& errmsg,

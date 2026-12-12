@@ -116,7 +116,9 @@ public:
     // Return true if only identifer or ""
     static bool isIdentifier(const string& str);
     // Return true if char is valid character in C identifiers
-    static bool isIdentifierChar(char c) { return isalnum(c) || c == '_'; }
+    static bool isIdentifierChar(char c) {
+        return isalnum(static_cast<unsigned char>(c)) || c == '_';
+    }
     // Return true if only whitespace or ""
     static bool isWhitespace(const string& str);
     // Return number of spaces/tabs leading in string

@@ -46,12 +46,18 @@ class AstNodeExpr VL_NOT_FINAL : public AstNode {
 protected:
     AstNodeExpr(VNType t, FileLine* fl)
         : AstNode{t, fl} {}
+    // Clones refer to the same source range as the original
+    AstNodeExpr(const AstNodeExpr& other);
 
 public:
+    ~AstNodeExpr() override;
     ASTGEN_MEMBERS_AstNodeExpr;
     // METHODS
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
+    // Parser source range in AstNetlist, zero if none; only set with --coverage-expr
+    uint32_t sourceId() const;
+    void sourceId(uint32_t id);
     // Every expression must have a data type after V3Width
     bool hasDType() const override final VL_MT_SAFE { return true; }
     virtual string emitVerilog() = 0;  /// Format string for verilog writing; see V3EmitV
