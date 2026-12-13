@@ -415,8 +415,7 @@ class WidthVisitor final : public VNVisitor {
     std::map<std::pair<const AstNodeDType*, VNumRange>, AstUnpackArrayDType*>
         m_unpackedConversionDTypes;
     ContainingClassFinder m_containingClassFinder;  // Finds the class containing a node
-    // Per-variable aliased [lsb, msb+1) bit ranges for overlap checks
-    std::unordered_map<const AstVar*, std::vector<std::pair<int, int>>> m_aliasedVars;
+    std::unordered_set<const AstVar*> m_aliasedVars;  // Bare internal aliased vars
     std::unordered_set<const AstVar*> m_seqUntypedFormals;  // Untyped formals of current sequence
     std::unordered_set<const AstVar*> m_curModVars;  // Variables declared in current module
     std::unordered_map<const AstNodeDType*, AstNodeDType*>
@@ -1693,30 +1692,21 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
-    bool checkNetAliasExprOk(AstNodeExpr* exprp, int subLsb, int subWidth) {
+    bool checkNetAliasExprOk(AstNodeExpr* exprp, bool checkWholeDup) {
         if (VN_IS(exprp, VarXRef)) {
             exprp->v3error("Hierarchical reference used for net alias (IEEE 1800-2023 10.11)");
             return false;
         }
         if (const AstConcat* const concatp = VN_CAST(exprp, Concat)) {
-            const int rW = concatp->rhsp()->width();
-            const int subEnd = subLsb + subWidth;
-            bool ok = true;
-            if (subEnd > rW) {
-                const int lo = std::max(subLsb, rW);
-                ok &= checkNetAliasExprOk(concatp->lhsp(), lo - rW, subEnd - lo);
-            }
-            if (subLsb < rW) {
-                const int hi = std::min(subEnd, rW);
-                ok &= checkNetAliasExprOk(concatp->rhsp(), subLsb, hi - subLsb);
-            }
+            bool ok = checkNetAliasExprOk(concatp->lhsp(), false);
+            ok &= checkNetAliasExprOk(concatp->rhsp(), false);
             return ok;
         }
         if (const AstSel* const selp = VN_CAST(exprp, Sel)) {
             V3Const::constifyParamsNoWarnEdit(selp->lsbp());
             const AstConst* const lsbp = VN_CAST(selp->lsbp(), Const);
             if (lsbp && !lsbp->num().isFourState()) {
-                return checkNetAliasExprOk(selp->fromp(), lsbp->toSInt() + subLsb, subWidth);
+                return checkNetAliasExprOk(selp->fromp(), false);
             }
         }
         const AstVarRef* const varRefp = VN_CAST(exprp, VarRef);
@@ -1731,16 +1721,11 @@ class WidthVisitor final : public VNVisitor {
                            << varp->prettyNameQ());
             return false;
         }
-        auto& ranges = m_aliasedVars[varp];
-        const int end = subLsb + subWidth;
-        for (const auto& r : ranges) {
-            if (subLsb < r.second && r.first < end) {
-                varRefp->v3error("Alias is specified more than once (IEEE 1800-2023 10.11): "
-                                 << varp->prettyNameQ());
-                return false;
-            }
-        }  // LCOV_EXCL_LINE -- gcov artifact on loop closing brace
-        ranges.emplace_back(subLsb, end);
+        if (checkWholeDup && !m_aliasedVars.insert(varp).second) {
+            varRefp->v3error("Alias is specified more than once (IEEE 1800-2023 10.11): "
+                             << varp->prettyNameQ());
+            return false;
+        }
         return true;
     }
     void visit(AstAlias* nodep) override {
@@ -1748,13 +1733,18 @@ class WidthVisitor final : public VNVisitor {
             userIterateAndNext(nodep->itemsp(), WidthVP{SELF, BOTH}.p());
         }
 
+        bool bareInternal = true;
+        for (const AstNode* const itemp : nodep->itemspList()) {
+            const AstVarRef* const refp = VN_CAST(itemp, VarRef);
+            if (!refp || refp->varp()->direction().isAny()) bareInternal = false;
+        }
         AstNodeExpr* const firstItemp = nodep->itemsp();
-        checkNetAliasExprOk(firstItemp, 0, firstItemp->width());
+        checkNetAliasExprOk(firstItemp, bareInternal);
         AstNodeDType* const firstItemDtypep = firstItemp->dtypep();
         for (AstNode* const itemp : VNList<AstNode>{firstItemp->nextp()}) {
             AstNodeExpr* const itemExprp = VN_AS(itemp, NodeExpr);
-            checkNetAliasExprOk(itemExprp, 0, itemExprp->width());
-            const bool hasExpr = !VN_IS(nodep->itemsp(), VarRef) || !VN_IS(itemp, VarRef);
+            checkNetAliasExprOk(itemExprp, bareInternal);
+            const bool hasExpr = !VN_IS(firstItemp, VarRef) || !VN_IS(itemp, VarRef);
             const bool packedOk = hasExpr && firstItemDtypep->skipRefp()->isIntegralOrPacked()
                                   && itemp->dtypep()->skipRefp()->isIntegralOrPacked()
                                   && firstItemDtypep->width() == itemp->dtypep()->width();

@@ -30,6 +30,32 @@ module t (
   pass_io u_pass (.p(ch_a), .q(ch_b));
   alias ch_b = ch_c = ch_d;
 
+  // One-sided, empty, partially merged, wider-canonical, input, and same-net bindings
+  wire [7:0] one_in = crc[31:24];
+  wire [7:0] one_omit_out, one_empty_obs;
+  wire [7:0] part_in = crc[39:32];
+  wire [3:0] part_obs_hi, part_obs_lo;
+  wire [7:0] part_drv_out, in_only_obs;
+  wire [3:0] wide_in = crc[43:40];
+  wire [3:0] wide_obs;
+  wire [7:0] wide_user;
+  assign wide_user[7:4] = crc[47:44];
+  wire [3:0] wide_user_obs;
+  wire [6:0] same_w = crc[50:44];
+  // verilator lint_off PINMISSING
+  // verilator lint_off PINCONNECTEMPTY
+  io_one_drv u_omit_drv (.val(one_in), .b(one_omit_out));
+  io_one_obs u_empty_obs (.a(), .b(one_in), .obs(one_empty_obs));
+  part_io_obs u_part_obs (.b(part_in), .obs_hi(part_obs_hi), .obs_lo(part_obs_lo));
+  part_io_drv u_part_drv (.val(part_in), .b(part_drv_out));
+  in_one_obs u_in_one (.b(part_in), .obs(in_only_obs));
+  wide_canon_io u_wide_one (.b(wide_in), .obs(wide_obs));
+  pass_io u_only_p (.p(ch_a));
+  // verilator lint_on PINCONNECTEMPTY
+  // verilator lint_on PINMISSING
+  pass_io u_same (.p(same_w), .q(same_w));
+  wide_canon_io u_wide_user (.a(wide_user), .b(wide_in), .obs(wide_user_obs));
+
   always @(posedge clk) begin
     cyc <= cyc + 1;
     crc <= {crc[62:0], crc[63] ^ crc[2] ^ crc[0]};
@@ -39,6 +65,15 @@ module t (
     `checkh(ch_b, crc[22:16]);
     `checkh(ch_c, crc[22:16]);
     `checkh(ch_d, crc[22:16]);
+    `checkh(one_omit_out, crc[31:24]);
+    `checkh(one_empty_obs, crc[31:24]);
+    `checkh(part_obs_hi, crc[39:36]);
+    `checkh(part_obs_lo, crc[35:32]);
+    `checkh(part_drv_out, crc[39:32]);
+    `checkh(in_only_obs, crc[39:32]);
+    `checkh(wide_obs, crc[43:40]);
+    `checkh(wide_user_obs, crc[43:40]);
+    `checkh(wide_user, {crc[47:44], crc[43:40]});
     if (cyc == 16) begin
       $write("*-* All Finished *-*\n");
       $finish;
@@ -67,4 +102,62 @@ module pass_io (
     inout wire [6:0] q
 );
   alias p = q;
+endmodule
+
+module io_one_drv (
+    input wire [7:0] val,
+    inout wire [7:0] a,
+    inout wire [7:0] b
+);
+  alias a = b;
+  assign b = val;
+endmodule
+
+module io_one_obs (
+    inout wire [7:0] a,
+    inout wire [7:0] b,
+    output wire [7:0] obs
+);
+  alias a = b;
+  assign obs = b;
+endmodule
+
+module part_io_obs (
+    inout wire [3:0] a,
+    inout wire [7:0] b,
+    output wire [3:0] obs_hi,
+    output wire [3:0] obs_lo
+);
+  alias a = b[3:0];
+  assign obs_hi = b[7:4];
+  assign obs_lo = b[3:0];
+endmodule
+
+module part_io_drv (
+    input wire [7:0] val,
+    inout wire [3:0] a,
+    inout wire [7:0] b
+);
+  alias a = b[3:0];
+  assign b = val;
+endmodule
+
+module in_one_obs (
+    input wire [7:0] a,
+    input wire [7:0] b,
+    output wire [7:0] obs
+);
+  // verilator lint_off ASSIGNIN
+  alias a = b;
+  // verilator lint_on ASSIGNIN
+  assign obs = b;
+endmodule
+
+module wide_canon_io (
+    inout wire [7:0] a,
+    inout wire [3:0] b,
+    output wire [3:0] obs
+);
+  alias a[3:0] = b;
+  assign obs = b;
 endmodule

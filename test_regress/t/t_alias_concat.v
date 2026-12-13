@@ -9,6 +9,7 @@
 // verilog_format: off
 `define stop $stop
 `define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0x exp=%0x (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
+`define checks(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
 module t (
@@ -55,6 +56,35 @@ module t (
   tri0 [4:0] pd_w;
   alias pd_w = {pd_hi, pd_lo};
 
+  // Legal cumulative overlapping slice aliases (IEEE 1800-2023 10.11)
+  wire [15:0] bus16;
+  wire [11:0] low12;
+  wire [11:0] high12;
+  assign low12 = crc[11:0];
+  assign high12[11:8] = crc[15:12];
+  alias bus16[11:0] = low12;
+  alias bus16[15:4] = high12;
+
+  // Preserve local dtype/signedness across slice rewrites in both directions
+  wire [7:0] s_raw = crc[23:16];
+  wire signed [3:0] s_lo;
+  alias s_lo = s_raw[3:0];
+  // verilator lint_off WIDTHEXPAND
+  wire signed [7:0] s_ext = s_lo;
+  // verilator lint_on WIDTHEXPAND
+
+  wire signed [3:0] s_canon;
+  wire [7:0] u_wrap = crc[31:24];
+  alias u_wrap[3:0] = s_canon;
+
+  typedef struct packed {
+    logic [3:0] hi;
+    logic [2:0] lo;
+  } pair_t;
+  wire [6:0] raw_pkt = crc[38:32];
+  wire pair_t pkt;
+  alias pkt = raw_pkt[6:0];
+
   always @(posedge clk) begin
 `ifdef TEST_VERBOSE
     $write("[%0t] cyc==%0d crc=%x y_fwd=%x x_bwd=%x\n", $time, cyc, crc, y_fwd, x_bwd);
@@ -82,6 +112,18 @@ module t (
       `checkh(pd_hi, 2'b00);
       `checkh(pd_lo, 3'b000);
       `checkh(pd_w, 5'h00);
+      `checkh(bus16, crc[15:0]);
+      `checkh(high12, crc[15:4]);
+      `checkh(s_lo < 4'sd0, crc[19]);
+      `checkh(s_lo >>> 1, $signed({crc[19], crc[19:17]}));
+      `checkh(s_ext, {{4{crc[19]}}, crc[19:16]});
+      `checks($sformatf("%0d", s_lo), $sformatf("%0d", $signed(crc[19:16])));
+      `checkh(s_canon, crc[27:24]);
+      `checkh(u_wrap[3:0] < 4'sd1, crc[27:24] == 4'd0);
+      `checkh(u_wrap[3:0] >>> 1, $signed({1'b0, crc[27:25]}));
+      `checks($sformatf("%0d", u_wrap[3:0]), $sformatf("%0d", crc[27:24]));
+      `checkh(pkt.hi, crc[38:35]);
+      `checkh(pkt.lo, crc[34:32]);
     end
     if (cyc == 99) begin
       $write("[%0t] cyc==%0d crc=%x sum=%x\n", $time, cyc, crc, sum);
