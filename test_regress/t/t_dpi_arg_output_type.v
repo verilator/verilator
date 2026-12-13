@@ -213,6 +213,11 @@ module t (
   import "DPI-C" function void i_union_4_state_65   (output union_4_state_65  o);
   import "DPI-C" function void i_union_4_state_128  (output union_4_state_128 o);
 
+`ifdef VERILATOR
+  // Writes only the low n words
+  import "DPI-C" function void i_array_2_state_95_partial(input int n, output bit [94:0] o);
+`endif
+
   //======================================================================
   // Exports
   //======================================================================
@@ -1110,6 +1115,15 @@ module t (
       i_union_4_state_64(x_union_4_state_64);   if (x_union_4_state_64  !== ~64'd0 << i) $stop;
       i_union_4_state_65(x_union_4_state_65);   if (x_union_4_state_65  !== ~65'd0 << i) $stop;
       i_union_4_state_128(x_union_4_state_128); if (x_union_4_state_128 !== ~128'd0<< i) $stop;
+
+`ifdef VERILATOR
+      begin
+        // Words C leaves unwritten read as zero (implementation dependent, IEEE 1800-2023 35.5.1.2)
+        bit [94:0] x_bit_95;
+        i_array_2_state_95_partial(3, x_bit_95); if (x_bit_95 !== ~95'd0) $stop;
+        i_array_2_state_95_partial(1, x_bit_95); if (x_bit_95 !== 95'hffff_ffff) $stop;
+      end
+`endif
 
       // Check the exports
       check_exports();

@@ -71,6 +71,11 @@ void i_union_4_state_17(svLogicVecVal* o, const svLogicVecVal* in) {
     o[0].bval = 0;
 }
 
+void i_bit95_partial(svBitVecVal* o, int n) {
+    // Write only the low n words
+    for (int i = 0; i < n; ++i) o[i] = 0xffffffff;
+}
+
 int check_exports() {
     int errors = 0;
     const svBitVecVal bin[3] = {0x89abcdef, 0x01234567, 0x1};

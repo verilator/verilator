@@ -49,6 +49,7 @@ module t;
   import "DPI-C" function logic65_t i_logic65_t(input logic65_t in);
   import "DPI-C" function integer i_integer(input int in);
   import "DPI-C" function union_4_state_17_t i_union_4_state_17(input union_4_state_17_t in);
+  import "DPI-C" function bit95_t i_bit95_partial(input int n);
 
   export "DPI-C" function e_bit65;
   function bit [64:0] e_bit65(input bit [64:0] in);
@@ -92,6 +93,9 @@ module t;
     `checkh(i_logic65_t(65'h1_0123_4567_89ab_cdef), 65'h0_fedc_ba98_7654_3210);
     `checkh(i_integer(21), 42);
     `checkh(i_union_4_state_17(union_4_state_17_t'(17'h1_0001)), 17'h0_0003);
+    // Words C leaves unwritten read as zero (implementation dependent, IEEE 1800-2023 35.5.1.2)
+    `checkh(i_bit95_partial(3), '1);
+    `checkh(i_bit95_partial(1), 95'hffff_ffff);
     `checkh(check_exports(), 0);
     $write("*-* All Finished *-*\n");
     $finish;

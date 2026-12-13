@@ -644,6 +644,13 @@ void i_union_4_state_128(svLogicVecVal* o) {
     set_bvals(o, 4);
 }
 
+#ifdef VERILATOR
+void i_array_2_state_95_partial(int n, svBitVecVal* o) {
+    // Write only the low n words
+    for (int i = 0; i < n; ++i) o[i] = 0xffffffff;
+}
+#endif
+
 //======================================================================
 // Check exported functions
 //======================================================================

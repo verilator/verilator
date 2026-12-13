@@ -118,6 +118,7 @@ extern void i_array_2_state_32(svBitVecVal* o);
 extern void i_array_2_state_33(svBitVecVal* o);
 extern void i_array_2_state_64(svBitVecVal* o);
 extern void i_array_2_state_65(svBitVecVal* o);
+extern void i_array_2_state_95_partial(int n, svBitVecVal* o);
 extern void i_array_4_state_1(svLogicVecVal* o);
 extern void i_array_4_state_128(svLogicVecVal* o);
 extern void i_array_4_state_32(svLogicVecVal* o);

@@ -1035,7 +1035,9 @@ class TaskVisitor final : public VNVisitor {
     }
 
     static AstNodeStmt* createDpiTemp(AstVar* portp, const string& suffix) {
-        const string stmt = portp->dpiTmpVarType(portp->name() + suffix) + ";";
+        // Zero-initialize outputs, as C may leave some of their words unwritten
+        const string stmt = portp->dpiTmpVarType(portp->name() + suffix)
+                            + (portp->direction().isOutput() ? "{};" : ";");
         return new AstCStmt{portp->fileline(), stmt};
     }
 
