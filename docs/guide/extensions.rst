@@ -207,6 +207,12 @@ or "`ifdef`"'s may break other tools.
    functions, the Verilog signals must be declared with
    :option:`/*verilator&32;public*/` metacomments.
 
+   Verilator does not analyze the text inside the quotes for what it
+   references. The C++ code may only reference what is globally visible,
+   e.g., global functions, and the class or module the $c is in. To access
+   other classes, pass the value as an expression argument rather than
+   referencing it inside the string.
+
    You may also append a number to $c, which specifies the bit width of the
    output, e.g., ``signal_32_bits = $c32("...");``. This allows for
    compatibility with other simulators, which require a differently named
