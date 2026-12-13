@@ -52,7 +52,6 @@ private:
 
     int m_filep = 0;  // File we're writing to
     bool m_isOpen = false;  // True indicates open file
-    uint64_t m_startTime = 0;  // Time file was opened
     std::string m_filename;  // Filename we're writing to (if open)
     std::string m_buffer;  // Write data buffer
 
@@ -65,8 +64,9 @@ private:
     std::vector<std::unique_ptr<VerilatedSaifActivityScope>> m_scopes;
     // Activity accumulators used to store variables statistics over simulation time
     std::unique_ptr<VerilatedSaifActivityAccumulator> m_activityAccumulatorp;
-    // Total time of the currently traced simulation
-    uint64_t m_time = 0;
+    bool m_firstSample = true;  // Next time change starts this file
+    uint64_t m_startTime = 0;  // Timestamp of the first sample in this file
+    uint64_t m_time = 0;  // Elapsed time since the first sample
 
     // For each open level, the prefix of the names declared in it: the names of the arrays
     // enclosing it within the innermost scope, as arrays are not scopes, e.g. 'mem[3]'
