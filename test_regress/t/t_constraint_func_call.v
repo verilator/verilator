@@ -45,6 +45,11 @@ class LocalVarFuncTest;
   rand int ret_compound_val;
   rand int disable_val;
   rand int write_val;
+  rand int var_begin_val;
+  rand int ret_begin_val;
+  rand int nested_ret_val;
+  rand int member_val;
+  rand int member_ref_val;
 
   function int max_of(int x, int y);
     int mv;
@@ -118,6 +123,31 @@ class LocalVarFuncTest;
     return t;
   endfunction
 
+  function int var_in_begin(int x);
+    begin
+      int u;
+      u = x + 1;
+      return u;
+    end
+  endfunction
+
+  function int ret_in_begin(int x);
+    begin
+      return x + 1;
+    end
+  endfunction
+
+  function int nested_return(int x);
+    begin : ret_blk
+      return x;
+      disable ret_blk;
+    end
+  endfunction
+
+  function int member_ref(int x);
+    return x + member_val;
+  endfunction
+
   constraint local_con {
     a inside {[0 : 9]};
     b inside {[0 : 9]};
@@ -131,6 +161,11 @@ class LocalVarFuncTest;
     ret_compound_val == ret_compound_assigned(a);
     disable_val == disabled_block(a);
     write_val == writes_statement(a);
+    var_begin_val == var_in_begin(a);
+    ret_begin_val == ret_in_begin(a);
+    nested_ret_val == nested_return(a);
+    member_val inside {[0 : 9]};
+    member_ref_val == member_ref(a);
   }
 endclass
 
@@ -167,6 +202,10 @@ module t;
       `checkd(lvf.ret_compound_val, lvf.a + 2)
       `checkd(lvf.disable_val, lvf.a + 3)
       `checkd(lvf.write_val, lvf.a + 1)
+      `checkd(lvf.var_begin_val, lvf.a + 1)
+      `checkd(lvf.ret_begin_val, lvf.a + 1)
+      `checkd(lvf.nested_ret_val, lvf.a)
+      `checkd(lvf.member_ref_val, lvf.a + lvf.member_val)
     end
 
     $write("*-* All Finished *-*\n");

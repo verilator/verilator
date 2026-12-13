@@ -671,7 +671,8 @@ class ConstraintExprVisitor final : public VNVisitor {
     // or nullptr if the body is not a straight-line sequence of assignments.
     AstNodeExpr* extractReturnExpr(AstFunc* funcp) {
         AstVar* const retVarp = funcp->fvarp();
-        if (!retVarp) return nullptr;
+        // A void function can't be called as an expression, so the parser rejects this earlier
+        UASSERT_OBJ(retVarp, funcp, "Void function in constraint expression");
         std::unordered_map<const AstVar*, AstNodeExpr*> localValueps;  // Substituted, owned values
         bool simple = true;
 
@@ -681,8 +682,6 @@ class ConstraintExprVisitor final : public VNVisitor {
         // of the body while a 'return' ends it.
         const auto process = [&](auto&& self, AstNode* stmtp) -> AstJumpBlock* {
             for (; stmtp; stmtp = stmtp->nextp()) {
-                // Declarations and comments carry no value
-                if (VN_IS(stmtp, Comment) || VN_IS(stmtp, Var)) continue;
                 if (const AstInitialAutomaticStmt* const initp
                     = VN_CAST(stmtp, InitialAutomaticStmt)) {
                     self(self, initp->stmtsp());
@@ -692,8 +691,7 @@ class ConstraintExprVisitor final : public VNVisitor {
                 // value this call reads
                 if (const AstInitialStaticStmt* const initp = VN_CAST(stmtp, InitialStaticStmt)) {
                     for (AstNode* itemp = initp->stmtsp(); itemp; itemp = itemp->nextp()) {
-                        const AstAssign* const assignp = VN_CAST(itemp, Assign);
-                        if (!assignp || !VN_IS(assignp->rhsp(), CReset)) {
+                        if (!VN_IS(VN_AS(itemp, Assign)->rhsp(), CReset)) {
                             simple = false;
                             return nullptr;
                         }
@@ -713,12 +711,17 @@ class ConstraintExprVisitor final : public VNVisitor {
                 const AstAssign* const assignp = VN_CAST(stmtp, Assign);
                 const AstVarRef* const lhsp = assignp ? VN_CAST(assignp->lhsp(), VarRef) : nullptr;
                 if (!lhsp) {
-                    // A statement that writes nothing, such as $write, does not affect the
-                    // returned value; control flow that writes a variable does.
-                    bool writes = false;
-                    stmtp->foreach(
-                        [&](AstNodeVarRef* refp) { writes |= refp->access().isWriteOrRW(); });
-                    if (!writes) continue;
+                    // A statement that neither writes nor jumps, such as $write, does not
+                    // affect the returned value; anything else means control flow matters.
+                    bool affects = false;
+                    stmtp->foreach([&](AstNode* nodep) {
+                        if (const AstNodeVarRef* const refp = VN_CAST(nodep, NodeVarRef)) {
+                            affects |= refp->access().isWriteOrRW();
+                        } else if (VN_IS(nodep, JumpGo)) {
+                            affects = true;
+                        }
+                    });
+                    if (!affects) continue;
                     simple = false;
                     return nullptr;
                 }
