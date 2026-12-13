@@ -1,8 +1,13 @@
 // DESCRIPTION: Verilator: Verilog Test module
 //
 // This file ONLY is placed under the Creative Commons Public Domain.
-// SPDX-FileCopyrightText: 2024 Antmicro Ltd
+// SPDX-FileCopyrightText: 2024-2026 Antmicro
 // SPDX-License-Identifier: CC0-1.0
+
+// verilog_format: off
+`define stop $stop
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
 
 interface Iface;
   logic clk = 1'b0, inp = 1'b0, io = 1'b0, out = 1'b0, out2;
@@ -24,6 +29,18 @@ interface IfaceT (
   clocking cb @(posedge clk);
     input data;
   endclocking
+endinterface
+
+interface IfaceChild;
+  bit clk;
+  logic [6:0] data;
+  clocking cb @(posedge clk);
+    input data;
+  endclocking
+endinterface
+
+interface IfaceParent;
+  IfaceChild child ();
 endinterface
 
 module main;
@@ -73,4 +90,17 @@ module t;
   main_typedef main2 ();
   Iface mod0 ();
   virtual Iface mod1 = mod0;
+
+  // Test: clocking input read through a sub-interface of a virtual interface
+  IfaceParent parent ();
+  virtual IfaceParent vparent = parent;
+  initial begin
+    parent.child.data = 7'h35;
+    #1 parent.child.clk = 1'b1;
+    #1 `checkh(vparent.child.cb.data, 7'h35)
+    parent.child.data = 7'h4a;
+    parent.child.clk = 1'b0;
+    #1 parent.child.clk = 1'b1;
+    #1 `checkh(vparent.child.cb.data, 7'h4a)
+  end
 endmodule

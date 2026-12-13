@@ -48,6 +48,14 @@ interface INTF;
   always_comb pair_sum = pair[0] + pair[1];
 endinterface
 
+interface INTF_CHILD;
+  logic [6:0] data;
+endinterface
+
+interface INTF_PARENT;
+  INTF_CHILD child ();
+endinterface
+
 class Dummy;
   virtual INTF vif;
   function new(virtual INTF vif);
@@ -168,5 +176,17 @@ module t_virtual_interface_member_trigger ();
     #5ns;
     $write("*-* All Finished *-*\n");
     $finish;
+  end
+
+  // Test: write through an interface nested in a virtual interface
+  INTF_PARENT intf_parent ();
+  virtual INTF_PARENT vif_parent = intf_parent;
+  logic [6:0] child_data;
+  always @(*) if (intf_parent.child.data != 0) child_data = intf_parent.child.data;
+  initial begin
+    #1ns vif_parent.child.data = 7'h35;
+    #1ns `checkh(child_data, 7'h35);
+    vif_parent.child.data = 7'h4a;
+    #1ns `checkh(child_data, 7'h4a);
   end
 endmodule
