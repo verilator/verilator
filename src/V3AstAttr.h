@@ -1845,6 +1845,7 @@ constexpr bool operator==(VEdgeType::en lhs, const VEdgeType& rhs) { return lhs 
     macro(OBS,       true,      true,     false,   false) \
     macro(REACT,     true,      true,     false,   false) \
     macro(POSTPONED, false,     false,    false,   false) \
+    macro(RTMDCOMB,  false,     false,    false,   false) \
     macro(FINAL,     false,     false,    false,   true)
 // clang-format on
 

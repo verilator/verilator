@@ -3304,6 +3304,17 @@ void VerilatedContext::assertCtl(uint32_t controlType, VerilatedAssertType_t typ
     }
 }
 void VerilatedContext::calcUnusedSigs(bool flag) VL_MT_SAFE {
+    // Sequential logic computing values only observable via the RTMD does not run with this off.
+    // Its state would be wrong if this changed after the first evaluation.
+    if (flag != calcUnusedSigs()) {
+        for (const auto& pair : models()) {
+            if (pair.second->m_didInit) {
+                VL_FATAL_MT("", 0, "",
+                            "VerilatedContext::calcUnusedSigs / VerilatedContext::traceEverOn "
+                            "cannot be changed after the first model evaluation.");
+            }
+        }
+    }
     const VerilatedLockGuard lock{m_mutex};
     m_s.m_calcUnusedSigs = flag;
 }

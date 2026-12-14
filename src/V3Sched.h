@@ -179,6 +179,7 @@ struct LogicClasses final {
     ProcessList m_postponed;  // Postponed logic ($strobe)
     ProcessList m_observed;  // Observed logic (contains AstAlwaysObserved)
     ProcessList m_reactive;  // Reactive logic (contains AstAlwaysReactive)
+    ProcessList m_rtmdComb;  // Combinational logic only read by the RTMD (rtmdOnlyComb)
 };
 
 // Combinational (including hybrid) logic, and clocked logic in partitioned to compute all clock
