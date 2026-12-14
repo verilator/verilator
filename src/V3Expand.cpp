@@ -875,7 +875,11 @@ class ExpandVisitor final : public VNVisitor {
                         // else we would just be setting it to the same exact value
                         AstNodeExpr* oldvalp = newAstWordSelClone(destp, w);
                         fixCloneLvalue(oldvalp);
-                        if (!ones) {
+                        // Unused upper bits of the top word must be zero, so mask the old value
+                        // even for an all-ones RHS (not needed if dst is whole words).
+                        const bool cleanTop
+                            = w == destp->widthWords() - 1 && VL_BITBIT_E(destp->widthMin()) != 0;
+                        if (!ones || cleanTop) {
                             oldvalp = new AstAnd{
                                 lfl,
                                 new AstConst{lfl, AstConst::SizedEData{}, maskold.edataWord(w)},
@@ -886,9 +890,7 @@ class ExpandVisitor final : public VNVisitor {
                         AstNodeExpr* newp = newWordGrabShift(lfl, w, rhsp, lsb);
 
                         // Apply cleaning at the top word of the destination
-                        // (no cleaning to do if dst's width is a whole number
-                        // of words).
-                        if (w == destp->widthWords() - 1 && VL_BITBIT_E(destp->widthMin()) != 0) {
+                        if (cleanTop) {
                             V3Number cleanmask{nodep, VL_EDATASIZE};
                             cleanmask.setMask(VL_BITBIT_E(destp->widthMin()));
                             newp = new AstAnd{lfl, newp, new AstConst{lfl, cleanmask}};

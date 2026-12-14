@@ -37,7 +37,7 @@ class ProcessList;
 
 namespace V3Order {
 
-std::unique_ptr<OrderGraph> buildOrderGraph(const V3Sched::TriggerKit& trigKit,  //
+std::unique_ptr<OrderGraph> buildOrderGraph(const V3Sched::TriggerKit* trigKitp,  //
                                             AstVarScope* trigVscp,  //
                                             const std::vector<V3Sched::ProcessList*>& coll,  //
                                             const V3Sched::CovergroupRefBindings& cgRefBindings,

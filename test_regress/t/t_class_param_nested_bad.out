@@ -1,4 +1,5 @@
-%Error: t/t_class_param_nested_bad.v:56:23: Package/class for ':: reference' not found: 'c1'
+%Error: t/t_class_param_nested_bad.v:56:23: 'c1' is a variable and cannot be used as the scope before '::' (IEEE 1800-2023 Annex A, class_scope)
+                                          : ... Use a class type or a typedef for it
    56 |   Wrap2 #(Wrap #(19)::c1::PBASE * 2) w38;
       |                       ^~
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.

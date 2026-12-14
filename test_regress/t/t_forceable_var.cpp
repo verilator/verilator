@@ -20,6 +20,9 @@ int main(int argc, char** argv) {
     contextp->debug(0);
     contextp->commandArgs(argc, argv);
     srand48(5);
+#if VM_TRACE
+    contextp->traceEverOn(true);
+#endif
 
     const std::unique_ptr<VM_PREFIX> topp{new VM_PREFIX{"top"}};
 
@@ -27,7 +30,6 @@ int main(int argc, char** argv) {
     topp->rst = true;
     topp->eval();
 #if VM_TRACE
-    contextp->traceEverOn(true);
     std::unique_ptr<VerilatedVcdC> tfp{new VerilatedVcdC};
     topp->trace(tfp.get(), 99);
     tfp->open(VL_STRINGIFY(TEST_OBJ_DIR) "/simx.vcd");

@@ -8,16 +8,15 @@
 
 
 def run(test, *, verilator_flags2=()):
-    fmt, = test.parse_name(r"t_trace_hier_([a-z]+)")
-
     # All test use the same SV file
     test.top_filename = "t/t_trace_hier.v"
     # Any variations after the format name must yield the exact same trace
-    test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
+    test.golden_filename = test.py_filename.rpartition('.')[0] + ".$VERILATOR_FORMAT.out"
 
     flags = [
-        f"--trace-{fmt}", "-j", "4", "t/t_trace_hier_sub/t_trace_hier.vlt", "--top-module", "t",
-        "--hierarchical", "-F", "t/t_trace_hier_sub/top.vc"
+        "--trace-fst", "--trace-saif", "--trace-vcd", "-j", "4",
+        "t/t_trace_hier_sub/t_trace_hier.vlt", "--top-module", "t", "--hierarchical", "-F",
+        "t/t_trace_hier_sub/top.vc"
     ]
     flags.extend(verilator_flags2)
 
@@ -26,6 +25,6 @@ def run(test, *, verilator_flags2=()):
 
     test.execute()
 
-    test.trace_identical(test.trace_expand_filename(fmt), test.golden_filename)
+    test.trace_identical(test.trace_filename, test.golden_filename)
 
     test.passes()

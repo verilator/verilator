@@ -179,6 +179,7 @@ struct LogicClasses final {
     ProcessList m_postponed;  // Postponed logic ($strobe)
     ProcessList m_observed;  // Observed logic (contains AstAlwaysObserved)
     ProcessList m_reactive;  // Reactive logic (contains AstAlwaysReactive)
+    ProcessList m_rtmdComb;  // Combinational logic only read by the RTMD (rtmdOnlyComb)
 };
 
 // Combinational (including hybrid) logic, and clocked logic in partitioned to compute all clock
@@ -411,7 +412,7 @@ public:
     std::map<const AstVarScope*, std::vector<uint32_t>>
     externalTriggerIndices(const TriggerKit& trigKit) const VL_MT_DISABLED;
     // Get the delay scheduler variable
-    AstVarScope* getDelayScheduler(AstNetlist* const netlistp) VL_MT_DISABLED;
+    static AstVarScope* getDelayScheduler(AstNetlist* const netlistp) VL_MT_DISABLED;
     // Creates a timing resume call (if needed, else returns null)
     AstCCall* createResume(AstVarScope* trigVscp) VL_MT_DISABLED;
     // Creates a timing ready call (if needed, else returns null)

@@ -46,6 +46,20 @@ module t;
     end
   end
 
+  // Test: Implicit localparam of a loop index (IEEE 1800-2023 27.4)
+  for (genvar i = 0; i < 3; i++) begin : gen_inline
+  end
+  genvar j;
+  for (j = -1; j < 2; j = j + 1) begin : gen_decl
+    for (genvar k = 0; k <= j + 1; k++) begin
+    end
+  end
+
+  // Test: Upward reference in a loop generate scheme
+  logic [2:0] upward;
+  for (genvar i = 0; i < $bits(t.upward); i++) begin : gen_upward
+  end
+
   initial begin
     `checkd(gen_param[0].TWICE, 0);
     `checkd(gen_param[2].TWICE, 4);
@@ -56,6 +70,14 @@ module t;
     `checkd(gen_below[2].gen_nested[1].SUM, 201);
     `checkd(gen_below[0].gen_nested[1].m2_inst.P, 1);
     `checkd(gen_below[2].gen_nested[1].m2_inst.P, 21);
+
+    `checkd(gen_inline[0].i, 0);
+    `checkd(gen_inline[2].i, 2);
+    `checkd(gen_decl[-1].j, -1);
+    `checkd(gen_decl[1].j, 1);
+    `checkd(gen_decl[1].genblk1[2].k, 2);
+
+    `checkd(gen_upward[2].i, 2);
 
     $write("*-* All Finished *-*\n");
     $finish;

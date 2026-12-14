@@ -13,7 +13,7 @@ test.scenarios('simulator')
 
 test.compile(
     # Access is so we can dump waves
-    v_flags2=['-trace' if test.vlt_all else ' +access+rwc'])
+    v_flags2=['-trace-vcd' if test.vlt_all else ' +access+rwc'])
 
 test.execute()
 

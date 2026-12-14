@@ -12,6 +12,10 @@
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
 // verilog_format: on
 
+interface bus_if;
+  bit ready = 0;
+endinterface
+
 module t;
   class Cls;
     int x = 0;
@@ -28,7 +32,7 @@ module t;
   int checks = 0;
 
   task automatic finish_if_done();
-    if (checks == 7) begin
+    if (checks == 16) begin
       $write("*-* All Finished *-*\n");
       $finish;
     end
@@ -143,6 +147,190 @@ module t;
 
   initial begin
     unreached();
+    checks++;
+    finish_if_done();
+  end
+
+  // Both an initially null interface and a later disconnection satisfy the wait.
+  class Driver;
+    virtual bus_if vif;
+    bit done = 0;
+
+    task wait_ready_or_unplugged();
+      wait (vif == null || vif.ready);
+      done = 1;
+    endtask
+  endclass
+
+  bus_if bus ();
+  initial begin
+    Driver init_null;
+    Driver become_null;
+    init_null = new;
+    become_null = new;
+    become_null.vif = bus;
+    fork
+      init_null.wait_ready_or_unplugged();
+      become_null.wait_ready_or_unplugged();
+    join_none
+    #1;
+    `checkd(init_null.done, 1);
+    `checkd(become_null.done, 0);
+    #1 become_null.vif = null;
+    #1;
+    `checkd(become_null.done, 1);
+    checks++;
+    finish_if_done();
+  end
+
+  // Short circuiting also applies under negation and through nested handles.
+  initial begin
+    Outer outer;
+    outer = new;
+    wait (outer == null || outer.inner == null || outer.inner.x == 3);
+    wait (!(outer.inner != null && outer.inner.x == 3));
+    wait ((outer.inner != null) -> outer.inner.ready());
+    checks++;
+    finish_if_done();
+  end
+
+  // A conditional skips the unselected method call, then waits on a live object.
+  Cls conditional_handle;
+  initial begin
+    wait (conditional_handle == null ? 1'b1 : conditional_handle.ready());
+    conditional_handle = new;
+    wait (conditional_handle == null ? 1'b1 : conditional_handle.ready());
+    `checkd(conditional_handle.x, 1);
+    conditional_handle.x = 2;
+    wait (conditional_handle == null || (conditional_handle.x != 0));
+    checks++;
+    finish_if_done();
+  end
+  initial begin
+    #2 conditional_handle.x = 1;
+  end
+
+  // A wait on a member stays suspended while the handle is null.
+  class MemberWaiter;
+    Driver drv;
+
+    task run();
+      wait (!(drv != null && drv.done));
+      wait (drv.done);
+      `checkd(drv.done, 1);
+    endtask
+  endclass
+
+  MemberWaiter member_waiter = new;
+  initial begin
+    member_waiter.run();
+    checks++;
+    finish_if_done();
+  end
+  initial begin
+    #1 member_waiter.drv = new;
+    #1 member_waiter.drv.done = 1;
+  end
+
+  int calls = 0;
+  function bit bypass();
+    calls++;
+    return 1;
+  endfunction
+
+  // A side-effecting left operand still short circuits the null right operand.
+  Cls skipped_handle;
+  initial begin
+    wait (bypass() || skipped_handle.ready());
+    `checkd(calls > 0, 1);
+    checks++;
+    finish_if_done();
+  end
+
+  // Only the selected conditional branch is evaluated.
+  class SelectWaiter;
+    Cls handle;
+    bit select_member = 0;
+
+    task run();
+      wait (select_member ? handle.x == 1 : 1'b1);
+      select_member = 1;
+      wait (select_member ? handle.x == 1 : 1'b1);
+      `checkd(handle.x, 1);
+    endtask
+  endclass
+
+  SelectWaiter select_waiter = new;
+  initial begin
+    select_waiter.run();
+    checks++;
+    finish_if_done();
+  end
+  initial begin
+    #2 select_waiter.handle = new;
+    #1 select_waiter.handle.x = 1;
+  end
+
+  // A nested handle can become non-null after the wait has started.
+  class NestedWaiter;
+    Outer nested;
+
+    task run();
+      wait (nested.inner.x == 2);
+      `checkd(nested.inner.x, 2);
+    endtask
+  endclass
+
+  NestedWaiter nested_waiter = new;
+  initial begin
+    nested_waiter.run();
+    checks++;
+    finish_if_done();
+  end
+  initial begin
+    #1 nested_waiter.nested = new;
+    #1 nested_waiter.nested.inner = new;
+    #1 nested_waiter.nested.inner.x = 2;
+  end
+
+  function automatic bit mark(ref int value);
+    value = 1;
+    return 1;
+  endfunction
+
+  // A selected function call retains the original ref argument's storage.
+  initial begin
+    Cls reference_handle;
+    wait (reference_handle == null || mark(reference_handle.x));
+    reference_handle = new;
+    wait (reference_handle == null || mark(reference_handle.x));
+    `checkd(reference_handle.x, 1);
+    checks++;
+    finish_if_done();
+  end
+
+  class TakingHolder;
+    Cls value;
+
+    function Cls take();
+      Cls result = value;
+      value = null;
+      return result;
+    endfunction
+
+    task run();
+      wait (take().x == 1);
+    endtask
+  endclass
+
+  // The handle expression is evaluated once per evaluation of the wait condition.
+  initial begin
+    TakingHolder holder;
+    holder = new;
+    holder.value = new;
+    holder.value.x = 1;
+    holder.run();
+    `checkd(holder.value == null, 1);
     checks++;
     finish_if_done();
   end

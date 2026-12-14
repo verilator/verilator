@@ -23,4 +23,10 @@ module top (
     end
   end
 
+  genvar n;
+  for (n = 0; n < 2; ++n) begin
+    for (n = 0; n < 2; ++n) begin  // <--- Error: Nested loops with the same genvar
+    end
+  end
+
 endmodule

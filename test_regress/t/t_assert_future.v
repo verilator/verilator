@@ -43,6 +43,16 @@ module t (
   assert property (@(posedge clk) $steady_gclk(a))
   else count_not_steady_gclk = count_not_steady_gclk + 1;
 
+  // Only the upper bits change, so the whole value must be compared
+  bit [94:0] upper;
+  int count_upper_not_steady_gclk;
+  assert property (@(posedge clk) $steady_gclk(upper))
+  else count_upper_not_steady_gclk = count_upper_not_steady_gclk + 1;
+
+  int count_upper_changing_gclk;
+  assert property (@(posedge clk) $changing_gclk(upper))
+    count_upper_changing_gclk = count_upper_changing_gclk + 1;
+
   // A value that never changes and does not start at zero is steady from the first tick
   bit [6:0] nonzero = 7'h55;
   int count_nonzero_not_steady_gclk;
@@ -76,6 +86,14 @@ module t (
   assert property (@(posedge clk) $steady_gclk(sub.value))
   else count_xref_not_steady_gclk = count_xref_not_steady_gclk + 1;
 
+  // Instances of one module each keep their own history
+  bank bank0 (7'h55);
+  bank bank1 (7'h2a);
+  int count_instances_not_steady_gclk;
+  assert property (@(posedge clk) $steady_gclk(bank0.data) && $steady_gclk(bank1.data)
+                                  && $steady_gclk(bank0.data))
+  else count_instances_not_steady_gclk = count_instances_not_steady_gclk + 1;
+
   int cyc = 0;
 
   always @(posedge clk) begin
@@ -94,12 +112,14 @@ module t (
     end
     else if (cyc == 5) begin
       a <= 1;  // rise
+      upper <= 95'b1 << 90;
     end
     else if (cyc == 6) begin
       a <= 1;  // stable
     end
     else if (cyc == 7) begin
       a <= 0;  // fall
+      upper <= 0;
     end
     else if (cyc == 10) begin
       `checkd(count_not_stable, 2);
@@ -109,6 +129,8 @@ module t (
       `checkd(count_future_gclk, 2);
       `checkd(count_rising_gclk, 1);
       `checkd(count_not_steady_gclk, 2);
+      `checkd(count_upper_not_steady_gclk, 2);
+      `checkd(count_upper_changing_gclk, 2);
       `checkd(count_nonzero_not_steady_gclk, 0);
       `checkd(count_nonzero_not_stable_gclk, 0);
       `checkd(count_nonzero_changing_gclk, 0);
@@ -116,6 +138,7 @@ module t (
       `checkd(count_nonzero_future_gclk, 0);
       `checkd(count_initialized_not_steady_gclk, 0);
       `checkd(count_xref_not_steady_gclk, 0);
+      `checkd(count_instances_not_steady_gclk, 0);
       $write("*-* All Finished *-*\n");
       $finish;
     end
@@ -126,4 +149,9 @@ endmodule
 module sub;
   bit [6:0] value;
   initial value = 7'h15;
+endmodule
+
+module bank (
+    input bit [6:0] data
+);
 endmodule

@@ -1096,6 +1096,7 @@ static constexpr bool validateArgsDescriptor(const char* descrp) {
     macro(RNG_SET_RANDSTATE,                  "__Vm_rng.set_randstate", false,  CLEAN,  false,      "r") \
     macro(SCHED_ANY_TRIGGERED,                "anyTriggered",           false,  CLEAN,  false,      "r") \
     macro(SCHED_AWAITING_CURRENT_TIME,        "awaitingCurrentTime",    PURE,   CLEAN,  false,      "") \
+    macro(SCHED_AWAITING_REACTIVE,            "awaitingReactive",       PURE,   CLEAN,  false,      "") \
     macro(SCHED_AWAITING_ZERO_DELAY,          "awaitingZeroDelay",      PURE,   CLEAN,  false,      "") \
     macro(SCHED_READY,                        "ready",                  false,  CLEAN,  false,      "r") \
     macro(SCHED_MOVE_TO_RESUME_QUEUE,         "moveToResumeQueue",      false,  CLEAN,  false,      "r") \
@@ -1104,7 +1105,9 @@ static constexpr bool validateArgsDescriptor(const char* descrp) {
     macro(SCHED_EVALUATE,                     "evaluate",               false,  CLEAN,  false,      "") \
     macro(SCHED_EVALUATION,                   "evaluation",             false,  CLEAN,  AWAITABLE,  "rrrr") \
     macro(SCHED_POST_UPDATE,                  "postUpdate",             false,  CLEAN,  AWAITABLE,  "rrrr") \
+    macro(SCHED_REACTIVE,                     "reactive",               false,  CLEAN,  AWAITABLE,  "rrr") \
     macro(SCHED_RESUME,                       "resume",                 false,  CLEAN,  false,      "TODO") \
+    macro(SCHED_RESUME_REACTIVE,              "resumeReactive",         false,  CLEAN,  false,      "") \
     macro(SCHED_RESUME_ZERO_DELAY,            "resumeZeroDelay",        false,  CLEAN,  false,      "") \
     macro(SCHED_RESUMPTION,                   "resumption",             false,  CLEAN,  AWAITABLE,  "rrrr") \
     macro(SCHED_TRIGGER,                      "trigger",                false,  CLEAN,  AWAITABLE,  "rrrrr") \
@@ -1842,6 +1845,7 @@ constexpr bool operator==(VEdgeType::en lhs, const VEdgeType& rhs) { return lhs 
     macro(OBS,       true,      true,     false,   false) \
     macro(REACT,     true,      true,     false,   false) \
     macro(POSTPONED, false,     false,    false,   false) \
+    macro(RTMDCOMB,  false,     false,    false,   false) \
     macro(FINAL,     false,     false,    false,   true)
 // clang-format on
 
@@ -2404,6 +2408,7 @@ public:
         // Enum values are compared with <, so order matters
         INT_FWD_CLASS = 1 << 0,  // Interface (.h) needs a forward class declaration
         INT_INCLUDE = 1 << 1,  // Interface (.h) needs an include
+        IMP_INCLUDE = 1 << 2,  // Implementation (.cpp) needs an include
     };
     enum en m_e;
     VUseType()
@@ -2416,7 +2421,9 @@ public:
     constexpr operator en() const { return m_e; }
     bool containsAny(VUseType other) const { return m_e & other.m_e; }
     const char* ascii() const {
-        static constexpr const char* const names[] = {"INT_FWD", "INT_INC", "INT_FWD_INC"};
+        static constexpr const char* const names[]
+            = {"INT_FWD",         "INT_INC",         "INT_FWD/INT_INC",        "IMP_INC",
+               "INT_FWD/IMP_INC", "INT_INC/IMP_INC", "INT_FWD/INT_INC/IMP_INC"};
         return names[m_e - 1];
     }
 };

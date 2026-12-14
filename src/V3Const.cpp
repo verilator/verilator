@@ -2972,6 +2972,13 @@ class ConstVisitor final : public VNVisitor {
         return false;
     }
 
+    bool operandZeroExtWidth1(const AstNodeExpr* nodep) {
+        // Value of width 1, possibly zero extended, as when V3Subst retypes a 1-bit variable
+        if (nodep->width1()) return true;
+        const AstVarRef* const refp = VN_CAST(nodep, VarRef);
+        return refp && refp->varp()->width1();
+    }
+
     // Boolean replacements
     bool operandBoolShift(const AstNode* nodep) {
         // boolean test of AND(const,SHIFTR(x,const)) -> test of AND(SHIFTL(x,const), x)
@@ -3082,6 +3089,8 @@ class ConstVisitor final : public VNVisitor {
         bool result = false;
         if (VN_IS(nodep, MemberRef) || VN_IS(nodep, MethodCall) || VN_IS(nodep, CMethodCall)) {
             result = true;
+        } else if (const AstCMethodHard* const cmhp = VN_CAST(nodep, CMethodHard)) {
+            result = cmhp->usePtr();
         } else if (const AstNodeFTaskRef* const funcRefp = VN_CAST(nodep, NodeFTaskRef)) {
             if (containsMemberAccessRecurse(funcRefp->taskp())) result = true;
         } else if (const AstNodeCCall* const funcRefp = VN_CAST(nodep, NodeCCall)) {
@@ -4674,9 +4683,9 @@ class ConstVisitor final : public VNVisitor {
     TREEOPV("AstLte   {$lhsp->width()==$rhsp->width(), $rhsp.isAllOnes}", "replaceNum(nodep,1)");
     // Simplify reduction operators
     // This also gets &{...,0,....} => const 0  (Common for unused_ok signals)
-    TREEOPV("AstRedAnd{$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
-    TREEOPV("AstRedOr {$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
-    TREEOPV("AstRedXor{$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
+    TREEOP ("AstRedAnd{$lhsp, $lhsp.width1}",   "replaceWLhs(nodep)");
+    TREEOP ("AstRedOr {$lhsp, operandZeroExtWidth1(nodep->lhsp())}", "replaceWLhs(nodep)");
+    TREEOP ("AstRedXor{$lhsp, operandZeroExtWidth1(nodep->lhsp())}", "replaceWLhs(nodep)");
     TREEOPV("AstRedAnd{$lhsp.castConcat}",      "AstAnd{AstRedAnd{$lhsp->castConcat()->lhsp()}, AstRedAnd{$lhsp->castConcat()->rhsp()}}");  // &{a,b} => {&a}&{&b}
     TREEOPV("AstRedOr {$lhsp.castConcat}",      "AstOr {AstRedOr {$lhsp->castConcat()->lhsp()}, AstRedOr {$lhsp->castConcat()->rhsp()}}");  // |{a,b} => {|a}|{|b}
     TREEOPV("AstRedXor{$lhsp.castConcat}",      "AstXor{AstRedXor{$lhsp->castConcat()->lhsp()}, AstRedXor{$lhsp->castConcat()->rhsp()}}");  // ^{a,b} => {^a}^{^b}

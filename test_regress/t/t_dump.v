@@ -93,6 +93,10 @@ module Test(/*AUTOARG*/
   input [31:0] in;
   output reg [31:0] out;
 
+  if (0) begin : gen_scoped
+    initial $assertoff(0, assert_concurrent);
+  end
+
   always @(posedge clk) begin
      out <= in;
 

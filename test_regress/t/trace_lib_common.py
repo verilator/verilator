@@ -12,16 +12,19 @@ import re
 
 
 def run(test, *, verilator_flags2=()):
-    variant, fmt = test.parse_name(r"t_trace_lib_(default|notop)_([a-z]+)")
+    variant = test.parse_name(r"t_trace_lib_(default|notop)")[0]
 
     # All test use the same SV file
     test.top_filename = "t/t_trace_lib.v"
     # Any variations after the format name must yield the exact same trace
-    test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
+    test.golden_filename = test.py_filename.rpartition(
+        variant)[0] + variant + ".$VERILATOR_FORMAT.out"
 
     verilator_common_flags = [
         "--cc",
-        f"--trace-{fmt}",
+        "--trace-fst",
+        "--trace-saif",
+        "--trace-vcd",
         "--trace-underscore",  # Should not trace __Vhandle
         "--trace-max-width",
         "0",
@@ -84,28 +87,35 @@ def run(test, *, verilator_flags2=()):
                  verilator_flags2=verilator_common_flags +
                  ["+define+TOP", "+define+SUB0", "+define+SUB1"])
 
-    trace_libs = test.trace_expand_filename(fmt).replace("simx", "libs")
-    trace_nonl = test.trace_expand_filename(fmt).replace("simx", "nonl")
+    trace_libs = test.trace_filename.replace("simx", "libs")
+    trace_nonl = test.trace_filename.replace("simx", "nonl")
 
     # Run the --lib-create model
     test.execute(executable=test.obj_dir + "/Vlibs")
-    test.run(cmd=["mv", test.trace_expand_filename(fmt), trace_libs])
+    for fmt in test.trace_formats:
+        test.run(
+            cmd=["mv",
+                 test.trace_expand_filename(fmt),
+                 test.expand_filename(trace_libs, fmt)])
     # Run the simple model without libraries
     test.execute(executable=test.obj_dir + "/Vnonl")
-    test.run(cmd=["mv", test.trace_expand_filename(fmt), trace_nonl])
+    for fmt in test.trace_formats:
+        test.run(
+            cmd=["mv",
+                 test.trace_expand_filename(fmt),
+                 test.expand_filename(trace_nonl, fmt)])
 
     # Scope structure must match exactly, check only in vcd
-    if fmt == "vcd":
-        with open(trace_nonl, 'r', encoding='utf8') as fnonl, \
-             open(trace_libs, 'r', encoding='utf8') as flibs:
-            for la, lb in zip(fnonl, flibs):
-                la = re.sub(r'^(\s*\$var\s+\S+\s+\S+\s+)\S+(.*)$', r'\1CODE\2', la)
-                lb = re.sub(r'^(\s*\$var\s+\S+\s+\S+\s+)\S+(.*)$', r'\1CODE\2', lb)
-                if la != lb:
-                    test.error_keep_going("VCD header mismatch: '{}' !~ '{}'".format(
-                        la.strip(), lb.strip()))
-                if "enddefinitions" in la:
-                    break
+    with open(test.expand_filename(trace_nonl, 'vcd'), 'r', encoding='utf8') as fnonl, \
+         open(test.expand_filename(trace_libs, 'vcd'), 'r', encoding='utf8') as flibs:
+        for la, lb in zip(fnonl, flibs):
+            la = re.sub(r'^(\s*\$var\s+\S+\s+\S+\s+)\S+(.*)$', r'\1CODE\2', la)
+            lb = re.sub(r'^(\s*\$var\s+\S+\s+\S+\s+)\S+(.*)$', r'\1CODE\2', lb)
+            if la != lb:
+                test.error_keep_going("VCD header mismatch: '{}' !~ '{}'".format(
+                    la.strip(), lb.strip()))
+            if "enddefinitions" in la:
+                break
 
     test.trace_identical(trace_libs, trace_nonl)
     # The --lib-create must match the reference

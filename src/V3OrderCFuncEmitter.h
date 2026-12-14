@@ -34,7 +34,7 @@
 #include <vector>
 
 class V3OrderCFuncEmitter final {
-    // The trigger vector the ordered logic is sensitive to
+    // The trigger vector the ordered logic is sensitive to, if any
     AstVarScope* const m_trigVscp;
     // Name component to add to function - must be unique
     const std::string m_tag;
@@ -86,17 +86,24 @@ public:
     }
 
     // Retrieve list of statements which when executed will call the constructed functions
-    AstIf* getStmts() {
+    AstNodeStmt* getStmts() {
         // The resulting list of statements we are constructing here
-        AstIf* stmtsp = nullptr;
+        AstNodeStmt* stmtsp = nullptr;
         // Current AstIf doing the trigger condition check
         AstIf* currp = nullptr;
         // The domain of the previously emitted logic
         const OrderDomain* prevDomainp = nullptr;
-        // Call each function under an AstIf that checks for the trigger condition
+        // Call each function, under an AstIf that checks for its trigger condition, if any
         for (const auto& pair : m_result) {
             AstCFunc* const cfuncp = pair.first;
             const OrderDomain* const domainp = pair.second;
+            AstCCall* const callp = new AstCCall{cfuncp->fileline(), cfuncp};
+            callp->dtypeSetVoid();
+            // Call unconditionally if there are no triggers
+            if (domainp->triggers().empty()) {
+                stmtsp = AstNode::addNext(stmtsp, callp->makeStmt());
+                continue;
+            }
             // Create a new AstIf if the trigger is different
             if (domainp != prevDomainp) {
                 prevDomainp = domainp;
@@ -108,8 +115,6 @@ public:
                 stmtsp = AstNode::addNext(stmtsp, currp);
             }
             // Call function when triggered
-            AstCCall* const callp = new AstCCall{cfuncp->fileline(), cfuncp};
-            callp->dtypeSetVoid();
             currp->addThensp(callp->makeStmt());
         }
         // Result is now spent, reset the emitter state

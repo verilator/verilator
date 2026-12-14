@@ -1,6 +1,26 @@
-%Error-UNSUPPORTED: t/t_virtual_interface_trigger_unsup.v:8:10: Unsupported: virtual interface trigger on 'string' type
-                                                              : ... note: In instance 't.sif'
-    8 |   string s;
-      |          ^
+%Error-UNSUPPORTED: t/t_virtual_interface_trigger_unsup.v:14:7: Unsupported: virtual interface trigger on 'int$[string]' type
+                                                              : ... note: In instance 't.uif'
+   14 |   int aa[string];
+      |       ^~
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_virtual_interface_trigger_unsup.v:13:9: Unsupported: virtual interface trigger on 'event$[$]$[0:1]' type
+                                                              : ... note: In instance 't.uif'
+   13 |   event eaq[2][$];
+      |         ^~~
+%Error-UNSUPPORTED: t/t_virtual_interface_trigger_unsup.v:12:9: Unsupported: virtual interface trigger on 'event$[0:1]$[$]' type
+                                                              : ... note: In instance 't.uif'
+   12 |   event evaq[$][2];
+      |         ^~~~
+%Error-UNSUPPORTED: t/t_virtual_interface_trigger_unsup.v:11:9: Unsupported: virtual interface trigger on 'event$[]' type
+                                                              : ... note: In instance 't.uif'
+   11 |   event evd[];
+      |         ^~~
+%Error-UNSUPPORTED: t/t_virtual_interface_trigger_unsup.v:10:9: Unsupported: virtual interface trigger on 'event$[$]' type
+                                                              : ... note: In instance 't.uif'
+   10 |   event evq[$];
+      |         ^~~
+%Error-UNSUPPORTED: t/t_virtual_interface_trigger_unsup.v:9:11: Unsupported: virtual interface trigger on 'chandle' type
+                                                              : ... note: In instance 't.uif'
+    9 |   chandle s;
+      |           ^
 %Error: Exiting due to

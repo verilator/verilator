@@ -21,6 +21,7 @@
 //  - Schedule static, initial and final logic classes in source order
 //  - Break combinational cycles by introducing hybrid logic
 //  - Create 'settle' region that restores the combinational invariant
+//  - Create 'rtmdcomb' region, computing the combinational logic only read by the RTMD
 //  - Partition the clocked and combinational (including hybrid) logic into pre/act/nba.
 //    All clocks (signals referenced in an AstSenTree) generated via a blocking assignment
 //    (including combinationally generated signals) are computed within the act region.
@@ -116,12 +117,11 @@ void createEvalRegion(
     // Index of the region's 'first iteration' extra trigger, if it has one, otherwise ignored
     uint32_t firstIterTrigger,
     const TriggerKit& trigKit,  // The trigger kit
-    AstVarScope* trigp,  // The trigger vector - may be nullptr if no triggers or using 'condp'
-    AstNodeExpr* condp,  // Explicit condition that must be true to run 'phaseWorkp'
+    AstVarScope* trigp,  // The trigger vector - may be nullptr if no triggers
+    AstNodeExpr* condp,  // Explicit condition to also run 'phaseWorkp' - may be nullptr
     AstNodeStmt* phasePrepp,  // Prep statements run before checking triggers
     AstNodeStmt* phaseWorkp  // The work to do if anything triggered
 ) {
-    UASSERT(!trigp || !condp, "Cannot use both 'trigp' and 'condp' in 'createEvalRegion'");
     UASSERT(!eval.firstIteration() || trigp,
             "Region without triggers cannot need a first iteration flag");
 
@@ -172,9 +172,13 @@ void createEvalRegion(
         // If there is work in this region, execute it if any triggers fired
         if (phaseWorkp) {
             AstNodeExpr* const lhsp = new AstVarRef{flp, executeFlagp, VAccess::WRITE};
-            // If using explicit condition, that directly determines whether to execute,
-            // otherwise check if any triggers are fired
-            AstNodeExpr* const rhsp = condp ? condp : trigKit.newAnySetCall(trigp);
+            // Execute if any triggers are fired, or the explicit condition holds
+            AstNodeExpr* rhsp = condp;
+            if (trigp) {
+                AstNodeExpr* const anySetp = trigKit.newAnySetCall(trigp);
+                rhsp = condp ? new AstLogOr{flp, anySetp, condp} : anySetp;
+            }
+            UASSERT_OBJ(rhsp, funcp, "Region with work needs triggers or a condition");
             funcp->addStmtsp(new AstAssign{flp, lhsp, rhsp});
 
             // Add the work
@@ -243,13 +247,17 @@ LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
                 if (senTreep->hasCombo()) {
                     implicitSensitivities = util::computeImplicitSensitivities(procp);
                 }
-                // Combinational logic without implicit sensitivities is really an
-                // initial block in disguise, V3Order would prune it otherwise.
-                ProcessList& procList
-                    = logicClassp == &result.m_comb && implicitSensitivities.empty()
-                          ? result.m_initial
-                          : *logicClassp;
-                procList.add({scopep, senTreep, procp, std::move(implicitSensitivities)});
+                ProcessList* procListp = logicClassp;
+                if (logicClassp == &result.m_comb) {
+                    // Combinational logic without implicit sensitivities is really an
+                    // initial block in disguise, V3Order would prune it otherwise.
+                    if (implicitSensitivities.empty()) {
+                        procListp = &result.m_initial;
+                    } else if (procp->rtmdOnlyComb()) {
+                        procListp = &result.m_rtmdComb;
+                    }
+                }
+                procListp->add({scopep, senTreep, procp, std::move(implicitSensitivities)});
             }
             VL_DO_DANGLING(deleter.pushDeletep(activep->unlinkFrBack()), activep);
         });
@@ -412,6 +420,15 @@ void createSettle(AstNetlist* netlistp, AstCFunc* const initFuncp, SenExprBuilde
         util::callVoidFunc(stlFuncp));
 }
 
+// Order the combinational logic computing values observable only via the RTMD.
+void createRtmdcombRegion(AstNetlist* netlistp, LogicClasses& logicClasses,
+                          const CovergroupRefBindings& cgRefBindings) {
+    AstCFunc* const bodyp
+        = V3Order::orderUntriggered({&logicClasses.m_rtmdComb}, cgRefBindings, "rtmdcomb");
+    util::splitCheck(bodyp);
+    netlistp->evalFuncp(VEval::RTMDCOMB)->addStmtsp(util::callVoidFunc(bodyp));
+}
+
 //============================================================================
 // Order the replicated combinational logic to create the 'ico' region
 
@@ -569,12 +586,13 @@ void createEval(AstNetlist* netlistp,  //
                 const EvalKit& nbaKit,  //
                 const EvalKit& obsKit,  //
                 const EvalKit& reactKit,  //
-                TimingKit& timingKit  //
+                TimingKit& timingKit,  //
+                AstVarScope* reactResumedVscp  // Set when program threads resumed, if any
 ) {
     FileLine* const flp = netlistp->fileline();
 
     // Grab the delay scheduler variable, if any
-    AstVarScope* const delaySchedVscp = timingKit.getDelayScheduler(netlistp);
+    AstVarScope* const delaySchedVscp = TimingKit::getDelayScheduler(netlistp);
 
     // 'createResume' consumes the contents that 'createReady' needs, so do the right order
     AstCCall* const timingReadyp = timingKit.createReady(trigKit.vscp());
@@ -711,20 +729,42 @@ void createEval(AstNetlist* netlistp,  //
             return workp;
         }());
 
-    // Create the 'react' region
+    // Create the 'react' region, which also runs if program threads are pending
+    AstNodeExpr* awaitingReactivep = nullptr;
+    if (reactResumedVscp) {
+        AstCMethodHard* const callp
+            = new AstCMethodHard{flp, new AstVarRef{flp, delaySchedVscp, VAccess::READ},
+                                 VCMethod::SCHED_AWAITING_REACTIVE};
+        callp->dtypeSetBit();
+        awaitingReactivep = callp;
+    }
     createEvalRegion(  //
         netlistp, VEval::REACT, 0, trigKit,
         // Use trigger
-        reactKit.m_vscp, nullptr,
+        reactKit.m_vscp,
+        // Also run if program threads are pending in the delay scheduler
+        awaitingReactivep,
         // Prep statements
         nullptr,
         // Work statements
         [&]() -> AstNodeStmt* {
-            if (reactKit.empty()) return nullptr;
-            // Invoke the 'react' function
-            AstNodeStmt* workp = util::callVoidFunc(reactKit.m_funcp);
-            // Clear the 'react' triggers
-            workp = AstNode::addNext(workp, trigKit.newClearCall(reactKit.m_vscp));
+            AstNodeStmt* workp = nullptr;
+            if (!reactKit.empty()) {
+                // Invoke the 'react' function
+                workp = util::callVoidFunc(reactKit.m_funcp);
+                // Clear the 'react' triggers
+                workp = AstNode::addNext(workp, trigKit.newClearCall(reactKit.m_vscp));
+            }
+            if (reactResumedVscp) {
+                // Resume pending program threads, noting if any
+                AstCMethodHard* const callp = new AstCMethodHard{
+                    flp, new AstVarRef{flp, delaySchedVscp, VAccess::READWRITE},
+                    VCMethod::SCHED_RESUME_REACTIVE};
+                callp->dtypeSetBit();
+                workp = AstNode::addNext(
+                    workp, new AstAssign{flp, new AstVarRef{flp, reactResumedVscp, VAccess::WRITE},
+                                         callp});
+            }
             return workp;
         }());
 }
@@ -790,6 +830,7 @@ void schedule(AstNetlist* netlistp) {
         addSizeStat("size of class: clocked", logicClasses.m_clocked);
         addSizeStat("size of class: combinational", logicClasses.m_comb);
         addSizeStat("size of class: hybrid", logicClasses.m_hybrid);
+        addSizeStat("size of class: rtmd combinational", logicClasses.m_rtmdComb);
         V3Stats::statsStage("sched-break-cycles");
     }
 
@@ -802,6 +843,10 @@ void schedule(AstNetlist* netlistp) {
     // Step 6: Create 'settle' region that restores the combinational invariant
     createSettle(netlistp, staticp, senExprBuilder, logicClasses, cgRefBindings);
     if (v3Global.opt.stats()) V3Stats::statsStage("sched-settle");
+
+    // Step 6b: Create 'rtmdcomb' region computing the combinational logic only read by the RTMD
+    createRtmdcombRegion(netlistp, logicClasses, cgRefBindings);
+    if (v3Global.opt.stats()) V3Stats::statsStage("sched-rtmdcomb");
 
     // Step 7: Partition the clocked and combinational (including hybrid) logic into pre/act/nba.
     // All clocks (signals referenced in an AstSenTree) generated via a blocking assignment
@@ -841,6 +886,13 @@ void schedule(AstNetlist* netlistp) {
     const uint32_t dpiExportTriggerIndex = dpiExportTriggerVscp
                                                ? extraTriggers.allocate("DPI export trigger")
                                                : std::numeric_limits<uint32_t>::max();
+    // Program threads resumed in the 'react' region write variables after the triggers they
+    // awaited fired in 'act', so their writes need an extra trigger
+    AstVarScope* const reactResumedVscp
+        = v3Global.usesReactiveTiming() ? topScopep->createTemp("__VreactResumed", 1) : nullptr;
+    const uint32_t reactResumedTriggerIndex
+        = reactResumedVscp ? extraTriggers.allocate("program threads resumed")
+                           : std::numeric_limits<uint32_t>::max();
     const uint32_t firstVifTriggerIndex = extraTriggers.size();
     for (const auto& entry : virtIfaceTriggers.m_triggers) {
         extraTriggers.allocate("virtual interface member: " + entry.m_ifacep->name() + "."
@@ -862,6 +914,9 @@ void schedule(AstNetlist* netlistp) {
 
     if (dpiExportTriggerVscp) {
         trigKit.addExtraTriggerAssignment(dpiExportTriggerVscp, dpiExportTriggerIndex);
+    }
+    if (reactResumedVscp) {
+        trigKit.addExtraTriggerAssignment(reactResumedVscp, reactResumedTriggerIndex);
     }
     addVirtIfaceTriggerAssignments(netlistp, staticp, virtIfaceTriggers, firstVifTriggerIndex,
                                    trigKit);
@@ -891,6 +946,9 @@ void schedule(AstNetlist* netlistp) {
                   triggers.insert(it->second.begin(), it->second.end());
               if (vscp->varp()->isWrittenByDpi()) {
                   triggers.insert(trigKit.extraTriggerIndex(dpiExportTriggerIndex));
+              }
+              if (reactResumedVscp && vscp->varp()->isWrittenBySuspendable()) {
+                  triggers.insert(trigKit.extraTriggerIndex(reactResumedTriggerIndex));
               }
               if (vscp->varp()->sensIfacep() || vscp->varp()->isVirtIface()) {
                   addTriggeredIface(vscp, vifVscpToTrig, virtIfaceTriggers, triggers);
@@ -947,7 +1005,7 @@ void schedule(AstNetlist* netlistp) {
     createPostponed(netlistp, logicClasses);
 
     // Step 16: Populate the eval entry point function of each region of a time step
-    createEval(netlistp, trigKit, actKit, nbaKit, obsKit, reactKit, timingKit);
+    createEval(netlistp, trigKit, actKit, nbaKit, obsKit, reactKit, timingKit, reactResumedVscp);
 
     // Step 17: Add neccessary evaluation before awaits
     beforeTrigVisitor(netlistp, senExprBuilder, trigKit);

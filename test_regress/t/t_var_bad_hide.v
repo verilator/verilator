@@ -24,4 +24,15 @@ module t;
     end
   end
 
+  parameter X = 1;
+  for (genvar X = 0; X < 2; X++) begin : gen_param
+  end
+
+  genvar g;
+  for (g = 0; g < 2; g = g + 1) begin : gen_index
+    if (1) begin : gen_lower
+      localparam g = 3;
+    end
+  end
+
 endmodule

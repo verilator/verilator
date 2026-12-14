@@ -47,6 +47,7 @@ module t (
   end
 
 `ifdef verilator
+ // verilator lint_off DEPRECATED
  `systemc_header
 #define DID_INT_HEADER 1
  `systemc_interface
@@ -70,6 +71,7 @@ module t (
   printf("In systemc_dtor\n");
   printf("*-* All Finished *-*\n");
  `verilog
+ // verilator lint_on DEPRECATED
 
 // Test verilator comment after a endif
 `endif // verilator

@@ -40,12 +40,14 @@ VlDpiCall::VlDpiCall(VlProcessRef process, std::function<void()> fn)
 void VlDpiCall::saveThreadLocals() VL_MT_UNSAFE_ONE {
     m_verilatedTls = Verilated::t_s;
     m_currentProcessp = VlProcess::currentp();
+    m_reactivep = VlCoroutineHandle::reactivep();
     m_rng = VlRNG::vl_thread_rng();
 }
 
 void VlDpiCall::restoreThreadLocals() VL_MT_UNSAFE_ONE {
     Verilated::t_s = m_verilatedTls;
     VlProcess::currentp(m_currentProcessp);
+    VlCoroutineHandle::reactivep(m_reactivep);
     VlRNG::vl_thread_rng() = m_rng;
 }
 

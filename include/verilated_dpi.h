@@ -171,7 +171,6 @@ auto callExportFunction(Callable&& call, Args&&... args)
 }
 
 #if VM_TIMING
-namespace {
 struct VlAbortNotify final {
     VlDpiCall* callp;
 
@@ -179,7 +178,6 @@ struct VlAbortNotify final {
         if (callp) callp->markAborted();
     }
 };
-}  // namespace
 
 // Resume the DPI call once the exported task completes
 inline VlCoroutine resumeDpiCallAfter(VlCoroutine coro, VlDpiCall* callp) {
