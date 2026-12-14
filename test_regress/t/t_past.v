@@ -62,6 +62,17 @@ module t (
 
 endmodule
 
+class Holder;
+  bit [6:0] x;
+  function bit [6:0] get();
+    return x;
+  endfunction
+endclass
+
+interface HolderIf;
+  bit [6:0] x;
+endinterface
+
 module UnpackedSamples(input clk, input [31:0] in);
   typedef bit [14:0] ascending_t [3:1];
   bit [7:0] values[2];
@@ -282,6 +293,32 @@ module UnpackedSamples(input clk, input [31:0] in);
     `checkh($past(summarize(item, items, dyn, assoc, wild, choice, text, level)[28:0]),
             previous_summary)
     `checkh($past(items[0].init), previous_init)
+  end
+
+  // Members of a class or virtual interface handle, and methods called on it, have their type's
+  // default value before the first sample
+  Holder holder;
+  HolderIf holder_if ();
+  virtual HolderIf vif;
+  bit [6:0] previous_held = 7'd0;
+  bit [6:0] previous_vif = 7'd0;
+  bit previous_seeded = 0;
+  initial begin
+    holder = new;
+    vif = holder_if;
+  end
+  always @(negedge clk) begin
+    holder.x = in[6:0];
+    holder_if.x = in[13:7];
+  end
+  always @(posedge clk) begin
+    previous_held <= holder.x;
+    previous_vif <= holder_if.x;
+    previous_seeded <= holder.get_randstate() != "";
+    `checkh($past(holder.x), previous_held)
+    `checkh($past(holder.get()), previous_held)
+    `checkh($past(holder.get_randstate() != ""), previous_seeded)
+    `checkh($past(vif.x), previous_vif)
   end
 endmodule
 

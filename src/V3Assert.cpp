@@ -359,12 +359,33 @@ class DefaultSampledValueVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
         }
     }
+    bool visitHandleDefaulted(AstNodeExpr* nodep, AstNodeExpr* fromp) {
+        // A member of a class or virtual interface handle, or a method called on it, is the
+        // default of its type when a variable in the handle is replaced, as a replaced handle is
+        // null
+        bool handleDefaulted;
+        {
+            VL_RESTORER(m_defaulted);
+            m_defaulted = false;
+            iterateAndNextNull(fromp);
+            handleDefaulted = m_defaulted;
+        }
+        if (handleDefaulted) {
+            nodep->replaceWith(newTypeDefault(nodep));
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+        }
+        return handleDefaulted;
+    }
 
     // VISITORS
     void visit(AstCMethodHard* nodep) override {
         if (nodep->method() == VCMethod::EVENT_IS_TRIGGERED) {
             nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalse{}});
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
+        } else if (VN_IS(nodep->fromp()->dtypep()->skipRefp(), ClassRefDType)) {
+            // Built-in method of a class handle, e.g. get_randstate()
+            if (visitHandleDefaulted(nodep, nodep->fromp())) return;
+            iterateAndNextNull(nodep->pinsp());
         } else {
             iterateChildren(nodep);
         }
@@ -382,6 +403,11 @@ class DefaultSampledValueVisitor final : public VNVisitor {
     }
     void visit(AstArraySel* nodep) override { visitSelect(nodep); }
     void visit(AstSel* nodep) override { visitSelect(nodep); }
+    void visit(AstMemberRef* nodep) override { visitHandleDefaulted(nodep, nodep->fromp()); }
+    void visit(AstMethodCall* nodep) override {
+        if (visitHandleDefaulted(nodep, nodep->fromp())) return;
+        iterateAndNextNull(nodep->argsp());
+    }
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
 public:
