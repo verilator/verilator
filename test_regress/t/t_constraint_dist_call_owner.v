@@ -29,8 +29,9 @@ endclass
 module t;
   initial begin
     automatic Outer o = new;
-    automatic int ok = o.randomize();
-    $display("ok=%0d x=%0d", ok, o.m.x);
+    o.m.x = 10;
+    if (o.randomize() != 1) $stop;
+    $write("*-* All Finished *-*\n");
     $finish;
   end
 endmodule

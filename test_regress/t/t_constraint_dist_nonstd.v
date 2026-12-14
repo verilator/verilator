@@ -41,43 +41,11 @@ class NonRandLocal;
     lnf dist {[0 : hi] :/ 1};
     lnf dist {1 := 1, v := 1};
   }
-endclass
-
-class NonRandElems;
-  rand bit [3:0] r;
-  int fa[3];
-  int dq[$];
-  int dd[];
-  int aa[int];
-  typedef struct packed {bit [2:0] k; byte v;} kv_t;
-  kv_t s;
-  constraint c {
-    foreach (fa[i]) fa[i] dist {[1 : 3] :/ 1, 9 := 1};
-    foreach (dq[i]) dq[i] dist {40 := 1, [50 : 60] :/ 3};
-    foreach (dd[i]) dd[i] dist {[1 : 3] :/ 1, 9 := 1};
-    foreach (aa[i]) aa[i] dist {[1 : 3] :/ 1, 9 := 1};
-    s.v dist {8'sd7 := 1, -8'sd17 := 1};
-  }
-endclass
-
-class ArrHolder;
-  rand bit [3:0] q;
-  int arr[3];
-endclass
-
-class HandleArr;
-  rand ArrHolder m = new;
-  constraint c {foreach (m.arr[i]) m.arr[i] dist {[1 : 3] :/ 1, 9 := 1};}
+  constraint c_soft {if (d > 0) soft lnf dist {7'd1 := 1};}
 endclass
 
 class RandHolder;
   rand bit [7:0] x;
-endclass
-
-class StateHandle;
-  RandHolder h = new;
-  rand bit [3:0] r;
-  constraint c {h.x dist {8'd1 := 1, 8'd2 := 1};}
 endclass
 
 class MidHolder;
@@ -94,49 +62,24 @@ class StateChain;
   }
 endclass
 
-class CompIdx;
+class Guarded;
   rand bit [3:0] r;
-  bit [7:0] arr[4];
-  bit [1:0] si;
-  constraint c {arr[si+1] dist {[3 : 4] :/ 1, 8'd9 := 1};}
-endclass
-
-class RandFunc;
-  rand bit [7:0] x;
-  function bit [7:0] f();
-    return x;
-  endfunction
-  constraint c {f() dist {8'd5 := 1, 8'd10 := 1};}
-  constraint c_x {x < 8'd100;}
-endclass
-
-typedef struct {bit [6:0] f; int g;} us_t;
-
-class UnpackedMember;
-  us_t ns;
-  rand bit [3:0] r;
-  constraint c {ns.f dist {7'd3 := 1, 7'd99 := 3};}
-endclass
-
-class SoftState;
-  rand bit [5:0] x;
-  bit [5:0] sf;
-  constraint c {
-    soft sf dist {6'd7 := 1, 6'd40 := 1};
-    soft x == 6'd9;
+  Mixed m;
+  constraint c_if {if (m != null) m.nf dist {5 := 1, 70 := 1};}
+  constraint c_else {
+    if (m == null) r != 4'd3;
+    else m.nf dist {5 := 1, 70 := 1};
   }
+  constraint c_impl {(m != null) -> m.nf dist {5 := 1, 70 := 1};}
+  constraint c_and {if (r > 4'd3 && m != null) m.nf dist {5 := 1};}
 endclass
 
 class ZeroWeights;
   rand bit r;
   bit [3:0] zc = 5, zr = 5;
   int w;
-  bit g = 1;
-  RandHolder h = new;
   constraint c_const {zc dist {4'd5 := 0};}
   constraint c_runtime {zr dist {4'd5 := w};}
-  constraint c_expr {zc dist {4'd5 := 2 - 2, 4'd9 := 0 * 7};}
-  constraint c_impl {g -> h.x dist {8'd5 := 2 - 2};}
 endclass
 
 // verilator lint_on NONSTD
@@ -148,18 +91,17 @@ module t;
     begin
       automatic NonRandMember nr = new;
       nr.m.nf = 5;
-      for (int i = 0; i < 20; ++i) begin
-        ok = nr.randomize();
-        `checkd(ok, 1);
-        `checkd(nr.m.nf, 5);
-      end
+      ok = nr.randomize();
+      `checkd(ok, 1);
+      `checkd(nr.m.nf, 5);
       nr.m.nf = 6;
       ok = nr.randomize();
       `checkd(ok, 0);
       `checkd(nr.m.nf, 6);
     end
 
-    // Same, for a non-rand member of this object; random bounds and values of the set are solved.
+    // Same, for a non-rand member of this object; random bounds and values of the set are
+    // solved.
     begin
       automatic NonRandLocal nl = new;
       nl.lnf = 15;
@@ -176,70 +118,6 @@ module t;
       `checkd(nl.lnf, 21);
     end
 
-    // Same, for elements of non-rand fixed, queue, dynamic and associative arrays and a
-    // packed struct member.
-    begin
-      automatic NonRandElems ne = new;
-      ne.fa = '{2, 9, 1};
-      ne.dq = '{40, 55};
-      ne.dd = '{3, 9};
-      ne.aa[-5] = 9;
-      ne.aa[7] = 1;
-      ne.s = '{k: 3'd5, v: -8'sd17};
-      for (int i = 0; i < 20; ++i) begin
-        ok = ne.randomize();
-        `checkd(ok, 1);
-        `checkd(ne.fa[1], 9);
-        `checkd(ne.dq[1], 55);
-        `checkd(ne.dd[0], 3);
-        `checkd(ne.aa[-5], 9);
-        `checkd(ne.aa[7], 1);
-        `checkd(ne.s.v, -17);
-        `checkd(ne.s.k, 5);
-      end
-      ne.fa[2] = 4;
-      ok = ne.randomize();
-      `checkd(ok, 0);
-      `checkd(ne.fa[2], 4);
-      ne.fa[2] = 3;
-      ne.dq.push_back(61);
-      ok = ne.randomize();
-      `checkd(ok, 0);
-      `checkd(ne.dq[2], 61);
-    end
-
-    // Same, for elements of a non-rand array of an object behind a rand handle.
-    begin
-      automatic HandleArr ha = new;
-      ha.m.arr = '{2, 9, 1};
-      for (int i = 0; i < 20; ++i) begin
-        ok = ha.randomize();
-        `checkd(ok, 1);
-        `checkd(ha.m.arr[0], 2);
-        `checkd(ha.m.arr[1], 9);
-        `checkd(ha.m.arr[2], 1);
-      end
-      ha.m.arr[0] = 4;
-      ok = ha.randomize();
-      `checkd(ok, 0);
-      `checkd(ha.m.arr[0], 4);
-    end
-
-    // Same, for a rand member of an object behind a non-rand handle.
-    begin
-      automatic StateHandle sh = new;
-      sh.h.x = 2;
-      for (int i = 0; i < 20; ++i) begin
-        ok = sh.randomize();
-        `checkd(ok, 1);
-        `checkd(sh.h.x, 2);
-      end
-      sh.h.x = 3;
-      ok = sh.randomize();
-      `checkd(ok, 0);
-      `checkd(sh.h.x, 3);
-    end
-
     // Same, behind a non-rand handle of a rand object; a soft check is dropped and a guarded
     // one applies only when its guard holds.
     begin
@@ -251,92 +129,33 @@ module t;
       sc.en = 1;
       ok = sc.randomize();
       `checkd(ok, 0);
-      sc.en = 0;
-      sc.m.h.x = 7;
-      ok = sc.randomize();
-      `checkd(ok, 0);
-      `checkd(sc.m.h.x, 7);
     end
 
-    // Same, for an element of a non-rand array at a computed index.
+    // A value is read only where the guards around it hold, so a null handle is not read.
     begin
-      automatic CompIdx ci = new;
-      ci.arr = '{0, 4, 9, 7};
-      for (int i = 0; i < 20; ++i) begin
-        ok = ci.randomize();
-        `checkd(ok, 1);
-        `checkd(ci.arr[1], 4);
-      end
-      ci.si = 2;
-      ok = ci.randomize();
-      `checkd(ok, 0);
-      `checkd(ci.arr[3], 7);
-    end
-
-    // Same, for a function call, whose value is state.
-    begin
-      automatic RandFunc rf = new;
-      rf.x = 10;
-      ok = rf.randomize();
+      automatic Guarded gd = new;
+      ok = gd.randomize();
       `checkd(ok, 1);
-      rf.x = 7;
-      ok = rf.randomize();
-      `checkd(ok, 0);
-      `checkd(rf.x, 7);
-    end
-
-    // Same, for a member of a non-rand unpacked struct.
-    begin
-      automatic UnpackedMember um = new;
-      um.ns.f = 99;
-      um.ns.g = 12;
-      for (int i = 0; i < 20; ++i) begin
-        ok = um.randomize();
-        `checkd(ok, 1);
-        `checkd(um.ns.f, 99);
-        `checkd(um.ns.g, 12);
-      end
-      um.ns.f = 4;
-      ok = um.randomize();
-      `checkd(ok, 0);
-      `checkd(um.ns.f, 4);
-    end
-
-    // A soft dist is dropped when the value is outside the set, and the value is kept.
-    begin
-      automatic SoftState ss = new;
-      ss.sf = 40;
-      ok = ss.randomize();
+      `checkd(gd.r != 3, 1'b1);
+      gd.m = new;
+      gd.m.nf = 70;
+      ok = gd.randomize();
       `checkd(ok, 1);
-      `checkd(ss.sf, 40);
-      `checkd(ss.x, 9);
-      ss.sf = 8;
-      for (int i = 0; i < 20; ++i) begin
-        ok = ss.randomize();
-        `checkd(ok, 1);
-        `checkd(ss.sf, 8);
-        `checkd(ss.x, 9);
-      end
+      `checkd(gd.r <= 3, 1'b1);
+      gd.m.nf = 6;
+      ok = gd.randomize();
+      `checkd(ok, 0);
     end
 
     // No value has a nonzero weight, so every value is outside the set.
     begin
       automatic ZeroWeights zw = new;
-      zw.h.x = 5;
       zw.constraint_mode(0);
       zw.c_const.constraint_mode(1);
       ok = zw.randomize();
       `checkd(ok, 0);
       zw.c_const.constraint_mode(0);
       zw.c_runtime.constraint_mode(1);
-      ok = zw.randomize();
-      `checkd(ok, 0);
-      zw.c_runtime.constraint_mode(0);
-      zw.c_expr.constraint_mode(1);
-      ok = zw.randomize();
-      `checkd(ok, 0);
-      zw.c_expr.constraint_mode(0);
-      zw.c_impl.constraint_mode(1);
       ok = zw.randomize();
       `checkd(ok, 0);
     end

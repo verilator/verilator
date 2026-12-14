@@ -1725,9 +1725,9 @@ List Of Warnings
    See :option:`import&32;"DPI-C"&32;function`.
 
    Also warns when the expression of a ``dist`` constraint has no random
-   variable, which IEEE 1800-2023 18.5.3 does not allow. Such a ``dist``
-   simulates as ``inside`` over the values with a nonzero weight, and a
-   ``soft`` one is dropped when the value is not one of them.
+   variable, which IEEE 1800-2023 18.5.3 does not allow. As an extension,
+   Verilator checks membership among values with nonzero total weight.
+   A ``soft`` check on state alone does not constrain the solve.
 
    Ignoring this warning will only suppress the lint check; it will
    simulate correctly.

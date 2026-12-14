@@ -4620,10 +4620,8 @@ class WidthVisitor final : public VNVisitor {
         nodep->dtypeSetBit();
 
         if (dtypep && dtypep->isString()) {
-            nodep->dtypeSetString();
             subDTypep = nodep->findStringDType();
         } else if (dtypep && dtypep->isDouble()) {
-            nodep->dtypeSetDouble();
             subDTypep = nodep->findDoubleDType();
         } else {
             // Take width as maximum across all items
