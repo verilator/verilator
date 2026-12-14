@@ -367,6 +367,7 @@ class SvaNfaBuilder final {
         unsigned range = 0;
         int rhsLen = 0;
     };
+    AstSenTree* m_sampledClockp = nullptr;  // Assertion clock for synthesized $past
 
     void warnEndpointUnsupported(FileLine* flp, const string& what) const {
         if (m_isSeqEvent) {
@@ -1114,9 +1115,127 @@ class SvaNfaBuilder final {
         return {combVtxp, nullptr, {}};
     }
 
-    // Lower `seq1 within seq2` (IEEE 1800-2023 16.9.10) as:
+    // `exprp` as sampled `ago` clock ticks before the current one
+    AstNodeExpr* newPastp(AstNodeExpr* exprp, int ago, FileLine* flp) const {
+        AstNodeExpr* const clonep = exprp->cloneTreePure(false);
+        if (ago == 0) return clonep;
+        AstConst* const ticksp
+            = new AstConst{flp, AstConst::WidthedValue{}, 32, static_cast<uint32_t>(ago)};
+        AstPast* const pastp = new AstPast{flp, clonep, ticksp, m_sampledClockp->cloneTree(true),
+                                           /* propertyTiming */ true};
+        pastp->dtypeFrom(clonep);
+        return pastp;
+    }
+
+    // flattenFixedSeq of a 'within' operand, which may also be a throughout of a fixed
+    // sequence (IEEE 1800-2023 16.9.9: the condition holds in all cycles of the sequence)
+    static bool flattenWithinOperand(AstNodeExpr* nodep,
+                                     std::map<int, std::vector<AstNodeExpr*>>& out) {
+        if (AstSThroughout* const throughp = VN_CAST(nodep, SThroughout)) {
+            const int len = fixedLength(throughp->rhsp());
+            if (len < 0 || !flattenWithinOperand(throughp->rhsp(), out)) return false;
+            for (int offset = 0; offset <= len; ++offset) {
+                out[offset].push_back(throughp->lhsp());
+            }
+            return true;
+        }
+        return flattenFixedSeq(nodep, 0, out);
+    }
+
+    // Lower `seq1 within seq2` (IEEE 1800-2023 16.9.10) when both operands are fixed-length
+    // sequences of boolean checks: one fixed sequence over the window of seq2. Its check at
+    // offset j is seq2's check at j and-ed with "some placement i in [0, slack] of seq1 has
+    // held so far", OR_i AND_{seq1 check c at offset o, i + o <= j} $past(c, j - i - o).
+    // A placement without a check yet holds. The sequence thus fails at the first offset
+    // where seq2 fails or all placements have failed, which is when the attempt fails.
+    // Returns null if an operand is not a plain fixed sequence.
+    AstNodeExpr* newWithinChecksp(AstSWithin* nodep, int innerLen, int outerLen) const {
+        UASSERT_OBJ(m_sampledClockp, nodep, "within lowering needs the assertion clock");
+        std::map<int, std::vector<AstNodeExpr*>> inner;
+        std::map<int, std::vector<AstNodeExpr*>> outer;
+        if (!flattenWithinOperand(nodep->lhsp(), inner)
+            || !flattenWithinOperand(nodep->rhsp(), outer))
+            return nullptr;
+        FileLine* const flp = nodep->fileline();
+        const auto andp = [flp](AstNodeExpr* ap, AstNodeExpr* bp) -> AstNodeExpr* {
+            if (!ap) return bp;
+            AstNodeExpr* const resultp = new AstLogAnd{flp, ap, bp};
+            resultp->dtypeSetBit();
+            return resultp;
+        };
+        AstNodeExpr* seqp = nullptr;
+        for (int j = 0; j <= outerLen; ++j) {
+            AstNodeExpr* condp = nullptr;
+            const auto it = outer.find(j);
+            if (it != outer.end()) {
+                for (AstNodeExpr* const leafp : it->second) {
+                    condp = andp(condp, leafp->cloneTreePure(false));
+                }
+            }
+            // Placements start in order. Once one has no check yet, later ones have none either
+            AstNodeExpr* anyp = nullptr;
+            for (int i = 0; i <= outerLen - innerLen; ++i) {
+                AstNodeExpr* placep = nullptr;
+                for (const auto& offsetChecks : inner) {
+                    const int at = i + offsetChecks.first;
+                    if (at > j) break;
+                    for (AstNodeExpr* const leafp : offsetChecks.second) {
+                        placep = andp(placep, newPastp(leafp, j - at, flp));
+                    }
+                }
+                if (!placep) {
+                    if (anyp) VL_DO_DANGLING(anyp->deleteTree(), anyp);
+                    break;
+                }
+                if (anyp) {
+                    anyp = new AstLogOr{flp, anyp, placep};
+                    anyp->dtypeSetBit();
+                } else {
+                    anyp = placep;
+                }
+            }
+            if (anyp) condp = andp(condp, anyp);
+            if (!condp) condp = new AstConst{flp, AstConst::BitTrue{}};
+            if (seqp) {
+                AstDelay* const delayp
+                    = new AstDelay{flp, new AstConst{flp, 1U}, /*isCycle=*/true};
+                seqp = new AstSExpr{flp, seqp, delayp, condp};
+                seqp->dtypeSetBit();
+            } else {
+                seqp = condp;
+            }
+        }
+        return seqp;
+    }
+
+    // Conjoin the operands of an equal-length 'intersect' of which one at least is a
+    // 'within' lowered by newWithinChecksp. Returns null otherwise.
+    AstNodeExpr* newWithinIntersectp(AstSIntersect* intp) const {
+        AstNodeExpr* const lhsChecksp = newWithinOperandChecksp(intp->lhsp());
+        AstNodeExpr* const rhsChecksp = newWithinOperandChecksp(intp->rhsp());
+        if (!lhsChecksp && !rhsChecksp) return nullptr;
+        AstNodeExpr* const conjp
+            = conjoinFixedSeqs(lhsChecksp ? lhsChecksp : intp->lhsp(),
+                               rhsChecksp ? rhsChecksp : intp->rhsp(), intp->fileline());
+        if (lhsChecksp) VL_DO_DANGLING(lhsChecksp->deleteTree(), lhsChecksp);
+        if (rhsChecksp) VL_DO_DANGLING(rhsChecksp->deleteTree(), rhsChecksp);
+        return conjp;
+    }
+
+    // newWithinChecksp of a 'within' operand of 'intersect', null for other operands
+    AstNodeExpr* newWithinOperandChecksp(AstNodeExpr* nodep) const {
+        AstSWithin* const withinp = VN_CAST(nodep, SWithin);
+        if (!withinp) return nullptr;
+        const int innerLen = fixedLength(withinp->lhsp());
+        const int outerLen = fixedLength(withinp->rhsp());
+        if (innerLen < 0 || innerLen > outerLen) return nullptr;
+        return newWithinChecksp(withinp, innerLen, outerLen);
+    }
+
+    // Lower `seq1 within seq2` (IEEE 1800-2023 16.9.10). Both operands must have fixed
+    // length (no ranged cycle delays). Plain fixed sequences use newWithinChecksp. Others
+    // are lowered as:
     //   (OR_{i in 0..slack} 1 ##i seq1 ##(slack-i) 1) intersect seq2
-    // Both operands must have fixed length (no ranged cycle delays).
     // The OR lives inside a single SIntersect so one AndCombiner done-latch
     // serves all offsets; lifting it out would double-count matches where
     // multiple offsets accept on the same seq2 end cycle.
@@ -1132,6 +1251,9 @@ class SvaNfaBuilder final {
             return buildNeverMatchIntersect(
                 nodep, entryVtxp, isTopLevelStep,
                 "the inner sequence is longer than the outer sequence");
+        }
+        if (AstNodeExpr* const checksp = newWithinChecksp(nodep, innerLen, outerLen)) {
+            return buildFromLoweringTree(checksp, entryVtxp, isTopLevelStep);
         }
         FileLine* const flp = nodep->fileline();
         const int slack = outerLen - innerLen;
@@ -1677,6 +1799,9 @@ public:
                     return buildNeverMatchIntersect(intp, entryVtxp, isTopLevelStep,
                                                     "intersect operands have no common length");
                 }
+                if (AstNodeExpr* const withinp = newWithinIntersectp(intp)) {
+                    return buildFromLoweringTree(withinp, entryVtxp, isTopLevelStep);
+                }
                 if (AstNodeExpr* const conjp
                     = conjoinFixedSeqs(intp->lhsp(), intp->rhsp(), intp->fileline())) {
                     return buildFromLoweringTree(conjp, entryVtxp, isTopLevelStep);
@@ -1705,6 +1830,9 @@ public:
         // Boolean leaf (including LogAnd): return as finalCond
         return {entryVtxp, nodep, {}};
     }
+
+    // Assertion clock of the $past that newWithinChecksp synthesizes
+    void sampledClockp(AstSenTree* senTreep) { m_sampledClockp = senTreep; }
 
     // Wire an implication / followed-by from `entryVtxp`: builds the antecedent,
     // emits the match-link (and for followed-by the reject-sink edge), inserts a
@@ -3380,6 +3508,7 @@ class AssertNfaVisitor final : public VNVisitor {
         SvaGraph graph;
         SvaNfaBuilder builder{graph,      m_modp,     m_propTempNames,
                               isCoverSeq, isSeqEvent, coverp != nullptr};
+        builder.sampledClockp(senTreep);
 
         const BuildResult result = buildAssertionGraph(builder, graph, seqBodyp, parts, flp);
         if (result.valid()) wireMatchAndMidSources(graph, result, flp);
