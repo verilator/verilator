@@ -4614,6 +4614,15 @@ class WidthVisitor final : public VNVisitor {
         //  x dist {a :/ p, b :/ q} --> (p > 0 && x == a) || (q > 0 && x == b)
         // (only outside constraints; inside constraints V3Randomize handles weighted selection)
         userIterateAndNext(nodep->exprp(), WidthVP{CONTEXT_DET, PRELIM}.p());
+        // V3Randomize weights ranges by their bounds, so needs '$' as a value
+        if (m_constraintp && nodep->exprp()->dtypep()->skipRefp()->isIntegralOrPacked()) {
+            for (AstDistItem* const ditemp : nodep->itemspList()) {
+                if (AstInsideRange* const irp = VN_CAST(ditemp->rangep(), InsideRange)) {
+                    replaceUnbounded(irp->lhsp(), nodep->exprp(), false);
+                    replaceUnbounded(irp->rhsp(), nodep->exprp(), true);
+                }
+            }
+        }
         for (AstNode* const itemp : nodep->itemspList()) {
             VL_DO_DANGLING(userIterate(itemp, WidthVP{CONTEXT_DET, PRELIM}.p()), itemp);
         }
@@ -4780,6 +4789,23 @@ class WidthVisitor final : public VNVisitor {
         UINFOTREE(9, newp, "", "inside-out");
         nodep->replaceWith(newp);
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+    // Replace a '$' range bound with the lowest or highest value of the type of the
+    // left-hand side expression (IEEE 1800-2023 11.4.13)
+    void replaceUnbounded(AstNodeExpr* boundp, const AstNodeExpr* lhsp, bool isMax) {
+        if (!VN_IS(boundp, Unbounded)) return;
+        const int width = lhsp->width();
+        const bool isSigned = lhsp->isSigned();
+        V3Number num{boundp, width};
+        // Unsigned: all zeros or all ones; signed: only or all but the sign bit
+        if (isMax) {
+            num.setMask(isSigned ? width - 1 : width);
+        } else if (isSigned) {
+            num.setMask(1, width - 1);
+        }
+        num.isSigned(isSigned);
+        boundp->replaceWith(new AstConst{boundp->fileline(), num});
+        VL_DO_DANGLING(pushDeletep(boundp), boundp);
     }
     AstNodeExpr* insideItem(AstNode* nodep, AstNodeExpr* exprp, AstNodeExpr* itemp) {
         const AstNodeDType* const itemDtp = itemp->dtypep()->skipRefp();
