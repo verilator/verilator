@@ -1,0 +1,59 @@
+%Error: t/t_ins_dpi_hook_bad.v:172:15: DPI-hook target 'v' in 't': index [3] applied to 'logic[7:0]'; element access is supported on unpacked arrays only
+                                     : ... note: In instance 't'
+                                     : ... Suggest hook the whole signal
+  172 |   logic [7:0] v;
+      |               ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_ins_dpi_hook_bad.v:176:15: Element index 2 is out of range for target variable 'mr' in 't' (4 elements)
+                                     : ... note: In instance 't'
+  176 |   logic [7:0] mr[4:7];
+      |               ^~
+%Error: t/t_ins_dpi_hook_bad.v:176:15: Element index 9 is out of range for target variable 'mr' in 't' (4 elements)
+                                     : ... note: In instance 't'
+  176 |   logic [7:0] mr[4:7];
+      |               ^~
+%Error: t/t_ins_dpi_hook_bad.vlt:14:1: DPI-hook insertion of target 't.bi1': signal 'nosuch' not found in interface 'simple_if'
+   14 | insert_dpihook -callback "cb" -var "t.bi1.nosuch"
+      | ^~~~~~~~~~~~~~
+%Error: t/t_ins_dpi_hook_bad.v:171:9: DPI-hook target 'na' in 't': element index 5 out of range (2 elements)
+                                    : ... note: In instance 't'
+  171 |   nib_t na[2];
+      |         ^~
+%Error: t/t_ins_dpi_hook_bad.v:170:9: DPI-hook target 's' in 't': no member named 'nope'
+                                    : ... note: In instance 't'
+  170 |   box_t s;
+      |         ^
+%Error: t/t_ins_dpi_hook_bad.v:170:9: DPI-hook target 's' in 't': index [1] applied to 'logic[7:0]'; element access is supported on unpacked arrays only
+                                    : ... note: In instance 't'
+  170 |   box_t s;
+      |         ^
+%Error: t/t_ins_dpi_hook_bad.vlt:16:1: DPI-hook insertion of target 't.u[x]' could not find initial 'instance' in 'topModule.instance.__'
+   16 | insert_dpihook -callback "cbp" -var "t.u[x].sig"
+      | ^~~~~~~~~~~~~~
+%Error: t/t_ins_dpi_hook_bad.v:172:15: DPI-hook target 'v' in 't': member '.x' of 'logic[7:0]'; member access is supported on structs only
+                                     : ... note: In instance 't'
+  172 |   logic [7:0] v;
+      |               ^
+%Error: t/t_ins_dpi_hook_bad.vlt:18:1: DPI-hook insertion of target 't.w.l.nosuch' could not find 'var' in '__.instance.var'
+   18 | insert_dpihook -callback "cbp" -var "t.w.l.nosuch"
+      | ^~~~~~~~~~~~~~
+%Error: t/t_ins_dpi_hook_bad.vlt:17:1: DPI-hook insertion of target 't.w.nope' could not find 'instance' in '__.instance.__'
+   17 | insert_dpihook -callback "cbp" -var "t.w.nope.sig"
+      | ^~~~~~~~~~~~~~
+%Error: t/t_ins_dpi_hook_bad.vlt:15:1: DPI-hook insertion of target 'top.w.l' could not find initial 'module' in 'topModule.instance.__'
+   15 | insert_dpihook -callback "cbp" -var "top.w.l.sig"
+      | ^~~~~~~~~~~~~~
+%Error: t/t_ins_dpi_hook_bad.v:79:17: DPI-hook callback 'cbw' is reused for a target of width 128, but was already used for width 8
+                                    : ... Suggest use a distinct callback name per signal width
+   79 |   logic [127:0] wide = 0;
+      |                 ^~~~
+%Error: t/t_ins_dpi_hook_bad.v:82:34: DPI-hook callback 'cb' of target 't.cbm.v' has the name of this function or task
+                                    : ... note: In instance 't.cbm'
+                                    : ... Suggest use another callback name
+   82 |   function automatic logic [7:0] cb(input logic [7:0] x);
+      |                                  ^~
+%Error: t/t_ins_dpi_hook_bad.v:81:15: DPI-hook target 't.cbm.o' is already hooked with callback 'cb1'
+                                    : ... note: In instance 't.cbm'
+   81 |   logic [7:0] o = 0;
+      |               ^
+%Error: Exiting due to

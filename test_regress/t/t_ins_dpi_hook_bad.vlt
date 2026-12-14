@@ -1,0 +1,25 @@
+// DESCRIPTION: Verilator: Verilog Test module
+//
+// This file ONLY is placed under the Creative Commons Public Domain.
+// SPDX-FileCopyrightText: 2026 Wilson Snyder
+// SPDX-License-Identifier: CC0-1.0
+
+`verilator_config
+
+insert_dpihook -callback "cbw" -var "t.cbm.narrow"
+insert_dpihook -callback "cbw" -var "t.cbm.wide"
+insert_dpihook -callback "cb" -var "t.cbm.v"
+insert_dpihook -callback "cb1" -var "t.cbm.o"
+insert_dpihook -callback "cb2" -var "t.cbm.o"
+insert_dpihook -callback "cb" -var "t.bi1.nosuch"
+insert_dpihook -callback "cbp" -var "top.w.l.sig"
+insert_dpihook -callback "cbp" -var "t.u[x].sig"
+insert_dpihook -callback "cbp" -var "t.w.nope.sig"
+insert_dpihook -callback "cbp" -var "t.w.l.nosuch"
+insert_dpihook -callback "cb" -var "t.v.x"
+insert_dpihook -callback "cb" -var "t.s.nope"
+insert_dpihook -callback "cb" -var "t.s.b[1]"
+insert_dpihook -callback "cb" -var "t.v[3]"
+insert_dpihook -callback "cb" -var "t.na[5].a"
+insert_dpihook -callback "cb" -var "t.mr[2]"
+insert_dpihook -callback "cb" -var "t.mr[9]"

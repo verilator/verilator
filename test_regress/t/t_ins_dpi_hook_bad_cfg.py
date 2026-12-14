@@ -14,6 +14,6 @@ test.top_filename = "t/t_ins_dpi_hook.v"
 
 vlt_filename = "t/" + test.name + ".vlt"
 
-test.compile(fails=True, v_flags2=[vlt_filename], expect_filename=test.golden_filename)
+test.lint(fails=True, verilator_flags2=[vlt_filename], expect_filename=test.golden_filename)
 
 test.passes()
