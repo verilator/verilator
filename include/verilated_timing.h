@@ -486,22 +486,26 @@ public:
     void done(const char* filename = VL_UNKNOWN_FILENAME, int lineno = 0) {
         m_state->done(filename, lineno);
     }
-    // Used by coroutines for co_awaiting a join
+    // Used by coroutines for co_awaiting a join. The joining coroutine must not keep the state
+    // alive while suspended, as the state owns that coroutine
     auto join(VlProcessRef process, const char* filename = VL_UNKNOWN_FILENAME, int lineno = 0) {
         VL_DEBUG_IF(
             VL_DBG_MSGF("             Awaiting join of fork at: %s:%d\n", filename, lineno););
         struct Awaitable final {
             VlProcessRef process;  // Data of the suspended process, null if not needed
-            const std::shared_ptr<VlForkSyncState> state;  // Join to await on
+            std::shared_ptr<VlForkSyncState> state;  // Join to await on
             VlFileLineDebug fileline;
 
             bool await_ready() { return state->m_counter == 0; }  // Suspend if join still exists
             void await_suspend(std::coroutine_handle<VlPromise> coro) {
                 state->m_susp = {coro, process, fileline};
+                // Destroying the state destroys this coroutine, which is not safe until it has
+                // finished suspending. That only happens here if no branch is left to resume it.
+                if (state.use_count() > 1) state.reset();
             }
             void await_resume() const {}
         };
-        return Awaitable{process, m_state, VlFileLineDebug{filename, lineno}};
+        return Awaitable{process, std::move(m_state), VlFileLineDebug{filename, lineno}};
     }
 };
 

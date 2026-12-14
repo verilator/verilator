@@ -1,0 +1,10 @@
+%Error: t/t_process_new_bad.v:11:9: Illegal to create a 'std::process' object with 'new' (IEEE 1800-2023 9.7)
+                                  : ... note: In instance 't'
+   11 |     p = new;
+      |         ^~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_process_new_bad.v:12:9: Illegal to create a 'std::process' object with 'new' (IEEE 1800-2023 9.7)
+                                  : ... note: In instance 't'
+   12 |     c = new p;
+      |         ^~~
+%Error: Exiting due to

@@ -489,11 +489,12 @@ module t (/*AUTOARG*/
     if ($changed(cyc)) $write("");
     if ($past(cyc[1])) $write("");
 
-    if ($rose(cyc, clk)) $write("");
-    if ($fell(cyc, clk)) $write("");
-    if ($stable(cyc, clk)) $write("");
-    if ($changed(cyc, clk)) $write("");
+    if ($rose(cyc, @clk)) $write("");
+    if ($fell(cyc, @clk)) $write("");
+    if ($stable(cyc, @clk)) $write("");
+    if ($changed(cyc, @clk)) $write("");
     if ($past(cyc[1], 5)) $write("");
+    if ($past(cyc[1], 1, , @clk)) $write("");
     if (signed_val()[3:0] != 4'hf) $stop;
     force sum = 10;
     repeat (2) if (sum != 10) $stop;

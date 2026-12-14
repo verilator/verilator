@@ -129,15 +129,6 @@ jobs:
       runs-on: ubuntu-24.04
       sha: ${{ github.sha }}
 
-  build-2204-gcc:
-    name: Build | 22.04 | gcc
-    needs: start
-    uses: ./.github/workflows/reusable-build.yml
-    with:
-      cc: gcc
-      runs-on: ubuntu-22.04
-      sha: ${{ github.sha }}
-
   build-macos-26-clang:
     name: Build | macos-26 | clang
     needs: start
@@ -222,20 +213,6 @@ jobs:
       matrix:
         suite: [dist-vlt-0, dist-vlt-1, dist-vlt-2, dist-vlt-3, vltmt-0, vltmt-1, vltmt-2]
 
-  test-2204-gcc:
-    name: Test | 22.04 | gcc | ${{ matrix.suite }}
-    needs: build-2204-gcc
-    uses: ./.github/workflows/reusable-test.yml
-    with:
-      archive: ${{ needs.build-2204-gcc.outputs.archive }}
-      cc: gcc
-      runs-on: ubuntu-22.04
-      suite: ${{ matrix.suite }}
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [dist-vlt-0, dist-vlt-1, dist-vlt-2, dist-vlt-3, vltmt-0, vltmt-1, vltmt-2]
-
   lint-py:
     name: Lint Python
     needs: start
@@ -250,14 +227,12 @@ jobs:
       - build-2604-clang
       - build-2404-gcc
       - build-2404-clang
-      - build-2204-gcc
       - build-macos-26-clang
       - build-windows
       - test-2604-gcc
       - test-2604-clang
       - test-2404-gcc
       - test-2404-clang
-      - test-2204-gcc
       - lint-py
     runs-on: ubuntu-slim
     steps:

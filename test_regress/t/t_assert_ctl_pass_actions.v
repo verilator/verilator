@@ -54,6 +54,7 @@ interface AssertCtlIface;
 endinterface
 
 module t;
+  parameter int LEVELS = 0;
   bit clk = 0;
   bit [6:0] stimulus = 7'b1;
   int imm_passes = 0;
@@ -128,7 +129,7 @@ module t;
   initial begin
     assert_ctl_class = new;
 
-    $assertcontrol(4, 16, 1);
+    $assertcontrol(4, 16, 1,);
     $assertcontrol(5, 16, 1);
     $assertcontrol(3 * `IMPURE_ONE, 2 * `IMPURE_ONE);
 
@@ -208,7 +209,7 @@ module t;
     assert (1) imm_passes++;
     else `stop;
     `checkd(imm_passes, 6);
-    $assertpassoff(0);
+    $assertpassoff(LEVELS);
     assert (1) imm_passes++;
     else `stop;
     `checkd(imm_passes, 6);
@@ -216,11 +217,11 @@ module t;
     assert (1) imm_passes++;
     else `stop;
     `checkd(imm_passes, 7);
-    $assertpassoff(0, t);
+    $assertpassoff(0);
     assert (1) imm_passes++;
     else `stop;
     `checkd(imm_passes, 7);
-    $assertpasson(0, t);
+    $assertpasson(0);
     assert (1) imm_passes++;
     else `stop;
     `checkd(imm_passes, 8);
@@ -236,7 +237,7 @@ module t;
     else `stop;
     `checkd(imm_passes, 10);
     $assertpassoff;
-    $assertnonvacuouson(0, t);
+    $assertnonvacuouson(0);
     assert (1) imm_passes++;
     else `stop;
     `checkd(imm_passes, 11);
@@ -258,11 +259,11 @@ module t;
     assert (0) `stop;
     else imm_fails++;
     `checkd(imm_fails, 5);
-    $assertfailoff(0, t);
+    $assertfailoff(0);
     assert (0) `stop;
     else imm_fails++;
     `checkd(imm_fails, 5);
-    $assertfailon(0, t);
+    $assertfailon(0);
     assert (0) `stop;
     else imm_fails++;
     `checkd(imm_fails, 6);
@@ -315,9 +316,9 @@ module t;
     tick_and_check(5, 8, 4);
     $assertpasson(0);
     tick_and_check(6, 9, 5);
-    $assertvacuousoff(0, t);
+    $assertvacuousoff(0);
     tick_and_check(6, 10, 6);
-    $assertpasson(0, t);
+    $assertpasson(0);
     tick_and_check(7, 11, 7);
 
     // Exercise all 127 states of the maximal-length LFSR, and wrap around

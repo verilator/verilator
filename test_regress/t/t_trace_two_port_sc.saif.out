@@ -9,10 +9,10 @@
  (INSTANCE topa
   (INSTANCE t
    (NET
-    (clk (T0 55000) (T1 45000) (TZ 0) (TX 0) (TB 0) (TC 19))
-    (cyc\[0\] (T0 50000) (T1 50000) (TZ 0) (TX 0) (TB 0) (TC 11))
-    (cyc\[1\] (T0 50000) (T1 50000) (TZ 0) (TX 0) (TB 0) (TC 5))
-    (cyc\[2\] (T0 60000) (T1 40000) (TZ 0) (TX 0) (TB 0) (TC 2))
+    (clk (T0 75000) (T1 25000) (TZ 0) (TX 0) (TB 0) (TC 11))
+    (cyc\[0\] (T0 30000) (T1 70000) (TZ 0) (TX 0) (TB 0) (TC 7))
+    (cyc\[1\] (T0 30000) (T1 70000) (TZ 0) (TX 0) (TB 0) (TC 3))
+    (cyc\[2\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
     (cyc\[3\] (T0 70000) (T1 30000) (TZ 0) (TX 0) (TB 0) (TC 1))
     (cyc\[4\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
     (cyc\[5\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
@@ -42,10 +42,10 @@
     (cyc\[29\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
     (cyc\[30\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
     (cyc\[31\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
-    (c_trace_on\[0\] (T0 50000) (T1 50000) (TZ 0) (TX 0) (TB 0) (TC 10))
-    (c_trace_on\[1\] (T0 50000) (T1 50000) (TZ 0) (TX 0) (TB 0) (TC 6))
-    (c_trace_on\[2\] (T0 60000) (T1 40000) (TZ 0) (TX 0) (TB 0) (TC 3))
-    (c_trace_on\[3\] (T0 60000) (T1 40000) (TZ 0) (TX 0) (TB 0) (TC 1))
+    (c_trace_on\[0\] (T0 70000) (T1 30000) (TZ 0) (TX 0) (TB 0) (TC 6))
+    (c_trace_on\[1\] (T0 70000) (T1 30000) (TZ 0) (TX 0) (TB 0) (TC 4))
+    (c_trace_on\[2\] (T0 50000) (T1 50000) (TZ 0) (TX 0) (TB 0) (TC 3))
+    (c_trace_on\[3\] (T0 70000) (T1 30000) (TZ 0) (TX 0) (TB 0) (TC 1))
     (c_trace_on\[4\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
     (c_trace_on\[5\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
     (c_trace_on\[6\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
@@ -116,7 +116,7 @@
  (INSTANCE topb
   (INSTANCE t
    (NET
-    (clk (T0 55000) (T1 45000) (TZ 0) (TX 0) (TB 0) (TC 19))
+    (clk (T0 75000) (T1 25000) (TZ 0) (TX 0) (TB 0) (TC 11))
     (cyc\[0\] (T0 0) (T1 100000) (TZ 0) (TX 0) (TB 0) (TC 1))
     (cyc\[1\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
     (cyc\[2\] (T0 100000) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))

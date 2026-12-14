@@ -1319,7 +1319,7 @@ class V3DfgPeephole final : public DfgVisitor {
         // Altered form of extended MSB
         if (DfgShiftR* const shiftrp = vtxp->cast<DfgShiftR>()) {
             if (DfgConst* const rConstp = shiftrp->rhsp()->cast<DfgConst>()) {
-                if (rConstp->toU32() == shiftrp->width() - 1) {
+                if (rConstp->hasValue(shiftrp->width() - 1)) {
                     return {shiftrp->lhsp(), shiftrp->width() - 1, 1};
                 }
             }
@@ -2836,7 +2836,7 @@ class V3DfgPeephole final : public DfgVisitor {
         }
 
         if (DfgConst* const rConstp = rhsp->cast<DfgConst>()) {
-            const uint32_t shiftAmount = rConstp->toU32();
+            const uint32_t shiftAmount = rConstp->toU32Sat();
 
             if (shiftAmount == 0) {
                 APPLYING(REMOVE_SHIFTL_ZERO) {
@@ -2853,7 +2853,7 @@ class V3DfgPeephole final : public DfgVisitor {
             }
 
             if (DfgConcat* const lConcatp = lhsp->cast<DfgConcat>()) {
-                if (!lConcatp->hasMultipleSinks()) {
+                if (shiftAmount < vtxp->width() && !lConcatp->hasMultipleSinks()) {
                     APPLYING(REPLACE_SHIFTL_CAT) {
                         DfgVertex* const lRhsp = lConcatp->rhsp();
                         DfgVertex* const lLhsp = lConcatp->lhsp();
@@ -2881,7 +2881,7 @@ class V3DfgPeephole final : public DfgVisitor {
             }
 
             if (DfgSel* const lSelp = lhsp->cast<DfgSel>()) {
-                if (!lSelp->hasMultipleSinks()) {
+                if (shiftAmount < vtxp->width() && !lSelp->hasMultipleSinks()) {
                     APPLYING(REPLACE_SHIFTL_SEL) {
                         const uint32_t nSelWidth = lSelp->width() - shiftAmount;
                         DfgVertex* const nSelp
@@ -2931,7 +2931,7 @@ class V3DfgPeephole final : public DfgVisitor {
         }
 
         if (DfgConst* const rConstp = rhsp->cast<DfgConst>()) {
-            const uint32_t shiftAmount = rConstp->toU32();
+            const uint32_t shiftAmount = rConstp->toU32Sat();
 
             if (shiftAmount == 0) {
                 APPLYING(REMOVE_SHIFTR_ZERO) {
@@ -2948,7 +2948,7 @@ class V3DfgPeephole final : public DfgVisitor {
             }
 
             if (DfgConcat* const lConcatp = lhsp->cast<DfgConcat>()) {
-                if (!lConcatp->hasMultipleSinks()) {
+                if (shiftAmount < vtxp->width() && !lConcatp->hasMultipleSinks()) {
                     APPLYING(REPLACE_SHIFTR_CAT) {
                         DfgVertex* const lRhsp = lConcatp->rhsp();
                         DfgVertex* const lLhsp = lConcatp->lhsp();
@@ -2976,7 +2976,7 @@ class V3DfgPeephole final : public DfgVisitor {
             }
 
             if (DfgSel* const lSelp = lhsp->cast<DfgSel>()) {
-                if (!lSelp->hasMultipleSinks()) {
+                if (shiftAmount < vtxp->width() && !lSelp->hasMultipleSinks()) {
                     APPLYING(REPLACE_SHIFTR_SEL) {
                         const uint32_t nSelWidth = lSelp->width() - shiftAmount;
                         DfgVertex* const nSelp

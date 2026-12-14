@@ -897,7 +897,6 @@ class ConstraintExprVisitor final : public VNVisitor {
         AstNodeExpr* const nameExprp
             = m_nestedAccessp ? m_nestedAccessp->cloneName()
                               : new AstSFormatF{varp->fileline(), smtName, false, nullptr};
-        nameExprp->dtypep(varp->dtypep());
         markp->addPinsp(nameExprp);
         addRegistrationStmt(markp->makeStmt(), initp);
     }
@@ -2045,8 +2044,8 @@ class ConstraintExprVisitor final : public VNVisitor {
             }
         }
     }
-    // True iff exprp is an element of a class's own instance mode array.
-    static bool isRandModeGate(const AstNodeExpr* exprp) {
+    // True iff exprp is an element of a class's instance or static rand-mode array.
+    bool isRandModeGate(const AstNodeExpr* exprp) const {
         const AstDynArraySel* const atp = VN_CAST(exprp, DynArraySel);
         if (!atp) return false;
         const AstVar* varp = nullptr;
@@ -2056,8 +2055,8 @@ class ConstraintExprVisitor final : public VNVisitor {
             varp = memberRefp->varp();
         }
         if (!varp) return false;
-        const AstClass* const classp = VN_CAST(varp->user2p(), Class);
-        return classp && classp->user2p() == varp;
+        AstClass* const classp = VN_CAST(varp->user2p(), Class);
+        return classp && (classp->user2p() == varp || findStaticRandModeVarMember(classp) == varp);
     }
     // Lift a rand_mode Cond above the (select ...) chain of a frozen array element.
     bool hoistRandModeOverSelectAndMember(AstSFormatF* newp, AstNodeExpr* origp) {

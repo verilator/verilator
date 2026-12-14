@@ -189,6 +189,42 @@ module t (
   assert property (@(posedge clk) p_goto_chain(inst_b, 1'b0))
   else inst_goto_fail++;
 
+  // Single-cycle property operands of 'and' fail once per failing attempt
+  wire sc_a = cyc % 3 != 0;
+  wire sc_b = cyc % 4 < 2;
+  int sc_and_fail = 0, sc_and_range_fail = 0;
+
+  assert property (@(posedge clk) sc_a and not (sc_b[*1]))
+  else sc_and_fail++;
+  assert property (@(posedge clk) sc_a and not (sc_b[*1:1]))
+  else sc_and_range_fail++;
+
+  // Procedural assertions take the clock of their always block
+  wire rep_a = cyc % 5 == 0;
+  wire rep_b = cyc % 3 == 2;
+  wire rep_c = cyc % 4 == 1;
+  int proc_range_pass = 0, proc_range_fail = 0, proc_rep2_fail = 0, proc_rep2_width_fail = 0;
+  int proc_rep_fail = 0, proc_goto_pass = 0, proc_goto_fail = 0;
+  int proc_goto_next_pass = 0, proc_goto_next_fail = 0;
+
+  always @(posedge clk) assert property (sc_a |-> sc_b[*1:1]) proc_range_pass++;
+  else proc_range_fail++;
+  always @(posedge clk) assert property (not (sc_b[*2:2])) else proc_rep2_fail++;
+  always @(posedge clk) assert property (sc_a |-> sc_b[*2:2'd2]) else proc_rep2_width_fail++;
+  always @(posedge clk) assert property (rep_a |-> rep_b[->2]) else proc_rep_fail++;
+  always @(posedge clk) assert property (rep_a |-> rep_b[->1]) else proc_rep_fail++;
+  always @(posedge clk) assert property (rep_a |-> rep_b[=2]) else proc_rep_fail++;
+  always @(posedge clk) assert property (rep_b[->2] |-> rep_c) proc_goto_pass++;
+  else proc_goto_fail++;
+  always @(posedge clk) assert property (rep_b[->2] |=> rep_c) proc_goto_next_pass++;
+  else proc_goto_next_fail++;
+
+  // A property instance chain under default clocking
+  default_chain u_default_chain (
+      .clk(clk),
+      .b(inst_b)
+  );
+
   always @(negedge clk) begin
     if (cyc == 12) begin
       `checkd(imp_pass, 10);
@@ -214,9 +250,41 @@ module t (
       `checkd(throughout_or_fail, 3);
       `checkd(inst_or_fail, 1);
       `checkd(inst_goto_fail, 3);
+      `checkd(sc_and_fail, 8);
+      `checkd(sc_and_range_fail, 8);
+      `checkd(proc_range_pass, 8);
+      `checkd(proc_range_fail, 4);
+      `checkd(proc_rep2_fail, 3);
+      `checkd(proc_rep2_width_fail, 6);
+      `checkd(proc_rep_fail, 0);
+      `checkd(proc_goto_pass, 3);
+      `checkd(proc_goto_fail, 6);
+      `checkd(proc_goto_next_pass, 3);
+      `checkd(proc_goto_next_fail, 3);
+      `checkd(u_default_chain.fail, 3);
       $write("*-* All Finished *-*\n");
       $finish;
     end
   end
 
+endmodule
+
+module default_chain (
+    input clk,
+    input b
+);
+  default clocking @(posedge clk);
+  endclocking
+
+  property p_goto(x, y);
+    x [->2] |-> y;
+  endproperty
+  property p_goto_chain(x, y);
+    p_goto(x, y);
+  endproperty
+
+  int fail = 0;
+
+  assert property (p_goto_chain(b, 1'b0))
+  else fail++;
 endmodule
