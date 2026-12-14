@@ -67,6 +67,9 @@ class Holder;
   function bit [6:0] get();
     return x;
   endfunction
+  function bit [7:0] plus(bit [7:0] a);
+    return a + 8'(x);
+  endfunction
 endclass
 
 interface HolderIf;
@@ -319,6 +322,17 @@ module UnpackedSamples(input clk, input [31:0] in);
     `checkh($past(holder.get()), previous_held)
     `checkh($past(holder.get_randstate() != ""), previous_seeded)
     `checkh($past(vif.x), previous_vif)
+  end
+
+  // Methods of a handle initialized at its declaration run on that handle, built-in methods of
+  // other types run on the default value
+  Holder fixed = new;
+  int previous_queue_size = 0;
+  always @(posedge clk) begin
+    previous_queue_size <= item.q.size();
+    `checkh($past(fixed.plus(arg)), previous_arg)
+    `checkh($past(fixed.get_randstate() != ""), 1'b1)
+    `checkh($past(item.q.size()), previous_queue_size)
   end
 endmodule
 
