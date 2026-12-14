@@ -4266,10 +4266,15 @@ class LinkDotResolveVisitor final : public VNVisitor {
         m_ds.init(m_curSymp);
         iterateNull(nodep);
     }
-    static const AstNodeDType* getExprDTypep(const AstNodeExpr* selp) {
+    const AstNodeDType* getExprDTypep(const AstNodeExpr* selp) {
         while (const AstNodePreSel* const sp = VN_CAST(selp, NodePreSel)) selp = sp->fromp();
         if (const AstMemberRef* const memberRefp = VN_CAST(selp, MemberRef)) {
             if (const AstNodeDType* dtypep = getExprDTypep(memberRefp->fromp())) {
+                if (m_statep->forPrimary() && isParamedClassRefDType(dtypep)) {
+                    // Members are not known until V3Param specializes the class
+                    m_ds.m_unresolvedClass = true;
+                    return nullptr;
+                }
                 if (const AstClassRefDType* const classRefp = VN_CAST(dtypep, ClassRefDType)) {
                     const AstClass* const classp = classRefp->classp();
                     const bool found = classp->existsMember(
@@ -5907,7 +5912,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     } else {
                         fromDtp = getExprDTypep(nodep->fromp());
                     }
-                    if (!fromDtp) {
+                    if (!fromDtp && !m_ds.m_unresolvedClass) {
                         if (nodep->withp()) {
                             nodep->v3warn(
                                 E_UNSUPPORTED,
