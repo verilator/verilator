@@ -26,6 +26,16 @@ module t;
     endcase
   endfunction
 
+  function automatic int pop_local_queue_labels;
+    // verilator no_inline_task
+    int q[$];
+    q = '{1, 2};
+    case (q.size())
+      q.pop_front(), q.pop_front(): return q.size();
+      default: return -1;
+    endcase
+  endfunction
+
   class Cls;
     int m;
     function new(int m);
@@ -48,6 +58,7 @@ module t;
     `checkd(cnt, 3);
     cnt = 0;
     `checkd(pick(4), 30);
+    `checkd(pop_local_queue_labels(), 0);
     `checkd(cnt, 3);
     // The case expression is evaluated once
     cnt = 0;

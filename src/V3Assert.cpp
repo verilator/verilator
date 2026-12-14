@@ -469,6 +469,8 @@ class AssertVisitor final : public VNVisitor {
     AstFinal* m_finalp = nullptr;  // Current final block
     VDouble0 m_statLiftedCaseExprs;  // Count of purified case expressions
     AstNodeFTask* m_ftaskp = nullptr;  // Current function/task
+    // Nearest enclosing fork...join_any or fork...join_none branch, if any
+    AstForkItem* m_forkItemp = nullptr;
     V3UniqueNames m_caseTempNames{"__VCase"};  // Unique names for case temporaries
     V3UniqueNames m_matchCountNames{"__VnfaRemainingMatchCount"};  // Match replay counter names
     V3UniqueNames m_obsNames{"__VassertObs"};  // Observed deferred assertion temp names
@@ -1329,12 +1331,24 @@ class AssertVisitor final : public VNVisitor {
     }
 
     //========== Case assertions
+    static bool caseExprNeedsTemp(const AstCase* const nodep) {
+        if (!nodep->exprp()->isPure()) return true;
+        if (nodep->exprp()->isConstantTree()) return false;
+        for (AstCaseItem* const itemp : nodep->itemspList()) {
+            for (AstNodeExpr* const condp : itemp->condspList()) {
+                if (condp->exists([](AstNodeExpr* const exprp) { return !exprp->isPure(); })) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     void visit(AstCase* nodep) override {
-        // Introduce temporary variable for AstCase if needed - it is done here and not in V3Case
-        // because this phase is before V3Scope and V3Case is not. Doing it before V3Scope ensures
-        // that V3Scope will take care of a scope creation
-        // We also need to do it before V3Begin, co that pragmas like `unique0` also work correctly
-        if (!nodep->exprp()->isPure()) {
+        const bool firstVisit = !nodep->user1SetOnce();
+        // Evaluate the case expression exactly once, before any case item (IEEE 1800-2023 12.5).
+        // Allocate before V3Begin and V3Scope so the temporary gets the right lifetime and scope.
+        if (firstVisit && caseExprNeedsTemp(nodep)) {
             ++m_statLiftedCaseExprs;
             FileLine* const fl = nodep->exprp()->fileline();
             AstVar* const varp = new AstVar{fl, VVarType::BLOCKTEMP, m_caseTempNames.get(nodep),
@@ -1343,7 +1357,10 @@ class AssertVisitor final : public VNVisitor {
             nodep->addHereThisAsNext(
                 new AstAssign{fl, new AstVarRef{fl, varp, VAccess::WRITE}, origp});
             nodep->exprp(new AstVarRef{fl, varp, VAccess::READ});
-            if (m_ftaskp) {
+            if (m_forkItemp) {
+                varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
+                m_forkItemp->addDeclsp(varp);
+            } else if (m_ftaskp) {
                 varp->funcLocal(true);
                 varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
                 m_ftaskp->prependDeclsp(varp);
@@ -1354,7 +1371,7 @@ class AssertVisitor final : public VNVisitor {
             VIsCached::clearCacheTree();
         }
         iterateChildren(nodep);
-        if (!nodep->user1SetOnce()) {
+        if (firstVisit) {
             bool has_default = false;
             for (AstCaseItem* const itemp : nodep->itemspList()) {
                 if (itemp->isDefault()) has_default = true;
@@ -1748,9 +1765,11 @@ class AssertVisitor final : public VNVisitor {
                 continue;
             }
             // IEEE 1800-2023 9.3.2: Each branch is a separate process
+            VL_RESTORER(m_forkItemp);
             VL_RESTORER(m_obsFlushp);
             VL_RESTORER(m_obsDoneVarp);
             VL_RESTORER_CLEAR(m_obsWaitsp);
+            if (!nodep->joinType().join()) m_forkItemp = branchp;
             m_obsFlushp = nullptr;
             m_obsDoneVarp = nullptr;
             iterate(branchp);

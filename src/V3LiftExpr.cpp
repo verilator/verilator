@@ -100,6 +100,7 @@ class LiftExprVisitor final : public VNVisitor {
     AstNodeModule* m_modp = nullptr;  // Current module
     AstNodeFTask* m_ftaskp = nullptr;  // Current function/task
     bool m_lift = false;  // Lift encountered expressions
+    bool m_caseItemCond = false;  // Lifting a case-item condition expression
     AstNodeStmt* m_newStmtps = nullptr;  // Statements lifted out of current node
     // Expressions in some special locations need not, or should not be lifted
     AstNodeExpr* m_doNotLiftp = nullptr;
@@ -172,6 +173,21 @@ class LiftExprVisitor final : public VNVisitor {
         return new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, nodep->unlinkFrBack()};
     }
 
+    // A case comparison must capture any effect hidden inside a per-element with-lambda.
+    static bool withHasCaseEffect(AstWith* withp) {
+        return withp->exists([](AstNodeExpr* exprp) {
+            return !exprp->isPure() || VN_IS(exprp, Rand) || VN_IS(exprp, RandRNG);
+        });
+    }
+
+    void liftValue(AstNodeExpr* nodep) {
+        ++m_statLiftedExprs;
+        FileLine* const flp = nodep->fileline();
+        AstVar* const varp = newVar("Expr", nodep);
+        nodep->replaceWith(new AstVarRef{flp, varp, VAccess::READ});
+        addStmtps(new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, nodep});
+    }
+
     void addStmtps(AstNodeStmt* stmtp) {
         if (!stmtp) return;
         // No need to process again, so mark
@@ -209,11 +225,8 @@ class LiftExprVisitor final : public VNVisitor {
         iterateChildren(nodep);
         // Lift the call into a statement of its own, ignoring any
         // doNotLift, so the write-backs below can follow it
-        ++m_statLiftedExprs;
+        liftValue(nodep);
         FileLine* const flp = nodep->fileline();
-        AstVar* const varp = newVar("Expr", nodep);
-        nodep->replaceWith(new AstVarRef{flp, varp, VAccess::READ});
-        addStmtps(new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, nodep});
         // Redirect the non-addressable destinations to temporary variables
         // and write those back to the destinations
         for (AstNodeExpr* const destp : nodep->exprspList()) {
@@ -246,8 +259,18 @@ class LiftExprVisitor final : public VNVisitor {
         m_nTmps = 0;
         iterateChildren(nodep);
     }
+    void visit(AstNodeConsItem* nodep) override {
+        if (m_lift && m_caseItemCond) {
+            iterateChildren(nodep);
+        } else {
+            visit(static_cast<AstNode*>(nodep));
+        }
+    }
+
     void visit(AstCaseItem* nodep) override {
         for (AstNode* const condp : nodep->condspList()) {
+            VL_RESTORER(m_caseItemCond);
+            m_caseItemCond = true;
             // Lift under the AstExprStmt that will hold the lifted statements, as lifting
             // may replace the condition
             VNRelinker relinker;
@@ -334,17 +357,20 @@ class LiftExprVisitor final : public VNVisitor {
         if (m_doNotLiftp == nodep) return;
         // No need to lift void expressions, these should be under StmtExpr, but just in case ...
         if (VN_IS(nodep->dtypep()->skipRefp(), VoidDType)) return;
-        // Do not lift if pure
-        if (nodep->isPure()) return;
+        if (nodep->isPure()) {
+            if (!m_caseItemCond) return;
+            // V3Case may reuse a case predicate for both its value and its wildcard mask.
+            // Capture stateful draws and a with-clause's call, not its per-element body.
+            const AstCMethodHard* const methodp = VN_CAST(nodep, CMethodHard);
+            if (!VN_IS(nodep, Rand) && !VN_IS(nodep, RandRNG)
+                && !(methodp && methodp->withp() && withHasCaseEffect(methodp->withp()))) {
+                return;
+            }
+        }
         // Do not lift if LValue
         if (nodep->isLValue()) return;
 
-        // Extract expression into a temporary variable
-        ++m_statLiftedExprs;
-        FileLine* const flp = nodep->fileline();
-        AstVar* const varp = newVar("Expr", nodep);
-        nodep->replaceWith(new AstVarRef{flp, varp, VAccess::READ});
-        addStmtps(new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, nodep});
+        liftValue(nodep);
     }
     void visit(AstNodeFTaskRef* nodep) override {
         if (!m_lift) return;
@@ -401,6 +427,8 @@ class LiftExprVisitor final : public VNVisitor {
 
         // Lift from condition
         iterate(nodep->condp());
+        // Even a reference-producing expression is used as a value in a case predicate.
+        if (m_caseItemCond && !nodep->condp()->isPure()) liftValue(nodep->condp());
 
         // Temporary variable to use for this expression
         AstVar* varp = nullptr;
@@ -422,9 +450,24 @@ class LiftExprVisitor final : public VNVisitor {
         // If nothing lifted, then nothing to do
         if (!thenStmtps && !elseStmtps) return;
 
+        FileLine* const flp = nodep->fileline();
+        if (m_caseItemCond) {
+            // Keep X/Z branches visible to V3Case. Branch side effects can change the
+            // predicate, so guard the statements and select the value with the same decision.
+            AstVar* predVarp = getExistingVar(nodep->condp());
+            if (!predVarp) {
+                predVarp = newVar("Cond", nodep->condp());
+                addStmtps(new AstAssign{flp, new AstVarRef{flp, predVarp, VAccess::WRITE},
+                                        nodep->condp()->unlinkFrBack()});
+                nodep->condp(new AstVarRef{flp, predVarp, VAccess::READ});
+            }
+            addStmtps(new AstIf{flp, new AstVarRef{flp, predVarp, VAccess::READ}, thenStmtps,
+                                elseStmtps});
+            return;
+        }
+
         // Otherwise convert to an AstIf with a temporary variable
         ++m_statLiftedConds;
-        FileLine* const flp = nodep->fileline();
         if (!varp) varp = newVar("Cond", nodep);
         // Create the AstIf
         AstIf* const ifp = new AstIf{flp, nodep->condp()->unlinkFrBack()};
@@ -540,10 +583,35 @@ class LiftExprVisitor final : public VNVisitor {
     void visit(AstDynArraySel* nodep) override { iterateChildren(nodep); }
     void visit(AstQueueSel* nodep) override { iterateChildren(nodep); }
     void visit(AstWildcardSel* nodep) override { iterateChildren(nodep); }
-    void visit(AstCMethodHard* nodep) override { iterateChildren(nodep); }
+    void visit(AstCMethodHard* nodep) override {
+        if (m_lift && m_caseItemCond) {
+            visit(static_cast<AstNodeExpr*>(nodep));
+        } else {
+            iterateChildren(nodep);
+        }
+    }
     // Don't know whether these may return non-values, assume so
     void visit(AstCExpr* nodep) override { iterateChildren(nodep); }
-    void visit(AstCExprUser* nodep) override { iterateChildren(nodep); }
+    void visit(AstCExprUser* nodep) override {
+        if (!m_lift) {
+            iterateChildren(nodep);
+            return;
+        }
+        // User C++ controls when each operand runs, including any lifted calls and writebacks.
+        for (AstNode* const partp : nodep->nodespList()) {
+            AstNodeExpr* const operandp = VN_CAST(partp, NodeExpr);
+            if (!operandp) continue;
+            VL_RESTORER(m_newStmtps);
+            m_newStmtps = nullptr;
+            AstNodeExpr* const resultp = VN_AS(iterateSubtreeReturnEdits(operandp), NodeExpr);
+            if (m_newStmtps) {
+                VNRelinker relinker;
+                resultp->unlinkFrBack(&relinker);
+                relinker.relink(new AstExprStmt{resultp->fileline(), m_newStmtps, resultp});
+            }
+        }
+        if (m_caseItemCond) liftValue(nodep);
+    }
 
 public:
     // CONSTRUCTORS

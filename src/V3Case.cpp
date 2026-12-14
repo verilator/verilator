@@ -187,6 +187,8 @@ class CaseVisitor final : public VNVisitor {
     // For item conditions with side effects
     V3SharedTmps m_condTmps{"__VcaseCond", VVarType::MODULETEMP};
     AstScope* m_scopep = nullptr;  // Current scope
+    AstNodeFTask* m_ftaskp = nullptr;  // Current function/task
+    size_t m_nCondLocalTmps = 0;  // Number of local condition temporaries
     // Coverage points of dropped implicit defaults, deleted once every clone is processed
     std::unordered_set<AstNodeCoverDecl*> m_droppedCoverDecls;
 
@@ -212,6 +214,18 @@ class CaseVisitor final : public VNVisitor {
     } m_caseDetails;
 
     // METHODS
+    AstVarScope* makeCondTmp(FileLine* flp) {
+        if (!m_ftaskp) return m_condTmps.make(flp, m_scopep, 1);
+        AstVar* const varp = new AstVar{flp, VVarType::BLOCKTEMP,
+                                        "__VcaseCondFunc_" + std::to_string(m_nCondLocalTmps++),
+                                        VFlagBitPacked{}, 1};
+        varp->funcLocal(true);
+        varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
+        m_ftaskp->prependDeclsp(varp);
+        AstVarScope* const vscp = new AstVarScope{flp, m_scopep, varp};
+        m_scopep->addVarsp(vscp);
+        return vscp;
+    }
 
     // Xs in case or casez are impossible due to two state simulations.
     // Returns true if the item is never possible
@@ -975,7 +989,7 @@ class CaseVisitor final : public VNVisitor {
     // Return an AstExprStmt 'or'-ing the given terms, evaluating them in order until one is true:
     // ExprStmt{s1; tmp = r1; if (!tmp) {s2; tmp = r2; if (!tmp) ...}; tmp}
     AstExprStmt* newOrderedOrp(FileLine* flp, const std::vector<AstNodeExpr*>& termps) {
-        AstVarScope* const vscp = m_condTmps.make(flp, m_scopep, 1);
+        AstVarScope* const vscp = makeCondTmp(flp);
         AstNodeStmt* stmtsp = nullptr;
         for (AstNodeExpr* termp : vlstd::reverse_view(termps)) {
             AstNodeStmt* termStmtsp = nullptr;
@@ -1272,6 +1286,14 @@ class CaseVisitor final : public VNVisitor {
             nodep->unlinkFrBack();
         }
         VL_DO_DANGLING(nodep->deleteTree(), nodep);
+    }
+
+    void visit(AstNodeFTask* nodep) override {
+        VL_RESTORER(m_ftaskp);
+        VL_RESTORER(m_nCondLocalTmps);
+        m_ftaskp = nodep;
+        m_nCondLocalTmps = 0;
+        iterateChildren(nodep);
     }
 
     void visit(AstScope* nodep) override {

@@ -140,6 +140,38 @@ module t;
       default: hit = 3;
     endcase
     `checkh(hit, 2);
+    begin : case_cond_hard_method
+      int q[$];
+      q.push_back(1);
+      q.push_back(7);
+      for (int i = 0; i < 2; ++i) begin
+        case (i)
+          0: hit = 10;
+          q.pop_front(): hit = 20;
+          default: hit = 30;
+        endcase
+        `checkh(hit, i == 0 ? 10 : 20);
+        `checkh(q.size(), 2 - i);
+      end
+      `checkh(q[0], 7);
+    end
+    begin : casez_urandom_cond
+      process p;
+      string before_draw;
+      string after_draw;
+      int reference_draw;
+      p = process::self();
+      before_draw = p.get_randstate();
+      reference_draw = $urandom();
+      after_draw = p.get_randstate();
+      p.set_randstate(before_draw);
+      casez (2'b11)
+        (1'($urandom()) ? 2'b11 : 2'b10): hit = 40;
+        default: hit = 41;
+      endcase
+      `checkh(hit, reference_draw[0] ? 40 : 41);
+      `checkh(p.get_randstate() == after_draw, 1'b1);
+    end
     // End test
     $write("*-* All Finished *-*\n");
     $finish;
