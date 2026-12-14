@@ -1276,6 +1276,8 @@ class SvaNfaBuilder final {
         AstNodeExpr* seqp = andp->rhsp();
         if (!isPlainBoolean(boolp)) std::swap(boolp, seqp);
         if (!isPlainBoolean(boolp) || !isSequence(seqp) || hasZeroMinRep(seqp)) return nullptr;
+        // Keep single-cycle operands in buildAndCombiner so a false 'or' can reject.
+        if (fixedLength(seqp) == 0) return nullptr;
         FileLine* const flp = andp->fileline();
         AstDelay* const delayp = new AstDelay{flp, new AstConst{flp, 0U}, /*isCycle=*/true};
         AstSExpr* const fusedp
