@@ -414,8 +414,13 @@ class ConstraintExprVisitor final : public VNVisitor {
         if (const AstVarRef* const refp = VN_CAST(nodep, VarRef)) {
             return new AstConst{fl, AstConst::String{}, refp->name()};
         }
-
-        // Empty if not rooted in a variable, as under an unsupported MemberRef reported below
+        if (VN_IS(nodep, MemberRef)) {
+            nodep->v3warn(CONSTRAINTIGN,
+                          "Unsupported: Solve..before with nested array element access in "
+                          "global constraint, statement has no effect");
+            return new AstConst{fl, AstConst::String{}, ""};
+        }
+        // Empty if not rooted in a variable, as under an unsupported MemberRef reported above
         const AstNodeExpr* const fromp = getFromp(nodep);
         AstNodeExpr* const namep
             = fromp ? buildNamePrefix(fl, fromp) : new AstConst{fl, AstConst::String{}, ""};
@@ -423,9 +428,6 @@ class ConstraintExprVisitor final : public VNVisitor {
         if (const AstStructSel* const selp = VN_CAST(nodep, StructSel)) {
             return new AstConcatN{fl, namep,
                                   new AstConst{fl, AstConst::String{}, "." + selp->name()}};
-        } else if (VN_IS(nodep, MemberRef)) {
-            nodep->v3warn(E_UNSUPPORTED,
-                          "Unsupported: Nested array element access in global constraint");
         } else if (const AstDynArraySel* const selp = VN_CAST(nodep, DynArraySel)) {
             return newElementNamep(fl, namep, selp->bitp());
         } else if (const AstQueueSel* const selp = VN_CAST(nodep, QueueSel)) {
