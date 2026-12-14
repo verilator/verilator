@@ -1723,6 +1723,8 @@ private:
             if (AstConst* const widthedp = VN_CAST(cloneVarp->valuep(), Const)) {
                 // Stamp the port's type so equal values hash the same.
                 if (cloneVarp->dtypep()) widthedp->dtypep(cloneVarp->dtypep());
+                // The name text takes the signedness from the number, so match the type
+                widthedp->num().isSigned(widthedp->isSigned());
                 widthedp->unlinkFrBack();
                 normedp = widthedp;
             }
@@ -1750,6 +1752,16 @@ private:
         if (origp && exprp->num().isString() && !origp->num().isString()
             && isString(varp->subDTypep())) {
             same = exprp->num().toString() == origp->num().toString();
+        } else if (origp && varp->untypedParam()) {
+            // The value gives the parameter its width, and unless 'signed' its signedness
+            // (IEEE 1800-2023 6.20.2), so normalize the default as the pin. A constant of a
+            // rangeless type needs no other parameters.
+            AstConst* const normedOrigp = origp->num().isOpaque()
+                                              ? nullptr
+                                              : normedParamValue(varp, origp, nullptr, nullptr);
+            AstConst* const comparep = normedOrigp ? normedOrigp : origp;
+            same = exprp->sameValueType(comparep) && exprp->sameTree(comparep);
+            if (normedOrigp) VL_DO_DANGLING(normedOrigp->deleteTree(), normedOrigp);
         } else if (origp) {
             same = exprp->sameTree(origp)
                    || (exprp->num().width() == origp->num().width()
@@ -1806,14 +1818,17 @@ private:
                     pinExprp->replaceWith(new AstConst{pinp->fileline(), AstConst::WidthedValue{},
                                                        modvarp->width(), 0});
                     VL_DO_DANGLING(pinExprp->deleteTree(), pinExprp);
-                } else if (sameScalarDefault(exprp, modvarp)) {
+                } else if (sameScalarDefault(modvarp->untypedParam() ? namingExprp : exprp,
+                                             modvarp)) {
                     // Setting parameter to its default value.  Just ignore it.
                     // This prevents making additional modules, and makes coverage more
                     // obvious as it won't show up under a unique module page name.
                     UINFO(9, "cellPinCleanup: same as default " << pinp);
                 } else if (namingExprp->num().isDouble() || namingExprp->num().isString()
                            || namingExprp->num().isFourState()
-                           || namingExprp->num().width() != 32) {
+                           || namingExprp->num().width() != 32
+                           // A plain name omits the signedness an untyped parameter takes
+                           || (modvarp->untypedParam() && !namingExprp->isSigned())) {
                     longnamer += ("_" + paramSmallName(srcModp, modvarp)
                                   + paramValueNumber(namingExprp));
                     any_overridesr = true;
