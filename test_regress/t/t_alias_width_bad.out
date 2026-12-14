@@ -7,4 +7,12 @@
                                    : ... note: In instance 't'
    22 |   alias c[6:0] = {d, e};
       |                    ^
+%Error: t/t_alias_width_bad.v:27:14: Alias select out of range (IEEE 1800-2023 10.11)
+                                   : ... note: In instance 't'
+   27 |   alias oor_a[5:2] = oor_b;
+      |              ^
+%Error: t/t_alias_width_bad.v:29:14: Alias select out of range (IEEE 1800-2023 10.11)
+                                   : ... note: In instance 't'
+   29 |   alias oor_c[3:0] = oor_b;
+      |              ^
 %Error: Exiting due to

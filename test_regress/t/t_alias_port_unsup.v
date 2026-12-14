@@ -19,6 +19,10 @@ module sub_hier;
   alias a[1:0] = b;
 endmodule
 
+module sub_up;
+  assign t.up_b[0] = 1'b1;
+endmodule
+
 module t (
     inout wire [7:0] pa,
     inout wire [7:0] pb,
@@ -26,7 +30,15 @@ module t (
     output wire [7:0] y
 );
   alias pa = pb;
+  wire [7:0] y_rhs;
+  wire [7:0] y_lhs;
   dir_alias u_dir (.a(x + 8'd1), .b(y));
+  dir_alias u_dir_rhs (.a({x[7:4], x[3:0] + 4'd1}), .b(y_rhs));
+  dir_alias u_dir_lhs (.a({x[7:4] + 4'd1, x[3:0]}), .b(y_lhs));
   sub_hier u_sub ();
   assign u_sub.b[1] = 1'b1;
+  wire [3:0] up_a;
+  wire [1:0] up_b;
+  alias up_a[1:0] = up_b;
+  sub_up u_up ();
 endmodule

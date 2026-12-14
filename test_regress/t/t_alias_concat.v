@@ -46,13 +46,13 @@ module t (
   alias {asc_in[4:7], asc_in[1:3]} = asc_out;
 
   // Declare halves first so pull nets rewrite to concats and split
-  wire [1:0] pu_hi;
-  wire [2:0] pu_lo;
+  tri1 [1:0] pu_hi;
+  tri1 [2:0] pu_lo;
   tri1 [4:0] pu_w;
   alias pu_w = {pu_hi, pu_lo};
 
-  wire [1:0] pd_hi;
-  wire [2:0] pd_lo;
+  tri0 [1:0] pd_hi;
+  tri0 [2:0] pd_lo;
   tri0 [4:0] pd_w;
   alias pd_w = {pd_hi, pd_lo};
 
@@ -84,6 +84,34 @@ module t (
   wire [6:0] raw_pkt = crc[38:32];
   wire pair_t pkt;
   alias pkt = raw_pkt[6:0];
+
+  // wire and tri are equivalent net types (IEEE 1800-2023 6.6.1, 10.11)
+  wire [3:0] wt_a = crc[42:39];
+  tri [3:0] wt_b;
+  alias wt_a = wt_b;
+
+  // Cumulative bare and sliced transitive triples (IEEE 1800-2023 10.11)
+  wire [7:0] bare_a = crc[47:40];
+  wire [7:0] bare_b;
+  wire [7:0] bare_c;
+  alias bare_a = bare_b;
+  alias bare_b = bare_c;
+  alias bare_a = bare_c;
+
+  wire [7:0] sl_a = crc[55:48];
+  wire [7:0] sl_b;
+  wire [7:0] sl_c;
+  alias sl_a[7:0] = sl_b;
+  alias sl_b[7:0] = sl_c;
+  alias sl_a[7:0] = sl_c;
+
+  // Partially aliased internal net with tristate drivers on unaliased bits
+  wire [7:0] tri_a;
+  wire [7:0] tri_b;
+  assign tri_a[3:0] = crc[59:56];
+  assign tri_b[7:4] = crc[60] ? crc[63:60] : 4'bz;
+  assign tri_b[7:4] = !crc[60] ? ~crc[63:60] : 4'bz;
+  alias tri_a[3:0] = tri_b[3:0];
 
   always @(posedge clk) begin
 `ifdef TEST_VERBOSE
@@ -124,6 +152,12 @@ module t (
       `checks($sformatf("%0d", u_wrap[3:0]), $sformatf("%0d", crc[27:24]));
       `checkh(pkt.hi, crc[38:35]);
       `checkh(pkt.lo, crc[34:32]);
+      `checkh(wt_b, crc[42:39]);
+      `checkh(bare_b, crc[47:40]);
+      `checkh(bare_c, crc[47:40]);
+      `checkh(sl_b, crc[55:48]);
+      `checkh(sl_c, crc[55:48]);
+      `checkh(tri_b, {crc[60] ? crc[63:60] : ~crc[63:60], crc[59:56]});
     end
     if (cyc == 99) begin
       $write("[%0t] cyc==%0d crc=%x sum=%x\n", $time, cyc, crc, sum);

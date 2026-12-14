@@ -56,6 +56,13 @@ module t (
   pass_io u_same (.p(same_w), .q(same_w));
   wide_canon_io u_wide_user (.a(wide_user), .b(wide_in), .obs(wide_user_obs));
 
+  // Literals outside the aliased slice of a connected child port expression
+  wire [7:0] pin_slice_w = crc[58:51];
+  wire [3:0] pin_lo_out;
+  wire [3:0] pin_hi_out;
+  part_in_lo_alias u_pin_lo (.a({4'b1010, pin_slice_w[3:0]}), .b(pin_lo_out));
+  part_in_hi_alias u_pin_hi (.a({pin_slice_w[7:4], 4'b0101}), .b(pin_hi_out));
+
   always @(posedge clk) begin
     cyc <= cyc + 1;
     crc <= {crc[62:0], crc[63] ^ crc[2] ^ crc[0]};
@@ -74,6 +81,8 @@ module t (
     `checkh(wide_obs, crc[43:40]);
     `checkh(wide_user_obs, crc[43:40]);
     `checkh(wide_user, {crc[47:44], crc[43:40]});
+    `checkh(pin_lo_out, crc[54:51]);
+    `checkh(pin_hi_out, crc[58:55]);
     if (cyc == 16) begin
       $write("*-* All Finished *-*\n");
       $finish;
@@ -160,4 +169,22 @@ module wide_canon_io (
 );
   alias a[3:0] = b;
   assign obs = b;
+endmodule
+
+module part_in_lo_alias (
+    input wire [7:0] a,
+    output wire [3:0] b
+);
+  // verilator lint_off ASSIGNIN
+  alias a[3:0] = b;
+  // verilator lint_on ASSIGNIN
+endmodule
+
+module part_in_hi_alias (
+    input wire [7:0] a,
+    output wire [3:0] b
+);
+  // verilator lint_off ASSIGNIN
+  alias a[7:4] = b;
+  // verilator lint_on ASSIGNIN
 endmodule

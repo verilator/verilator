@@ -11,4 +11,12 @@
                                          : ... note: In instance 't'
    26 |   alias bus16 = {high12[11:8], low12};
       |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:30:3: Incompatible net types used for net alias (IEEE 1800-2023 10.11): 'TRIAND' and 'TRIOR'.
+                                         : ... note: In instance 't'
+   30 |   alias nt_a[1:0] = nt_b[1:0];
+      |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:34:3: Incompatible net types used for net alias (IEEE 1800-2023 10.11): 'TRIAND' and 'WIRE'.
+                                         : ... note: In instance 't'
+   34 |   alias nt_c = nt_d;
+      |   ^~~~~
 %Error: Exiting due to
