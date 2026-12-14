@@ -16,6 +16,6 @@ test.compile(make_main=False,
 
 test.execute()
 
-test.file_grep_not(test.trace_filename, r'__Vdpihook')
+test.file_grep_not(test.trace_vcd_filename, r'__Vdpihook')
 
 test.passes()
