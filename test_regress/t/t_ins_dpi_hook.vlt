@@ -6,6 +6,5 @@
 
 `verilator_config
 
-insert_dpihook -callback "instrument_var" -var "top_module.a1.b1.out"
-
-insert_dpihook -callback "instrument_var" -var "top_module.a2.out"
+insert_dpihook -callback "cb8" -var "t.a1.b1.out"
+insert_dpihook -callback "cb8" -var "t.a2.out"
