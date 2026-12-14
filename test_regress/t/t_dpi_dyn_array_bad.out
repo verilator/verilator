@@ -1,0 +1,10 @@
+%Error: t/t_dpi_dyn_array_bad.v:15:21: Data type of the argument is incompatible with the parameter: 'byte$[]' vs 'int$[0:2]' (IEEE 1800-2023 7.7)
+                                     : ... note: In instance 't'
+   15 |     $display(digits(dynamic_values));
+      |                     ^~~~~~~~~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_dpi_dyn_array_bad.v:16:21: Data type of the argument is incompatible with the parameter: 'byte$[$]' vs 'int$[0:2]' (IEEE 1800-2023 7.7)
+                                     : ... note: In instance 't'
+   16 |     $display(digits(queue_values));
+      |                     ^~~~~~~~~~~~
+%Error: Exiting due to
