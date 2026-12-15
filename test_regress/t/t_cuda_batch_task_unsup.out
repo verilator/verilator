@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: t/t_cuda_batch_task_unsup.v:21:7: Unsupported: GPU-resident mode: awaiting a task with timing
+                                                    : ... note: In instance 't'
+   21 |     c.wait_one();
+      |       ^~~~~~~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to

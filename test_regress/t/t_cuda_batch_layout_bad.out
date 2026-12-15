@@ -1,0 +1,3 @@
+%Error: --cuda-batch-layout-group must be a power of two of at least 32.
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

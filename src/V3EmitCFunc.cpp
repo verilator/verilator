@@ -528,11 +528,10 @@ void EmitCFunc::emitVarReset(const string& prefix, AstVar* varp, bool constructi
     UASSERT_OBJ(!varp->isIndirect(), varp, "Indirect variables are never reset");
     AstNodeDType* const dtypep = varp->dtypep()->skipRefp();
     const string vlSelf = VSelfPointerText::replaceThis(m_useSelfForThis, "this->");
-    const string varNameProtected
-        = ((VN_IS(m_modp, Class) || varp->isFuncLocal()) || !prefix.empty())
-              ? varName(varp)
-              : vlSelf + varName(varp);
-    const string newPrefix = prefix + varNameProtected;
+    const bool plain = VN_IS(m_modp, Class) || varp->isFuncLocal();
+    const string newPrefix = plain             ? prefix + varName(varp)
+                             : !prefix.empty() ? memberResetText(varp, prefix)
+                                               : memberResetText(varp, vlSelf);
     if (varp->isIO() && m_modp->isTop() && optSystemC()) {
         // System C top I/O doesn't need loading, as the lower level subinst code does it.}
     } else if (varp->isParam()) {

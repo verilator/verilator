@@ -1,0 +1,31 @@
+%Error-UNSUPPORTED: Unsupported: GPU-resident mode: '_eval_nba': type class
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_cuda_batch_class_unsup.v:38:7: Unsupported: GPU-resident mode: '_nba_sequent__TOP__t__0': type class
+                                                     : ... note: In instance 't'
+   38 |   int cyc = 0;
+      |       ^~~
+%Error-UNSUPPORTED: t/t_cuda_batch_class_unsup.v:22:14: Unsupported: GPU-resident mode: 'new': constructor
+                                                      : ... note: In instance 't.C'
+   22 |     function new();
+      |              ^~~
+%Error-UNSUPPORTED: t/t_cuda_batch_class_unsup.v:8:31: Unsupported: GPU-resident mode: '__Vdpiimwrap_host_fn_TOP__t': host DPI host_fn
+                                                     : ... note: In instance 't'
+    8 |   import "DPI-C" function int host_fn(input int a);
+      |                               ^~~~~~~
+%Error-UNSUPPORTED: t/t_cuda_batch_class_unsup.v:25:26: Unsupported: GPU-resident mode: '__VnoInFunc_get': virtual
+                                                      : ... note: In instance 't.C'
+   25 |     virtual function int get();
+      |                          ^~~
+%Error-UNSUPPORTED: t/t_cuda_batch_class_unsup.v:28:18: Unsupported: GPU-resident mode: '__VnoInFunc_plain': class method
+                                                      : ... note: In instance 't.C'
+   28 |     function int plain();
+      |                  ^~~~~
+%Error-UNSUPPORTED: t/t_cuda_batch_class_unsup.v:31:18: Unsupported: GPU-resident mode: '__VnoInFunc_rnd': class method
+                                                      : ... note: In instance 't.C'
+   31 |     function int rnd();
+      |                  ^~~
+%Error-UNSUPPORTED: t/t_cuda_batch_class_unsup.v:14:3: Unsupported: GPU-resident mode: 'new': constructor
+                                                     : ... note: In instance 't.Base'
+   14 |   class Base;
+      |   ^~~~~
+%Error: Exiting due to

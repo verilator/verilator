@@ -298,6 +298,9 @@ public:
     void emitCCallArgs(const AstNodeCCall* nodep, const string& selfPointer, bool inProcess);
     void emitDereference(AstNode* nodep, const string& pointer);
     std::string dereferenceString(const std::string& pointer) const;
+    virtual std::string memberResetText(const AstVar* varp, const std::string& vlSelf) const {
+        return vlSelf + varName(varp);
+    }
     void emitCvtPackStr(AstNode* nodep);
     void emitConstant(AstConst* nodep);
     void emitConstantString(const AstConst* nodep);

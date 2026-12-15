@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: Unsupported: GPU-resident mode: '_eval_nba': raw C: vlSymsp->_vm_contextp__->assertCtl(<CONST>, <CONST>, 7);
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_cuda_batch_assertctl_unsup.v:15:5: Unsupported: GPU-resident mode: '_nba_sequent__TOP__0': raw C: vlSymsp->_vm_contextp__->assertCtl(<CONST>, <CONST>, 7);
+   15 |     if (cyc == 3) $assertoff;
+      |     ^~
+%Error: Exiting due to

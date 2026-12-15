@@ -1,0 +1,903 @@
+a 0 1
+a 1 124
+a 10 21539
+a 100 15653
+a 101 39888
+a 102 5343
+a 103 52610
+a 104 7977
+a 105 21124
+a 106 32387
+a 107 47958
+a 108 6509
+a 109 3192
+a 11 43126
+a 110 14951
+a 111 56938
+a 112 12273
+a 113 32172
+a 114 60555
+a 115 2750
+a 116 42677
+a 117 39456
+a 118 30959
+a 119 21586
+a 12 43021
+a 120 441
+a 121 38356
+a 122 915
+a 123 3878
+a 124 1277
+a 125 58568
+a 126 61559
+a 127 53050
+a 128 46209
+a 129 15100
+a 13 32408
+a 130 58267
+a 131 26766
+a 132 21573
+a 133 35952
+a 134 49407
+a 135 61218
+a 136 26697
+a 137 3364
+a 138 44195
+a 139 46838
+a 14 10759
+a 140 46221
+a 141 12568
+a 142 2695
+a 143 21514
+a 144 15633
+a 145 44108
+a 146 32427
+a 147 39518
+a 148 17877
+a 149 29376
+a 15 23946
+a 150 60687
+a 151 40434
+a 152 21209
+a 153 47220
+a 154 31155
+a 155 45766
+a 156 10269
+a 157 61800
+a 158 34967
+a 159 27866
+a 16 26769
+a 160 51617
+a 161 53660
+a 162 48571
+a 163 41006
+a 164 31589
+a 165 19728
+a 166 64799
+a 167 24770
+a 168 49513
+a 169 38852
+a 17 53708
+a 170 27331
+a 171 662
+a 172 24493
+a 173 9656
+a 174 27303
+a 175 6570
+a 176 23089
+a 177 43756
+a 178 41163
+a 179 31230
+a 18 38443
+a 180 62709
+a 181 7008
+a 182 61743
+a 183 14226
+a 184 46073
+a 185 43796
+a 186 32723
+a 187 42598
+a 188 23357
+a 189 52744
+a 19 15326
+a 190 45239
+a 191 23162
+a 192 61121
+a 193 14396
+a 194 10203
+a 195 10190
+a 196 45701
+a 197 56752
+a 198 51519
+a 199 8802
+a 2 6939
+a 20 10581
+a 200 10889
+a 201 62052
+a 202 47331
+a 203 40502
+a 204 6861
+a 205 59992
+a 206 23239
+a 207 12106
+a 208 34641
+a 209 31116
+a 21 61504
+a 210 21227
+a 211 43422
+a 212 46101
+a 213 37888
+a 214 34127
+a 215 8498
+a 216 9497
+a 217 28084
+a 218 5619
+a 219 59910
+a 22 31887
+a 220 40541
+a 221 31400
+a 222 26839
+a 223 38938
+a 224 9185
+a 225 28380
+a 226 8699
+a 227 65390
+a 228 63909
+a 229 15952
+a 23 22386
+a 230 9567
+a 231 13314
+a 232 41897
+a 233 7428
+a 234 38659
+a 235 35286
+a 236 58861
+a 237 32504
+a 238 56039
+a 239 38122
+a 24 28249
+a 240 50289
+a 241 6188
+a 242 38155
+a 243 10558
+a 244 33589
+a 245 56480
+a 246 43375
+a 247 23250
+a 248 42553
+a 249 84
+a 25 3572
+a 250 15379
+a 251 32166
+a 252 61821
+a 253 63304
+a 254 45303
+a 255 9658
+a 256 26881
+a 257 30076
+a 258 44059
+a 259 9998
+a 26 307
+a 260 20677
+a 261 28400
+a 262 4479
+a 263 38306
+a 264 11465
+a 265 6052
+a 266 1315
+a 267 50550
+a 268 49421
+a 269 58264
+a 27 1094
+a 270 60167
+a 271 19082
+a 272 4497
+a 273 34508
+a 274 26411
+a 275 63710
+a 276 25173
+a 277 62784
+a 278 23951
+a 279 58482
+a 28 64413
+a 280 14169
+a 281 25332
+a 282 62003
+a 283 24902
+a 284 21661
+a 285 17384
+a 286 35095
+a 287 858
+a 288 48673
+a 289 19484
+a 29 40680
+a 290 50747
+a 291 40622
+a 292 47077
+a 293 28560
+a 294 36255
+a 295 18242
+a 296 50665
+a 297 57924
+a 298 835
+a 299 20758
+a 3 43534
+a 30 34839
+a 300 44077
+a 31 54874
+a 32 54561
+a 33 22300
+a 34 46395
+a 35 41390
+a 36 16101
+a 37 10896
+a 38 27807
+a 39 31298
+a 4 22469
+a 40 48361
+a 41 19780
+a 42 53827
+a 43 46102
+a 44 4909
+a 45 13112
+a 46 18983
+a 47 58154
+a 48 17841
+a 49 36972
+a 5 43504
+a 50 30795
+a 51 56190
+a 52 39029
+a 53 22752
+a 54 16559
+a 55 45330
+a 56 36729
+a 57 49300
+a 58 51027
+a 59 47078
+a 6 28799
+a 60 61117
+a 61 15240
+a 62 28727
+a 63 33786
+a 64 47681
+a 65 32188
+a 66 57179
+a 67 59726
+a 68 13829
+a 69 31536
+a 7 18594
+a 70 63679
+a 71 64482
+a 72 58889
+a 73 26596
+a 74 57443
+a 75 4022
+a 76 36429
+a 77 47064
+a 78 64071
+a 79 47306
+a 8 41929
+a 80 13009
+a 81 7948
+a 82 60011
+a 83 51998
+a 84 6037
+a 85 37248
+a 86 38095
+a 87 23218
+a 88 49305
+a 89 17204
+a 9 676
+a 90 7539
+a 91 48006
+a 92 61917
+a 93 43048
+a 94 59479
+a 95 33178
+a 96 44897
+a 97 29788
+a 98 39291
+a 99 33006
+b 0 7 with a longer record than the other block 0
+b 1 14 with a longer record than the other block 0
+b 10 7168 with a longer record than the other block 0
+b 100 0 with a longer record than the other block 0
+b 101 0 with a longer record than the other block 0
+b 102 0 with a longer record than the other block 0
+b 103 0 with a longer record than the other block 0
+b 104 0 with a longer record than the other block 0
+b 105 0 with a longer record than the other block 0
+b 106 0 with a longer record than the other block 0
+b 107 0 with a longer record than the other block 0
+b 108 0 with a longer record than the other block 0
+b 109 0 with a longer record than the other block 0
+b 11 14336 with a longer record than the other block 0
+b 110 0 with a longer record than the other block 0
+b 111 0 with a longer record than the other block 0
+b 112 0 with a longer record than the other block 0
+b 113 0 with a longer record than the other block 0
+b 114 0 with a longer record than the other block 0
+b 115 0 with a longer record than the other block 0
+b 116 0 with a longer record than the other block 0
+b 117 0 with a longer record than the other block 0
+b 118 1 with a longer record than the other block 0
+b 119 3 with a longer record than the other block 0
+b 12 28672 with a longer record than the other block 0
+b 120 6 with a longer record than the other block 0
+b 121 13 with a longer record than the other block 0
+b 122 27 with a longer record than the other block 0
+b 123 54 with a longer record than the other block 0
+b 124 109 with a longer record than the other block 0
+b 125 219 with a longer record than the other block 0
+b 126 438 with a longer record than the other block 0
+b 127 877 with a longer record than the other block 0
+b 128 1755 with a longer record than the other block 0
+b 129 3510 with a longer record than the other block 0
+b 13 57344 with a longer record than the other block 0
+b 130 7020 with a longer record than the other block 0
+b 131 14040 with a longer record than the other block 0
+b 132 28080 with a longer record than the other block 0
+b 133 56160 with a longer record than the other block 0
+b 134 46784 with a longer record than the other block 1
+b 135 28032 with a longer record than the other block 3
+b 136 56064 with a longer record than the other block 6
+b 137 46592 with a longer record than the other block 13
+b 138 27648 with a longer record than the other block 27
+b 139 55296 with a longer record than the other block 54
+b 14 49152 with a longer record than the other block 1
+b 140 45056 with a longer record than the other block 109
+b 141 24576 with a longer record than the other block 219
+b 142 49152 with a longer record than the other block 438
+b 143 32768 with a longer record than the other block 877
+b 144 0 with a longer record than the other block 1755
+b 145 0 with a longer record than the other block 3510
+b 146 0 with a longer record than the other block 7020
+b 147 0 with a longer record than the other block 14040
+b 148 0 with a longer record than the other block 28080
+b 149 0 with a longer record than the other block 56160
+b 15 32768 with a longer record than the other block 3
+b 150 0 with a longer record than the other block 46784
+b 151 0 with a longer record than the other block 28032
+b 152 0 with a longer record than the other block 56064
+b 153 0 with a longer record than the other block 46592
+b 154 0 with a longer record than the other block 27648
+b 155 0 with a longer record than the other block 55296
+b 156 0 with a longer record than the other block 45056
+b 157 0 with a longer record than the other block 24576
+b 158 0 with a longer record than the other block 49152
+b 159 0 with a longer record than the other block 32768
+b 16 0 with a longer record than the other block 7
+b 160 0 with a longer record than the other block 0
+b 161 0 with a longer record than the other block 0
+b 162 0 with a longer record than the other block 0
+b 163 0 with a longer record than the other block 0
+b 164 0 with a longer record than the other block 0
+b 165 0 with a longer record than the other block 0
+b 166 0 with a longer record than the other block 0
+b 167 0 with a longer record than the other block 0
+b 168 0 with a longer record than the other block 0
+b 169 0 with a longer record than the other block 0
+b 17 0 with a longer record than the other block 14
+b 170 0 with a longer record than the other block 0
+b 171 0 with a longer record than the other block 0
+b 172 0 with a longer record than the other block 0
+b 173 0 with a longer record than the other block 0
+b 174 0 with a longer record than the other block 0
+b 175 0 with a longer record than the other block 0
+b 176 0 with a longer record than the other block 0
+b 177 0 with a longer record than the other block 0
+b 178 1 with a longer record than the other block 0
+b 179 2 with a longer record than the other block 0
+b 18 0 with a longer record than the other block 28
+b 180 5 with a longer record than the other block 0
+b 181 10 with a longer record than the other block 0
+b 182 20 with a longer record than the other block 0
+b 183 40 with a longer record than the other block 0
+b 184 80 with a longer record than the other block 0
+b 185 160 with a longer record than the other block 0
+b 186 320 with a longer record than the other block 0
+b 187 640 with a longer record than the other block 0
+b 188 1280 with a longer record than the other block 0
+b 189 2560 with a longer record than the other block 0
+b 19 0 with a longer record than the other block 56
+b 190 5121 with a longer record than the other block 0
+b 191 10242 with a longer record than the other block 0
+b 192 20485 with a longer record than the other block 0
+b 193 40970 with a longer record than the other block 0
+b 194 16404 with a longer record than the other block 1
+b 195 32808 with a longer record than the other block 2
+b 196 80 with a longer record than the other block 5
+b 197 160 with a longer record than the other block 10
+b 198 320 with a longer record than the other block 20
+b 199 640 with a longer record than the other block 40
+b 2 28 with a longer record than the other block 0
+b 20 0 with a longer record than the other block 112
+b 200 1280 with a longer record than the other block 80
+b 201 2560 with a longer record than the other block 160
+b 202 5120 with a longer record than the other block 320
+b 203 10240 with a longer record than the other block 640
+b 204 20480 with a longer record than the other block 1280
+b 205 40960 with a longer record than the other block 2560
+b 206 16384 with a longer record than the other block 5121
+b 207 32768 with a longer record than the other block 10242
+b 208 0 with a longer record than the other block 20485
+b 209 0 with a longer record than the other block 40970
+b 21 0 with a longer record than the other block 224
+b 210 0 with a longer record than the other block 16404
+b 211 0 with a longer record than the other block 32808
+b 212 0 with a longer record than the other block 80
+b 213 0 with a longer record than the other block 160
+b 214 0 with a longer record than the other block 320
+b 215 0 with a longer record than the other block 640
+b 216 0 with a longer record than the other block 1280
+b 217 0 with a longer record than the other block 2560
+b 218 0 with a longer record than the other block 5120
+b 219 0 with a longer record than the other block 10240
+b 22 0 with a longer record than the other block 448
+b 220 0 with a longer record than the other block 20480
+b 221 0 with a longer record than the other block 40960
+b 222 0 with a longer record than the other block 16384
+b 223 0 with a longer record than the other block 32768
+b 224 0 with a longer record than the other block 0
+b 225 0 with a longer record than the other block 0
+b 226 0 with a longer record than the other block 0
+b 227 0 with a longer record than the other block 0
+b 228 0 with a longer record than the other block 0
+b 229 0 with a longer record than the other block 0
+b 23 0 with a longer record than the other block 896
+b 230 0 with a longer record than the other block 0
+b 231 0 with a longer record than the other block 0
+b 232 0 with a longer record than the other block 0
+b 233 0 with a longer record than the other block 0
+b 234 0 with a longer record than the other block 0
+b 235 0 with a longer record than the other block 0
+b 236 0 with a longer record than the other block 0
+b 237 0 with a longer record than the other block 0
+b 238 1 with a longer record than the other block 0
+b 239 3 with a longer record than the other block 0
+b 24 0 with a longer record than the other block 1792
+b 240 7 with a longer record than the other block 0
+b 241 14 with a longer record than the other block 0
+b 242 29 with a longer record than the other block 0
+b 243 59 with a longer record than the other block 0
+b 244 119 with a longer record than the other block 0
+b 245 238 with a longer record than the other block 0
+b 246 476 with a longer record than the other block 0
+b 247 952 with a longer record than the other block 0
+b 248 1904 with a longer record than the other block 0
+b 249 3808 with a longer record than the other block 0
+b 25 0 with a longer record than the other block 3584
+b 250 7617 with a longer record than the other block 0
+b 251 15235 with a longer record than the other block 0
+b 252 30471 with a longer record than the other block 0
+b 253 60942 with a longer record than the other block 0
+b 254 56349 with a longer record than the other block 1
+b 255 47163 with a longer record than the other block 3
+b 256 28791 with a longer record than the other block 7
+b 257 57582 with a longer record than the other block 14
+b 258 49628 with a longer record than the other block 29
+b 259 33720 with a longer record than the other block 59
+b 26 0 with a longer record than the other block 7168
+b 260 1904 with a longer record than the other block 119
+b 261 3808 with a longer record than the other block 238
+b 262 7616 with a longer record than the other block 476
+b 263 15232 with a longer record than the other block 952
+b 264 30464 with a longer record than the other block 1904
+b 265 60928 with a longer record than the other block 3808
+b 266 56320 with a longer record than the other block 7617
+b 267 47104 with a longer record than the other block 15235
+b 268 28672 with a longer record than the other block 30471
+b 269 57344 with a longer record than the other block 60942
+b 27 0 with a longer record than the other block 14336
+b 270 49152 with a longer record than the other block 56349
+b 271 32768 with a longer record than the other block 47163
+b 272 0 with a longer record than the other block 28791
+b 273 0 with a longer record than the other block 57582
+b 274 0 with a longer record than the other block 49628
+b 275 0 with a longer record than the other block 33720
+b 276 0 with a longer record than the other block 1904
+b 277 0 with a longer record than the other block 3808
+b 278 0 with a longer record than the other block 7616
+b 279 0 with a longer record than the other block 15232
+b 28 0 with a longer record than the other block 28672
+b 280 0 with a longer record than the other block 30464
+b 281 0 with a longer record than the other block 60928
+b 282 0 with a longer record than the other block 56320
+b 283 0 with a longer record than the other block 47104
+b 284 0 with a longer record than the other block 28672
+b 285 0 with a longer record than the other block 57344
+b 286 0 with a longer record than the other block 49152
+b 287 0 with a longer record than the other block 32768
+b 288 0 with a longer record than the other block 0
+b 289 0 with a longer record than the other block 0
+b 29 0 with a longer record than the other block 57344
+b 290 0 with a longer record than the other block 0
+b 291 0 with a longer record than the other block 0
+b 292 0 with a longer record than the other block 0
+b 293 0 with a longer record than the other block 0
+b 294 0 with a longer record than the other block 0
+b 295 0 with a longer record than the other block 0
+b 296 0 with a longer record than the other block 0
+b 297 0 with a longer record than the other block 0
+b 298 1 with a longer record than the other block 0
+b 299 2 with a longer record than the other block 0
+b 3 56 with a longer record than the other block 0
+b 30 0 with a longer record than the other block 49152
+b 300 4 with a longer record than the other block 0
+b 31 0 with a longer record than the other block 32768
+b 32 0 with a longer record than the other block 0
+b 33 0 with a longer record than the other block 0
+b 34 0 with a longer record than the other block 0
+b 35 0 with a longer record than the other block 0
+b 36 0 with a longer record than the other block 0
+b 37 0 with a longer record than the other block 0
+b 38 0 with a longer record than the other block 0
+b 39 0 with a longer record than the other block 0
+b 4 112 with a longer record than the other block 0
+b 40 0 with a longer record than the other block 0
+b 41 0 with a longer record than the other block 0
+b 42 0 with a longer record than the other block 0
+b 43 0 with a longer record than the other block 0
+b 44 0 with a longer record than the other block 0
+b 45 0 with a longer record than the other block 0
+b 46 0 with a longer record than the other block 0
+b 47 0 with a longer record than the other block 0
+b 48 0 with a longer record than the other block 0
+b 49 0 with a longer record than the other block 0
+b 5 224 with a longer record than the other block 0
+b 50 0 with a longer record than the other block 0
+b 51 0 with a longer record than the other block 0
+b 52 0 with a longer record than the other block 0
+b 53 0 with a longer record than the other block 0
+b 54 0 with a longer record than the other block 0
+b 55 0 with a longer record than the other block 0
+b 56 0 with a longer record than the other block 0
+b 57 0 with a longer record than the other block 0
+b 58 1 with a longer record than the other block 0
+b 59 2 with a longer record than the other block 0
+b 6 448 with a longer record than the other block 0
+b 60 4 with a longer record than the other block 0
+b 61 8 with a longer record than the other block 0
+b 62 16 with a longer record than the other block 0
+b 63 32 with a longer record than the other block 0
+b 64 65 with a longer record than the other block 0
+b 65 130 with a longer record than the other block 0
+b 66 260 with a longer record than the other block 0
+b 67 520 with a longer record than the other block 0
+b 68 1040 with a longer record than the other block 0
+b 69 2080 with a longer record than the other block 0
+b 7 896 with a longer record than the other block 0
+b 70 4160 with a longer record than the other block 0
+b 71 8320 with a longer record than the other block 0
+b 72 16640 with a longer record than the other block 0
+b 73 33280 with a longer record than the other block 0
+b 74 1024 with a longer record than the other block 1
+b 75 2048 with a longer record than the other block 2
+b 76 4096 with a longer record than the other block 4
+b 77 8192 with a longer record than the other block 8
+b 78 16384 with a longer record than the other block 16
+b 79 32768 with a longer record than the other block 32
+b 8 1792 with a longer record than the other block 0
+b 80 0 with a longer record than the other block 65
+b 81 0 with a longer record than the other block 130
+b 82 0 with a longer record than the other block 260
+b 83 0 with a longer record than the other block 520
+b 84 0 with a longer record than the other block 1040
+b 85 0 with a longer record than the other block 2080
+b 86 0 with a longer record than the other block 4160
+b 87 0 with a longer record than the other block 8320
+b 88 0 with a longer record than the other block 16640
+b 89 0 with a longer record than the other block 33280
+b 9 3584 with a longer record than the other block 0
+b 90 0 with a longer record than the other block 1024
+b 91 0 with a longer record than the other block 2048
+b 92 0 with a longer record than the other block 4096
+b 93 0 with a longer record than the other block 8192
+b 94 0 with a longer record than the other block 16384
+b 95 0 with a longer record than the other block 32768
+b 96 0 with a longer record than the other block 0
+b 97 0 with a longer record than the other block 0
+b 98 0 with a longer record than the other block 0
+b 99 0 with a longer record than the other block 0
+c 0 3
+c 1 3
+c 10 251
+c 100 2
+c 101 68
+c 102 198
+c 103 153
+c 104 18
+c 105 52
+c 106 30
+c 107 56
+c 108 34
+c 109 68
+c 11 22
+c 110 102
+c 111 8
+c 112 18
+c 113 54
+c 114 210
+c 115 111
+c 116 51
+c 117 119
+c 118 183
+c 119 250
+c 12 16
+c 120 51
+c 121 83
+c 122 183
+c 123 94
+c 124 0
+c 125 68
+c 126 4
+c 127 64
+c 128 50
+c 129 50
+c 13 112
+c 130 182
+c 131 191
+c 132 34
+c 133 38
+c 134 234
+c 135 103
+c 136 17
+c 137 117
+c 138 21
+c 139 121
+c 14 156
+c 140 33
+c 141 3
+c 142 105
+c 143 195
+c 144 34
+c 145 0
+c 146 162
+c 147 1
+c 148 17
+c 149 81
+c 15 125
+c 150 21
+c 151 221
+c 152 2
+c 153 98
+c 154 142
+c 155 255
+c 156 2
+c 157 102
+c 158 74
+c 159 190
+c 16 35
+c 160 19
+c 161 53
+c 162 219
+c 163 116
+c 164 32
+c 165 32
+c 166 168
+c 167 161
+c 168 32
+c 169 2
+c 17 37
+c 170 160
+c 171 19
+c 172 3
+c 173 3
+c 174 7
+c 175 23
+c 176 49
+c 177 21
+c 178 249
+c 179 76
+c 18 107
+c 180 0
+c 181 96
+c 182 140
+c 183 237
+c 184 0
+c 185 66
+c 186 12
+c 187 86
+c 188 50
+c 189 82
+c 19 117
+c 190 246
+c 191 135
+c 192 48
+c 193 86
+c 194 252
+c 195 131
+c 196 34
+c 197 100
+c 198 174
+c 199 113
+c 2 195
+c 20 19
+c 200 3
+c 201 99
+c 202 207
+c 203 38
+c 204 50
+c 205 116
+c 206 178
+c 207 125
+c 208 3
+c 209 99
+c 21 51
+c 210 195
+c 211 186
+c 212 1
+c 213 101
+c 214 141
+c 215 224
+c 216 3
+c 217 3
+c 218 7
+c 219 23
+c 22 87
+c 220 33
+c 221 99
+c 222 173
+c 223 110
+c 224 18
+c 225 112
+c 226 214
+c 227 173
+c 228 18
+c 229 50
+c 23 247
+c 230 158
+c 231 39
+c 232 35
+c 233 67
+c 234 47
+c 235 199
+c 236 34
+c 237 68
+c 238 106
+c 239 148
+c 24 2
+c 240 49
+c 241 81
+c 242 185
+c 243 208
+c 244 33
+c 245 7
+c 246 41
+c 247 23
+c 248 1
+c 249 37
+c 25 64
+c 250 5
+c 251 161
+c 252 0
+c 253 38
+c 254 12
+c 255 186
+c 256 19
+c 257 113
+c 258 19
+c 259 225
+c 26 138
+c 260 0
+c 261 32
+c 262 4
+c 263 172
+c 264 3
+c 265 103
+c 266 7
+c 267 251
+c 268 0
+c 269 64
+c 27 209
+c 270 72
+c 271 8
+c 272 34
+c 273 6
+c 274 46
+c 275 130
+c 276 51
+c 277 49
+c 278 55
+c 279 173
+c 28 2
+c 280 32
+c 281 96
+c 282 168
+c 283 233
+c 284 50
+c 285 54
+c 286 246
+c 287 107
+c 288 1
+c 289 3
+c 29 0
+c 290 77
+c 291 199
+c 292 0
+c 293 2
+c 294 12
+c 295 30
+c 296 48
+c 297 16
+c 298 244
+c 299 221
+c 3 218
+c 30 134
+c 300 32
+c 31 5
+c 32 51
+c 33 83
+c 34 187
+c 35 194
+c 36 35
+c 37 35
+c 38 111
+c 39 255
+c 4 3
+c 40 32
+c 41 66
+c 42 40
+c 43 82
+c 44 16
+c 45 80
+c 46 88
+c 47 152
+c 48 17
+c 49 23
+c 5 67
+c 50 29
+c 51 131
+c 52 0
+c 53 64
+c 54 204
+c 55 157
+c 56 0
+c 57 6
+c 58 76
+c 59 202
+c 6 7
+c 60 3
+c 61 67
+c 62 7
+c 63 95
+c 64 35
+c 65 33
+c 66 175
+c 67 52
+c 68 2
+c 69 96
+c 7 95
+c 70 198
+c 71 61
+c 72 49
+c 73 85
+c 74 249
+c 75 4
+c 76 2
+c 77 34
+c 78 142
+c 79 183
+c 8 51
+c 80 16
+c 81 82
+c 82 28
+c 83 198
+c 84 17
+c 85 53
+c 86 145
+c 87 164
+c 88 17
+c 89 55
+c 9 87
+c 90 93
+c 91 243
+c 92 16
+c 93 114
+c 94 216
+c 95 35
+c 96 35
+c 97 7
+c 98 231
+c 99 82
