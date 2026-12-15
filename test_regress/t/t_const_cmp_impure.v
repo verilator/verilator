@@ -47,7 +47,44 @@ module t;
     r = 8'hff >= f();
     `checkd(r, 1'b1);
     `checkd(cnt, 8);
+    begin
+      bit [3:0] q[$];
+      bit [3:0] b;
+      bit [1:0] hits;
+      q = '{4'd3, 4'd3};
+      r = |(8'h80 ^ 8'(q.pop_front()));
+      `checkd(r, 1'b1);
+      `checkd(q.size(), 1);
+      r = 8'h80 != 8'(q.pop_front());
+      `checkd(r, 1'b1);
+      `checkd(q.size(), 0);
+      q = '{4'd0, 4'd1};
+      for (int i = 0; i < 2; ++i) begin
+        b = q.pop_front();
+        hits[1] = |(8'bx000_0000 ^ 8'(b));
+        hits[0] = 8'bx000_0000 != 8'(b);
+        `checkd(hits, i == 0 ? 2'b00 : 2'b11);
+        hits[1] = 8'b1000_000z == 8'(b);
+        hits[0] = 8'b1000_000z != 8'(b);
+        `checkd(hits, 2'b01);
+      end
+    end
+
+    begin
+      bit [7:0] q[$];
+      logic [7:0] masked;
+      localparam bit MASK_X_OK = pick(2'b10, 4'b0001) === 1'b1;
+      q = '{8'h11};
+      masked = 8'h0f & (8'h03 ^ ((q.pop_front() << 4) | 8'h01));
+      `checkd(masked, 8'h02);
+      `checkd(q.size(), 0);
+      `checkd(MASK_X_OK, 1'b1);
+    end
+
     $write("*-* All Finished *-*\n");
     $finish;
   end
+  function automatic logic pick(input logic [1:0] a, input logic [3:0] v);
+    return v[((a ^ 2'b10) & 2'bx1) +: 1];
+  endfunction
 endmodule

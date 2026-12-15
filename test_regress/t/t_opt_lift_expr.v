@@ -140,6 +140,28 @@ module t;
       default: hit = 3;
     endcase
     `checkh(hit, 2);
+    begin : case_cond_hard_method
+      int q[$];
+      q.push_back(1);
+      q.push_back(7);
+      for (int i = 0; i < 2; ++i) begin
+        case (i)
+          0: hit = 10;
+          q.pop_front(): hit = 20;
+          default: hit = 30;
+        endcase
+        `checkh(hit, i == 0 ? 10 : 20);
+        `checkh(q.size(), 2 - i);
+      end
+      `checkh(q[0], 7);
+    end
+    begin : casez_urandom_cond
+      casez ({3'b101, 2'b11})
+        {3'b101, (1'($urandom()) ? 2'b1? : 2'b?1)}: hit = 40;
+        default: hit = 41;
+      endcase
+      `checkh(hit, 40);
+    end
     // End test
     $write("*-* All Finished *-*\n");
     $finish;

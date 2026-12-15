@@ -2473,6 +2473,7 @@ public:
     string emitVerilog() override { return "%l"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
+    bool isPure() override { return exprp()->isPure() && (!namep() || namep()->isPure()); }
     const char* broken() const override {
         BROKEN_RTN(!VN_IS(backp(), SFormatF) && firstAbovep());  // In list under SFormatF
         BROKEN_RTN(formatAttr().isEnum() != static_cast<bool>(namep()));
@@ -2564,6 +2565,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
     bool isSystemFunc() const override { return true; }
+    bool isPure() override;
 };
 class AstSGotoRep final : public AstNodeExpr {
     // Goto repetition: expr [-> count] or [-> count : maxCount]
@@ -2948,7 +2950,7 @@ public:
     string emitC() override { return "VL_VALUEPLUSARGS_%nq(%lw, %P, nullptr)"; }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
-    // but isPure() true
+    bool isPure() override { return !searchp() || searchp()->isPure(); }
     bool isSystemFunc() const override { return true; }
     bool cleanOut() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }

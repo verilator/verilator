@@ -26,6 +26,35 @@ module t;
     endcase
   endfunction
 
+  function automatic bit match_item(input bit [2:0] s, input bit p, r, input bit [1:0] a, b,
+                                    input bit tail);
+    // verilator no_inline_task
+    case (s)
+      {((p ^ r) ? a : b), tail}: return 1'b1;
+      default: return 1'b0;
+    endcase
+  endfunction
+
+  task automatic match_item_task(input bit [2:0] s, input bit p, r, input bit [1:0] a, b,
+                                 input bit tail, output bit match);
+    // verilator no_inline_task
+    case (s)
+      {((p ^ r) ? a : b), tail}, 3'b000: match = 1'b1;
+      default: match = 1'b0;
+    endcase
+  endtask
+
+  function automatic bit match_wild_item(input bit [2:0] s, input bit take, p, r,
+                                         input bit [1:0] other, input bit tail);
+    // verilator no_inline_task
+    casez (s)
+      // verilator lint_off CASEWITHX
+      {(take ? ((p ^ r) ? 2'bx1 : 2'b?0) : other), tail}: return 1'b1;
+      // verilator lint_on CASEWITHX
+      default: return 1'b0;
+    endcase
+  endfunction
+
   class Cls;
     int m;
     function new(int m);
@@ -83,6 +112,23 @@ module t;
       endcase
       `checkd(hit, 2);
       `checkd(sq.size(), 1);
+    end
+    begin
+      bit [3:0] function_matches;
+      bit [3:0] task_matches;
+      bit [7:0] wild_matches;
+      bit match;
+      for (int i = 0; i < 4; ++i) begin
+        function_matches[i] = match_item(3'b101, i[1], i[0], 2'b10, 2'b01, 1'b1);
+        match_item_task(3'b101, i[1], i[0], 2'b10, 2'b01, 1'b1, match);
+        task_matches[i] = match;
+      end
+      `checkd(function_matches, 4'b0110);
+      `checkd(task_matches, 4'b0110);
+      for (int i = 0; i < 8; ++i) begin
+        wild_matches[7 - i] = match_wild_item(3'b101, i[2], i[1], i[0], 2'b01, 1'b1);
+      end
+      `checkd(wild_matches, 8'b0000_1001);
     end
     $write("*-* All Finished *-*\n");
     $finish;
