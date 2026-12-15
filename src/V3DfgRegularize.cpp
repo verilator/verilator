@@ -128,10 +128,6 @@ class DfgRegularize final {
                 workList.push_front(src);
                 return false;
             });
-            // Delete corresponsing Ast variable at the end
-            if (const DfgVertexVar* const varp = vtx.cast<DfgVertexVar>()) {
-                if (!varp->hasPrev()) m_ctx.m_deleteps.push_back(varp->vscp());
-            }
             // Remove the unused vertex
             vtx.unlinkDelete(m_dfg);
         };
