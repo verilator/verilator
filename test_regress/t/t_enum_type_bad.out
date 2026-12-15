@@ -92,9 +92,9 @@
                                            : ... Suggest use enum's mnemonic, or static cast
    79 |     e = (e == ONE);   
       |            ^~
-                  verilated_std.sv:122:16: ... Source data type: 'bit'
-  122 |       if (p == null) begin
-      |                ^~~~
+                  t/t_enum_type_bad.v:62:19: ... Source data type: 'bit'
+   62 |     e = $random() == 0 ? ONE : TWO;
+      |                   ^~
                   t/t_enum_type_bad.v:20:11: ... Target enum data type: 'enum t.e_t'
    20 |   typedef enum {
       |           ^~~~

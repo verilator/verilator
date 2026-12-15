@@ -335,7 +335,6 @@ class VlProcess final {
         = nullptr;  // Optional fork..join counter to decrement on kill
     bool m_forkSyncOnKillDone = false;  // Ensure on-kill callback fires only once
     VlRNG m_rng;  // Per-process RNG (IEEE 1800-2023 18.14)
-    VlClass* m_selfp = nullptr;  // std::process object of this process, not owned
     using DeferredAssertFlushFn = void (*)(void*);
     DeferredAssertFlushFn m_deferredAssertFlushFn = nullptr;  // Flush pending deferred asserts
     void* m_deferredAssertFlushSelfp = nullptr;  // Self pointer for deferred assert flush
@@ -344,6 +343,9 @@ class VlProcess final {
     static thread_local VlProcess* t_currentp;
 
 public:
+    // std::process object of this process, not owned. Cleared by its destructor.
+    VlClass* m_selfp = nullptr;
+
     // TYPES
     enum : int {  // Type int for compatibility with $c
         FINISHED = 0,
@@ -398,22 +400,21 @@ public:
             if (!childp->completed()) return false;
         return true;
     }
-    template <typename T_Class>
-    void initFromSelf(VlClassRef<T_Class>& selfRef) const {
+    // Implements std::process::self(): set 'selfRef' to the std::process object of 'processp',
+    // creating it if needed.
+    template <typename T_Class, typename T_Syms>
+    static void self(VlClassRef<T_Class>& selfRef, const VlProcessRef& processp, T_Syms* symsp) {
         // std::process with 0 references may be waiting in VlDeleter, so don't assign it to avoid
         // use-after-free. This can happen if self() gets called after the current std::process
         // loses all references to it and gets queued for deletion.
-        T_Class* const selfp = dynamic_cast<T_Class*>(m_selfp);
-        if (!selfp || selfp->refCount() == 0) return;
-        selfRef = VlClassRef<T_Class>{selfp};
-    }
-    void setSelf(VlClass* selfp) { m_selfp = selfp; }
-
-    // Called from the std::process destructor.
-    // The destroyed object may have waited in VlDeleter while self() returned null and a newer
-    // object was created, so only clear m_selfp if it points to the destroyed object.
-    void clearSelf(const VlClass* selfp) {
-        if (m_selfp == selfp) m_selfp = nullptr;
+        T_Class* const selfp = dynamic_cast<T_Class*>(processp->m_selfp);
+        if (selfp && selfp->refCount() != 0) {
+            selfRef = VlClassRef<T_Class>{selfp};
+            return;
+        }
+        // As VL_NEW, but process::new() takes the process first
+        selfRef = VlClassRef<T_Class>{symsp->__Vm_deleter, processp, symsp};
+        processp->m_selfp = &*selfRef;
     }
     bool isKilled() const { return state() == KILLED; }
     void setDeferredAssertFlush(DeferredAssertFlushFn fn, void* selfp) {
@@ -456,17 +457,16 @@ class VlEventBase VL_NOT_FINAL {
 public:
     virtual ~VlEventBase() = default;
 
-    virtual void fire() = 0;
-    virtual bool isFired() const = 0;
+    virtual void fire(uint64_t seqnum) = 0;
+    virtual bool firedSince(uint64_t seqnum) const = 0;
     virtual bool isTriggered() const = 0;
-    virtual void clearFired() = 0;
     virtual void clearTriggered() = 0;
 };
 
 class VlEvent final : public VlEventBase {
     // MEMBERS
-    bool m_fired = false;  // Fired on this scheduling iteration
     bool m_triggered = false;  // Triggered state of event persisting until next time step
+    uint64_t m_lastFired = 0;  // Sequence number of the last fire
 
 public:
     // CONSTRUCTOR
@@ -476,10 +476,14 @@ public:
     friend std::string VL_TO_STRING(const VlEvent& e);
     friend class VlAssignableEvent;
     // METHODS
-    void fire() override { m_fired = m_triggered = true; }
-    bool isFired() const override { return m_fired; }
+    // Fire with the model's next sequence number
+    void fire(uint64_t seqnum) override {
+        m_triggered = true;
+        m_lastFired = seqnum;
+    }
+    // Whether fired after the given sequence number
+    bool firedSince(uint64_t seqnum) const override { return m_lastFired > seqnum; }
     bool isTriggered() const override { return m_triggered; }
-    void clearFired() override { m_fired = false; }
     void clearTriggered() override { m_triggered = false; }
 };
 
@@ -491,10 +495,12 @@ public:
     ~VlAssignableEvent() override = default;
 
     // METHODS
-    void fire() override { (*this)->m_fired = (*this)->m_triggered = true; }
-    bool isFired() const override { return (*this)->m_fired; }
+    void fire(uint64_t seqnum) override {
+        (*this)->m_triggered = true;
+        (*this)->m_lastFired = seqnum;
+    }
+    bool firedSince(uint64_t seqnum) const override { return (*this)->m_lastFired > seqnum; }
     bool isTriggered() const override { return (*this)->m_triggered; }
-    void clearFired() override { (*this)->m_fired = false; }
     void clearTriggered() override { (*this)->m_triggered = false; }
 };
 

@@ -237,6 +237,7 @@ class VerilatedVcdBuffer VL_NOT_FINAL {
     VL_ATTR_ALWINLINE void emitQData(uint32_t code, QData newval, int bits);
     VL_ATTR_ALWINLINE void emitWData(uint32_t code, WDataInP newval, int bits);
     VL_ATTR_ALWINLINE void emitDouble(uint32_t code, double newval);
+    VL_ATTR_ALWINLINE void emitX(uint32_t code, int bits);
 };
 
 //=============================================================================
@@ -332,6 +333,10 @@ public:
     void dumpvars(int level, const std::string& hier) VL_MT_SAFE {
         m_sptrace.dumpvars(level, hier);
     }
+    // Stop dumping from the next call to dump, which shows all values as x, as $dumpoff
+    void dumpOff() VL_MT_SAFE { m_sptrace.dumpOff(); }
+    // Resume dumping from the next call to dump, as $dumpon
+    void dumpOn() VL_MT_SAFE { m_sptrace.dumpOn(); }
 
     // Internal class access
     VerilatedVcd* spTrace() { return &m_sptrace; }

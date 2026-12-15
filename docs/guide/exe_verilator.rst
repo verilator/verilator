@@ -1101,6 +1101,11 @@ Summary:
    Rarely needed. Disable reordering statements within blocks to reduce the
    number of temporary variables needed for nonblocking assignments.
 
+.. option:: -fno-rtmd-ondemand
+
+   Rarely needed. Disable on-demand evaluation of state only observable
+   via the run time model descriptors.
+
 .. option:: -fno-slice
 
    Rarely needed. Disable converting assignments of whole unpacked arrays into

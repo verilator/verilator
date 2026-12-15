@@ -52,7 +52,6 @@ private:
 
     int m_filep = 0;  // File we're writing to
     bool m_isOpen = false;  // True indicates open file
-    uint64_t m_startTime = 0;  // Time file was opened
     std::string m_filename;  // Filename we're writing to (if open)
     std::string m_buffer;  // Write data buffer
 
@@ -65,8 +64,9 @@ private:
     std::vector<std::unique_ptr<VerilatedSaifActivityScope>> m_scopes;
     // Activity accumulators used to store variables statistics over simulation time
     std::unique_ptr<VerilatedSaifActivityAccumulator> m_activityAccumulatorp;
-    // Total time of the currently traced simulation
-    uint64_t m_time = 0;
+    bool m_firstSample = true;  // Next time change starts this file
+    uint64_t m_startTime = 0;  // Timestamp of the first sample in this file
+    uint64_t m_time = 0;  // Elapsed time since the first sample
 
     // For each open level, the prefix of the names declared in it: the names of the arrays
     // enclosing it within the innermost scope, as arrays are not scopes, e.g. 'mem[3]'
@@ -215,6 +215,7 @@ class VerilatedSaifBuffer VL_NOT_FINAL {
     VL_ATTR_ALWINLINE void emitQData(uint32_t code, QData newval, int bits);
     VL_ATTR_ALWINLINE void emitWData(uint32_t code, WDataInP newval, int bits);
     VL_ATTR_ALWINLINE void emitDouble(uint32_t code, double newval);
+    VL_ATTR_ALWINLINE void emitX(uint32_t code, int bits);
 };
 
 //=============================================================================
@@ -281,6 +282,10 @@ public:
     void dumpvars(int level, const std::string& hier) VL_MT_SAFE {
         m_sptrace.dumpvars(level, hier);
     }
+    // Stop dumping from the next call to dump, which shows all values as x, as $dumpoff
+    void dumpOff() VL_MT_SAFE { m_sptrace.dumpOff(); }
+    // Resume dumping from the next call to dump, as $dumpon
+    void dumpOn() VL_MT_SAFE { m_sptrace.dumpOn(); }
 
     // Internal class access
     VerilatedSaif* spTrace() { return &m_sptrace; }
