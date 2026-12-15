@@ -2438,8 +2438,8 @@ class RandomizeVisitor final : public VNVisitor {
             restoresp = AstNode::addNextNull(restoresp, newLoopp(elemRestoresp));
             return newLoopp(elemSavesp);
         }
-        const AstStructDType* const structp = VN_CAST(skipDTypep, StructDType);
-        if (!structp || structp->packed()) return nullptr;
+        // reachesRandObjects() leaves only an unpacked struct here
+        const AstStructDType* const structp = VN_AS(skipDTypep, StructDType);
         AstNodeStmt* savesp = nullptr;
         for (AstMemberDType* const memberp : structp->memberspList()) {
             // IEEE 1800-2023 18.4: only rand members of an unpacked struct are randomized
