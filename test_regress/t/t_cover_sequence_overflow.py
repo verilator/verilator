@@ -13,7 +13,7 @@ test.scenarios('vlt')
 
 test.compile(verilator_flags2=['--assert', '--binary', '--coverage-user'])
 
-test.execute(all_run_flags=[" +verilator+coverage+file+" + test.obj_dir + "/coverage.dat"],
+test.execute(all_run_flags=[" +verilator+coverage+file+" + test.coverage_filename],
              expect_filename=test.golden_filename)
 
 test.passes()

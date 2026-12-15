@@ -17,7 +17,7 @@ test.compile(verilator_flags2=['--cc --coverage-branch +define+ATTRIBUTE'])
 test.execute()
 
 # Only the requested kind of coverage point exists
-test.file_grep(test.obj_dir + "/coverage.dat", r'page.v_branch/')
-test.file_grep_not(test.obj_dir + "/coverage.dat", r'page.v_line/')
+test.file_grep(test.coverage_filename, r'page.v_branch/')
+test.file_grep_not(test.coverage_filename, r'page.v_line/')
 
 test.passes()

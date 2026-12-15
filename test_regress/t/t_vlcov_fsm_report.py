@@ -25,7 +25,7 @@ test.run(cmd=[
     os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
     "--write-info",
     test.obj_dir + "/coverage.info",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
 ],
          verilator_run=True)
 
@@ -35,13 +35,13 @@ test.file_grep(test.obj_dir + "/coverage.info", r"BRH:")
 
 test.run(cmd=[os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
               "--annotate", test.obj_dir + "/annotated",
-              test.obj_dir + "/coverage.dat"],
+              test.coverage_filename],
          verilator_run=True)  # yapf:disable
 
 test.run(cmd=[os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
               "--include-reset-arcs",
               "--annotate", test.obj_dir + "/annotated-incl",
-              test.obj_dir + "/coverage.dat"],
+              test.coverage_filename],
          verilator_run=True)  # yapf:disable
 
 annotated = test.obj_dir + "/annotated/t_vlcov_fsm_report.v"
