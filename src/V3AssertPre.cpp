@@ -951,6 +951,12 @@ private:
         return sizep;
     }
     void visit(AstEventually* nodep) override {
+        if (v3Global.opt.timing().isSetFalse() || !v3Global.opt.timing().isSetTrue()) {
+            nodep->v3warn(E_NOTIMING, nodep->verilogKwd() << " requires --timing");
+            nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalse{}});
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+            return;
+        }
         if (nodep->exprp()->isMultiCycleSva()) {
             nodep->v3warn(E_UNSUPPORTED, "Unsupported: property/sequence operator inside "
                                              << nodep->verilogKwd());

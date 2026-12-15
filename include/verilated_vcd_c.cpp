@@ -620,3 +620,12 @@ void VerilatedVcdBuffer::emitDouble(uint32_t code, double newval) {
     wp += std::strlen(wp);
     finishLine(code, wp);
 }
+
+VL_ATTR_ALWINLINE
+void VerilatedVcdBuffer::emitX(uint32_t code, int bits) {
+    char* wp = m_writep;
+    // Single bits are scalars, which have no 'b'
+    if (bits > 1) *wp++ = 'b';
+    *wp++ = 'x';
+    finishLine(code, wp);
+}

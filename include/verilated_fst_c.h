@@ -168,6 +168,8 @@ class VerilatedFstBuffer VL_NOT_FINAL {
     fst::Writer* const m_fst = m_owner.m_fst;
     // The FST handle of each code
     const vlFstHandle* const m_symbolp = m_owner.m_code2symbol.data();
+    // An 'x' for each bit of the widest value dumped as x so far
+    std::string m_xs;
 
     // CONSTRUCTOR
     explicit VerilatedFstBuffer(VerilatedFst& owner)
@@ -187,6 +189,7 @@ class VerilatedFstBuffer VL_NOT_FINAL {
     VL_ATTR_ALWINLINE void emitQData(uint32_t code, QData newval, int);
     VL_ATTR_ALWINLINE void emitWData(uint32_t code, WDataInP newval, int);
     VL_ATTR_ALWINLINE void emitDouble(uint32_t code, double newval);
+    VL_ATTR_ALWINLINE void emitX(uint32_t code, int bits);
 };
 
 //=============================================================================
@@ -250,6 +253,10 @@ public:
     void dumpvars(int level, const std::string& hier) VL_MT_SAFE {
         m_sptrace.dumpvars(level, hier);
     }
+    // Stop dumping from the next call to dump, which shows all values as x, as $dumpoff
+    void dumpOff() VL_MT_SAFE { m_sptrace.dumpOff(); }
+    // Resume dumping from the next call to dump, as $dumpon
+    void dumpOn() VL_MT_SAFE { m_sptrace.dumpOn(); }
 
     // Internal class access
     VerilatedFst* spTrace() { return &m_sptrace; }

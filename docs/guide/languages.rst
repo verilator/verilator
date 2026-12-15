@@ -510,8 +510,16 @@ $dump/$dumpports and related
    $dumpportson/$dumpportsoff/$dumpportsall/$dumpportslimit filename
    argument is ignored; only a single trace file may be active at once.
 
-   $dumpall/$dumpportsall, $dumpon/$dumpportson, $dumpoff/$dumpportsoff,
-   and $dumplimit/$dumpportlimit are currently ignored.
+   $dumpoff/$dumpportsoff dumps all values as x, except real and event
+   values which have no unknown value and are left unchanged, then stops
+   dumping until $dumpon/$dumpportson, which dumps all values. Both take
+   effect at the end of the time they are executed, and only control the
+   file created by $dumpvars or $dumpports, not one opened by the C++ trace
+   API. In SAIF files the time between them is counted as the values held
+   at $dumpoff.
+
+   $dumpall/$dumpportsall and $dumplimit/$dumpportslimit are currently
+   ignored.
 
 $error, $fatal, $info, $warning.
    Generally supported.

@@ -179,6 +179,7 @@ struct LogicClasses final {
     ProcessList m_postponed;  // Postponed logic ($strobe)
     ProcessList m_observed;  // Observed logic (contains AstAlwaysObserved)
     ProcessList m_reactive;  // Reactive logic (contains AstAlwaysReactive)
+    ProcessList m_rtmdComb;  // Combinational logic only read by the RTMD (rtmdOnlyComb)
 };
 
 // Combinational (including hybrid) logic, and clocked logic in partitioned to compute all clock
@@ -405,7 +406,6 @@ class TimingKit final {
 
 public:
     ProcessList m_procList;  // Processes that resume timing schedulers
-    AstNodeStmt* m_postUpdatesp = nullptr;  // Post updates for the trigger eval function
 
     // Trigger indices of the external domains of each variable
     std::map<const AstVarScope*, std::vector<uint32_t>>
@@ -418,11 +418,10 @@ public:
     AstCCall* createReady(AstVarScope* trigVscp) VL_MT_DISABLED;
 
     TimingKit() = default;
-    TimingKit(ProcessList&& procList, AstNodeStmt* postUpdatesp,
+    TimingKit(ProcessList&& procList,
               std::map<const AstVarScope*, std::set<AstSenTree*>>&& externalDomains)
         : m_externalDomains{externalDomains}
-        , m_procList{std::move(procList)}
-        , m_postUpdatesp{postUpdatesp} {}
+        , m_procList{std::move(procList)} {}
     VL_UNCOPYABLE(TimingKit);
     TimingKit(TimingKit&&) = default;
     TimingKit& operator=(TimingKit&&) = default;

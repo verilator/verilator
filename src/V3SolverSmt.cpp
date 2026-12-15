@@ -3727,22 +3727,18 @@ class SolverSmtLowering final : public V3SolverLowering {
     // Supports both constant and variable weight expressions.
     void lowerDistConstraints(AstTask* taskp, AstNodeConstraintItem* constrItemsp,
                               AstVar* randModeVarp, AstConstraintForeach* foreachp = nullptr) {
-        // When inside a foreach, bucket preamble stmts are stored in foreachp->user3p()
-        // (as a linked list) so visit(AstConstraintForeach*) can inject them into the
-        // real AstForeach body. Outside a foreach, they go directly into taskp. The
-        // variables are always declared in taskp, assigned before use in each iteration.
-        AstNodeStmt* foreachTailp = nullptr;
+        // When inside a foreach, bucket preamble stmts are appended to the list in
+        // foreachp->user3p(), shared by every dist of that foreach, so
+        // visit(AstConstraintForeach*) can inject them into the real AstForeach body.
+        // Outside a foreach, they go directly into taskp. The variables are always
+        // declared in taskp, assigned before use in each iteration.
         auto addStmt = [&](AstNodeStmt* nodep) {
-            if (foreachp) {
-                if (!foreachTailp) {
-                    foreachp->user3p(nodep);
-                    foreachTailp = nodep;
-                } else {
-                    foreachTailp->addNext(nodep);
-                    foreachTailp = nodep;
-                }
-            } else {
+            if (!foreachp) {
                 taskp->addStmtsp(nodep);
+            } else if (AstNode* const preamblep = foreachp->user3p()) {
+                preamblep->addNext(nodep);
+            } else {
+                foreachp->user3p(nodep);
             }
         };
 
