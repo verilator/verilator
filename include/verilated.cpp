@@ -154,12 +154,13 @@ void vl_print_warn_error(const char* prefix, const char* filename, int linenum,
                 "%s-%.*s: %s\n", prefix, codeWidth, msg, msgNoCp);
         }
     } else {
+        const char* colon = (0 == strcmp(prefix, "-")) ? "" : ":";  // Not %Error/%Warn
         if (filename && filename[0]) {
             VL_PRINTF(  // Not VL_PRINTF_MT, already on main thread
-                "%s: %s:%d: %s\n", prefix, filename, linenum, msg);
+                "%s%s %s:%d: %s\n", prefix, colon, filename, linenum, msg);
         } else {
             VL_PRINTF(  // Not VL_PRINTF_MT, already on main thread
-                "%s: %s\n", prefix, msg);
+                "%s%s %s\n", prefix, colon, msg);
         }
     }
 }
@@ -172,8 +173,7 @@ void vl_print_warn_error(const char* prefix, const char* filename, int linenum,
 #ifndef VL_USER_FINISH  ///< Define this to override the vl_finish function
 void vl_finish(const char* filename, int linenum, const char* hier) VL_MT_UNSAFE {
     (void)hier;  // hier is unused in the default implementation.
-    VL_PRINTF(  // Not VL_PRINTF_MT, already on main thread
-        "- %s:%d: Verilog $finish\n", filename, linenum);
+    vl_print_warn_error("-", filename, linenum, "Verilog $finish");
     Verilated::threadContextp()->gotFinish(true);
 }
 #endif
