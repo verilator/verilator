@@ -17,10 +17,10 @@ test.compile(verilator_flags2=[
     '--coverage-per-instance', '--protect-ids', '--protect-key SECRET_KEY'
 ])
 
-test.execute(all_run_flags=[" +verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
+test.execute(all_run_flags=[" +verilator+coverage+file+" + test.coverage_filename])
 
 # Block names are protected in the coverage hierarchy
-test.file_grep_not(test.obj_dir + "/coverage.dat", r'g_loop|g_nest|g_decl|b_named|g_cover|genblk')
+test.file_grep_not(test.coverage_filename, r'g_loop|g_nest|g_decl|b_named|g_cover|genblk')
 # User covers and line/branch points protect a block under the same name
 idmap = test.obj_dir + "/" + test.vm_prefix + "__idmap.xml"
 test.file_grep(idmap, r'to="g_cover\[0\]"')

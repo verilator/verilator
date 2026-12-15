@@ -20,7 +20,7 @@ test.execute()
 test.run(cmd=[os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
               "--annotate-points",
               "--annotate", test.obj_dir + "/annotated",
-              test.obj_dir + "/coverage.dat"],
+              test.coverage_filename],
          verilator_run=True)  # yapf:disable
 
 test.files_identical(test.obj_dir + "/annotated/t_cover_expr.v", test.golden_filename)

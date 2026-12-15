@@ -15,7 +15,7 @@ test.compile(verilator_flags2=['--cc --coverage-line'])
 
 test.execute()
 
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"fsm_state")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"fsm_arc")
+test.file_grep_not(test.coverage_filename, r"fsm_state")
+test.file_grep_not(test.coverage_filename, r"fsm_arc")
 
 test.passes()

@@ -1158,10 +1158,10 @@ public:
             // $dumplimit currently ignored
             break;
         case VDumpCtlType::OFF:
-            // Currently ignored as both Vcd and Fst do not support them, as would need "X" dump
+            if (v3Global.opt.trace()) putns(nodep, "vlSymsp->_traceDumpOff();\n");
             break;
         case VDumpCtlType::ON:
-            // Currently ignored as $dumpoff is also ignored
+            if (v3Global.opt.trace()) putns(nodep, "vlSymsp->_traceDumpOn();\n");
             break;
         default: nodep->v3fatalSrc("Bad case, unexpected " << nodep->ctlType().ascii());
         }

@@ -1476,6 +1476,11 @@ class AssertVisitor final : public VNVisitor {
         if (!nodep->propertyTiming()) {
             nodep->initp(nodep->exprp()->cloneTreePure(false));
             { DefaultSampledValueVisitor{nodep->initp(), m_modp, m_modDType2Defaultp}; }
+            // Zero the X bits of a constant default, else V3Unknown would randomize them
+            if (!v3Global.opt.serializeOnly() && !v3Global.opt.fourstate()) {
+                AstConst* const constp = VN_CAST(V3Const::constifyEdit(nodep->initp()), Const);
+                if (constp && constp->num().isAnyXZ()) constp->num().opBitsOne(constp->num());
+            }
         }
         AstNodeExpr* const initp = nodep->initp() ? nodep->initp()->unlinkFrBack() : nullptr;
         iterateChildren(nodep);

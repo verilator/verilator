@@ -23,7 +23,7 @@ test.run(cmd=[
     os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
     "--annotate",
     test.obj_dir + "/annotated",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
 ],
          verilator_run=True)
 

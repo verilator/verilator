@@ -133,7 +133,7 @@ def log_file(label, filename):
 
 run_vlcov(vlcov,
           "verilator_coverage --report summary,hierarchy coverage.dat",
-          args=["--report", "summary,hierarchy", test.obj_dir + "/coverage.dat"])
+          args=["--report", "summary,hierarchy", test.coverage_filename])
 run_vlcov(vlcov,
           "verilator_coverage --report summary,hierarchy edge.dat",
           args=["--report", "summary,hierarchy", edge_cov])

@@ -18,7 +18,7 @@ test.execute()
 # Read the input .v file and do any CHECK_COVER requests
 test.inline_checks()
 
-test.file_grep_not(test.obj_dir + "/coverage.dat", "largeish")
+test.file_grep_not(test.coverage_filename, "largeish")
 
 if test.vlt_all:
     test.file_grep(test.stats, r'Coverage, Toggle points joined\s+(\d+)', 16)
@@ -27,20 +27,20 @@ test.run(cmd=[
     os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
     "--annotate",
     test.obj_dir + "/annotated",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
 ],
          verilator_run=True)
 
 test.files_identical(test.obj_dir + "/annotated/" + test.name + ".v", test.golden_filename)
 
-test.file_grep_not(test.obj_dir + "/coverage.dat", "_under_toggle")
+test.file_grep_not(test.coverage_filename, "_under_toggle")
 
 test.run(cmd=[
     os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
     "--annotate-points",
     "--annotate",
     test.obj_dir + "/annotated-points",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
 ],
          verilator_run=True)
 
@@ -53,7 +53,7 @@ test.run(cmd=[
     "--annotate-min 1",
     "--annotate",
     test.obj_dir + "/annotated-all",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
 ],
          verilator_run=True)
 

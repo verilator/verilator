@@ -3312,6 +3312,17 @@ class AssertNfaVisitor final : public VNVisitor {
 
         if (!hasMultiCycleExpr(propp)) return nullptr;
         if (isBareTopLevelUntil(propp)) return nullptr;
+
+        // 's_eventually p' is '1'b1 s_until p' (IEEE 1800-2023 16.12.12, 16.12.13).
+        // A multi-cycle 'p' is left to V3AssertPre, which reports it as unsupported.
+        propp->foreach([this](AstEventually* ep) {
+            if (hasMultiCycleExpr(ep->exprp())) return;
+            FileLine* const flp = ep->fileline();
+            ep->replaceWith(new AstUntil{flp, new AstConst{flp, AstConst::BitTrue{}},
+                                         ep->exprp()->unlinkFrBack(), /*strong=*/true,
+                                         /*overlapping=*/false});
+            VL_DO_DANGLING(pushDeletep(ep), ep);
+        });
         return propp;
     }
 

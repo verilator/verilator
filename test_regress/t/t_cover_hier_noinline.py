@@ -23,6 +23,6 @@ test.compile(
 
 test.execute()
 
-test.files_identical_sorted(test.obj_dir + "/coverage.dat", "t/t_cover_hier.out")
+test.files_identical_sorted(test.coverage_filename, "t/t_cover_hier.out")
 
 test.passes()

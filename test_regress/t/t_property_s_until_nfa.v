@@ -14,7 +14,7 @@ module t (
 );
 
   int cyc = 0;
-  int pass_count[6];
+  int pass_count[8];
 
   property named_s_until;
     @(posedge clk) (cyc == 1) |=> 1'b1 s_until (cyc == 3);
@@ -26,6 +26,7 @@ module t (
   endproperty
 
   assert property (named_bare_s_until);
+  assert property (@(posedge clk) s_eventually 1'b1);
 `endif
 
 `ifdef TEST_WIDTH_NOTIMING
@@ -39,10 +40,15 @@ module t (
   assert property (@(posedge clk) (cyc == 0) |-> ##1 (1'b1 s_until (cyc == 2))) pass_count[3]++;
   assert property (@(posedge clk) ##1 (1'b0 s_until 1'b1)) pass_count[4]++;
   assert property (@(posedge clk) ##1 (1'b1 s_until_with 1'b1)) pass_count[5]++;
+  // 's_eventually p' is '1'b1 s_until p' (IEEE 1800-2023 16.12.13)
+  assert property (@(posedge clk) (cyc == 1) |=> s_eventually (cyc == 3)) pass_count[6]++;
+  assert property (@(posedge clk) (cyc == 0) ##1 (cyc == 1) |-> s_eventually (cyc == 3))
+    pass_count[7]++;
   cover property (@(posedge clk) (cyc == 1) |=> 1'b1 s_until 1'b0);
 
-  // This obligation remains live and must fail at end of simulation.
+  // These obligations remain live and must fail at end of simulation.
   assert property (@(posedge clk) (cyc == 1) |=> 1'b1 s_until 1'b0);
+  assert property (@(posedge clk) (cyc == 1) |=> s_eventually 1'b0);
 
   final begin
     `checkd(pass_count[0], 6);
@@ -51,6 +57,8 @@ module t (
     `checkd(pass_count[3], 6);
     `checkd(pass_count[4], 5);
     `checkd(pass_count[5], 5);
+    `checkd(pass_count[6], 6);
+    `checkd(pass_count[7], 6);
   end
 
   always @(posedge clk) begin
