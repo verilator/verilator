@@ -263,6 +263,29 @@ class LeafBoxOwner;
   rand box_t boxes[2];
 endclass
 
+class Cyclic;
+  randc bit v;
+  rand bit [6:0] c;
+endclass
+
+class CyclicOwner;
+  rand bit [6:0] c;
+  rand Cyclic h;
+  function new();
+    h = new;
+  endfunction
+endclass
+
+class CyclicSolved;
+  randc bit v;
+  rand bit [6:0] c;
+  bit possible;
+  constraint cv {
+    v inside {0, 1};
+    possible == 1;
+  }
+endclass
+
 module t;
   initial begin
     // randomize(): the solver fails, so the member it does not own is not filled
@@ -698,6 +721,66 @@ module t;
       `checkd(randomize_result, 1);
       `checkd(lbo.box.h.x, 7);
       `checkd(lbo.boxes[1].hs[1].x, 7);
+    end
+
+    // A failed call does not use up a value of a randc cycle (IEEE 1800-2023 18.4.2): the
+    // two successful calls around it get both values of the cycle; also in a rand class
+    // member
+    begin
+      Cyclic cy;
+      CyclicOwner cyo;
+      bit first;
+      int randomize_result;
+      cy = new;
+      cyo = new;
+      for (int i = 0; i < 8; i++) begin
+        randomize_result = cy.randomize() with {c < 50;};
+        `checkd(randomize_result, 1);
+        first = cy.v;
+        randomize_result = cy.randomize() with {
+          c > 100;
+          c < 50;
+        };
+        `checkd(randomize_result, 0);
+        `checkd(cy.v, first);
+        randomize_result = cy.randomize() with {c < 50;};
+        `checkd(randomize_result, 1);
+        `checkd(cy.v, !first);
+        randomize_result = cyo.randomize() with {c < 50;};
+        `checkd(randomize_result, 1);
+        first = cyo.h.v;
+        randomize_result = cyo.randomize() with {
+          c > 100;
+          c < 50;
+        };
+        `checkd(randomize_result, 0);
+        `checkd(cyo.h.v, first);
+        randomize_result = cyo.randomize() with {c < 50;};
+        `checkd(randomize_result, 1);
+        `checkd(cyo.h.v, !first);
+      end
+    end
+
+    // The same for a randc variable that the solver randomizes
+    begin
+      CyclicSolved cs;
+      bit first;
+      int randomize_result;
+      cs = new;
+      for (int i = 0; i < 8; i++) begin
+        cs.possible = 1;
+        randomize_result = cs.randomize();
+        `checkd(randomize_result, 1);
+        first = cs.v;
+        cs.possible = 0;
+        randomize_result = cs.randomize();
+        `checkd(randomize_result, 0);
+        `checkd(cs.v, first);
+        cs.possible = 1;
+        randomize_result = cs.randomize();
+        `checkd(randomize_result, 1);
+        `checkd(cs.v, !first);
+      end
     end
 
     $write("*-* All Finished *-*\n");

@@ -280,6 +280,8 @@ class VlRandomizer VL_NOT_FINAL {
     std::map<std::string, std::set<std::string>>
         m_randcUsedValues;  // SMT literals of used values per randc var (exclusion-based cycling)
     size_t m_randcConstraintHash = 0;  // Hash of constraints when history was valid
+    std::map<std::string, std::set<std::string>>
+        m_randcSavedValues;  // m_randcUsedValues set aside by a next() until it succeeds
     std::vector<std::pair<std::string, std::string>>
         m_solveBefore;  // Solve-before ordering pairs (beforeVar, afterVar)
     bool m_checkOnly = false;  // Set for randomize(null)
@@ -314,6 +316,7 @@ class VlRandomizer VL_NOT_FINAL {
     void recordRandcValues();  // Record solved randc values for future exclusion
     size_t hashConstraints(const std::vector<std::string>& extras) const;
     bool nextRandomize(VlRNGReseeds& rngr, bool checkOnly);
+    void randcSetAside();  // Start a new randc cycle, keeping the old one if next() fails
     // "(distinct ...)" expression per unique-constrained array
     std::vector<std::string> buildUniqueExprs() const;
     void emitDefines(std::ostream& os) const;
