@@ -12,7 +12,7 @@ import vltest_bootstrap
 test.scenarios('simulator')
 test.top_filename = 't/t_assert_obs_defer_flush.v'
 
-test.compile(verilator_flags2=['--binary', '--Wno-WAITCONST', '-O0'])
+test.compile(verilator_flags2=['--binary', '--Wno-WAITCONST', '-fno-life'])
 test.execute()
 
 test.passes()

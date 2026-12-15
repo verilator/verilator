@@ -521,6 +521,7 @@ public:
         }
         if (dumpGraphLevel() >= 6) m_procGraph.dumpDotFilePrefixed("proc_deps");
     }
+    bool hasObsFlush() const { return !m_obsFlushProcs.empty(); }
     ~TimingSuspendableVisitor() override {
         V3Stats::addStat("Timing, suspendable DPI exports", m_suspendableExports);
     }
@@ -572,6 +573,7 @@ class TimingControlVisitor final : public VNVisitor {
     V3UniqueNames m_dynTrigNames{"__VdynTrigger"};  // Dynamic trigger name generator
     V3UniqueNames m_eventCountNames{"__VeventCount"};  // Event control count var names
     V3UniqueNames m_obsFlushNames{"__VobsFlush"};  // Deferred assert flush helper names
+    const bool m_hasObsFlush;  // Design has on-resume deferred assertion flushes
     // Module level temporary variables, shared by instances
     V3SharedTmps m_assignWTmps{"__VassignWtmp", VVarType::MODULETEMP};  // Delayed AssignW values
     V3SharedTmps m_assignWGens{"__VassignWgen", VVarType::MODULETEMP};  // AssignW generations
@@ -1329,7 +1331,7 @@ class TimingControlVisitor final : public VNVisitor {
                 chainp = AstNode::addNextNull(chainp, stmtp);
             }
             chainp = AstNode::addNextNull(chainp, loopp);
-            if (m_procp && m_hasProcess) {
+            if (m_hasObsFlush && m_hasProcess) {
                 chainp = AstNode::addNextNull(
                     chainp, new AstCStmt{flp, "vlProcess->flushDeferredAsserts();"});
             }
@@ -1350,7 +1352,7 @@ class TimingControlVisitor final : public VNVisitor {
             addEventDebugInfo(triggerMethodp, sentreep);
             // Create the co_await
             AstNodeStmt* const awaitp = new AstCAwait{flp, triggerMethodp, sentreep};
-            if (m_procp && m_hasProcess) {
+            if (m_hasObsFlush && m_hasProcess) {
                 awaitp->addNext(new AstCStmt{flp, "vlProcess->flushDeferredAsserts();"});
             }
             nodep->replaceWith(awaitp);
@@ -1625,7 +1627,7 @@ class TimingControlVisitor final : public VNVisitor {
         if (hasFlags(nodep, T_NBA_UPDATE)) m_hasProcess = false;
         m_procp = nodep;
         if (m_hasProcess) nodep->setNeedsVlProcess();
-        if (nodep->disableWrapper() && m_hasProcess) {
+        if (m_hasObsFlush && nodep->disableWrapper() && m_hasProcess) {
             nodep->prependStmtsp(
                 new AstCStmt{nodep->fileline(), "vlProcess->inheritDeferredAssertFlush();"});
         }
@@ -1661,8 +1663,8 @@ class TimingControlVisitor final : public VNVisitor {
 
 public:
     // CONSTRUCTORS
-    explicit TimingControlVisitor(AstNetlist* nodep)
-        : m_netlistp{nodep} {
+    explicit TimingControlVisitor(AstNetlist* nodep, bool hasObsFlush)
+        : m_hasObsFlush{hasObsFlush}, m_netlistp{nodep} {
         iterate(nodep);
 
         // If there is no static #0 in the design, but an unknown delay was found,
@@ -1726,8 +1728,12 @@ void V3Timing::timingAll(AstNetlist* nodep) {
     {
         const VNUser1InUse m_user1InUse;
         const VNUser2InUse m_user2InUse;
-        { TimingSuspendableVisitor{nodep}; }
-        if (v3Global.usesTiming()) TimingControlVisitor{nodep};
+        bool hasObsFlush = false;
+        {
+            TimingSuspendableVisitor visitor{nodep};
+            hasObsFlush = visitor.hasObsFlush();
+        }
+        if (v3Global.usesTiming()) TimingControlVisitor{nodep, hasObsFlush};
     }
     V3Global::dumpCheckGlobalTree("timing", 0, dumpTreeEitherLevel() >= 3);
 }

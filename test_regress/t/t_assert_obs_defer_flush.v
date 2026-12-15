@@ -199,7 +199,7 @@ module t;
     #0 ->auto_task_ev;
   end
 
-  // Suspending in a non-inlined class task flushes the caller's pending deferred assertions
+  // Suspending in a class task flushes the caller's pending deferred assertions
   class FlushWaiter;
     event ev;
     task wait_ev;
@@ -270,7 +270,7 @@ module t;
     #0 ->u_sub.task_ev;
   end
 
-  // Suspending in a task called from a disable-wrapped block inherits and runs the flush
+  // Suspending in a task called from a disable-wrapped block flushes pending deferred assertions
   int disable_task_count;
   event disable_task_ev;
 

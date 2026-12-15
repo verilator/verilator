@@ -561,6 +561,9 @@ public:
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     bool isPure() override { return false; }
+    bool sameNode(const AstNode* samep) const override {
+        return m_onResume == VN_DBG_AS(samep, DeferredAssertFlush)->m_onResume;
+    }
     bool onResume() const { return m_onResume; }
 };
 class AstDelay final : public AstNodeStmt {

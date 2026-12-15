@@ -422,8 +422,9 @@ class LifeVisitor final : public VNVisitor {
     void visit(AstDeferredAssertFlush* nodep) override {
         if (nodep->onResume()) {
             // Runs on coroutine resume; prevent V3Life from eliminating or folding its writes
-            nodep->foreach(
-                [&](const AstVarRef* refp) { m_lifep->complexAssignFind(refp->varScopep()); });
+            VL_RESTORER(m_noopt);
+            m_noopt = true;
+            iterateChildren(nodep);
             return;
         }
         iterateChildren(nodep);
