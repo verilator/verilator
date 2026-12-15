@@ -23,6 +23,14 @@ module sub_up;
   assign t.up_b[0] = 1'b1;
 endmodule
 
+interface ifc_tri;
+  wire [7:0] a;
+  wire [7:0] b;
+  assign a[3:0] = 4'h5;
+  assign b[7:4] = 4'bz;
+  alias a[3:0] = b[3:0];
+endinterface
+
 module t (
     inout wire [7:0] pa,
     inout wire [7:0] pb,
@@ -41,4 +49,6 @@ module t (
   wire [1:0] up_b;
   alias up_a[1:0] = up_b;
   sub_up u_up ();
+  ifc_tri u_ifc ();
+  wire [7:0] ifc_obs = u_ifc.a;
 endmodule

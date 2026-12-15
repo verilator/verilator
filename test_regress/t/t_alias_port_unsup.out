@@ -1,22 +1,26 @@
-%Error-UNSUPPORTED: t/t_alias_port_unsup.v:35:25: Unsupported: Aliased port connected to ADD
-                                                : ... note: In instance 't'
-   35 |   dir_alias u_dir (.a(x + 8'd1), .b(y));
-      |                         ^
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:28:14: Unsupported: Tristate aliased net in interface: 'b'
+                                                : ... note: In instance 't.u_up'
+   28 |   wire [7:0] b;
+      |              ^
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Error-UNSUPPORTED: t/t_alias_port_unsup.v:36:43: Unsupported: Aliased port connected to ADD
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:43:25: Unsupported: Aliased port connected to ADD
                                                 : ... note: In instance 't'
-   36 |   dir_alias u_dir_rhs (.a({x[7:4], x[3:0] + 4'd1}), .b(y_rhs));
+   43 |   dir_alias u_dir (.a(x + 8'd1), .b(y));
+      |                         ^
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:44:43: Unsupported: Aliased port connected to ADD
+                                                : ... note: In instance 't'
+   44 |   dir_alias u_dir_rhs (.a({x[7:4], x[3:0] + 4'd1}), .b(y_rhs));
       |                                           ^
-%Error-UNSUPPORTED: t/t_alias_port_unsup.v:37:35: Unsupported: Aliased port connected to ADD
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:45:35: Unsupported: Aliased port connected to ADD
                                                 : ... note: In instance 't'
-   37 |   dir_alias u_dir_lhs (.a({x[7:4] + 4'd1, x[3:0]}), .b(y_lhs));
+   45 |   dir_alias u_dir_lhs (.a({x[7:4] + 4'd1, x[3:0]}), .b(y_lhs));
       |                                   ^
-%Error-UNSUPPORTED: t/t_alias_port_unsup.v:28:22: Unsupported: Primary IO port in alias: 'pb'
-   28 |     inout wire [7:0] pb,
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:36:22: Unsupported: Primary IO port in alias: 'pb'
+   36 |     inout wire [7:0] pb,
       |                      ^~
-%Error-UNSUPPORTED: t/t_alias_port_unsup.v:39:16: Unsupported: Hierarchical reference to aliased net: 'b'
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:47:16: Unsupported: Hierarchical reference to aliased net: 'b'
                                                 : ... note: In instance 't'
-   39 |   assign u_sub.b[1] = 1'b1;
+   47 |   assign u_sub.b[1] = 1'b1;
       |                ^
 %Error-UNSUPPORTED: t/t_alias_port_unsup.v:23:12: Unsupported: Hierarchical reference to aliased net: 'up_b'
                                                 : ... note: In instance 't.u_up'

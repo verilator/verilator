@@ -1708,7 +1708,7 @@ class WidthVisitor final : public VNVisitor {
                 const int lsb = lsbp->toSInt();
                 const int fromWidth = selp->fromp()->width();
                 if (lsb < 0 || selp->widthConst() > fromWidth - lsb) {
-                    selp->v3error("Alias select out of range (IEEE 1800-2023 10.11)");
+                    selp->v3error("Alias select out of range (IEEE 1800-2023 10.11).");
                     return false;
                 }
                 return checkNetAliasExprOk(selp->fromp());
@@ -1724,6 +1724,11 @@ class WidthVisitor final : public VNVisitor {
         if (!varp->isNet()) {
             exprp->v3error("Only nets are allowed in alias (IEEE 1800-2023 10.11): "
                            << varp->prettyNameQ());
+            return false;
+        }
+        if (varp->direction().isAny() && !varp->dtypep()->skipRefp()->isIntegralOrPacked()) {
+            varRefp->v3warn(E_UNSUPPORTED,
+                            "Unsupported: Unpacked port in net alias: " << varp->prettyNameQ());
             return false;
         }
         return true;

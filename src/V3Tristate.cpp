@@ -843,12 +843,14 @@ class TristateVisitor final : public TristateBaseVisitor {
         std::unordered_set<const AstAlias*> reportedDup;
         for (const SlicePair& sp : aliasPairs) {
             UASSERT_OBJ(sp.m_aliasp, sp.m_a.m_varp, "Missing source alias node");
-            if (canonicalNetType(sp.m_a.m_varp) != canonicalNetType(sp.m_b.m_varp)) {
+            const VVarType typeA = canonicalNetType(sp.m_a.m_varp);
+            const VVarType typeB = canonicalNetType(sp.m_b.m_varp);
+            if (typeA != typeB) {
                 if (reportedType.emplace(sp.m_aliasp).second) {
                     sp.m_aliasp->v3error("Incompatible net types used for net alias"
                                          " (IEEE 1800-2023 10.11): '"
-                                         << sp.m_a.m_varp->varType().ascii() << "' and '"
-                                         << sp.m_b.m_varp->varType().ascii() << "'.");
+                                         << VString::downcase(typeA.ascii()) << "' and '"
+                                         << VString::downcase(typeB.ascii()) << "'.");
                 }
                 continue;
             }
@@ -1128,6 +1130,12 @@ class TristateVisitor final : public TristateBaseVisitor {
             FileLine* const fl = varp->fileline();
             AstVar* triTmpp = nullptr;
             if (m_tgraph.isTristate(varp)) {
+                if (VN_IS(modp, Iface)) {
+                    varp->v3warn(E_UNSUPPORTED,
+                                 "Unsupported: Tristate aliased net in interface: "
+                                     << varp->prettyNameQ());
+                    continue;
+                }
                 const auto triIt = m_aliasTriLhs.find(varp);
                 UASSERT_OBJ(triIt != m_aliasTriLhs.end(), varp,
                             "Missing tristate assign LHS for aliased net");

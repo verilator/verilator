@@ -12,4 +12,18 @@ module t (
   // verilator lint_off ASSIGNIN
   alias a[i] = b;
   // verilator lint_on ASSIGNIN
+
+  wire [7:0] ua[2];
+  wire [7:0] ub[2];
+  sub_unpacked u_unpacked (
+      .a(ua),
+      .b(ub)
+  );
+endmodule
+
+module sub_unpacked (
+    inout wire [7:0] a[2],
+    inout wire [7:0] b[2]
+);
+  alias a = b;
 endmodule
