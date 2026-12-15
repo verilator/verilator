@@ -197,6 +197,72 @@ class WideOwner;
   endfunction
 endclass
 
+typedef class RedirectOwner;
+
+class Redirected;
+  rand bit [14:0] x;
+  RedirectOwner owner;
+  extern function void post_randomize();
+endclass
+
+class RedirectOwner;
+  rand bit [6:0] c;
+  rand Redirected h;
+  Redirected replacement;
+endclass
+
+// Moves the owner's rand class member to another object
+function void Redirected::post_randomize();
+  if (owner != null) owner.h = owner.replacement;
+endfunction
+
+class RedirectArrayOwner;
+  rand bit [6:0] c;
+  rand RedirectOwner owners[2];
+endclass
+
+class Unsat;
+  rand bit [14:0] y;
+  constraint bad {
+    y > 100;
+    y < 50;
+  }
+endclass
+
+class UnsatOwner;
+  rand bit [6:0] c;
+  rand Unsat child;
+  constraint good {c == 7;}
+endclass
+
+class UnsatArrayOwner;
+  rand bit [6:0] c;
+  rand Unsat children[1];
+  constraint good {c == 7;}
+endclass
+
+class UnsatStructOwner;
+  typedef struct {rand Unsat child;} box_t;
+  rand bit [6:0] c;
+  rand box_t box;
+  constraint good {c == 7;}
+endclass
+
+class Leaf;
+  rand bit [14:0] x;
+  constraint good {x == 7;}
+endclass
+
+class LeafBoxOwner;
+  typedef struct {
+    rand Leaf h;
+    rand Leaf hs[2];
+  } box_t;
+  rand bit [6:0] c;
+  rand box_t box;
+  rand box_t boxes[2];
+endclass
+
 module t;
   initial begin
     // randomize(): the solver fails, so the member it does not own is not filled
@@ -492,6 +558,146 @@ module t;
       `checkd(wo.h[1].x[1], 65'h1_0000_0000_0000_0083);
       randomize_result = wo.randomize() with {c < 50;};
       `checkd(randomize_result, 1);
+    end
+
+    // A nested post_randomize() that moves a rand class member to another object: the
+    // member and the object it referred to keep their values, and the other object is not
+    // written
+    begin
+      RedirectOwner ro;
+      Redirected first;
+      Redirected second;
+      int randomize_result;
+      ro = new;
+      first = new;
+      second = new;
+      // Randomized on its own too, Redirected is randomized by its own randomize() call
+      randomize_result = first.randomize();
+      `checkd(randomize_result, 1);
+      first.owner = ro;
+      first.x = 91;
+      second.x = 92;
+      ro.c = 93;
+      ro.h = first;
+      ro.replacement = second;
+      randomize_result = ro.randomize() with {
+        c > 100;
+        c < 50;
+      };
+      `checkd(randomize_result, 0);
+      `checkd(ro.c, 93);
+      `checkd(ro.h == first, 1);
+      `checkd(first.x, 91);
+      `checkd(second.x, 92);
+    end
+
+    // The same in the objects of a rand array of class handles
+    begin
+      RedirectArrayOwner rao;
+      Redirected firsts[2];
+      Redirected seconds[2];
+      int randomize_result;
+      rao = new;
+      rao.c = 94;
+      foreach (rao.owners[i]) begin
+        rao.owners[i] = new;
+        firsts[i] = new;
+        seconds[i] = new;
+        firsts[i].owner = rao.owners[i];
+        firsts[i].x = 15'(100 + i);
+        seconds[i].x = 15'(200 + i);
+        rao.owners[i].h = firsts[i];
+        rao.owners[i].replacement = seconds[i];
+      end
+      randomize_result = rao.randomize() with {
+        c > 100;
+        c < 50;
+      };
+      `checkd(randomize_result, 0);
+      `checkd(rao.c, 94);
+      foreach (rao.owners[i]) begin
+        `checkd(rao.owners[i].h == firsts[i], 1);
+        `checkd(firsts[i].x, 15'(100 + i));
+        `checkd(seconds[i].x, 15'(200 + i));
+      end
+    end
+
+    // randomize(): the solver succeeds, then a rand class member fails, so the member the
+    // solver set keeps its value; also for a rand array of class handles and a struct
+    begin
+      UnsatOwner uo;
+      UnsatArrayOwner uao;
+      UnsatStructOwner uso;
+      int randomize_result;
+      uo = new;
+      uo.child = new;
+      // Randomized on its own too, Unsat is randomized by its own randomize() call
+      randomize_result = uo.child.randomize();
+      `checkd(randomize_result, 0);
+      uo.c = 95;
+      uo.child.y = 96;
+      randomize_result = uo.randomize();
+      `checkd(randomize_result, 0);
+      `checkd(uo.c, 95);
+      `checkd(uo.child.y, 96);
+      uao = new;
+      uao.children[0] = new;
+      uao.c = 97;
+      uao.children[0].y = 98;
+      randomize_result = uao.randomize();
+      `checkd(randomize_result, 0);
+      `checkd(uao.c, 97);
+      `checkd(uao.children[0].y, 98);
+      uso = new;
+      uso.box.child = new;
+      uso.c = 99;
+      uso.box.child.y = 100;
+      randomize_result = uso.randomize();
+      `checkd(randomize_result, 0);
+      `checkd(uso.c, 99);
+      `checkd(uso.box.child.y, 100);
+    end
+
+    // The objects in a rand member of an unpacked struct, also in an array in the struct and
+    // in a rand array of structs, keep their values; a call that succeeds randomizes them
+    begin
+      LeafBoxOwner lbo;
+      int randomize_result;
+      lbo = new;
+      lbo.c = 101;
+      lbo.box.h = new;
+      // A class reached only through a struct member is not otherwise set up for randomize()
+      randomize_result = lbo.box.h.randomize();
+      `checkd(randomize_result, 1);
+      lbo.box.h.x = 102;
+      foreach (lbo.box.hs[i]) begin
+        lbo.box.hs[i] = new;
+        lbo.box.hs[i].x = 15'(103 + i);
+      end
+      foreach (lbo.boxes[j]) begin
+        lbo.boxes[j].h = new;
+        lbo.boxes[j].h.x = 15'(110 + j);
+        foreach (lbo.boxes[j].hs[i]) begin
+          lbo.boxes[j].hs[i] = new;
+          lbo.boxes[j].hs[i].x = 15'(120 + 2 * j + i);
+        end
+      end
+      randomize_result = lbo.randomize() with {
+        c > 100;
+        c < 50;
+      };
+      `checkd(randomize_result, 0);
+      `checkd(lbo.c, 101);
+      `checkd(lbo.box.h.x, 102);
+      foreach (lbo.box.hs[i]) `checkd(lbo.box.hs[i].x, 15'(103 + i));
+      foreach (lbo.boxes[j]) begin
+        `checkd(lbo.boxes[j].h.x, 15'(110 + j));
+        foreach (lbo.boxes[j].hs[i]) `checkd(lbo.boxes[j].hs[i].x, 15'(120 + 2 * j + i));
+      end
+      randomize_result = lbo.randomize() with {c < 50;};
+      `checkd(randomize_result, 1);
+      `checkd(lbo.box.h.x, 7);
+      `checkd(lbo.boxes[1].hs[1].x, 7);
     end
 
     $write("*-* All Finished *-*\n");

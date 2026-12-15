@@ -2223,6 +2223,27 @@ class RandomizeVisitor final : public VNVisitor {
         funcp->addDeclsp(tempp);
         return tempp;
     }
+    // True if randomize() can change an object reachable from a value of type dtypep: a class
+    // handle, also in an unpacked array or in a rand member of an unpacked struct
+    static bool reachesRandObjects(const AstNodeDType* dtypep) {
+        dtypep = dtypep->skipRefp();
+        if (VN_IS(dtypep, ClassRefDType)) return true;
+        if (dtypep->isNonPackedArray()) return reachesRandObjects(dtypep->virtRefDTypep());
+        if (const AstStructDType* const structp = VN_CAST(dtypep, StructDType)) {
+            if (structp->packed()) return false;
+            for (const AstMemberDType* const memberp : structp->memberspList()) {
+                if (memberp->rand().isRandomizable() && reachesRandObjects(memberp->subDTypep())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    static bool classReachesRandObjects(const AstClass* const classp) {
+        return classp->existsMember([](const AstClass*, const AstVar* const varp) {
+            return varp->rand().isRandomizable() && reachesRandObjects(varp->dtypep());
+        });
+    }
     // Return statements saving into temporaries of funcp the random variables reachable from
     // fromp (nullptr: 'this'), and add their restores to restoresp (IEEE 1800-2023 18.6.3)
     AstNodeStmt* newSaveRandVarsp(AstFunc* const funcp, AstClass* const classp,
@@ -2232,9 +2253,6 @@ class RandomizeVisitor final : public VNVisitor {
         // Objects past a cycle of rand class members are not saved
         if (!visitingr.insert(classp).second) return nullptr;
         FileLine* const fl = funcp->fileline();
-        const auto newIfNotNullp = [&](AstNodeExpr* const objp, AstNodeStmt* const stmtsp) {
-            return new AstIf{fl, new AstNeq{fl, objp, new AstConst{fl, AstConst::Null{}}}, stmtsp};
-        };
         AstNodeStmt* savesp = nullptr;
         classp->foreachMember([&](AstClass* const declClassp, AstVar* const varp) {
             if (!varp->rand().isRandomizable()) return;
@@ -2249,22 +2267,11 @@ class RandomizeVisitor final : public VNVisitor {
                 return selp;
             };
             AstNodeDType* const dtypep = varp->dtypep()->skipRefp();
-            if (const AstClassRefDType* const classRefp = VN_CAST(dtypep, ClassRefDType)) {
-                // __VBasicRand also changes the object that a rand class member refers to
-                AstNodeExpr* const objp = newRefp(VAccess::READ);
-                AstNodeStmt* objRestoresp = nullptr;
-                AstNodeStmt* objSavesp = newSaveRandVarsp(funcp, classRefp->classp(), objp, inLoop,
-                                                          objRestoresp, visitingr);
-                objSavesp = AstNode::addNextNull(
-                    objSavesp, newSaveSubclassRandVarsp(funcp, classRefp->classp(), objp, inLoop,
-                                                        objRestoresp, visitingr));
-                if (objSavesp) {
-                    savesp = AstNode::addNextNull(
-                        savesp, newIfNotNullp(objp->cloneTree(false), objSavesp));
-                    restoresp = AstNode::addNextNull(
-                        restoresp, newIfNotNullp(objp->cloneTree(false), objRestoresp));
-                }
-                VL_DO_DANGLING(objp->deleteTree(), objp);
+            if (VN_IS(dtypep, ClassRefDType)) {
+                // __VBasicRand changes the object, and a nested post_randomize() the handle
+                savesp = AstNode::addNextNull(
+                    savesp, newSaveRandObjectsp(funcp, varp->dtypep(), newRefp, inLoop, restoresp,
+                                                visitingr, true));
                 return;
             }
             if (inLoop) {
@@ -2295,40 +2302,128 @@ class RandomizeVisitor final : public VNVisitor {
                     restoresp, new AstAssign{fl, newRefp(VAccess::WRITE),
                                              new AstVarRef{fl, prevVarp, VAccess::READ}});
             }
-            // __VBasicRand also changes the objects in a rand array of class handles. The
-            // restore loop runs after the array is restored, so it visits the same elements.
-            AstNodeDType* elemDTypep = dtypep;
-            while (elemDTypep->isNonPackedArray()) elemDTypep = elemDTypep->virtRefDTypep();
-            const AstClassRefDType* const elemClassRefp
-                = VN_CAST(elemDTypep->skipRefp(), ClassRefDType);
-            if (!elemClassRefp) return;
+            // __VBasicRand also changes the objects in rand arrays and unpacked structs. Their
+            // restores run after the value is restored, so they reach the same objects.
+            if (reachesRandObjects(dtypep)) {
+                savesp = AstNode::addNextNull(
+                    savesp, newSaveRandObjectsp(funcp, varp->dtypep(), newRefp, inLoop, restoresp,
+                                                visitingr, false));
+            }
+        });
+        visitingr.erase(classp);
+        return savesp;
+    }
+    // Return statements saving the random variables of the objects reachable from the value
+    // newExprp refers to, of type dtypep, and add their restores to restoresp. If
+    // restoreHandle, the value is a handle that no other restore puts back: copy it, and
+    // restore it and the object it referred to.
+    AstNodeStmt* newSaveRandObjectsp(AstFunc* const funcp, AstNodeDType* const dtypep,
+                                     const std::function<AstNodeExpr*(VAccess)>& newExprp,
+                                     const bool inLoop, AstNodeStmt*& restoresp,
+                                     std::set<const AstClass*>& visitingr,
+                                     const bool restoreHandle) {
+        FileLine* const fl = funcp->fileline();
+        AstNodeDType* const skipDTypep = dtypep->skipRefp();
+        if (const AstClassRefDType* const classRefp = VN_CAST(skipDTypep, ClassRefDType)) {
+            AstVar* const objVarp
+                = restoreHandle ? newSaveTempp(funcp, "__Vobj", dtypep) : nullptr;
+            const auto newObjRefp = [&]() -> AstNodeExpr* {
+                if (objVarp) return new AstVarRef{fl, objVarp, VAccess::READ};
+                return newExprp(VAccess::READ);
+            };
+            AstNodeExpr* const objp = newObjRefp();
+            AstNodeStmt* objRestoresp = nullptr;
+            AstNodeStmt* objSavesp = newSaveRandVarsp(funcp, classRefp->classp(), objp, inLoop,
+                                                      objRestoresp, visitingr);
+            objSavesp = AstNode::addNextNull(
+                objSavesp, newSaveSubclassRandVarsp(funcp, classRefp->classp(), objp, inLoop,
+                                                    objRestoresp, visitingr));
+            VL_DO_DANGLING(objp->deleteTree(), objp);
+            if (!objVarp && !objSavesp) return nullptr;
+            AstNodeStmt* savesp = nullptr;
+            AstNodeStmt* handleRestoresp = nullptr;
+            if (objVarp) {
+                savesp = new AstAssign{fl, new AstVarRef{fl, objVarp, VAccess::WRITE},
+                                       newExprp(VAccess::READ)};
+                if (inLoop) {
+                    AstQueueDType* const queueDTypep = new AstQueueDType{fl, dtypep, nullptr};
+                    v3Global.rootp()->typeTablep()->addTypesp(queueDTypep);
+                    AstVar* const queuep = newSaveTempp(funcp, "__Vobjs", queueDTypep);
+                    AstCMethodHard* const pushp = new AstCMethodHard{
+                        fl, new AstVarRef{fl, queuep, VAccess::WRITE}, VCMethod::ARRAY_PUSH_BACK,
+                        new AstVarRef{fl, objVarp, VAccess::READ}};
+                    pushp->dtypeSetVoid();
+                    AstCMethodHard* const popp
+                        = new AstCMethodHard{fl, new AstVarRef{fl, queuep, VAccess::READWRITE},
+                                             VCMethod::ARRAY_POP_FRONT};
+                    popp->dtypeSetVoid();
+                    savesp->addNext(pushp->makeStmt());
+                    handleRestoresp = new AstAssign{
+                        fl, new AstVarRef{fl, objVarp, VAccess::WRITE},
+                        new AstQueueSel{fl, new AstVarRef{fl, queuep, VAccess::READ},
+                                        new AstConst{fl, 0}}};
+                    handleRestoresp->addNext(popp->makeStmt());
+                }
+                handleRestoresp = AstNode::addNextNull(
+                    handleRestoresp, new AstAssign{fl, newExprp(VAccess::WRITE),
+                                                   new AstVarRef{fl, objVarp, VAccess::READ}});
+            }
+            if (objSavesp) {
+                const auto newIfNotNullp = [&](AstNodeStmt* const stmtsp) {
+                    return new AstIf{
+                        fl, new AstNeq{fl, newObjRefp(), new AstConst{fl, AstConst::Null{}}},
+                        stmtsp};
+                };
+                savesp = AstNode::addNextNull(savesp, newIfNotNullp(objSavesp));
+                handleRestoresp
+                    = AstNode::addNextNull(handleRestoresp, newIfNotNullp(objRestoresp));
+            }
+            restoresp = AstNode::addNextNull(restoresp, handleRestoresp);
+            return savesp;
+        }
+        if (skipDTypep->isNonPackedArray()) {
+            // The restore loop runs after the array is restored, so it visits the same elements
+            AstNodeDType* elemDTypep = skipDTypep;
+            while (elemDTypep->skipRefp()->isNonPackedArray()) {
+                elemDTypep = elemDTypep->skipRefp()->virtRefDTypep();
+            }
             AstVar* const elemVarp = newSaveTempp(funcp, "__Velem", elemDTypep);
-            AstVarRef* const elemRefp = new AstVarRef{fl, elemVarp, VAccess::READ};
             AstNodeStmt* elemRestoresp = nullptr;
-            AstNodeStmt* elemSavesp = newSaveRandVarsp(funcp, elemClassRefp->classp(), elemRefp,
-                                                       true, elemRestoresp, visitingr);
-            elemSavesp = AstNode::addNextNull(
-                elemSavesp, newSaveSubclassRandVarsp(funcp, elemClassRefp->classp(), elemRefp,
-                                                     true, elemRestoresp, visitingr));
-            VL_DO_DANGLING(elemRefp->deleteTree(), elemRefp);
+            AstNodeStmt* const elemSavesp = newSaveRandObjectsp(
+                funcp, elemDTypep,
+                [&](const VAccess access) { return new AstVarRef{fl, elemVarp, access}; }, true,
+                elemRestoresp, visitingr, false);
             if (!elemSavesp) {
                 VL_DO_DANGLING(pushDeletep(elemVarp->unlinkFrBack()), elemVarp);
-                return;
+                return nullptr;
             }
             const auto newLoopp = [&](AstNodeStmt* const stmtsp) {
                 return newArrayForeachp(
-                    fl, dtypep, newRefp(VAccess::READ), [&](AstNodeExpr* const elemp) {
+                    fl, skipDTypep, newExprp(VAccess::READ), [&](AstNodeExpr* const elemp) {
                         AstNodeStmt* const bodyp = new AstAssign{
                             fl, new AstVarRef{fl, elemVarp, VAccess::WRITE}, elemp};
-                        return AstNode::addNext(
-                            bodyp,
-                            newIfNotNullp(new AstVarRef{fl, elemVarp, VAccess::READ}, stmtsp));
+                        return AstNode::addNext(bodyp, stmtsp);
                     });
             };
-            savesp = AstNode::addNextNull(savesp, newLoopp(elemSavesp));
             restoresp = AstNode::addNextNull(restoresp, newLoopp(elemRestoresp));
-        });
-        visitingr.erase(classp);
+            return newLoopp(elemSavesp);
+        }
+        const AstStructDType* const structp = VN_CAST(skipDTypep, StructDType);
+        if (!structp || structp->packed()) return nullptr;
+        AstNodeStmt* savesp = nullptr;
+        for (AstMemberDType* const memberp : structp->memberspList()) {
+            // IEEE 1800-2023 18.4: only rand members of an unpacked struct are randomized
+            if (!memberp->rand().isRandomizable() || !reachesRandObjects(memberp->subDTypep())) {
+                continue;
+            }
+            savesp = AstNode::addNextNull(savesp, newSaveRandObjectsp(
+                                                      funcp, memberp->subDTypep(),
+                                                      [&](const VAccess access) -> AstNodeExpr* {
+                                                          return new AstStructSel{
+                                                              fl, newExprp(access), memberp};
+                                                      },
+                                                      inLoop, restoresp, visitingr, false));
+        }
         return savesp;
     }
     // As newSaveRandVarsp, for the random variables that a subclass of classp declares, when
@@ -2667,8 +2762,11 @@ class RandomizeVisitor final : public VNVisitor {
         // A basicFirst owner basic-randomizes first, then the solver overrides the
         // constrained leaves, so a globally-constrained leaf (not user3) is still
         // basic-randomized when its type is randomized standalone. Save the random
-        // variables first, to restore them if randomize() fails.
-        AstNodeStmt* const restoresp = basicFirst ? addSaveRandVars(randomizep, nodep) : nullptr;
+        // variables first, to restore them if randomize() fails. Otherwise __VBasicRand runs
+        // after the solve, and can still fail in an object a rand member reaches.
+        AstNodeStmt* const restoresp = basicFirst || classReachesRandObjects(nodep)
+                                           ? addSaveRandVars(randomizep, nodep)
+                                           : nullptr;
 
         // Both IS_RANDOMIZED and IS_RANDOMIZED_GLOBAL classes need full constraint support
         // IS_RANDOMIZED_GLOBAL classes can be randomized independently
@@ -2696,6 +2794,7 @@ class RandomizeVisitor final : public VNVisitor {
             randomizep->addStmtsp(new AstIf{
                 fl, new AstVarRef{fl, fvarp, VAccess::READ},
                 new AstAssign{fl, new AstVarRef{fl, fvarp, VAccess::WRITE}, basicCallp}});
+            addRestoreIfFailed(randomizep, restoresp);
         }
 
         // Call nested post_randomize on rand class-type members (IEEE 18.4.1)
