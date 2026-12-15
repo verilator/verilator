@@ -303,6 +303,7 @@ module t;
   int intra_assign_val;
   int intra_nba_count;
   int intra_nba_val;
+  int nosuspend_count;
   event intra_ev;
   event intra_nba_ev;
 
@@ -336,6 +337,16 @@ module t;
     end
   end
 
+  function void record_nosuspend();
+    nosuspend_count++;
+  endfunction
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_nosuspend();
+  end
+
   initial begin
     #3;
     `checkd(fork_isolation_count, 1);
@@ -357,6 +368,7 @@ module t;
     `checkd(intra_assign_val, 1);
     `checkd(intra_nba_count, 1);
     `checkd(intra_nba_val, 2);
+    `checkd(nosuspend_count, 1);
     $write("*-* All Finished *-*\n");
     $finish;
   end
