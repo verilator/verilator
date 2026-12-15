@@ -277,7 +277,7 @@ private:
     const Edge* const m_edgesp;  // Dependencies between MTasks
     const uint32_t m_nEdges;  // Number of dependencies
     const size_t m_nTriggerWords;  // Number of trigger words for MTasks
-    const IData* const m_triggerCostsp;  // Static cost of the logic each trigger guards
+    const QData* const m_triggerCostsp;  // Static cost of the logic each trigger guards
     const Fnp m_dispatchp;  // Runs the graph on the thread pool, as scheduled by Verilator
     const uint64_t m_serialCost;  // Total cost of set triggers' logic run on the caller
 
@@ -288,7 +288,7 @@ public:
     // constexpr, so the global graphs need no dynamic initialization, and can be used from
     // static constructors
     constexpr VlExecGraph(const Vertex* verticesp, uint32_t nVertices, const Edge* edgesp,
-                          uint32_t nEdges, size_t nTriggerWords, const IData* triggerCostsp,
+                          uint32_t nEdges, size_t nTriggerWords, const QData* triggerCostsp,
                           Fnp dispatchp, uint64_t serialCost)
         : m_verticesp{verticesp}
         , m_nVertices{nVertices}
@@ -305,7 +305,7 @@ public:
     const Edge* edgesp() const { return m_edgesp; }
     uint32_t nEdges() const { return m_nEdges; }
     size_t nTriggerWords() const { return m_nTriggerWords; }
-    const IData* triggerCostsp() const { return m_triggerCostsp; }
+    const QData* triggerCostsp() const { return m_triggerCostsp; }
     Fnp dispatchp() const { return m_dispatchp; }
     uint64_t serialCost() const { return m_serialCost; }
 };
