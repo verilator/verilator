@@ -16,6 +16,6 @@ test.compile(verilator_flags2=['--cc --coverage-fsm -fno-const-before-dfg'])
 
 test.execute()
 
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"fsm_")
+test.file_grep_not(test.coverage_filename, r"fsm_")
 
 test.passes()

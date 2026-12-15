@@ -21,7 +21,7 @@ test.compile(verilator_flags2=[
              timing_loop=True,
              threads=(2 if test.vltmt else 1))
 
-test.execute(all_run_flags=["+verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
+test.execute(all_run_flags=["+verilator+coverage+file+" + test.coverage_filename])
 
 if test.vlt_all:
     coverage_covergroup_common.covergroup_coverage_report(test)
