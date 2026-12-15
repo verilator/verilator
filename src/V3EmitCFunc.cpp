@@ -553,6 +553,11 @@ void EmitCFunc::emitVarReset(const string& prefix, AstVar* varp, bool constructi
     }
 }
 
+// A --vpi-lazy shadow resets as the signal it stands for would, so reads before eval() match.
+static string resetName(const AstVar* varp) {
+    return varp->isLazyRematShadow() ? varp->origName() : varp->name();
+}
+
 VarResetCode EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
                                             const string& varNameProtected, AstNodeDType* dtypep,
                                             int depth, const string& suffix, AstNode* valuep) {
@@ -651,12 +656,13 @@ VarResetCode EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructin
     } else if (basicp && (basicp->isEvent())) {
         return "VlAssignableEvent{};\n";
     } else if (basicp) {
+        const string name = resetName(varp);
         const bool zeroit
             = (varp->attrFileDescr()  // Zero so we don't do file IO if never $fopen
                || varp->isFuncLocal()  // Randomization too slow
                || (basicp && basicp->isZeroInit())
-               || (v3Global.opt.underlineZero() && !varp->name().empty() && varp->name()[0] == '_')
-               || (varp->varType().isTemp() && !varp->isXTemp())
+               || (v3Global.opt.underlineZero() && !name.empty() && name[0] == '_')
+               || (varp->isTemp() && !varp->isXTemp() && !varp->isLazyRematShadow())
                || (varp->isXTemp()
                        ? (v3Global.opt.xAssign() != "unique")
                        : (v3Global.opt.xInitial() == "fast" || v3Global.opt.xInitial() == "0")));
@@ -678,7 +684,7 @@ VarResetCode EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructin
                 out += ", " + varNameProtected + suffix;
                 if (!zeroit) {
                     emitVarResetScopeHash();
-                    const uint64_t salt = VString::hashMurmur(varp->prettyName());
+                    const uint64_t salt = VString::hashMurmur(AstNode::prettyName(name));
                     out += ", ";
                     out += m_classOrPackagep ? m_classOrPackageHash : "__VscopeHash";
                     out += ", ";
@@ -701,7 +707,7 @@ VarResetCode EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructin
                 out += " = 0;\n";
             } else {
                 emitVarResetScopeHash();
-                const uint64_t salt = VString::hashMurmur(varp->prettyName());
+                const uint64_t salt = VString::hashMurmur(AstNode::prettyName(name));
                 out += " = VL_SCOPED_RAND_RESET_";
                 if (varp->isXTemp()) out += "ASSIGN_";
                 out += dtypep->charIQWN();

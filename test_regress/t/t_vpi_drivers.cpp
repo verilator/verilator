@@ -120,6 +120,38 @@ std::string getStr(vpiHandle handle, PLI_INT32 format) {
     return value.value.str;
 }
 
+// Without --vpi-lazy every row is writable, so reject() and merge() check nothing.
+// The read-only refusal's text is printed in full once, then only the name it reports
+void reject(const std::string& name, uint32_t v, PLI_INT32 flags = vpiNoDelay) {
+#ifdef T_VPI_DRIVERS_LAZY
+    static const std::string s_roMsg
+        = "vpi_put_value was used on signal marked read-only, use public_flat_rw instead for ";
+    static bool s_roPrinted = false;
+    const uint32_t before = get(name);
+    put(name, v, flags);
+    s_vpi_error_info info{};
+    TEST_CHECK_NZ_LABEL(name.c_str(), vpi_chk_error(&info));
+    const std::string msg = info.message ? info.message : "";
+    if (msg.rfind(s_roMsg, 0) == 0 && s_roPrinted) {
+        std::printf("reject %s\n", msg.substr(s_roMsg.size()).c_str());
+    } else {
+        s_roPrinted |= msg.rfind(s_roMsg, 0) == 0;
+        std::printf("vpi_chk_error: %s\n", msg.c_str());
+    }
+    check(name, get(name), before);
+#endif
+}
+
+// A put into a masked signal writes the other bits and keeps the masked ones, silently
+void merge(const std::string& name, uint32_t v, uint32_t combMask) {
+#ifdef T_VPI_DRIVERS_LAZY
+    const uint32_t before = get(name);
+    put(name, v);
+    TEST_CHECK_ERROR(false);
+    check(name, get(name), (v & ~combMask) | (before & combMask));
+#endif
+}
+
 using Words = std::vector<uint32_t>;
 
 Words getVec(const std::string& name) {
@@ -166,23 +198,51 @@ Words cat(std::initializer_list<std::pair<uint32_t, int>> parts) {
     return words;
 }
 
-void putVecFlipped(const std::string& name) {
+// Flips every bit; under --vpi-lazy the comb-driven bits keep their value
+void putVecMasked(const std::string& name, const Words& combMask) {
     const int size = vpi_get(vpiSize, find(name));
-    Words flipped = getVec(name);
+    const Words before = getVec(name);
+    Words flipped = before;
     for (uint32_t& word : flipped) word = ~word;
     if (size % 32) flipped.back() &= (1U << (size % 32)) - 1;
+    Words exp = flipped;
+#ifdef T_VPI_DRIVERS_LAZY
+    for (size_t i = 0; i < exp.size(); ++i)
+        exp[i] = (flipped[i] & ~combMask[i]) | (before[i] & combMask[i]);
+#endif
     putVec(name, flipped);
-    checkVec(name, getVec(name), flipped);
+    checkVec(name, getVec(name), exp);
 }
 
-void putArray(const std::string& name, int index, const PLI_INT32* valsp, int num) {
+void putArray(const std::string& name, int index, const PLI_INT32* valsp, int num,
+              bool expectError) {
     s_vpi_arrayvalue value{};
     value.format = vpiIntVal;
     value.value.integers = const_cast<PLI_INT32*>(valsp);
     PLI_INT32 indexes[1] = {index};
     vpi_put_value_array(find(name), &value, indexes, num);
-    TEST_CHECK_ERROR(false);
+    TEST_CHECK_ERROR(expectError);
 }
+
+#ifdef T_VPI_DRIVERS_LAZY
+// Flip each bit in turn, restoring any taken put: 'W' where a put changes it, 'r' where not
+std::string writableBits(vpiHandle handle) {
+    const int size = vpi_get(vpiSize, handle);
+    if (size <= 0 || size > 32) return "?";
+    std::string bits;
+    for (int bit = size - 1; bit >= 0; --bit) {
+        const uint32_t before = get(handle);
+        put(handle, before ^ (1U << bit));
+        s_vpi_error_info info{};
+        const bool refused = vpi_chk_error(&info) || get(handle) == before;
+        if (!refused) put(handle, before);
+        bits += refused ? 'r' : 'W';
+    }
+    if (bits.find('r') == std::string::npos) return "W";
+    if (bits.find('W') == std::string::npos) return "r";
+    return bits;
+}
+#endif
 
 // Every module-level signal row, as a handle, in hierarchy order. A forced signal's force
 // controls and a static function's locals are VPI-visible, but are not module signals.
@@ -206,6 +266,45 @@ void walk(vpiHandle scopep, const std::function<void(vpiHandle)>& fn) {
     }
 }
 
+#ifdef T_VPI_DRIVERS_LAZY
+std::string fullName(vpiHandle handle) { return vpi_get_str(vpiFullName, handle); }
+
+// Before the first eval a variable reads its reset value, all ones under
+// +verilator+rand+reset+1; the golden lists the others
+void printResetValues() {
+    walk(nullptr, [](vpiHandle handle) {
+        const PLI_INT32 type = vpi_get(vpiType, handle);
+        if (type == vpiParameter || type == vpiRealVar || type == vpiStringVar) return;
+        // A constant net reads either its constant or its reset value before the first eval
+        if (fullName(handle) == "t.cst_w") return;
+        const std::string bin = getStr(handle, vpiBinStrVal);
+        if (bin != "?" && bin.find_first_not_of('1') != std::string::npos)
+            std::printf("reset %s %s\n", fullName(handle).c_str(), bin.c_str());
+    });
+}
+
+std::string valueStr(vpiHandle handle) {
+    switch (vpi_get(vpiType, handle)) {
+    case vpiRealVar: return getStr(handle, vpiRealVal);
+    case vpiStringVar: return '"' + getStr(handle, vpiStringVal) + '"';
+    default: return getStr(handle, vpiHexStrVal);
+    }
+}
+
+// The whole VPI-visible set, each row's value and writability
+void dumpRows() {
+    std::vector<std::string> lines;
+    walk(nullptr, [&lines](vpiHandle handle) {
+        const std::string name = fullName(handle);
+        // $random-driven, so only their writability is checked
+        const bool random = name == "t.rnd_w" || name == "t.rndc";
+        lines.push_back(name + " " + (random ? "-" : valueStr(handle)) + " " + writableBits(handle));
+    });
+    std::sort(lines.begin(), lines.end());
+    for (const std::string& line : lines) std::printf("%s\n", line.c_str());
+}
+#endif
+
 // A compiler temporary has no RTL name, so must not be VPI-visible
 void checkNoTemporaries() {
     walk(nullptr, [](vpiHandle handle) {
@@ -220,6 +319,9 @@ struct ValueCb final {
     int count;
 };
 std::vector<ValueCb> s_valueCbs;
+#ifdef T_VPI_DRIVERS_LAZY
+int s_probes = 0;
+#endif
 
 PLI_INT32 valueCb(p_cb_data cbp) {
     ValueCb* const vcp = reinterpret_cast<ValueCb*>(cbp->user_data);
@@ -302,7 +404,7 @@ void script() {
         in("en", 0);
     });
     step([] {
-        // Wide values read whole across word boundaries
+        // Wide values read whole across word boundaries; comb-driven bits refuse a put
         const uint32_t d = 0x21;
         const uint32_t ina = 0x40;
         const uint32_t x = d ^ ina;
@@ -324,11 +426,8 @@ void script() {
                       {~x & 0xff, 8},
                       {~x & 0xff, 8},
                       {~x & 0xff, 8}}));
-        const Words wm33 = cat({{static_cast<uint32_t>(std::bitset<8>{d}.count() & 1), 1},
-                                {d, 8},
-                                {d, 8},
-                                {d, 8},
-                                {d, 8}});
+        const Words wm33 = cat(
+            {{static_cast<uint32_t>(std::bitset<8>{d}.count() & 1), 1}, {d, 8}, {d, 8}, {d, 8}, {d, 8}});
         const Words wm65 = cat({{d, 8},
                                 {d, 8},
                                 {d, 8},
@@ -354,7 +453,10 @@ void script() {
         checkVec("t.wm33", getVec("t.wm33"), wm33);
         checkVec("t.wm65", getVec("t.wm65"), wm65);
         checkVec("t.wm95", getVec("t.wm95"), wm95);
-        for (const char* name : {"t.wm33", "t.wm65", "t.wm95"}) putVecFlipped(name);
+        putVecMasked("t.wm33", cat({{1, 1}, {0, 32}}));
+        putVecMasked("t.wm65", cat({{0, 24}, {0x1fff, 13}, {0, 28}}));
+        putVecMasked("t.wm95", cat({{0, 24}, {0x7ff, 11}, {0, 30}, {0, 30}}));
+        for (const char* name : {"t.w33_c", "t.w65_c", "t.w95_c"}) reject(name, get(name) ^ 1);
     });
     step([] {
         for (const char* name : {"t.ff_q", "t.arn_q", "t.lat_q", "t.in_a", "t.frc_al", "t.u_ff.q",
@@ -385,6 +487,25 @@ void script() {
         check("t.n_mc2", get("t.n_mc2"), 0x5a);
         check("t.ia.q edge", get("t.ia.q"), 0x33);
         check("t.ib.q edge", get("t.ib.q"), 0x33);
+        // Under --vpi-lazy, the golden's writability map covers every row; these print the
+        // refusal
+        for (const char* name : {"t.out_c", "t.cst_w", "t.w_ff", "t.u_px.i", "t.ib.q", "t.rbw_c"})
+            reject(name, get(name) ^ 0x5b);
+#ifdef T_VPI_DRIVERS_LAZY
+        {
+            vpiHandle const mdp = vpi_handle_by_index(vpi_handle_by_index(find("t.mdp_c"), 0), 0);
+            TEST_CHECK_NZ_LABEL("t.mdp_c[0][0]", mdp);
+            const uint32_t before = get(mdp);
+            put(mdp, before ^ 0x5b);
+            TEST_CHECK_ERROR(true);
+            check("t.mdp_c[0][0]", get(mdp), before);
+        }
+        for (const char* name : {"px_o", "hl_c", "hl_c.hi"}) {
+            const VerilatedVar* const varp = Verilated::scopeFind("t")->varFind(name);
+            check(std::string{"t."} + name + " rematerialized", varp->isLazyRemat(), 1);
+            check(std::string{"t."} + name + " datap null", varp->datap() == nullptr, 1);
+        }
+#endif
         // Each alias reports its own metadata, not its source's, and reads its source
         for (const char* name : {"t.al_sw", "t.sib_bt", "t.ch1"}) {
             TEST_CHECK_EQ_LABEL(name, vpi_get(vpiSize, find(name)), 8);
@@ -396,10 +517,11 @@ void script() {
         TEST_CHECK_EQ_LABEL("t.al_sw", get(vpi_handle(vpiRightRange, find("t.al_sw"))), 1);
         check("t.al_sw", get("t.al_sw"), get("t.k_q"));
         check("t.sib_bt", get("t.sib_bt"), get("t.ch1"));
-        // Undriven bits no read reaches hold a put
+        // Undriven bits no read reaches hold a put; the driven ones stay the encoder's
         s_dWas = get(port("d"));
         check("t.oh.v", get("t.oh.v") & ohMask, ohDriven(s_dWas));
-        accept("t.oh.v", get("t.oh.v") ^ (0xfff & ~ohMask));
+        merge("t.oh.v", get("t.oh.v") ^ 0x1, ohMask);
+        merge("t.oh.v", get("t.oh.v") ^ 0xfff, ohMask);
         s_ohHeld = get("t.oh.v") & ~ohMask;
         in("d", 0x08);
     });
@@ -410,12 +532,17 @@ void script() {
     });
     step([] {
         check("t.oh.v restored", get("t.oh.v"), s_ohHeld | ohDriven(s_dWas));
+        reject("t.ch1", 0, vpiInertialDelay);
+        reject("t.ch1", 0, vpiForceFlag);
         // public_flat_rw takes a put on a comb-driven net until the next eval
         accept("t.u_na.z", 0x5a);
         // Questa reads a put into a driven net back as its driver at once
         if (TestSimulator::is_verilator()) accept("t.u_na.w", 0x5a);
+        reject("t.u_na.q", get("t.u_na.q") ^ 0x5b);
+        // Under --vpi-lazy, a put may change only the bits no comb driver writes
         const uint32_t st = get("t.st");
         accept("t.st", (st & 1) | (0x05 << 1));
+        merge("t.st", get("t.st") ^ 1, 0x01);
         // An inertial put lands after this step's eval
         s_st = get("t.st");
         accept("t.st", s_st ^ 0xff, vpiInertialDelay);
@@ -428,7 +555,16 @@ void script() {
     step([] {
         landInertial();
         check("t.st.cnt inertial", get("t.st.cnt"), 0x09);
+#ifdef T_VPI_DRIVERS_LAZY
+        // Reads the landed put before the eval
+        check("t.st.busy", get("t.st.busy"), 1);
+#endif
+        // Under --vpi-lazy, a packed member takes its parent's mask
         accept("t.st.cnt", get("t.st.cnt") ^ 0x55);
+        merge("t.st.busy", get("t.st.busy") ^ 1, 0x1);
+        // A mixed-mask signal is not forceable, so force/release are refused as-is
+        reject("t.st", get("t.st") ^ (1 << 1), vpiForceFlag);
+        reject("t.st", get("t.st") ^ (1 << 1), vpiReleaseFlag);
         {
             // An inertial put in a format that cannot be delayed falls through to the
             // ordinary put
@@ -445,28 +581,44 @@ void script() {
             TEST_CHECK_ERROR(true);
             check("t.st bad decimal", get("t.st"), before);
         }
+        merge("t.u_mix.m", get("t.u_mix.m") ^ 1, 0x01);
         accept("t.pmem[0]", 0x5a);
         accept("t.pmem[2]", 0x5b);
-        // Instances of one variable, each driven in part by its own comb logic
+        merge("t.pmem[1]", get("t.pmem[1]") ^ 0x5a, 0xff);
+        merge("t.pmem[3]", get("t.pmem[3]") ^ 0x5a, 0xff);
+        // Instances of one variable, each masked by its own comb drivers
         for (const auto& pr : {std::make_pair("t.cp.p", 0x0fU), std::make_pair("t.mc0.m", 0x0fU),
                                std::make_pair("t.mc1.m", 0xf0U)}) {
             accept(pr.first, get(pr.first) ^ (0xffU & ~pr.second));
+            merge(pr.first, get(pr.first) ^ pr.second, pr.second);
+            merge(pr.first, get(pr.first) ^ 0xff, pr.second);
         }
         // Not every simulator implements vpi_put_value_array; Questa 2025.1 does not
         if (!TestSimulator::is_verilator()) return;
         const PLI_INT32 one[1] = {0x6c};
-        putArray("t.pmem", 0, one, 1);
+        putArray("t.pmem", 0, one, 1, false);
         check("t.pmem[0] array", get("t.pmem[0]"), 0x6c);
         // Wraps from [3] to [0]
         const uint32_t pmem3 = get("t.pmem[3]");
         const PLI_INT32 wrap[2] = {static_cast<PLI_INT32>(pmem3 ^ 0xff), 0x4e};
-        putArray("t.pmem", 3, wrap, 2);
-        check("t.pmem[3] array wrapped", get("t.pmem[3]"), pmem3 ^ 0xff);
+        putArray("t.pmem", 3, wrap, 2, false);
         check("t.pmem[0] array wrapped", get("t.pmem[0]"), 0x4e);
+#ifdef T_VPI_DRIVERS_LAZY
+        check("t.pmem[3] array wrapped", get("t.pmem[3]"), pmem3);
+        const uint32_t pmem1 = get("t.pmem[1]");
+        const PLI_INT32 two[2] = {0x7d, static_cast<PLI_INT32>(pmem1 ^ 0xff)};
+        putArray("t.pmem", 0, two, 2, false);
+        check("t.pmem[0] array merged", get("t.pmem[0]"), 0x7d);
+        check("t.pmem[1] array merged", get("t.pmem[1]"), pmem1);
+        const PLI_INT32 masked[1] = {static_cast<PLI_INT32>(pmem1 ^ 0xff)};
+        putArray("t.pmem", 1, masked, 1, false);
+        check("t.pmem[1] array kept", get("t.pmem[1]"), pmem1);
+        putArray("t.vidx", 0, one, 1, true);
+#endif
         // An array put into a memory reaches its comb readers only at the next eval
         s_g0 = get("t.gmem[0]");
         const PLI_INT32 flipped[1] = {static_cast<PLI_INT32>(s_g0 ^ 0xff)};
-        putArray("t.gmem", 0, flipped, 1);
+        putArray("t.gmem", 0, flipped, 1, false);
         check("t.gmem_r before eval", get("t.gmem_r"), s_g0);
     });
     step([] {
@@ -475,8 +627,9 @@ void script() {
         const uint32_t d = get(port("d"));
         check("t.ct_c", get("t.ct_c"), d);
         check("t.mc_x", get("t.mc_x"), (((d + 3) & 0xf) << 4) | (d & 0xf));
-        // A flop samples comb logic over an impure call
+        // A refused put into a comb signal leaves the flop sampling it its driven value
         s_driven = get("t.ret_c");
+        reject("t.ret_c", s_driven ^ 0x5b);
         in("clk", 1);
     });
     step([] {
@@ -495,12 +648,23 @@ void script() {
     });
     step([] { in("clk", 0); });
     step([] {
-        // A packed member reads as its parent
+        // A packed member reads as its parent and takes its write policy
         check("t.hl_c.hi", get("t.hl_c.hi"), 0x3);
+        reject("t.hl_c.hi", get("t.hl_c.hi") ^ 0x5);
         accept("t.st.cnt", get("t.st.cnt") ^ 0x2a);
+#ifdef T_VPI_DRIVERS_LAZY
+        // Read mid-eval at each rising edge
+        s_probes = 0;
+        put("t.prb_s", 0x12);
+#endif
         in("clk", 1);
     });
-    step([] { in("clk", 0); });
+    step([] {
+#ifdef T_VPI_DRIVERS_LAZY
+        check("probes", s_probes, 1);
+#endif
+        in("clk", 0);
+    });
     step([] {
         // A put into a stored source, string and real alike, reaches its readers at the next
         // eval; until then they read as before it
@@ -577,16 +741,26 @@ void script() {
         check("t.mem_chain[2]", get(vpi_handle_by_index(find("t.mem_chain"), 2)), (m1 + 1) & 0xff);
         // A member of a comb-driven memory's element
         check("t.hla_c[1].lo", get("t.hla_c[1].lo"), ~d & 0xf);
-        // A member of an unpacked struct holding a put
+        reject("t.hla_c[1].lo", get("t.hla_c[1].lo") ^ 0x5);
+        // Members of an unpacked struct, one comb-driven and one holding a put
+        reject("t.dus.b", get("t.dus.b") ^ 0x5);
         const uint32_t fusA = get("t.fus.a");
         accept("t.fus.b", 0xa5);
         check("t.fus.a", get("t.fus.a"), fusA);
         in("clk", 0);
     });
-    step([] { checkNoTemporaries(); });
+    step([] {
+        checkNoTemporaries();
+#ifdef T_VPI_DRIVERS_LAZY
+        dumpRows();
+#endif
+    });
 }
 
 PLI_INT32 startOfSimulation(p_cb_data) {
+#ifdef T_VPI_DRIVERS_LAZY
+    printResetValues();
+#endif
     in("clk", 0);
     in("rst", 1);
     in("rst_n", 0);
@@ -607,6 +781,23 @@ PLI_INT32 startOfSimulation(p_cb_data) {
 // An impure 1
 extern "C" int dpiOne() { return 1; }
 
+// Called from an initial block: each read is from the same eval, after its input moved
+extern "C" void midEvalRead(int src) {
+#ifdef T_VPI_DRIVERS_LAZY
+    const uint32_t got = get("t.mid_c");
+    std::printf("mid-eval t.mid_c 0x%02x\n", got);
+    check("t.mid_c mid-eval", got, (static_cast<uint32_t>(src) + 1) & 0xff);
+#endif
+}
+
+// Called at each rising edge: comb logic reads its source as the eval sees it
+extern "C" void midEvalProbe() {
+#ifdef T_VPI_DRIVERS_LAZY
+    ++s_probes;
+    check("t.prb_c mid-eval", get("t.prb_c"), get("t.prb_s") ^ 0x3c);
+#endif
+}
+
 // Called mid-eval: the read sees the stores made before the call
 extern "C" void midEvalPeek(const char* name, int want, int mask) {
     check(name, get(name) & static_cast<uint32_t>(mask), static_cast<uint32_t>(want));
@@ -614,6 +805,7 @@ extern "C" void midEvalPeek(const char* name, int want, int mask) {
 
 // Called from an initial block: the eval itself consumes the put
 extern "C" void midEvalPut(const char* name, int v) { put(name, static_cast<uint32_t>(v)); }
+
 
 void startup() {
 #ifdef VERILATOR
