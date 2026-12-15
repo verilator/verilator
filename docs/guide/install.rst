@@ -161,7 +161,7 @@ need to be present to run Verilator:
 
 .. note::
 
-   Flex releases have been flakey historically and can cause build
+   Flex releases have been flaky historically and can cause build
    failures. If the build fails in the code that flex generates, try a
    different flex version.
 
