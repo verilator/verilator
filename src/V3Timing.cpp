@@ -1664,7 +1664,7 @@ class TimingControlVisitor final : public VNVisitor {
 public:
     // CONSTRUCTORS
     explicit TimingControlVisitor(AstNetlist* nodep, bool hasObsFlush)
-        : m_hasObsFlush{hasObsFlush}, m_netlistp{nodep} {
+        : m_netlistp{nodep}, m_hasObsFlush{hasObsFlush} {
         iterate(nodep);
 
         // If there is no static #0 in the design, but an unknown delay was found,
