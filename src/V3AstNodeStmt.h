@@ -561,9 +561,11 @@ public:
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     bool isPure() override { return false; }
+    // LCOV_EXCL_START  // Lowered in V3Timing before sameNode is called
     bool sameNode(const AstNode* samep) const override {
         return m_onResume == VN_DBG_AS(samep, DeferredAssertFlush)->m_onResume;
     }
+    // LCOV_EXCL_STOP
     bool onResume() const { return m_onResume; }
 };
 class AstDelay final : public AstNodeStmt {
