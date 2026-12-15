@@ -257,6 +257,8 @@ class LeafBoxOwner;
   typedef struct {
     rand Leaf h;
     rand Leaf hs[2];
+    rand bit [7:0] n;
+    Leaf skipped;  // Not rand, so not randomized
   } box_t;
   rand bit [6:0] c;
   rand box_t box;
@@ -693,6 +695,9 @@ module t;
       randomize_result = lbo.box.h.randomize();
       `checkd(randomize_result, 1);
       lbo.box.h.x = 102;
+      lbo.box.n = 105;
+      lbo.box.skipped = new;
+      lbo.box.skipped.x = 106;
       foreach (lbo.box.hs[i]) begin
         lbo.box.hs[i] = new;
         lbo.box.hs[i].x = 15'(103 + i);
@@ -712,6 +717,8 @@ module t;
       `checkd(randomize_result, 0);
       `checkd(lbo.c, 101);
       `checkd(lbo.box.h.x, 102);
+      `checkd(lbo.box.n, 105);
+      `checkd(lbo.box.skipped.x, 106);
       foreach (lbo.box.hs[i]) `checkd(lbo.box.hs[i].x, 15'(103 + i));
       foreach (lbo.boxes[j]) begin
         `checkd(lbo.boxes[j].h.x, 15'(110 + j));
@@ -721,6 +728,7 @@ module t;
       `checkd(randomize_result, 1);
       `checkd(lbo.box.h.x, 7);
       `checkd(lbo.boxes[1].hs[1].x, 7);
+      `checkd(lbo.box.skipped.x, 106);
     end
 
     // A failed call does not use up a value of a randc cycle (IEEE 1800-2023 18.4.2): the

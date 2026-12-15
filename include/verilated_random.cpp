@@ -1017,11 +1017,9 @@ bool VlRandomizer::nextRandomize(VlRNGReseeds& rngr, bool checkOnly) {
 }
 
 void VlRandomizer::randcSetAside() {
-    if (m_randcSavedValues.empty()) {
-        m_randcSavedValues.swap(m_randcUsedValues);
-    } else {
-        m_randcUsedValues.clear();
-    }
+    // A next() sets aside at most once, as after it m_randcUsedValues is empty, which skips
+    // the retry, so m_randcSavedValues is empty here
+    m_randcSavedValues.swap(m_randcUsedValues);
 }
 
 std::vector<std::string> VlRandomizer::buildUniqueExprs() const {
