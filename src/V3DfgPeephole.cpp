@@ -330,14 +330,8 @@ class V3DfgPeephole final : public DfgVisitor {
         });
 
         // This pass only removes variables that are either not driven in this graph,
-        // or are not observable outside the graph. If there is also no external write
-        // to the variable and no references in other graph then delete the Ast var too.
-        if (varp && !varp->isVolatile() && !varp->hasDfgRefs()) {
-            m_ctx.m_deleteps.push_back(varp->vscp());
-            VL_DO_DANGLING(vtxp->unlinkDelete(m_dfg), vtxp);
-        } else {
-            VL_DO_DANGLING(vtxp->unlinkDelete(m_dfg), vtxp);
-        }
+        // or are not observable outside the graph.
+        VL_DO_DANGLING(vtxp->unlinkDelete(m_dfg), vtxp);
 
         // Partition sources into used/unused after removing the vertex
         const auto mid
