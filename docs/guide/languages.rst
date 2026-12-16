@@ -118,6 +118,13 @@ including after a ``#0`` delay, first allow pending Active region
 processing. Without :vlopt:`--timing`, they run in the Active region like
 module processes.
 
+The simulation ends, as if by ``$finish``, when all ``initial`` procedures
+in all ``programs`` have ended, without waiting for processes they forked.
+This includes programs in all models sharing a ``VerilatedContext``, once
+each model has had its first evaluation. Without :vlopt:`--timing`, program
+``initial`` procedures complete during the first evaluation, so the
+simulation ends then.
+
 Compiling a Verilated design that uses these features requires a compiler
 with C++20 coroutine support, e.g. Clang 5, GCC 10, or newer.
 

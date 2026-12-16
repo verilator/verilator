@@ -526,12 +526,19 @@ public:
             iterateAndNextConstNull(nodep->varsp());
         }
 
+        // Counts the initial until it ends or the coroutine is destroyed
+        if (nodep->isProgramInitial()) {
+            puts("VlProgramInitial __VprogramInitial{vlSymsp->_vm_contextp__};\n");
+        }
+
         if (nodep->stmtsp()) {
             putsDecoration(nodep, "// Body\n");
             iterateAndNextConstNull(nodep->stmtsp());
         }
 
         m_usevlSelfRef = false;
+
+        if (nodep->isProgramInitial()) puts("__VprogramInitial.end();\n");
 
         if (nodep->isCoroutine()) {
             // Sometimes coroutines don't have co_awaits,

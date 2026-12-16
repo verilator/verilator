@@ -20,6 +20,8 @@
 //      Look for FORKs [JOIN_NONE]/[JOIN_ANY]
 //          VARREF(var) -> MEMBERREF(var->name, VARREF(dynscope)) (for write/RW refs)
 //          FORK(stmts) -> TASK(stmts), FORK(TASKREF(inits))
+//      Program initial (with --timing):
+//          INITIAL(stmts) -> INITIAL(FORK[JOIN](stmts))
 //
 // FORKs that spawn tasks which might outlive their parents require those
 // tasks to carry their own frames and as such they require their own
@@ -383,6 +385,17 @@ class DynScopeVisitor final : public VNVisitor {
         VL_RESTORER(m_procp);
         m_procp = nodep;
         if (hasAsyncFork(nodep)) pushDynScopeFrame(m_procp);
+        iterateChildren(nodep);
+    }
+    void visit(AstInitial* nodep) override {
+        // Run the body of a program initial in a subprocess, so a kill or
+        // disable of the body still ends the initial
+        if (nodep->inReactive() && nodep->stmtsp()) {
+            FileLine* const flp = nodep->fileline();
+            AstFork* const forkp = new AstFork{flp, VJoinType::JOIN};
+            forkp->addForksp(new AstForkItem{flp, nodep->stmtsp()->unlinkFrBackWithNext()});
+            nodep->addStmtsp(forkp);
+        }
         iterateChildren(nodep);
     }
     void visit(AstFork* nodep) override {

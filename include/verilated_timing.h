@@ -307,6 +307,32 @@ public:
 };
 
 //=============================================================================
+// VlProgramInitial is a local of the coroutine of a program's initial.
+// Uses RAII to track initial in `program` running.
+
+class VlProgramInitial final {
+    // MEMBERS
+    VerilatedContext* m_contextp;  // Context counting this initial, null once ended
+
+public:
+    // CONSTRUCTORS
+    explicit VlProgramInitial(VerilatedContext* contextp)
+        : m_contextp{contextp} {
+        m_contextp->programPendingAdd();
+    }
+    // Destroyed while suspended when the model is deleted, which must not end the simulation
+    ~VlProgramInitial() {
+        if (m_contextp) m_contextp->programPendingRelease();
+    }
+    VL_UNCOPYABLE(VlProgramInitial);
+    // METHODS
+    void end() {
+        m_contextp->programPendingEnd();
+        m_contextp = nullptr;
+    }
+};
+
+//=============================================================================
 // VlTriggerScheduler stores coroutines to be resumed by a trigger. It does not keep track of its
 // trigger, relying on calling code to resume when appropriate. Coroutines are kept in three stages
 // - 'awaiting', 'fired' and 'toResume'. Whenever a coroutine is suspended, it lands in the

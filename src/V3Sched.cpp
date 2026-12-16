@@ -300,6 +300,8 @@ void orderSequentially(AstCFunc* funcp, ProcessList& procList) {
                 subFuncp = createNewSubFuncp(scopep);
                 subFuncp->name(subFuncp->name() + "__Vtiming__" + cvtToStr(scopep->user2Inc()));
                 subFuncp->rtnType("VlCoroutine");
+                const AstInitial* const initialp = VN_CAST(procp, Initial);
+                if (initialp && initialp->inReactive()) subFuncp->isProgramInitial(true);
             }
             subFuncp->addStmtsp(bodyp);
             if (procp->needsVlProcess()) subFuncp->setNeedsVlProcess();
