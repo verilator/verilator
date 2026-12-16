@@ -1359,7 +1359,7 @@ class TaskVisitor final : public VNVisitor {
         funcp->protect(false);
         funcp->dpiPure(nodep->dpiPure());
 
-        const int cost = static_cast<int>(V3Control::getProfileData(funcp->name()));
+        const uint64_t cost = V3Control::getProfileData(funcp->name());
         m_statHierDpisWithCosts += (cost != 0);
         funcp->cost(cost);
 
