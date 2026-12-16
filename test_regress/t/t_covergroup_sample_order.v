@@ -7,9 +7,9 @@
 // SPDX-FileCopyrightText: 2026 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
-module t (
-    input clk
-);
+module t;
+  bit clk;
+  always #5 clk = ~clk;
 
   logic [1:0] data;
   logic [1:0] refsig;

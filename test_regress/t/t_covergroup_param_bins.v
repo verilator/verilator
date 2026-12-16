@@ -15,9 +15,9 @@
 
 module t #(
     parameter int PMIN = -100
-) (
-    input clk
 );
+  bit clk;
+  always #5 clk = ~clk;
 
   localparam int LMAX = 100;
 

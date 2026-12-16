@@ -4,9 +4,9 @@
 // SPDX-FileCopyrightText: 2023 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
-module t (
-  input clk
-  );
+module t;
+  bit clk;
+  always #5 clk = ~clk;
 
   class InnerPacket;
      bit field;

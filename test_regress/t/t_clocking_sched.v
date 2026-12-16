@@ -4,11 +4,16 @@
 // SPDX-FileCopyrightText: 2022 Antmicro Ltd
 // SPDX-License-Identifier: CC0-1.0
 
-module t (/*AUTOARG*/
-  // Inputs
-  clk
-  );
-  input clk;
+module t (
+`ifndef VERILATOR_TIMING
+  input clk
+`endif
+);
+`ifdef VERILATOR_TIMING
+  bit clk;
+  always #5 clk = ~clk;
+`endif
+
   int cyc = 0;
 
   always @(negedge clk) begin  // negedge so there is nothing after $finish

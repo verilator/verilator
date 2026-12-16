@@ -1308,7 +1308,6 @@ class VlTest:
             'fails': False,
             'make_flags': [],
             'tee': True,
-            'timing_loop': False,
             'main_top_name': "top",
         }
         param.update(vars(self))
@@ -1485,7 +1484,7 @@ class VlTest:
                 return
 
             if not param['fails'] and param['make_main']:
-                self._make_main(param['timing_loop'], param['main_top_name'])
+                self._make_main(param['main_top_name'])
 
             if (param['verilator_make_gmake']
                     or (not param['verilator_make_gmake'] and not param['verilator_make_cmake'])):
@@ -2222,10 +2221,7 @@ class VlTest:
                     return size + line
         return size + firstline
 
-    def _make_main(self, timing_loop: bool, main_top_name: str) -> None:
-        if timing_loop and self.sc:
-            self.error("Cannot use timing loop and SystemC together!")
-
+    def _make_main(self, main_top_name: str) -> None:
         self._read_inputs_v()
 
         filename = self.main_filename
@@ -2382,61 +2378,33 @@ class VlTest:
 
             if 'clk' in self._inputs:
                 fh.write("        " + setp + "clk = false;\n")
-            if not timing_loop:
-                start_time = 10
-                self._print_advance_time(fh, tfps, start_time * self.sc_time_resolution_multiplier,
-                                         None)
+            start_time = 10
+            self._print_advance_time(fh, tfps, start_time * self.sc_time_resolution_multiplier,
+                                     None)
             fh.write("    }\n")
 
             timestamp = "sc_time_stamp()" if self.sc else "contextp->time()"
 
             fh.write("    while (")
-            if not timing_loop or 'clk' in self._inputs:
-                fh.write("(" + timestamp + " < sim_time * MAIN_TIME_MULTIPLIER) && ")
+            fh.write("(" + timestamp + " < sim_time * MAIN_TIME_MULTIPLIER) && ")
             fh.write("!contextp->gotFinish()) {\n")
 
-            if timing_loop:
-                fh.write("        topp->eval();\n")
-                if self.trace:
-                    fh.write("#if VM_TRACE\n")
-                    for tfp in tfps:
-                        fh.write(f"        if ({tfp}) {tfp}->dump(contextp->time());\n")
-                    fh.write("#endif  // VM_TRACE\n")
-                if 'clk' in self._inputs:
-                    fh.write("        const uint64_t cycles"
-                             " = contextp->time() / MAIN_TIME_MULTIPLIER;\n")
-                    fh.write("        uint64_t new_time = (cycles + 1) * MAIN_TIME_MULTIPLIER;\n")
-                    fh.write("        if (topp->eventsPending() &&\n")
-                    fh.write("            topp->nextTimeSlot()"
-                             " / MAIN_TIME_MULTIPLIER <= cycles) {\n")
-                    fh.write("            new_time = topp->nextTimeSlot();\n")
-                    fh.write("        } else {\n")
+            for i in range(5):
+                action = False
+                if i == 0 and 'clk' in self._inputs:
                     if self.pins_sc_uint_bool:
-                        fh.write("            " + setp + "clk.write(!" + setp + "clk.read());\n")
+                        fh.write("        " + setp + "clk.write(!" + setp + "clk.read());\n")
                     else:
-                        fh.write("            " + setp + "clk = !" + setp + "clk;\n")
+                        fh.write("        " + setp + "clk = !" + setp + "clk;\n")
+                    action = True
+                if self.savable:
+                    fh.write("        if (save_time && " + timestamp + " == save_time) {\n")
+                    fh.write("            save_model(\"" + self.obj_dir + "/saved.vltsv\");\n")
+                    fh.write("            printf(\"Exiting after save_model\\n\");\n")
+                    fh.write("            topp.reset(nullptr);\n")
+                    fh.write("            return 0;\n")
                     fh.write("        }\n")
-                    fh.write("        contextp->time(new_time);\n")
-                else:
-                    fh.write("        if (!topp->eventsPending()) break;\n")
-                    fh.write("        contextp->time(topp->nextTimeSlot());\n")
-            else:
-                for i in range(5):
-                    action = False
-                    if i == 0 and 'clk' in self._inputs:
-                        if self.pins_sc_uint_bool:
-                            fh.write("        " + setp + "clk.write(!" + setp + "clk.read());\n")
-                        else:
-                            fh.write("        " + setp + "clk = !" + setp + "clk;\n")
-                        action = True
-                    if self.savable:
-                        fh.write("        if (save_time && " + timestamp + " == save_time) {\n")
-                        fh.write("            save_model(\"" + self.obj_dir + "/saved.vltsv\");\n")
-                        fh.write("            printf(\"Exiting after save_model\\n\");\n")
-                        fh.write("            topp.reset(nullptr);\n")
-                        fh.write("            return 0;\n")
-                        fh.write("        }\n")
-                    self._print_advance_time(fh, tfps, self.sc_time_resolution_multiplier, action)
+                self._print_advance_time(fh, tfps, self.sc_time_resolution_multiplier, action)
 
             fh.write("    }\n")
 
