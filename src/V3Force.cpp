@@ -1700,12 +1700,14 @@ class ForceConvertVisitor final : public VNVisitor {
         AstNodeExpr* const basep = selp ? selp->fromp() : lhsp;
 
         stmtListp = AstNode::addNextNull<AstNode, AstNode>(clearEnp, stmtListp);
-        // Forces of the paths below are released too.  As for the released path, if not
-        // continuously driven the variable first takes their values.
-        stmtListp = AstNode::addNextNull<AstNode, AstNode>(
-            m_state.createReleaseBelow(*varInfop, lhsp, !releasedVarp->isContinuously(),
-                                       !m_inComboActive),
-            stmtListp);
+        if (hasOpaquePath) {
+            // Forces of the paths below are released too.  As for the released path, if not
+            // continuously driven the variable first takes their values.
+            stmtListp = AstNode::addNextNull<AstNode, AstNode>(
+                m_state.createReleaseBelow(*varInfop, lhsp, !releasedVarp->isContinuously(),
+                                           !m_inComboActive),
+                stmtListp);
+        }
 
         // IEEE 1800-2023 10.6.2: When released, if the variable is not continuously driven,
         // it maintains its current value until the next procedural assignment.
