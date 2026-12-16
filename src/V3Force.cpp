@@ -122,37 +122,41 @@ public:
         int m_nextReleaseBelowFunc = 0;  // Number in the name of the next such function
 
     private:
-        // Return false if a selector cannot be on a forced path, with its type in 'out'.  Only a
-        // read may have one, such as of a queue or an associative array, and nothing below it
-        // can be forced.
-        static bool buildForcePathKeyRecurse(AstNodeExpr* nodep, string& out) {
-            if (VN_IS(nodep, VarRef)) return true;
+        // Return the first selector of the path that cannot be on a forced path, or nullptr, and
+        // append the key of the path above it to 'key'.  Only a read may have such a selector,
+        // such as of a queue or an associative array, and nothing below it can be forced.
+        static const AstNodeExpr* findOpaquePathSelector(AstNodeExpr* nodep, string& key) {
+            if (VN_IS(nodep, VarRef)) return nullptr;
             if (const AstSel* const selp = VN_CAST(nodep, Sel)) {
-                if (!buildForcePathKeyRecurse(selp->fromp(), out)) return false;
-                out += "|S" + cvtToStr(selp->lsbConst()) + ":" + cvtToStr(selp->widthConst());
-                return true;
+                if (const AstNodeExpr* const opaquep = findOpaquePathSelector(selp->fromp(), key))
+                    return opaquep;
+                key += "|S" + std::to_string(selp->lsbConst()) + ":"
+                       + std::to_string(selp->widthConst());
+                return nullptr;
             }
             if (AstStructSel* const selp = VN_CAST(nodep, StructSel)) {
-                if (!buildForcePathKeyRecurse(selp->fromp(), out)) return false;
-                out += "|T" + selp->name();
-                return true;
+                if (const AstNodeExpr* const opaquep = findOpaquePathSelector(selp->fromp(), key))
+                    return opaquep;
+                key += "|T" + selp->name();
+                return nullptr;
             }
             if (const AstArraySel* const selp = VN_CAST(nodep, ArraySel)) {
-                if (!buildForcePathKeyRecurse(selp->fromp(), out)) return false;
+                if (const AstNodeExpr* const opaquep = findOpaquePathSelector(selp->fromp(), key))
+                    return opaquep;
                 // Only a read may have a non-constant index, which matches no forced path
                 const AstConst* const constp = VN_CAST(selp->bitp(), Const);
-                out += "|A" + (constp ? cvtToStr(constp->toSInt()) : "?");
-                return true;
+                key += "|A" + (constp ? std::to_string(constp->toSInt()) : "?");
+                return nullptr;
             }
-            out = nodep->prettyTypeNameQ();
-            return false;
+            return nodep;
         }
 
         static string forcePathKey(AstNodeExpr* nodep) {
-            string out;
-            UASSERT_OBJ(buildForcePathKeyRecurse(nodep, out), nodep,
-                        "Unsupported: opaque force path selector " << out);
-            return out;
+            string key;
+            const AstNodeExpr* const opaquep = findOpaquePathSelector(nodep, key);
+            UASSERT_OBJ(!opaquep, nodep,
+                        "Unsupported: opaque force path selector " << opaquep->prettyTypeNameQ());
+            return key;
         }
 
     public:
@@ -214,13 +218,13 @@ public:
             string key;
             return !isBitwiseDType(varp) && !isUnpackedArrayDType(varp->dtypep())
                    && !getArraySelInfo(lhsp).m_sels.empty()
-                   && !buildForcePathKeyRecurse(lhsp, key);
+                   && findOpaquePathSelector(lhsp, key);
         }
 
         // Index of the forced path, or -1, also if the path is only released
         int findForcePathIndex(AstNodeExpr* nodep) const {
             string key;
-            if (!buildForcePathKeyRecurse(nodep, key)) return -1;
+            if (findOpaquePathSelector(nodep, key)) return -1;
             const auto it = m_forcedPaths.find(key);
             return it != m_forcedPaths.end() && it->second.m_targetp ? it->second.m_index : -1;
         }
@@ -230,7 +234,7 @@ public:
         // variable through its __VforceRd
         bool isBelowForcedPath(AstNodeExpr* nodep) const {
             string key;
-            if (!buildForcePathKeyRecurse(nodep, key) || key.find("|A") == string::npos) {
+            if (findOpaquePathSelector(nodep, key) || key.find("|A") == string::npos) {
                 return false;
             }
             while (!key.empty()) {
@@ -243,7 +247,7 @@ public:
         // True if a forced path with an array select is below the path
         bool isAboveForcedArray(AstNodeExpr* nodep) const {
             string key;
-            return buildForcePathKeyRecurse(nodep, key) && m_aboveForcedArrays.count(key);
+            return !findOpaquePathSelector(nodep, key) && m_aboveForcedArrays.count(key);
         }
 
         // True if a forced path with an array select is an element of the array or below one,
@@ -251,7 +255,7 @@ public:
         // value.  Paths forced without an array select are not considered
         bool isForcedArray(AstNodeExpr* arrayp) const {
             string key;
-            if (!buildForcePathKeyRecurse(arrayp, key)) return false;
+            if (findOpaquePathSelector(arrayp, key)) return false;
             if (m_aboveForcedArrays.count(key)) return true;
             for (; key.find("|A") != string::npos; key.erase(key.rfind('|'))) {
                 if (isForcedKey(key)) return true;
