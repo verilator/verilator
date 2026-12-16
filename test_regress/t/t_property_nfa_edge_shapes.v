@@ -4,7 +4,7 @@
 // SPDX-FileCopyrightText: 2026 PlanV GmbH
 // SPDX-License-Identifier: CC0-1.0
 
-// Corner shapes: negated liveness, single-cycle cover abort, strong cover or
+// Corner shapes: negation, single-cycle cover abort, strong cover or
 
 // verilog_format: off
 `define stop $stop
@@ -17,10 +17,12 @@ module t (
 
   logic a = 0, b = 0, c = 0, x = 0;
   int cyc = 0;
-  int np1 = 0, nf1 = 0, nc2 = 0, nc3 = 0, nf4 = 0, nc5 = 0;
+  int nf1 = 0, nc2 = 0, nc3 = 0, nf4 = 0, nc5 = 0, nf6 = 0, nf7 = 0;
 
   // verilog_format: off
-  assert property (@(posedge clk) not (##[1:$] b)) np1 = np1 + 1; else nf1 = nf1 + 1;
+  assert property (@(posedge clk) not (b [*1:2])) else nf1 = nf1 + 1;
+  assert property (@(posedge clk) not (a ##1 b)) else nf6 = nf6 + 1;
+  assert property (@(posedge clk) not (a [*2:3])) else nf7 = nf7 + 1;
 
   cover property (@(posedge clk) accept_on (x) c) nc2 = nc2 + 1;
 
@@ -41,12 +43,13 @@ module t (
   end
 
   final begin
-    `checkd(np1, 19);
     `checkd(nf1, 2);
     `checkd(nc2, 1);
     `checkd(nc3, 5);
     `checkd(nf4, 0);
     `checkd(nc5, 1);
+    `checkd(nf6, 1);
+    `checkd(nf7, 5);
     $write("*-* All Finished *-*\n");
   end
 endmodule

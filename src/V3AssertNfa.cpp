@@ -349,6 +349,8 @@ class SvaNfaBuilder final {
     // (IEEE 1800-2023 16.12.14 outer-wraps-inner).
     std::vector<AstNodeExpr*> m_outerAbortStack;
     bool m_inUnboundedScope = false;  // Sticky: nodes created after inherit liveness
+    // Each reject and first match belongs to one attempt, not several merged ones
+    bool m_countsExact = true;
     bool m_markStrongPending = false;  // Mark new vertices as strong s_always in-window
     // A cover only records matches, so a pending obligation at $finish is not a failure
     bool m_noEosFailure = false;
@@ -615,6 +617,7 @@ class SvaNfaBuilder final {
             currentp = mergeVtxp;
             currentp->m_isUnbounded = true;  // Liveness, so no reject.
             m_inUnboundedScope = true;
+            countsInexact();
             return true;
         }
         const unsigned maxDelay = getConstUInt(delayp->rhsp());
@@ -623,6 +626,7 @@ class SvaNfaBuilder final {
             return true;
         }
         const unsigned range = maxDelay - minDelay;
+        countsInexact();  // Attempts started on different ticks can first match on the same tick
         currentp = addDelayChain(currentp, minDelay);
         const bool multiCycleRhs = rhsExprp->isMultiCycleSva();
         const AstNodeExpr* const preExprp = sexprp->preExprp();
@@ -764,6 +768,8 @@ class SvaNfaBuilder final {
         } else if (repp->maxCountp()) {
             totalSites += getConstUInt(repp->maxCountp()) - minN;
         }
+        // Each end position past the minimum starts its own thread for what follows
+        if (m_inSequencePrefix && totalSites > minN) countsInexact();
         AstVar* const hoistVarp = tryHoistSampled(exprp, flp, totalSites);
 
         // Cover-sequence (IEEE 1800-2023 16.14.3): collect each end-of-match
@@ -920,6 +926,7 @@ class SvaNfaBuilder final {
         }
 
         AstVar* const hoistVarp = tryHoistSampled(exprp, flp, 2);
+        countsInexact();  // Attempts waiting together first match together
 
         // The first guardedEdge is the ##1 before waiting for a match. In the wait state, false
         // takes the clocked self-loop, while true takes the zero-delay guardedLink on that tick.
@@ -1015,6 +1022,8 @@ class SvaNfaBuilder final {
             }
         }
         SvaStateVertex* const mergeVtxp = scopedCreateVertex();
+        // An operand miss cannot reject while the other operand may still match
+        countsInexact();
         if (booleanOnly) {
             UASSERT_OBJ(lhs.finalCondp && rhs.finalCondp, lhsp,
                         "Single-cycle SOr operands must have finalCondp");
@@ -1074,6 +1083,7 @@ class SvaNfaBuilder final {
         }
         SvaStateVertex* const combVtxp = scopedCreateVertex();
         combVtxp->m_isAndCombiner = true;
+        countsInexact();  // Each operand rejects on its own
         combVtxp->m_andLhsTermp = lhs.termVertexp;
         combVtxp->m_andRhsTermp = rhs.termVertexp;
         if (lhs.finalCondp) combVtxp->m_andLhsCondp = lhs.finalCondp->cloneTreePure(false);
@@ -1621,6 +1631,9 @@ public:
         , m_noEosFailure{noEosFailure}
         , m_isCoverSeq{isCoverSeq}
         , m_isSeqEvent{isSeqEvent} {}
+
+    bool countsExact() const { return m_countsExact; }
+    void countsInexact() { m_countsExact = false; }
 
     // Reset scope between antecedent and consequent: liveness must not leak.
     // m_outerAbortStack survives: an abort wrapping the implication covers the
@@ -3403,10 +3416,20 @@ class AssertNfaVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
             return;
         }
+        AstAssert* const assertAssertp = VN_CAST(assertp, Assert);
+        string unsupported;
+        if (negated && !builder.countsExact()
+            && (coverp
+                || (assertAssertp && (assertAssertp->passsp() || assertAssertp->failsp())))) {
+            // A negation passes on the sequence's rejects and fails on its matches, which then
+            // must each be one attempt's
+            unsupported = "action or cover of a negation of this sequence";
+        } else if (propertyControlp) {
+            unsupported = "temporal property if/case with "s + propertyControlp;
+        }
         // After the build, so a construct the builder rejects reports itself.
-        if (propertyControlp) {
-            seqBodyp->v3warn(E_UNSUPPORTED,
-                             "Unsupported: temporal property if/case with " << propertyControlp);
+        if (!unsupported.empty()) {
+            seqBodyp->v3warn(E_UNSUPPORTED, "Unsupported: " << unsupported);
             replaceBodyOnBuildError(flp, propp, /*errorEmitted=*/true);
             VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
             return;
@@ -3420,7 +3443,6 @@ class AssertNfaVisitor final : public VNVisitor {
             return;
         }
 
-        AstAssert* const assertAssertp = VN_CAST(assertp, Assert);
         const bool splitImplicationPasssp = splitsImplicationPasssp(assertp, parts);
         const bool needMatch = assertAssertp && assertAssertp->passsp()
                                && (!parts.hasImplication || splitImplicationPasssp);

@@ -49,6 +49,54 @@
 %Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:64:13: Unsupported: Bounded ranged cycle delay in a sequence prefix
    64 |       a |-> ##[1:2] (a | b | c | d | e) ##1 (a | b | c | d | e));
       |             ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:78:49: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   78 |   assert property (@(posedge clk) not (a [-> 2] ##1 b)) $display("pass");
+      |                                                 ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:79:48: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   79 |   assert property (@(posedge clk) a |-> not (b [->1])) else $display("fail");
+      |                                                ^~~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:80:42: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   80 |   assert property (@(posedge clk) not (a ##[1:3] b)) $display("pass");
+      |                                          ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:81:42: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   81 |   assert property (@(posedge clk) not (a ##[1:2] b ##1 c)) else $display("fail");
+      |                                          ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:82:41: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   82 |   cover property (@(posedge clk) not (a ##[1:3] (b ##1 c)));
+      |                                         ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:83:40: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   83 |   assert property (@(posedge clk) not (##[1:$] b)) $display("pass");
+      |                                        ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:84:49: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   84 |   assert property (@(posedge clk) not (a [*1:$] ##1 b)) else $display("fail");
+      |                                                 ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:85:55: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   85 |   assert property (@(posedge clk) a |-> not (b [*1:2] ##1 c)) $display("pass");
+      |                                                       ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:86:48: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   86 |   cover property (@(posedge clk) not (a [*0:1] ##1 b));
+      |                                                ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:87:50: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   87 |   assert property (@(posedge clk) not ((a ##1 b) or (c ##2 d))) else $display("fail");
+      |                                                  ^~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:88:50: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   88 |   assert property (@(posedge clk) not ((a ##1 b) and (c ##1 d [->1]))) $display("pass");
+      |                                                  ^~~
+%Error-UNSUPPORTED: t/t_property_nfa_msgs_unsup.v:89:50: Unsupported: action or cover of a negation of this sequence
+                                                       : ... note: In instance 't'
+   89 |   assert property (@(posedge clk) not ((a ##1 b) within (c ##3 d))) $display("pass");
+      |                                                  ^~~~~~
 %Error: t/t_property_nfa_msgs_unsup.v:49:22: Concurrent assertion has no clock (IEEE 1800-2023 16.16)
                                            : ... note: In instance 't'
                                            : ... Suggest provide a clocking event, a default clocking, or a clocked procedural context

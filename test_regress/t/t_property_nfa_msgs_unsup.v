@@ -73,4 +73,19 @@ module t (
   // A goto repetition with no clocking event
   assert property (a |-> b[->2]);
 
+  // Unsupported: an action or cover of a negation of a sequence with a goto, a ranged or
+  // unbounded delay, a repetition range before a delay, 'or', 'and', or 'within'
+  assert property (@(posedge clk) not (a [-> 2] ##1 b)) $display("pass");
+  assert property (@(posedge clk) a |-> not (b [->1])) else $display("fail");
+  assert property (@(posedge clk) not (a ##[1:3] b)) $display("pass");
+  assert property (@(posedge clk) not (a ##[1:2] b ##1 c)) else $display("fail");
+  cover property (@(posedge clk) not (a ##[1:3] (b ##1 c)));
+  assert property (@(posedge clk) not (##[1:$] b)) $display("pass");
+  assert property (@(posedge clk) not (a [*1:$] ##1 b)) else $display("fail");
+  assert property (@(posedge clk) a |-> not (b [*1:2] ##1 c)) $display("pass");
+  cover property (@(posedge clk) not (a [*0:1] ##1 b));
+  assert property (@(posedge clk) not ((a ##1 b) or (c ##2 d))) else $display("fail");
+  assert property (@(posedge clk) not ((a ##1 b) and (c ##1 d [->1]))) $display("pass");
+  assert property (@(posedge clk) not ((a ##1 b) within (c ##3 d))) $display("pass");
+
 endmodule
