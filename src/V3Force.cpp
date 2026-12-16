@@ -198,17 +198,33 @@ public:
             return it != m_forcedPaths.end() && it->second.m_targetp;
         }
 
-        // Force targets of the forced paths below the path, with their indices, each before
-        // those below it
-        std::vector<std::pair<AstNodeExpr*, int>> forcedPathsBelow(AstNodeExpr* nodep) const {
-            std::vector<std::pair<AstNodeExpr*, int>> result;
+        // The forced paths below the path, in key order
+        std::vector<const ForcedPath*> forcedPathsBelow(AstNodeExpr* nodep) const {
+            std::vector<const ForcedPath*> result;
             const string prefix = forcePathKey(nodep) + "|";
             for (auto it = m_forcedPaths.lower_bound(prefix);
                  it != m_forcedPaths.end() && VString::startsWith(it->first, prefix); ++it) {
-                const ForcedPath& path = it->second;
-                if (path.m_targetp) result.emplace_back(path.m_targetp, path.m_index);
+                if (it->second.m_targetp) result.push_back(&it->second);
             }
             return result;
+        }
+
+        // Number the forced paths in key order, so that the paths below each path have adjacent
+        // indices, whatever the order of the forces
+        void numberForcedPaths() {
+            std::unordered_map<int, int> newIndices;
+            m_nextForcePathIndex = 1;
+            for (auto& pair : m_forcedPaths) {
+                if (pair.first.empty()) continue;  // The variable, index 0
+                newIndices.emplace(pair.second.m_index, m_nextForcePathIndex);
+                pair.second.m_index = m_nextForcePathIndex++;
+            }
+            for (auto& pair : m_forces) {
+                const auto it = newIndices.find(pair.second.m_rangeLsb);
+                if (it == newIndices.end()) continue;  // The variable
+                pair.second.m_rangeLsb = it->second;
+                pair.second.m_rangeMsb = it->second;
+            }
         }
 
         // True if a force or release target has an array select below a variable forced by
@@ -902,6 +918,10 @@ public:
         return new AstVarRef{flp, finfo.m_rhsVarVscp, VAccess::READ};
     }
 
+    void numberForcedPaths() {
+        for (VarForceInfo& info : m_varInfos) info.numberForcedPaths();
+    }
+
     void finalizeRhsVars() {
         for (VarForceInfo& info : m_varInfos) {
             AstVar* const varp = info.m_varp;
@@ -1117,32 +1137,27 @@ public:
     // Statements releasing the forces of the paths below the path of a variable.  With 'keep'
     // the variable first takes their values.
     AstNodeStmt* newReleaseBelowStmts(const VarForceInfo& varInfo, AstNodeExpr* exprp, bool keep) {
+        const std::vector<const ForcedPath*> belows = varInfo.forcedPathsBelow(exprp);
+        if (belows.empty()) return nullptr;
         FileLine* const flp = exprp->fileline();
         AstNodeStmt* keepsp = nullptr;
-        std::vector<int> indices;
-        for (const auto& below : varInfo.forcedPathsBelow(exprp)) {
-            if (keep) {
-                keepsp = AstNode::addNext(
-                    keepsp,
-                    new AstAssign{flp, below.first->cloneTreePure(false),
-                                  createForceReadIndexExpression(varInfo, below.first,
-                                                                 makeConst32(flp, below.second))});
-                ++m_statReleaseBelowReadBacks;
-            }
-            indices.push_back(below.second);
+        for (const ForcedPath* const pathp : belows) {
+            if (!keep) break;
+            AstNodeExpr* const lhsp = pathp->m_targetp->cloneTreePure(false);
+            keepsp = AstNode::addNext<AstNodeStmt, AstNodeStmt>(
+                keepsp, new AstAssign{flp, lhsp,
+                                      createForceReadIndexExpression(
+                                          varInfo, pathp->m_targetp,
+                                          makeConst32(flp, pathp->m_index))});
+            ++m_statReleaseBelowReadBacks;
         }
-        // Adjacent indices are released as one range
-        std::sort(indices.begin(), indices.end());
-        AstNodeStmt* releasesp = nullptr;
-        size_t first = 0;  // First index of the current range
-        for (size_t i = 1; i <= indices.size(); ++i) {
-            if (i < indices.size() && indices[i] == indices[i - 1] + 1) continue;
-            releasesp = AstNode::addNext(
-                releasesp,
-                newReleaseCall(varInfo, flp, indices[first], indices[i - 1])->makeStmt());
-            first = i;
-        }
-        return AstNode::addNextNull(keepsp, releasesp);
+        // numberForcedPaths gave them adjacent indices
+        const int lsb = belows.front()->m_index;
+        const int msb = belows.back()->m_index;
+        UASSERT_OBJ(msb - lsb + 1 == static_cast<int>(belows.size()), exprp,
+                    "Forced paths below a path have no adjacent indices");
+        return AstNode::addNextNull<AstNodeStmt, AstNodeStmt>(
+            keepsp, newReleaseCall(varInfo, flp, lsb, msb)->makeStmt());
     }
 
     // Make the function of the statements.  Each variable they access becomes an argument passed
@@ -2106,6 +2121,7 @@ static void forceAllImpl(AstNetlist* nodep, ForceState::ForceHelperVarsByVar& he
     {
         ForceState state{false, helperVars, permanentlyProtected, forceRdUpdateBuilt};
         { ForceDiscoveryVisitor{nodep, state}; }
+        state.numberForcedPaths();
         state.finalizeRhsVars();
         { ForceConvertVisitor{nodep, state}; }
         { ForceReplaceVisitor{nodep, state}; }
@@ -2147,6 +2163,7 @@ static void assignAllImpl(AstNetlist* nodep, ForceState::ForceHelperVarsByVar& h
     {
         ForceState state{true, helperVars, permanentlyProtected, forceRdUpdateBuilt};
         { ForceDiscoveryVisitor{nodep, state}; }
+        state.numberForcedPaths();
         state.finalizeRhsVars();
         { ForceConvertVisitor{nodep, state}; }
         { ForceReplaceVisitor{nodep, state}; }

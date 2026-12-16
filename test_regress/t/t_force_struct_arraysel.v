@@ -879,7 +879,8 @@ module t;
     `checkh(fs.arr[3], 7'h0e);
   end
 
-  // Continuously driven struct, members forced with an index between them, released
+  // Continuously driven struct, a member forced between forces of two elements of another
+  // member, the array member released, then the struct
   rel_t cd;
   logic [6:0] cdm1;
   logic [6:0] cdm2;
@@ -950,6 +951,47 @@ module t;
     #1;
     `checkh(cb.b, 7'h25);
     `checkh(cbSeen, 7'h25);
+  end
+
+  // Elements forced out of declaration order, with forces of another member between them, the
+  // array member released at two sites
+  typedef struct {
+    logic [7:0] a[4];
+    logic [7:0] b;
+  } od_t;
+  od_t od;
+  initial begin
+    od.a[0] = 8'h30;
+    od.a[1] = 8'h31;
+    od.a[2] = 8'h32;
+    od.a[3] = 8'h33;
+    od.b = 8'h3b;
+    force od.a[3] = 8'h43;
+    force od.b = 8'h4b;
+    force od.a[2] = 8'h42;
+    force od.b = 8'h5b;
+    force od.a[1] = 8'h41;
+    force od.a[0] = 8'h40;
+    #1;
+    `checkh(od.a[0], 8'h40);
+    `checkh(od.a[3], 8'h43);
+    `checkh(od.b, 8'h5b);
+    release od.a;
+    od.a[0] = 8'h20;
+    #1;
+    `checkh(od.a[0], 8'h20);
+    `checkh(od.a[1], 8'h41);
+    `checkh(od.a[3], 8'h43);
+    `checkh(od.b, 8'h5b);
+    force od.a[3] = 8'h53;
+    #1;
+    `checkh(od.a[3], 8'h53);
+    release od.a;
+    od.a[2] = 8'h22;
+    #1;
+    `checkh(od.a[2], 8'h22);
+    `checkh(od.a[3], 8'h53);
+    `checkh(od.b, 8'h5b);
   end
 
   // After every case
