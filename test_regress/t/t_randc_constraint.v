@@ -49,7 +49,7 @@ class RandcRange;
   endfunction
 
   // Inline constraints on the randc variable change its constraint set, so switching between
-  // plain and inline calls, even mid-cycle, should starts a new cycle (IEEE 1800-2023 18.4.2)
+  // plain and inline calls, even mid-cycle, starts a new cycle (IEEE 1800-2023 18.4.2)
   function void test_mixed;
     automatic int count[16];
     automatic int randomize_result;
@@ -364,6 +364,35 @@ class RandcStatic;
   endfunction
 endclass
 
+// Test: a static randc variable with no constraint has one cycle shared by all objects,
+// also of derived classes
+typedef class RandcStaticUnconstrainedChild;
+class RandcStaticUnconstrained;
+  static randc bit [1:0] value;
+
+  function void test_cyclic;
+    automatic RandcStaticUnconstrainedChild other = new;
+    automatic int count[4];
+    automatic int domain_size = 4;
+    automatic int randomize_result;
+    $display("Test unconstrained static randc randomized through base and derived objects");
+    for (int trial = 0; trial < 3; ++trial) begin
+      count = '{0, 0, 0, 0};
+      for (int i = 0; i < domain_size; ++i) begin
+        randomize_result = i[0] ? other.randomize() : randomize();
+        `checkd(randomize_result, 1);
+        ++count[value];
+      end
+      for (int v = 0; v <= 3; ++v) begin
+        `checkd(count[v], 1);
+      end
+    end
+  endfunction
+endclass
+
+class RandcStaticUnconstrainedChild extends RandcStaticUnconstrained;
+endclass
+
 class RandcArrHolder;
   rand RandcItem arr[1];
 
@@ -483,6 +512,101 @@ class RandcCopy;
   endfunction
 endclass
 
+// Test: inline constraints not naming the randc variable leave its cycle alone
+class RandcUnrelatedInline;
+  randc bit [1:0] v;
+  rand bit [3:0] x;
+  constraint c_nonzero {v != 0;}
+
+  function void test_cyclic;
+    automatic int count[4];
+    automatic int domain_size = 3;
+    automatic int randomize_result;
+    $display("Test randc alternating plain and unrelated inline-constrained randomize()");
+    for (int trial = 0; trial < 3; ++trial) begin
+      count = '{0, 0, 0, 0};
+      for (int i = 0; i < domain_size; ++i) begin
+        if ((trial * domain_size + i) % 2 == 0) begin
+          randomize_result = randomize();
+        end
+        else begin
+          randomize_result = randomize() with {x < 5;};
+          `checkd(x < 5, 1);
+        end
+        `checkd(randomize_result, 1);
+        ++count[v];
+      end
+      `checkd(count[0], 0);
+      for (int val = 1; val <= 3; ++val) begin
+        `checkd(count[val], 1);
+      end
+    end
+  endfunction
+endclass
+
+// Test: constraint changes on a randc member of a handle array element start a new cycle
+class RandcArrModeSwitch;
+  rand RandcItem arr[1];
+  constraint c_nonzero {arr[0].v != 0;}
+
+  function new;
+    arr[0] = new;
+  endfunction
+
+  function void test_mode_switch;
+    automatic int count[4];
+    automatic int randomize_result;
+    $display("Test constraint_mode on a randc member of a handle array element");
+    for (int trial = 0; trial < 3; ++trial) begin
+      c_nonzero.constraint_mode(1);
+      for (int i = 0; i < 2; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        `checkd(arr[0].v == 0, 0);
+      end
+      c_nonzero.constraint_mode(0);
+      count = '{0, 0, 0, 0};
+      for (int i = 0; i < 4; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        ++count[arr[0].v];
+      end
+      for (int v = 0; v <= 3; ++v) begin
+        `checkd(count[v], 1);
+      end
+    end
+  endfunction
+endclass
+
+// Test: randc of an element of a large handle array cycles
+class RandcLargeHandleArray;
+  rand RandcItem arr[100];
+  constraint c_nonzero {arr[20].v != 0;}
+
+  function new;
+    foreach (arr[i]) arr[i] = new;
+  endfunction
+
+  function void test_cyclic;
+    automatic int count[4];
+    automatic int domain_size = 3;
+    automatic int randomize_result;
+    $display("Test randc of an element of a large handle array");
+    for (int trial = 0; trial < 3; ++trial) begin
+      count = '{0, 0, 0, 0};
+      for (int i = 0; i < domain_size; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        ++count[arr[20].v];
+      end
+      `checkd(count[0], 0);
+      for (int v = 1; v <= 3; ++v) begin
+        `checkd(count[v], 1);
+      end
+    end
+  endfunction
+endclass
+
 module t;
   RandcRange rr;
   RandcSmall rs;
@@ -494,10 +618,14 @@ module t;
   RandcInline ri;
   RandcNestedHolder rnh;
   RandcStatic rst;
+  RandcStaticUnconstrained rstu;
   RandcShared rsh;
   RandcItem shared_h, shared_a, shared_n;
   RandcStaticHandle rsth;
   RandcCopy rcp;
+  RandcUnrelatedInline rui;
+  RandcArrModeSwitch rams;
+  RandcLargeHandleArray rlha;
 
   initial begin
     rr = new;
@@ -531,6 +659,9 @@ module t;
     rst = new;
     rst.test_cyclic();
 
+    rstu = new;
+    rstu.test_cyclic();
+
     shared_h = new;
     shared_a = new;
     shared_n = new;
@@ -542,6 +673,15 @@ module t;
 
     rcp = new;
     rcp.test_cyclic();
+
+    rui = new;
+    rui.test_cyclic();
+
+    rams = new;
+    rams.test_mode_switch();
+
+    rlha = new;
+    rlha.test_cyclic();
 
     $write("*-* All Finished *-*\n");
     $finish();
