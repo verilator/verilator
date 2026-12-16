@@ -1,10 +1,11 @@
-%Error-UNSUPPORTED: t/t_constraint_global_arr_unsup.v:44:34: Unsupported: Nested array element access in global constraint
-                                                           : ... note: In instance 't_constraint_global_arr_unsup'
+%Warning-CONSTRAINTIGN: t/t_constraint_global_arr_unsup.v:44:34: Unsupported: Solve..before with nested array element access in global constraint, statement has no effect
+                                                               : ... note: In instance 't_constraint_global_arr_unsup'
    44 |       solve m_mid_arr[((i*2)/2)].m_obj.m_x before m_mid_arr[((i*2)/2) + 1].m_obj.m_x;
       |                                  ^~~~~
-                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Error-UNSUPPORTED: t/t_constraint_global_arr_unsup.v:44:76: Unsupported: Nested array element access in global constraint
-                                                           : ... note: In instance 't_constraint_global_arr_unsup'
+                        ... For warning description see https://verilator.org/warn/CONSTRAINTIGN?v=latest
+                        ... Use "/* verilator lint_off CONSTRAINTIGN */" and lint_on around source to disable this message.
+%Warning-CONSTRAINTIGN: t/t_constraint_global_arr_unsup.v:44:76: Unsupported: Solve..before with nested array element access in global constraint, statement has no effect
+                                                               : ... note: In instance 't_constraint_global_arr_unsup'
    44 |       solve m_mid_arr[((i*2)/2)].m_obj.m_x before m_mid_arr[((i*2)/2) + 1].m_obj.m_x;
       |                                                                            ^~~~~
 %Error-UNSUPPORTED: t/t_constraint_global_arr_unsup.v:46:16: Unsupported: Multiple expressions inside indices of complex expression in constraint
@@ -14,6 +15,7 @@
                     t/t_constraint_global_arr_unsup.v:46:50: ... Location of second expression
    46 |       m_mid_arr[((i*2)/2)].m_obj.m_x != m_mid_arr[((i*2)/2) + 1].m_obj.m_x;
       |                                                  ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
 %Error-UNSUPPORTED: t/t_constraint_global_arr_unsup.v:52:14: Unsupported: Randomized index in complex expression
    52 |     m_mid_arr[m_idx].m_obj.m_x == 123;
       |              ^
