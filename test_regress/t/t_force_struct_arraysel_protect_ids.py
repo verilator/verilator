@@ -23,7 +23,7 @@ test.compile(verilator_flags2=["--binary", "--protect-ids", "--protect-key SECRE
 
 # The functions releasing the forces of struct paths and the __VforceEnSync variables are named
 # from the forced variables
-for filename in glob.glob(test.obj_dir + "/*.cpp") + glob.glob(test.obj_dir + "/*.h"):
+for filename in test.glob_some(test.obj_dir + "/*.[ch]*"):
     test.file_grep_not(filename, r'(mn|fs|fr)__V(releaseBelow|forceEnSync)')
 
 test.execute()
