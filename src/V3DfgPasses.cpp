@@ -72,11 +72,6 @@ void V3DfgPasses::removeUnobservable(DfgGraph& dfg, V3DfgContext& dfgCtx) {
         if (vVtxp->hasSinks()) continue;
         if (vVtxp->isObserved()) continue;
         DfgVertex* const srcp = vVtxp->srcp();  // Must be a DfgUnresolved or nullptr
-        AstVarScope* const vscp = vVtxp->vscp();
-        // Can delete the Ast variable too if it has no other references
-        const bool delAst = (!srcp || !srcp->nInputs())  //
-                            && !vVtxp->hasExtWrRefs()  //
-                            && !vVtxp->hasModWrRefs();
         VL_DO_DANGLING(vVtxp->unlinkDelete(dfg), vVtxp);
         if (srcp) {
             srcp->foreachSource([&](DfgVertex& src) {
@@ -85,12 +80,7 @@ void V3DfgPasses::removeUnobservable(DfgGraph& dfg, V3DfgContext& dfgCtx) {
             });
             VL_DO_DANGLING(srcp->unlinkDelete(dfg), srcp);
         }
-        if (delAst) {
-            VL_DO_DANGLING(vscp->unlinkFrBack()->deleteTree(), vscp);
-            ++ctx.m_varsDeleted;
-        } else {
-            ++ctx.m_varsRemoved;
-        }
+        ++ctx.m_varsRemoved;
     }
 
     // Finally remove logic from the Dfg if it drives no variables in the graph.

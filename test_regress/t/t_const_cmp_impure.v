@@ -47,6 +47,25 @@ module t;
     r = 8'hff >= f();
     `checkd(r, 1'b1);
     `checkd(cnt, 8);
+    // Known one above the zero-extended operand
+    r = 15'h0100 == 15'(f());
+    `checkd(r, 1'b0);
+    `checkd(cnt, 9);
+    r = 15'h0100 != 15'(f());
+    `checkd(r, 1'b1);
+    `checkd(cnt, 10);
+    r = 15'h0100 > 15'(f());
+    `checkd(r, 1'b1);
+    `checkd(cnt, 11);
+    r = 15'h0100 >= 15'(f());
+    `checkd(r, 1'b1);
+    `checkd(cnt, 12);
+    r = 15'h0100 < 15'(f());
+    `checkd(r, 1'b0);
+    `checkd(cnt, 13);
+    r = 15'h0100 <= 15'(f());
+    `checkd(r, 1'b0);
+    `checkd(cnt, 14);
     $write("*-* All Finished *-*\n");
     $finish;
   end

@@ -3416,6 +3416,15 @@ void VerilatedContext::gotFinish(bool flag) VL_MT_SAFE {
     const VerilatedLockGuard lock{m_mutex};
     m_s.m_gotFinish = flag;
 }
+
+void VerilatedContext::programPendingEnd() VL_MT_SAFE {
+    const bool last = programPendingRelease() == 1;
+    // An explicit $finish in the initial may already be pending
+    if (VL_UNLIKELY(last && !gotFinish() && !finishPending())) {
+        VL_FINISH_MT("*program-initials-done*", 0, "");
+    }
+}
+
 bool VerilatedContext::stopRequestReserve(bool maybe) VL_MT_SAFE {
     const VerilatedLockGuard lock{m_mutex};
     const int reserved = ++m_ns.m_stopReserved;
