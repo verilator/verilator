@@ -1792,10 +1792,6 @@ void AstDeferredAssertFlush::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, registerResumeFlush);
     dumpJsonGen(str);
 }
-void AstEventControl::dump(std::ostream& str) const {
-    Super::dump(str);
-    if (isCycleDelay()) str << " [CYCLE]";
-}
 void AstDelay::dump(std::ostream& str) const {
     Super::dump(str);
     if (isCycleDelay()) str << " [CYCLE]";
@@ -1942,6 +1938,14 @@ AstNodeBiop* AstEqWild::newTyped(FileLine* fl, AstNodeExpr* lhsp, AstNodeExpr* r
     } else {
         return new AstEqWild{fl, lhsp, rhsp};
     }
+}
+void AstEventControl::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (isCycleDelay()) str << " [CYCLE]";
+}
+void AstEventControl::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, isCycleDelay);
+    dumpJsonGen(str);
 }
 void AstEventually::dump(std::ostream& str) const {
     Super::dump(str);

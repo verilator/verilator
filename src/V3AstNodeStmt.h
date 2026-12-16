@@ -713,6 +713,7 @@ public:
     }
     ASTGEN_MEMBERS_AstEventControl;
     void dump(std::ostream& str) const override;
+    void dumpJson(std::ostream& str) const override;
     string verilogKwd() const override { return "@(%l) %r"; }
     bool isTimingControl() const override { return true; }
     int instrCount() const override { return 0; }
