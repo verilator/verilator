@@ -28,7 +28,7 @@ module comb_feedback #(
   endtask
 
   if (Latch) begin : gen_latch
-    // A continuous-assignment chain must not fold the feedback read into a read of driven.
+    // The latch must re-evaluate when 'driven' changes through 'resolved'.
     wire [2:0] link = driven ^ 3'b101;
     wire [2:0] resolved = link ^ 3'b101;
     always_latch if (data[0]) update(data, resolved, driven, result);

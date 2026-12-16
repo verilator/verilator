@@ -26,6 +26,7 @@
 #include "V3DfgPasses.h"
 #include "V3Error.h"
 
+#include <unordered_set>
 #include <vector>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -36,7 +37,7 @@ class DataflowOptimize final {
     // - bit0: Read via AstMemberRef (virtual interface)
     // - bit1: Written via AstMemberRef (virtual interface)
     // AstVarScope::user1 -> int, used as a bit-field
-    // - bit0: Read outside the DFG without a DfgAstRd vertex
+    // - bit0: Read outside the containing module/netlist
     // - bit1: Written via AstVarXRef (hierarchical reference)
     // - bit2: Read by logic in same module/netlist not represented in DFG
     // - bit3: Written by logic in same module/netlist not represented in DFG
@@ -130,6 +131,46 @@ class DataflowOptimize final {
         }
     }
 
+    void preserveFeedbackReads(DfgGraph& dfg) {
+        std::unordered_set<AstAlways*> alwaysps;
+        for (DfgVertexAst& vtx : dfg.astVertices()) {
+            if (const DfgAstRd* const rd = vtx.cast<DfgAstRd>()) {
+                if (AstAlways* const alwaysp = rd->sensitiveAlwaysp()) alwaysps.insert(alwaysp);
+            }
+        }
+        if (alwaysps.empty()) return;
+
+        std::unordered_set<AstVarScope*> writtenVscps;
+        for (AstAlways* const alwaysp : alwaysps) {
+            alwaysp->foreach([&](const AstVarRef* refp) {
+                if (!refp->access().isReadOnly()) writtenVscps.insert(refp->varScopep());
+            });
+        }
+        std::vector<DfgVertex*> pending;
+        for (DfgVertexVar& varp : dfg.varVertices()) {
+            if (writtenVscps.count(varp.vscp())) pending.emplace_back(&varp);
+        }
+        std::unordered_set<DfgVertex*> visited;
+        while (!pending.empty()) {
+            DfgVertex* const vtxp = pending.back();
+            pending.pop_back();
+            if (!visited.insert(vtxp).second) continue;
+            if (DfgAstRd* const rd = vtxp->cast<DfgAstRd>()) {
+                if (AstAlways* const alwaysp = rd->sensitiveAlwaysp()) {
+                    const AstVarRef* const refp = VN_CAST(rd->exprp(), VarRef);
+                    UASSERT_OBJ(refp, rd, "Expected AstVarRef for sensitive DfgAstRd");
+                    DfgVertexVar::setHasModRdRefs(refp->varScopep());
+                    VL_DO_DANGLING(rd->unlinkDelete(dfg), rd);
+                }
+                continue;
+            }
+            vtxp->foreachSink([&](DfgVertex& sink) {
+                pending.emplace_back(&sink);
+                return false;
+            });
+        }
+    }
+
     void optimize(DfgGraph& dfg) {
         // Remove unobservable variabels and logic that drives only such variables
         V3DfgPasses::removeUnobservable(dfg, m_ctx);
@@ -137,6 +178,7 @@ class DataflowOptimize final {
 
         // Synthesize DfgLogic vertices
         V3DfgPasses::synthesize(dfg, m_ctx);
+        preserveFeedbackReads(dfg);
         endOfStage("synthesize", dfg, {});
 
         // Extract the cyclic sub-graphs, so breakCycles can operate on small graphs,

@@ -134,7 +134,7 @@ static void dumpDotVertex(std::ostream& os, const DfgVertex& vtx) {
         // Reference flags
         os << " / ";
         static const char* const rwmn[2][2] = {{"_", "W"}, {"R", "M"}};
-        os << rwmn[varVtxp->hasExtRdRefs()][varVtxp->hasExtWrRefs()];
+        os << rwmn[varVtxp->hasRdRefs()][varVtxp->hasExtWrRefs()];
         os << rwmn[false][varVtxp->hasModWrRefs()];
         os << (varVtxp->hasDfgRefs() ? "D" : "_");
         // End 'label'
@@ -722,8 +722,8 @@ DfgVertexVar* DfgVertex::getResultVar() {
         }
 
         // Prefer those variables that must be kept anyway
-        if (resp->hasExtRdRefs() != varp->hasExtRdRefs()) {
-            if (!resp->hasExtRdRefs()) resp = varp;
+        if (resp->hasRdRefs() != varp->hasRdRefs()) {
+            if (!resp->hasRdRefs()) resp = varp;
             return false;
         }
         if (resp->hasDfgRefs() != varp->hasDfgRefs()) {

@@ -114,7 +114,12 @@ public:
     bool hasModWrRefs() const { return hasModWrRefs(m_vscp); }
     void setHasModWrRefs() const { setHasModWrRefs(m_vscp); }
 
-    // Variable read without a DfgAstRd vertex (e.g. outside the containing DFG)
+    static bool hasModRdRefs(const AstVarScope* nodep) { return nodep->user1() & 0x04; }
+    static void setHasModRdRefs(AstVarScope* nodep) { nodep->user1(nodep->user1() | 0x04); }
+    bool hasModRdRefs() const { return hasModRdRefs(m_vscp); }
+    void setHasModRdRefs() const { setHasModRdRefs(m_vscp); }
+
+    // Variable referenced outside the containing module/netlist.
     static bool hasExtRdRefs(const AstVarScope* nodep) { return nodep->user1() & 0x01; }
     static bool hasExtWrRefs(const AstVarScope* nodep) { return nodep->user1() & 0x02; }
     static void setHasExtRdRefs(AstVarScope* nodep) { nodep->user1(nodep->user1() | 0x01); }
@@ -122,6 +127,7 @@ public:
     bool hasExtRdRefs() const { return hasExtRdRefs(m_vscp); }
     bool hasExtWrRefs() const { return hasExtWrRefs(m_vscp); }
     bool hasExtRefs() const { return hasExtRdRefs() || hasExtWrRefs(); }
+    bool hasRdRefs() const { return hasExtRdRefs() || hasModRdRefs(); }
 
     // Variable referenced via READWRITE references
     static bool hasRWRefs(const AstVarScope* nodep) { return nodep->user1() & 0x10; }
@@ -138,8 +144,8 @@ public:
         if (hasPrev()) return true;
         // A DfgVarVertex is written in exactly one DfgGraph, and might be read in an arbitrary
         // number of other DfgGraphs. If it's driven in this DfgGraph, it's read in others.
-        if (hasDfgRefs()) return srcp() || defaultp();
-        return hasExtRdRefs();
+        if (hasDfgRefs() && (srcp() || defaultp())) return true;
+        return hasRdRefs();
     }
 
     // The value of this vertex might differ from what is defined by its drivers
@@ -237,12 +243,15 @@ class DfgAstRd final : public DfgVertexAst {
     DfgInlineEdgeStorage<1> m_inputs{this};  // Input edges
     const bool m_inSenItem;  // Reference is in a sensitivity list
     const bool m_inLoop;  // Reference is in a loop
+    AstAlways* const m_sensitiveAlwaysp;  // Retained always_comb/always_latch process reading it
 
 public:
-    DfgAstRd(DfgGraph& dfg, AstNodeExpr* exprp, bool inSenItem, bool inLoop)
+    DfgAstRd(DfgGraph& dfg, AstNodeExpr* exprp, AstAlways* sensitiveAlwaysp, bool inSenItem,
+             bool inLoop)
         : DfgVertexAst{dfg, dfgType(), exprp, m_inputs.m_edges, 1}
         , m_inSenItem{inSenItem}
-        , m_inLoop{inLoop} {}
+        , m_inLoop{inLoop}
+        , m_sensitiveAlwaysp{sensitiveAlwaysp} {}
     ASTGEN_MEMBERS_DfgAstRd;
 
     DfgVertex* srcp() const { return inputp(0); }
@@ -250,6 +259,7 @@ public:
     std::string srcName(size_t) const override final { return ""; }
     bool inSenItem() const { return m_inSenItem; }
     bool inLoop() const { return m_inLoop; }
+    AstAlways* sensitiveAlwaysp() const { return m_sensitiveAlwaysp; }
 };
 
 //------------------------------------------------------------------------------

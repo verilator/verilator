@@ -61,7 +61,7 @@ class DfgRegularize final {
             // There is only one Dfg when running this pass
             UASSERT_OBJ(!varp->hasDfgRefs(), varp, "Should not have refs in other DfgGraph");
             if (varp->hasModWrRefs()) return false;
-            if (varp->hasExtRefs()) return false;
+            if (varp->hasExtRefs() || varp->hasModRdRefs()) return false;
             if (varp->hasPrev()) return false;
         }
         return true;
@@ -149,8 +149,8 @@ class DfgRegularize final {
             DfgVertex* const srcp = varp->srcp();
             if (!srcp) return;
 
-            // Can't eliminate if read outside DFG - can't replace those refs
-            if (varp->hasExtRefs()) return;
+            // Can't eliminate if referenced outside DFG - can't replace those refs
+            if (varp->hasExtRefs() || varp->hasModRdRefs()) return;
             // Can't eliminate if written in the module - the write needs to go somewhere, and
             // we need to observe the write in this graph if the variable has sinks
             if (varp->hasModWrRefs()) return;
