@@ -247,9 +247,7 @@ class CodeMotionAnalysisVisitor final : public VNVisitorConst {
         }
     }
 
-    void analyzeVarRef(AstVarRef* nodep) {
-        const VAccess access = nodep->access();
-        AstVar* const varp = nodep->varp();
+    void analyzeVarAccess(AstVar* varp, VAccess access) {
         // Gather read and written variables
         if (access.isReadOrRW()) m_propsp->m_rdVars.insert(varp);
         if (access.isWriteOrRW()) m_propsp->m_wrVars.insert(varp);
@@ -309,7 +307,10 @@ class CodeMotionAnalysisVisitor final : public VNVisitorConst {
         if (AstNodeStmt* const stmtp = VN_CAST(nodep, NodeStmt)) {
             analyzeStmt(stmtp, /*tryCondMatch:*/ !singletonListStart);
         } else if (AstVarRef* const vrefp = VN_CAST(nodep, VarRef)) {
-            analyzeVarRef(vrefp);
+            analyzeVarAccess(vrefp->varp(), vrefp->access());
+        } else if (AstMemberRef* const mrefp = VN_CAST(nodep, MemberRef)) {
+            analyzeVarAccess(mrefp->varp(), mrefp->access());
+            analyzeNode(nodep);
         } else {
             analyzeNode(nodep);
         }
@@ -812,11 +813,16 @@ class MergeCondVisitor final : public VNVisitor {
         // Set up head of new list if node is first in list
         if (!m_mgFirstp) {
             UASSERT_OBJ(condp, nodep, "Cannot start new list without condition");
-            // Mark variable references in the condition, record if a public variable is involved
-            condp->foreach([&](const AstVarRef* nodep) {
-                AstVar* const varp = nodep->varp();
+            auto markVar = [this](AstVar* const varp) {
                 varp->user1(1);
                 if (varp->isSigPublic() || varp->isWrittenByDpi()) m_mgCondPubWritable = true;
+            };
+            // Mark variable references in the condition, record if a public variable is involved
+            condp->foreach([&](const AstNodeExpr* nodep) {
+                if (const AstVarRef* const refp = VN_CAST(nodep, VarRef))
+                    markVar(refp->varp());
+                else if (const AstMemberRef* const refp = VN_CAST(nodep, MemberRef))
+                    markVar(refp->varp());
             });
             // Now check again if mergeable. We need this to pick up assignments to conditions,
             // e.g.: 'c = c ? a : b' at the beginning of the list, which is in fact not mergeable
