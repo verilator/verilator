@@ -156,7 +156,7 @@ class DataflowOptimize final {
             pending.pop_back();
             if (!visited.insert(vtxp).second) continue;
             if (DfgAstRd* const rd = vtxp->cast<DfgAstRd>()) {
-                if (AstAlways* const alwaysp = rd->sensitiveAlwaysp()) {
+                if (rd->sensitiveAlwaysp()) {
                     const AstVarRef* const refp = VN_CAST(rd->exprp(), VarRef);
                     UASSERT_OBJ(refp, rd, "Expected AstVarRef for sensitive DfgAstRd");
                     DfgVertexVar::setHasModRdRefs(refp->varScopep());
