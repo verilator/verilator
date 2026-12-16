@@ -9,6 +9,37 @@
 `define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0)
 // verilog_format: on
 
+// Static class property with elements forced, see module t
+typedef struct {
+  logic [7:0] a[4];
+  logic [7:0] b;
+} cls_s_t;
+class Cls;
+  static cls_s_t s;
+endclass
+
+// Instances with different elements forced, see module t
+module sub;
+  typedef struct {
+    logic [7:0] a[4];
+    logic [7:0] b;
+  } sub_t;
+  sub_t s;
+  initial begin
+    s.a[0] = 8'h10;
+    s.a[1] = 8'h11;
+    s.a[2] = 8'h12;
+    force s.a[1] = 8'h71;
+    #2;
+    release s;
+    #2;
+    s.a[0] = 8'h20;
+    force s.a[1] = 8'h72;
+    #1;
+    release s;
+  end
+endmodule
+
 module t;
   // Example of the issue, a force beside an array of structs that is read
   typedef struct {
@@ -992,6 +1023,83 @@ module t;
     `checkh(od.a[2], 8'h22);
     `checkh(od.a[3], 8'h53);
     `checkh(od.b, 8'h5b);
+  end
+
+  // Two members with elements forced, each released at two sites
+  typedef struct {logic [7:0] x[2];} tw_in_t;
+  typedef struct {
+    tw_in_t a;
+    tw_in_t b;
+  } tw_t;
+  tw_t tw;
+  initial begin
+    tw.a.x[0] = 8'h00;
+    tw.b.x[1] = 8'h01;
+    force tw.a.x[0] = 8'h10;
+    force tw.a.x[1] = 8'h11;
+    force tw.b.x[0] = 8'h20;
+    force tw.b.x[1] = 8'h21;
+    #1;
+    release tw.a;
+    release tw.b;
+    tw.a.x[0] = 8'h30;
+    #1;
+    `checkh(tw.a.x[0], 8'h30);
+    `checkh(tw.a.x[1], 8'h11);
+    `checkh(tw.b.x[0], 8'h20);
+    force tw.a.x[1] = 8'h31;
+    force tw.b.x[0] = 8'h40;
+    #1;
+    release tw.a;
+    release tw.b;
+    tw.b.x[1] = 8'h41;
+    #1;
+    `checkh(tw.a.x[1], 8'h31);
+    `checkh(tw.b.x[0], 8'h40);
+    `checkh(tw.b.x[1], 8'h41);
+  end
+
+  // Instances of one module with different elements forced, each released at two sites
+  sub u0 ();
+  sub u1 ();
+  initial begin
+    force u1.s.a[2] = 8'h82;
+    #1;
+    `checkh(u0.s.a[1], 8'h71);
+    `checkh(u0.s.a[2], 8'h12);
+    `checkh(u1.s.a[2], 8'h82);
+    #2;
+    `checkh(u0.s.a[1], 8'h71);
+    `checkh(u1.s.a[1], 8'h71);
+    `checkh(u1.s.a[2], 8'h82);
+    u1.s.a[2] = 8'h92;
+    #3;
+    `checkh(u0.s.a[0], 8'h20);
+    `checkh(u0.s.a[1], 8'h72);
+    `checkh(u1.s.a[1], 8'h72);
+    `checkh(u1.s.a[2], 8'h92);
+  end
+
+  // Static class property with elements forced, released at two sites
+  initial begin
+    Cls::s.a[1] = 8'h11;
+    Cls::s.a[2] = 8'h22;
+    force Cls::s.a[1] = 8'h77;
+    force Cls::s.a[2] = 8'h88;
+    #1;
+    `checkh(Cls::s.a[1], 8'h77);
+    release Cls::s;
+    Cls::s.a[2] = 8'h99;
+    #1;
+    `checkh(Cls::s.a[1], 8'h77);
+    `checkh(Cls::s.a[2], 8'h99);
+    force Cls::s.a[1] = 8'h66;
+    force Cls::s.a[2] = 8'h55;
+    #1;
+    release Cls::s;
+    #1;
+    `checkh(Cls::s.a[1], 8'h66);
+    `checkh(Cls::s.a[2], 8'h55);
   end
 
   // After every case

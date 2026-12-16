@@ -44,6 +44,44 @@ module t;
     #1;
     `checkh(s.b, 8'h11);
     `checkh(yp, 8'h73);
+  end
+
+  // The same with a forceable struct and elements forced
+  typedef struct {
+    logic [7:0] a[2];
+    logic [7:0] b;
+  } f_t;
+  f_t f  /*verilator forceable*/;
+  logic [7:0] fp;
+  initial begin
+    f.a[0] = 8'h10;
+    f.a[1] = 8'h11;
+    // verilator lint_off IEEEMAYDEPRECATE
+    assign fp = f.a[1];
+    // verilator lint_on IEEEMAYDEPRECATE
+    force f.a[0] = 8'h70;
+    force f.a[1] = 8'h71;
+    #1;
+    `checkh(fp, 8'h71);
+    release f;
+    `checkh(fp, 8'h71);
+    `checkh(f.a[0], 8'h70);
+    f.a[1] = 8'h21;
+    #1;
+    `checkh(fp, 8'h21);
+    force f.a[1] = 8'h72;
+    #1;
+    `checkh(fp, 8'h72);
+    release f;
+    `checkh(fp, 8'h72);
+    f.a[0] = 8'h30;
+    #1;
+    `checkh(f.a[0], 8'h30);
+    `checkh(fp, 8'h72);
+  end
+
+  initial begin
+    #10;
     $write("*-* All Finished *-*\n");
     $finish;
   end

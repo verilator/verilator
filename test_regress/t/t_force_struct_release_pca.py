@@ -13,7 +13,7 @@ test.scenarios('vlt_all')
 
 test.compile(verilator_flags2=["--binary", "--stats"])
 
-test.file_grep(test.stats, r'Release-below functions\s+(\d+)', 0)
+test.file_grep(test.stats, r'Release-below functions\s+(\d+)', 2)
 test.file_grep(test.stats, r'Release-below read-backs\s+(\d+)', 4)
 
 test.execute()
