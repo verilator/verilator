@@ -558,8 +558,8 @@ class AssertVisitor final : public VNVisitor {
         ownerp->addStmtsp(varp);
         return varp;
     }
-    AstNodeStmt* newDeferredAssertFlush(FileLine* flp, bool onResume = false) const {
-        return new AstDeferredAssertFlush{flp, m_obsFlushp->cloneTree(true), onResume};
+    AstNodeStmt* newDeferredAssertFlush(FileLine* flp, bool registerResumeFlush = false) const {
+        return new AstDeferredAssertFlush{flp, m_obsFlushp->cloneTree(true), registerResumeFlush};
     }
     // Add the flushes of a process once it is known to have observed deferred assertions
     template <typename T_Proc, typename T_Scope>
@@ -577,14 +577,30 @@ class AssertVisitor final : public VNVisitor {
         }
         // IEEE 1800-2023 16.4.2: V3Timing installs a per-process resume flush callback if the
         // process can suspend, covering event controls/waits in called tasks and intra-assigns.
-        addResumeFlush(procp, /*onResume=*/true);
+        addResumeFlush(procp, /*registerResumeFlush=*/true);
         VL_DO_DANGLING(m_obsFlushp->deleteTree(), m_obsFlushp);
     }
     template <typename T_HasStmtsp>
-    void addResumeFlush(T_HasStmtsp* nodep, bool onResume = false) const {
+    void addResumeFlush(T_HasStmtsp* nodep, bool registerResumeFlush = false) const {
         if (!m_obsFlushp) return;
-        UASSERT_OBJ(nodep->stmtsp(), nodep, "Expected statement in procedure");
-        nodep->stmtsp()->addHereThisAsNext(newDeferredAssertFlush(nodep->fileline(), onResume));
+        // Keep V3LinkJump's disable-queue registrations at the head of fork branches so V3Fork
+        // inserts the fork-start sentinel after them rather than before.
+        AstNode* insertBeforep = nodep->stmtsp();
+        while (true) {
+            while (insertBeforep && insertBeforep->isDisableQueuePushSelfStmt()) {
+                insertBeforep = insertBeforep->nextp();
+            }
+            AstJumpBlock* const jumpBlockp = VN_CAST(insertBeforep, JumpBlock);
+            if (jumpBlockp && jumpBlockp->stmtsp()
+                && jumpBlockp->stmtsp()->isDisableQueuePushSelfStmt()) {
+                insertBeforep = jumpBlockp->stmtsp();
+            } else {
+                break;
+            }
+        }
+        UASSERT_OBJ(insertBeforep, nodep, "Expected statement in procedure");
+        insertBeforep->addHereThisAsNext(
+            newDeferredAssertFlush(nodep->fileline(), registerResumeFlush));
     }
     static AstQueueDType* newQueueDTypep(FileLine* flp, AstNodeDType* elemDTypep) {
         AstQueueDType* const queueDtp = new AstQueueDType{flp, elemDTypep, nullptr};

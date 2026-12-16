@@ -547,26 +547,21 @@ public:
     ASTGEN_MEMBERS_AstDeassign;
 };
 class AstDeferredAssertFlush final : public AstNodeStmt {
-    // Deferred assertion flush point created by V3Assert. V3Timing converts onResume nodes
-    // into per-process flush callbacks and lowers inline nodes to their statements.
+    // Deferred assertion flush point created by V3Assert. V3Timing converts registerResumeFlush
+    // nodes into per-process flush callbacks and lowers inline nodes to their statements.
     // @astgen op1 := stmtsp : List[AstNodeStmt] // Clear the process's pending calls
-    const bool m_onResume;  // True to register a process-resume flush callback in V3Timing
+    const bool m_registerResumeFlush;  // True to register a process-resume flush callback
 public:
-    AstDeferredAssertFlush(FileLine* fl, AstNodeStmt* stmtsp, bool onResume = false)
+    AstDeferredAssertFlush(FileLine* fl, AstNodeStmt* stmtsp, bool registerResumeFlush = false)
         : ASTGEN_SUPER_DeferredAssertFlush(fl)
-        , m_onResume{onResume} {
+        , m_registerResumeFlush{registerResumeFlush} {
         addStmtsp(stmtsp);
     }
     ASTGEN_MEMBERS_AstDeferredAssertFlush;
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     bool isPure() override { return false; }
-    // LCOV_EXCL_START  // Lowered in V3Timing before sameNode is called
-    bool sameNode(const AstNode* samep) const override {
-        return m_onResume == VN_DBG_AS(samep, DeferredAssertFlush)->m_onResume;
-    }
-    // LCOV_EXCL_STOP
-    bool onResume() const { return m_onResume; }
+    bool registerResumeFlush() const { return m_registerResumeFlush; }
 };
 class AstDelay final : public AstNodeStmt {
     // Delay statement
@@ -709,6 +704,7 @@ class AstEventControl final : public AstNodeStmt {
     // @astgen op1 := sentreep : Optional[AstSenTree]
     // @astgen op2 := stmtsp : List[AstNodeStmt]
     // @astgen op3 := countp : Optional[AstNodeExpr]  // Events to wait for, if not one (##N)
+    bool m_isCycleDelay = false;  // Lowered from a cycle delay (##N); not a flush point
 public:
     AstEventControl(FileLine* fl, AstSenTree* sentreep, AstNodeStmt* stmtsp)
         : ASTGEN_SUPER_EventControl(fl) {
@@ -716,9 +712,12 @@ public:
         addStmtsp(stmtsp);
     }
     ASTGEN_MEMBERS_AstEventControl;
+    void dump(std::ostream& str) const override;
     string verilogKwd() const override { return "@(%l) %r"; }
     bool isTimingControl() const override { return true; }
     int instrCount() const override { return 0; }
+    bool isCycleDelay() const { return m_isCycleDelay; }
+    void isCycleDelay(bool flag) { m_isCycleDelay = flag; }
 };
 class AstExecGraph final : public AstNodeStmt {
     // For parallel execution, this node contains a dependency graph. Each

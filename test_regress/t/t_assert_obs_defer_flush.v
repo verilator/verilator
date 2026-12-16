@@ -336,6 +336,188 @@ module t;
     end
   end
 
+  // Built-in std::mailbox, std::semaphore, and std::process::await do not flush deferred asserts
+  mailbox #(int) mbox_get = new();
+  mailbox #(int) mbox_peek = new();
+  mailbox #(int) mbox_put = new(1);
+  semaphore sem = new(0);
+  int mbox_get_val;
+  int mbox_peek_val;
+  int mbox_get_count;
+  int mbox_peek_count;
+  int mbox_put_count;
+  int sem_count;
+  int proc_await_count;
+  int proc_await_done;
+  int proc_await_saw_done;
+  process await_target;
+
+  function void record_mbox_get();
+    mbox_get_count++;
+  endfunction
+
+  function void record_mbox_peek();
+    mbox_peek_count++;
+  endfunction
+
+  function void record_mbox_put();
+    mbox_put_count++;
+  endfunction
+
+  function void record_sem();
+    sem_count++;
+  endfunction
+
+  function void record_proc_await();
+    proc_await_count++;
+  endfunction
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_mbox_get();
+    mbox_get.get(mbox_get_val);
+  end
+
+  initial begin
+    #1;
+    #0 mbox_get.put(42);
+  end
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_mbox_peek();
+    mbox_peek.peek(mbox_peek_val);
+  end
+
+  initial begin
+    #1;
+    #0 mbox_peek.put(7);
+  end
+
+  initial begin
+    mbox_put.put(1);
+    #1;
+    assert #0 (0)
+    else record_mbox_put();
+    mbox_put.put(2);
+  end
+
+  initial begin
+    int tmp;
+    #1;
+    #0 mbox_put.get(tmp);
+  end
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_sem();
+    sem.get(1);
+  end
+
+  initial begin
+    #1;
+    #0 sem.put(1);
+  end
+
+  initial begin
+    await_target = process::self();
+    #1;
+    #0;
+    proc_await_done = 1;
+  end
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_proc_await();
+    await_target.await();
+    proc_await_saw_done = proc_await_done;
+  end
+
+  // Cycle delays (##N and ##0) are not flush points (IEEE 1800-2023 16.4.2)
+  bit cycle_clk;
+  int cycle_task_count;
+  int cycle_zero_count;
+  default clocking cb @(posedge cycle_clk);
+  endclocking
+
+  function void record_cycle_task();
+    cycle_task_count++;
+  endfunction
+
+  function void record_cycle_zero();
+    cycle_zero_count++;
+  endfunction
+
+  task step_cycle;
+    ##1;
+  endtask
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_cycle_task();
+    step_cycle();
+  end
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_cycle_zero();
+    ##0;
+  end
+
+  initial begin
+    #1;
+    #0 cycle_clk = 1;
+  end
+
+  // Disabling a fork must still kill sibling branches containing deferred assertions
+  int disabled_fork_late;
+  int disabled_fork_count;
+  int self_disable_late;
+  int self_disable_count;
+
+  function void record_disabled_fork();
+    disabled_fork_count++;
+  endfunction
+
+  function void record_self_disable_fork();
+    self_disable_count++;
+  endfunction
+
+  initial begin
+    fork : workers
+      begin
+        disable workers;
+      end
+      begin
+        #1;
+        assert #0 (0)
+        else record_disabled_fork();
+        disabled_fork_late++;
+      end
+    join
+  end
+
+  initial begin
+    fork : self_disable_workers
+      forever begin
+        #1;
+        assert #0 (0)
+        else record_self_disable_fork();
+        disable self_disable_workers;
+        self_disable_late++;
+      end
+      begin
+        disable self_disable_workers;
+      end
+    join
+  end
+
   initial begin
     #3;
     `checkd(fork_isolation_count, 1);
@@ -357,6 +539,20 @@ module t;
     `checkd(intra_assign_val, 1);
     `checkd(intra_nba_count, 1);
     `checkd(intra_nba_val, 2);
+    `checkd(mbox_get_count, 1);
+    `checkd(mbox_get_val, 42);
+    `checkd(mbox_peek_count, 1);
+    `checkd(mbox_peek_val, 7);
+    `checkd(mbox_put_count, 1);
+    `checkd(sem_count, 1);
+    `checkd(proc_await_count, 1);
+    `checkd(proc_await_saw_done, 1);
+    `checkd(cycle_task_count, 1);
+    `checkd(cycle_zero_count, 1);
+    `checkd(disabled_fork_late, 0);
+    `checkd(disabled_fork_count, 0);
+    `checkd(self_disable_late, 0);
+    `checkd(self_disable_count, 0);
     $write("*-* All Finished *-*\n");
     $finish;
   end

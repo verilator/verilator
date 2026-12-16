@@ -335,9 +335,7 @@ class VlProcess final {
         = nullptr;  // Optional fork..join counter to decrement on kill
     bool m_forkSyncOnKillDone = false;  // Ensure on-kill callback fires only once
     VlRNG m_rng;  // Per-process RNG (IEEE 1800-2023 18.14)
-    using DeferredAssertFlushFn = void (*)(void*);
-    DeferredAssertFlushFn m_deferredAssertFlushFn = nullptr;  // Flush pending deferred asserts
-    void* m_deferredAssertFlushSelfp = nullptr;  // Self pointer for deferred assert flush
+    std::function<void()> m_deferredAssertFlush;  // Flush pending deferred asserts
 
     // Thread-local current process pointer for hierarchical object seeding
     static thread_local VlProcess* t_currentp;
@@ -417,20 +415,14 @@ public:
         processp->m_selfp = &*selfRef;
     }
     bool isKilled() const { return state() == KILLED; }
-    void setDeferredAssertFlush(DeferredAssertFlushFn fn, void* selfp) {
-        m_deferredAssertFlushFn = fn;
-        m_deferredAssertFlushSelfp = selfp;
+    void setDeferredAssertFlush(std::function<void()> fn) {
+        m_deferredAssertFlush = std::move(fn);
     }
     void inheritDeferredAssertFlush() {
-        if (m_parentp) {
-            m_deferredAssertFlushFn = m_parentp->m_deferredAssertFlushFn;
-            m_deferredAssertFlushSelfp = m_parentp->m_deferredAssertFlushSelfp;
-        }
+        if (m_parentp) m_deferredAssertFlush = m_parentp->m_deferredAssertFlush;
     }
     void flushDeferredAsserts() const {
-        if (VL_UNLIKELY(m_deferredAssertFlushFn)) {
-            m_deferredAssertFlushFn(m_deferredAssertFlushSelfp);
-        }
+        if (VL_UNLIKELY(m_deferredAssertFlush)) m_deferredAssertFlush();
     }
 
     // Random state (IEEE 1800-2023 9.7, 18.14)

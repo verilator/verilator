@@ -420,7 +420,7 @@ class LifeVisitor final : public VNVisitor {
 
     //---- Track control flow changes
     void visit(AstDeferredAssertFlush* nodep) override {
-        if (nodep->onResume()) {
+        if (nodep->registerResumeFlush()) {
             // Runs on coroutine resume; prevent V3Life from eliminating or folding its writes
             VL_RESTORER(m_noopt);
             m_noopt = true;

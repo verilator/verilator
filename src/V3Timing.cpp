@@ -436,7 +436,7 @@ class TimingSuspendableVisitor final : public VNVisitor {
         }
     }
     void visit(AstDeferredAssertFlush* nodep) override {
-        if (nodep->onResume()) {
+        if (nodep->registerResumeFlush()) {
             UASSERT_OBJ(m_procp, nodep, "AstDeferredAssertFlush outside procedure");
             m_obsFlushProcs.push_back(m_procp);
         }
@@ -1273,6 +1273,10 @@ class TimingControlVisitor final : public VNVisitor {
         }
         // Relink child statements after the event control
         if (nodep->stmtsp()) nodep->addNextHere(nodep->stmtsp()->unlinkFrBackWithNext());
+        // IEEE 1800-2023 16.4.2: Cycle delays and built-in std:: synchronization methods
+        // (mailbox, semaphore, process::await) are not deferred assertion flush points.
+        const bool flushDeferred = m_hasObsFlush && m_hasProcess && !nodep->isCycleDelay()
+                                   && flp->filename() != V3Options::getStdPackagePath();
         if (needDynamicTrigger(nodep->sentreep())) {
             // Create the trigger variable and init it with 0
             AstVarScope* const trigvscp
@@ -1331,7 +1335,7 @@ class TimingControlVisitor final : public VNVisitor {
                 chainp = AstNode::addNextNull(chainp, stmtp);
             }
             chainp = AstNode::addNextNull(chainp, loopp);
-            if (m_hasObsFlush && m_hasProcess) {
+            if (flushDeferred) {
                 chainp = AstNode::addNextNull(
                     chainp, new AstCStmt{flp, "vlProcess->flushDeferredAsserts();"});
             }
@@ -1352,7 +1356,7 @@ class TimingControlVisitor final : public VNVisitor {
             addEventDebugInfo(triggerMethodp, sentreep);
             // Create the co_await
             AstNodeStmt* const awaitp = new AstCAwait{flp, triggerMethodp, sentreep};
-            if (m_hasObsFlush && m_hasProcess) {
+            if (flushDeferred) {
                 awaitp->addNext(new AstCStmt{flp, "vlProcess->flushDeferredAsserts();"});
             }
             nodep->replaceWith(awaitp);
@@ -1517,7 +1521,7 @@ class TimingControlVisitor final : public VNVisitor {
     }
     void visit(AstDeferredAssertFlush* nodep) override {
         iterateChildren(nodep);
-        if (!nodep->onResume()) {
+        if (!nodep->registerResumeFlush()) {
             nodep->replaceWith(nodep->stmtsp()->unlinkFrBackWithNext());
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
             return;
@@ -1529,15 +1533,16 @@ class TimingControlVisitor final : public VNVisitor {
             FileLine* const flp = nodep->fileline();
             AstCFunc* const flushFuncp = new AstCFunc{flp, m_obsFlushNames.get(m_procp), m_scopep};
             flushFuncp->isLoose(true);
-            flushFuncp->voidSelf(true);
             flushFuncp->dontCombine(true);
             flushFuncp->declPrivate(true);
             flushFuncp->addStmtsp(nodep->stmtsp()->unlinkFrBackWithNext());
             m_scopep->addBlocksp(flushFuncp);
+            AstCCall* const callp = new AstCCall{flp, flushFuncp};
+            callp->dtypeSetVoid();
             AstCStmt* const setp = new AstCStmt{flp};
-            setp->add("vlProcess->setDeferredAssertFlush(");
-            setp->add(new AstAddrOfCFunc{flp, flushFuncp});
-            setp->add(", vlSelf);\n");
+            setp->add("vlProcess->setDeferredAssertFlush([vlSelf]() { ");
+            setp->add(callp);
+            setp->add("; });");
             nodep->replaceWith(setp);
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
             return;
@@ -1664,7 +1669,8 @@ class TimingControlVisitor final : public VNVisitor {
 public:
     // CONSTRUCTORS
     explicit TimingControlVisitor(AstNetlist* nodep, bool hasObsFlush)
-        : m_netlistp{nodep}, m_hasObsFlush{hasObsFlush} {
+        : m_netlistp{nodep}
+        , m_hasObsFlush{hasObsFlush} {
         iterate(nodep);
 
         // If there is no static #0 in the design, but an unknown delay was found,
