@@ -243,6 +243,15 @@ public:
                    && !getArraySelInfo(lhsp).m_sels.empty() && findOpaquePathSelector(lhsp, key);
         }
 
+        // True if a force or release target is a path of a forceable unpacked struct without an
+        // array select, as its public force holds only forces of the whole variable
+        static bool isForceableMemberPath(AstNodeExpr* lhsp) {
+            const AstVar* const varp = getOneVarRef(lhsp)->varp();
+            return varp->isForceable() && !isBitwiseDType(varp)
+                   && !isUnpackedArrayDType(varp->dtypep()) && !VN_IS(lhsp, VarRef)
+                   && getArraySelInfo(lhsp).m_sels.empty();
+        }
+
         // Index of the forced path, or -1, also if the path is only released
         int findForcePathIndex(AstNodeExpr* nodep) const {
             string key;
@@ -251,14 +260,11 @@ public:
             return it != m_forcedPaths.end() && it->second.m_targetp ? it->second.m_index : -1;
         }
 
-        // True if the path has an array select and a forced path is above it, as such a read
-        // is not supported.  A read of a forceable variable already sees a force of the whole
-        // variable through its __VforceRd
+        // True if a forced path is above the path.  A read of a forceable variable already sees a
+        // force of the whole variable through its public force
         bool isBelowForcedPath(AstNodeExpr* nodep) const {
             string key;
-            if (findOpaquePathSelector(nodep, key) || key.find("|A") == string::npos) {
-                return false;
-            }
+            if (findOpaquePathSelector(nodep, key)) return false;
             while (!key.empty()) {
                 key.erase(key.rfind('|'));
                 if ((!key.empty() || !m_forceRdVscp) && isForcedKey(key)) return true;
@@ -449,8 +455,17 @@ public:
 
     static bool isOutermostOpaquePathSelector(const AstNode* nodep) {
         if (!isOpaquePathSelector(nodep)) return false;
+        // Only as what a selector selects from is it inside a longer path, not as an index, nor
+        // as the next of a list, whose back is the previous
         const AstNode* const backp = nodep->backp();
-        return !backp || !isOpaquePathSelector(backp);
+        if (const AstSel* const selp = VN_CAST(backp, Sel)) return selp->fromp() != nodep;
+        if (const AstArraySel* const selp = VN_CAST(backp, ArraySel)) {
+            return selp->fromp() != nodep;
+        }
+        if (const AstStructSel* const selp = VN_CAST(backp, StructSel)) {
+            return selp->fromp() != nodep;
+        }
+        return true;
     }
 
     static AstVarRef* getOneVarRef(AstNodeExpr* forceStmtp) {
@@ -1136,6 +1151,60 @@ public:
         return readp;
     }
 
+    // Read a path of a struct variable through the forces of the path and of each path above it,
+    // outermost first: a newer force of a path has released the forces of the paths below it
+    AstNodeExpr* createForcePathRead(const VarForceInfo& varInfo, AstNodeExpr* exprp) const {
+        FileLine* const flp = exprp->fileline();
+        AstNodeExpr* topp = exprp->cloneTreePure(false);
+        std::vector<AstNodeExpr*> chain;  // From the path in to the variable
+        for (AstNodeExpr* nodep = topp; nodep;) {
+            chain.push_back(nodep);
+            if (const AstSel* const selp = VN_CAST(nodep, Sel)) {
+                nodep = selp->fromp();
+            } else if (const AstArraySel* const selp = VN_CAST(nodep, ArraySel)) {
+                nodep = selp->fromp();
+            } else if (const AstStructSel* const selp = VN_CAST(nodep, StructSel)) {
+                nodep = selp->fromp();
+            } else {
+                nodep = nullptr;
+            }
+        }
+        // A forced path, or one below it, has only these selectors, see findOpaquePathSelector
+        AstVarRef* const refp = VN_AS(chain.back(), VarRef);
+        refp->access(VAccess::READ);
+        markNonReplaceable(refp);
+        // A forceable variable has a force of the whole variable in its public force
+        const bool forceable
+            = varInfo.m_forceEnVscp && !isUnpackedArrayDType(varInfo.m_varp->dtypep());
+        std::vector<int> indices;  // Looked up before the path is edited
+        for (AstNodeExpr* const nodep : chain) {
+            indices.push_back(varInfo.findForcePathIndex(nodep));
+        }
+        if (forceable) indices.back() = -1;
+        for (size_t i = chain.size(); i--;) {
+            if (indices[i] < 0) continue;
+            AstNodeExpr* const nodep = chain[i];
+            VNRelinker relinker;
+            if (nodep != topp) nodep->unlinkFrBack(&relinker);
+            // An aggregate is forced whole or not at all, so is read without a copy
+            const bool aggregate = !isBitwiseDType(nodep) || isUnpackedArrayDType(nodep->dtypep());
+            AstNodeExpr* const readp = createForceReadCall(
+                varInfo, flp,
+                aggregate ? VCMethod::FORCE_READ_INDEX_REF : VCMethod::FORCE_READ_INDEX, nodep,
+                nodep, makeConst32(flp, indices[i]));
+            if (nodep == topp) {
+                topp = readp;
+            } else {
+                relinker.relink(readp);
+            }
+        }
+        if (forceable) {
+            refp->replaceWith(createForceRdExpression(varInfo, flp));
+            VL_DO_DANGLING(refp->deleteTree(), refp);
+        }
+        return topp;
+    }
+
     // forceVec.release(lsb, msb)
     static AstCMethodHard* newReleaseCall(const VarForceInfo& varInfo, FileLine* flp, int lsb,
                                           int msb) {
@@ -1380,6 +1449,7 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
         if (nodep->user2()) return;  // External force statements are pre-registered.
         // Reported when converted
         if (ForceState::VarForceInfo::isUnsupportedPath(nodep->lhsp())) return;
+        if (ForceState::VarForceInfo::isForceableMemberPath(nodep->lhsp())) return;
         UINFO(2, "Discovering force statement: " << nodep << "\n");
 
         AstVarRef* const lhsVarRefp = m_state.getOneVarRef(nodep->lhsp());
@@ -1508,12 +1578,21 @@ class ForceConvertVisitor final : public VNVisitor {
 
     // Report and remove the statement if its target is an unsupported path
     bool removeUnsupportedPath(AstNodeStmt* nodep, AstNodeExpr* lhsp, const char* whatp) {
-        if (!ForceState::VarForceInfo::isUnsupportedPath(lhsp)) return false;
-        nodep->v3warn(E_UNSUPPORTED,
-                      "Unsupported: " << whatp
-                                      << " of a path through a selector other than a struct "
-                                         "member or a fixed-size array element: "
-                                      << ForceState::getOneVarRef(lhsp)->varp()->prettyNameQ());
+        if (ForceState::VarForceInfo::isUnsupportedPath(lhsp)) {
+            nodep->v3warn(E_UNSUPPORTED,
+                          "Unsupported: "
+                              << whatp
+                              << " of a path through a selector other than a struct member or a "
+                                 "fixed-size array element: "
+                              << ForceState::getOneVarRef(lhsp)->varp()->prettyNameQ());
+        } else if (ForceState::VarForceInfo::isForceableMemberPath(lhsp)) {
+            lhsp->v3warn(E_UNSUPPORTED,
+                         "Unsupported: " << whatp
+                                         << " of a member of a forceable unpacked struct: "
+                                         << ForceState::getOneVarRef(lhsp)->varp()->prettyNameQ());
+        } else {
+            return false;
+        }
         VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
         return true;
     }
@@ -2100,6 +2179,17 @@ class ForceReplaceVisitor final : public VNVisitor {
         return false;
     }
 
+    // Replace a read of a path of a struct variable with its read through the forces of the path
+    // and of the paths above it
+    void replaceWithForcePathRead(const ForceState::VarForceInfo& varInfo, AstNodeExpr* exprp) {
+        // An index is an ordinary read
+        for (AstArraySel* const selp : ForceState::getArraySelInfo(exprp).m_sels) {
+            iterateAndNextNull(selp->bitp());
+        }
+        exprp->replaceWith(m_state.createForcePathRead(varInfo, exprp));
+        VL_DO_DANGLING(pushDeletep(exprp), exprp);
+    }
+
     void visit(AstNode* nodep) override {
         if (ForceState::isOutermostOpaquePathSelector(nodep)) {
             // Handle the whole opaque path at its outermost node so we can assign one stable
@@ -2127,16 +2217,17 @@ class ForceReplaceVisitor final : public VNVisitor {
                                 return;
                             }
                             if (!baseRefp->access().isReadOnly()) return;
-                            AstNodeExpr* const readExprp = m_state.createForceReadIndexExpression(
-                                *varInfop, exprp,
-                                ForceState::makeConst32(nodep->fileline(), forcePathIndex));
-                            nodep->replaceWith(readExprp);
-                            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                            replaceWithForcePathRead(*varInfop, exprp);
                             return;
                         }
-                        if (baseRefp->access().isReadOrRW()) {
-                            if (!warnNonConstArraySel(*varInfop, exprp)
-                                && varInfop->isBelowForcedPath(exprp)) {
+                        if (baseRefp->access().isReadOrRW()
+                            && !warnNonConstArraySel(*varInfop, exprp)
+                            && varInfop->isBelowForcedPath(exprp)) {
+                            if (baseRefp->access().isReadOnly()) {
+                                replaceWithForcePathRead(*varInfop, exprp);
+                                return;
+                            }
+                            if (!ForceState::getArraySelInfo(exprp).m_sels.empty()) {
                                 nodep->v3warn(E_UNSUPPORTED,
                                               "Unsupported: reading an array element below a "
                                               "forced path of: "
