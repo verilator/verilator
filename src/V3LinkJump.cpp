@@ -648,6 +648,10 @@ class LinkJumpVisitor final : public VNVisitor {
         if (m_inFork) {
             nodep->replaceWith(new AstFinishFork{nodep->fileline()});
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
+        } else if (m_ftaskp) {
+            // Jump to the end of the function (post-finish)
+            AstJumpBlock* const blockp = getJumpBlock(m_ftaskp, false);
+            nodep->addNextHere(new AstJumpGo{nodep->fileline(), blockp});
         } else if (m_loopp) {
             // Jump to the end of the loop (post-finish)
             AstJumpBlock* const blockp = getJumpBlock(m_loopp, false);
