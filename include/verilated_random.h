@@ -311,8 +311,11 @@ class VlRandomizer VL_NOT_FINAL {
     void emitRandcExclusions(std::ostream& os) const;  // Emit randc exclusion constraints
     void recordRandcValues();  // Record solved randc values for future exclusion
     VlRandcHistory& randcHistory(const std::string& name) const;  // Cycle state of randc variable
-    bool clearRandcHistories();  // Start new randc cycles, return whether any had values
+    bool hasRandcHistory() const;  // Whether any randc variable has used values
+    void clearRandcHistories();  // Start new randc cycles
     size_t hashConstraints(const std::vector<std::string>& extras) const;
+    // Start new randc cycles for variables whose constraints changed (e.g. constraint_mode)
+    void updateRandcHistories();
     bool nextRandomize(VlRNGReseeds& rngr, bool checkOnly);
     // "(distinct ...)" expression per unique-constrained array
     std::vector<std::string> buildUniqueExprs() const;

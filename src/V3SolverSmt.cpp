@@ -889,8 +889,8 @@ class ConstraintExprVisitor final : public VNVisitor {
         }
     }
 
-    // Returns the member of the class declaring randc varp holding its cycle state (IEEE
-    // 1800-2023 18.4.2), created on first use. Static if varp is, so all objects share one cycle.
+    // Member of the class declaring randc varp holding its cycle state (IEEE 1800-2023 18.4.2),
+    // created on first use. Static if varp is, so all objects share one cycle.
     AstVar* randcStateVarp(AstVar* const varp) const {
         AstClass* const classp = VN_AS(varp->user2p(), Class);
         const std::string name = varp->name() + "__Vrandc_history";
@@ -921,7 +921,11 @@ class ConstraintExprVisitor final : public VNVisitor {
         markp->addPinsp(nameExprp);
         AstVar* const statep = randcStateVarp(varp);
         if (fromp) {
-            AstMemberRef* const memberRefp = new AstMemberRef{fl, fromp->cloneTree(false), statep};
+            // Only read: a written array element, as cloned from write_var, gets an
+            // out-of-bounds temporary (V3Unknown) that cannot hold the history
+            AstNodeExpr* const ownerp = fromp->cloneTree(false);
+            ownerp->foreach([](AstNodeVarRef* refp) { refp->access(VAccess::READ); });
+            AstMemberRef* const memberRefp = new AstMemberRef{fl, ownerp, statep};
             memberRefp->access(VAccess::READWRITE);
             markp->addPinsp(memberRefp);
         } else {
