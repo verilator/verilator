@@ -36,7 +36,7 @@ class DataflowOptimize final {
     // - bit0: Read via AstMemberRef (virtual interface)
     // - bit1: Written via AstMemberRef (virtual interface)
     // AstVarScope::user1 -> int, used as a bit-field
-    // - bit0: Read via AstVarXRef (hierarchical reference)
+    // - bit0: Read outside the DFG without a DfgAstRd vertex
     // - bit1: Written via AstVarXRef (hierarchical reference)
     // - bit2: Read by logic in same module/netlist not represented in DFG
     // - bit3: Written by logic in same module/netlist not represented in DFG

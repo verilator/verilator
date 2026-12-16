@@ -114,7 +114,7 @@ public:
     bool hasModWrRefs() const { return hasModWrRefs(m_vscp); }
     void setHasModWrRefs() const { setHasModWrRefs(m_vscp); }
 
-    // Variable referenced outside the containing module/netlist.
+    // Variable read without a DfgAstRd vertex (e.g. outside the containing DFG)
     static bool hasExtRdRefs(const AstVarScope* nodep) { return nodep->user1() & 0x01; }
     static bool hasExtWrRefs(const AstVarScope* nodep) { return nodep->user1() & 0x02; }
     static void setHasExtRdRefs(AstVarScope* nodep) { nodep->user1(nodep->user1() | 0x01); }

@@ -149,7 +149,7 @@ class DfgRegularize final {
             DfgVertex* const srcp = varp->srcp();
             if (!srcp) return;
 
-            // Can't eliminate if referenced external to the module - can't replace those refs
+            // Can't eliminate if read outside DFG - can't replace those refs
             if (varp->hasExtRefs()) return;
             // Can't eliminate if written in the module - the write needs to go somewhere, and
             // we need to observe the write in this graph if the variable has sinks
