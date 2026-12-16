@@ -1505,7 +1505,6 @@ public:
 class ForceConvertVisitor final : public VNVisitor {
     ForceState& m_state;  // Force state shared across passes
     VDouble0 m_releaseReadSels;  // Statistic tracking
-    bool m_inComboActive = false;  // Under a combinational or hybrid process
 
     // Report and remove the statement if its target is an unsupported path
     bool removeUnsupportedPath(AstNodeStmt* nodep, AstNodeExpr* lhsp, const char* whatp) {
@@ -1749,14 +1748,9 @@ class ForceConvertVisitor final : public VNVisitor {
         if (hasOpaquePath) {
             // Forces of the paths below are released too.  As for the released path, if not
             // continuously driven the variable first takes their values.
-            const bool keep = !releasedVarp->isContinuously();
-            // A function call in a combinational or hybrid process would make it trigger itself,
-            // as only reads of the force vector there are not triggers of the process
-            AstNodeStmt* const belowp
-                = m_inComboActive ? m_state.newReleaseBelowStmts(
-                                        *varInfop, varInfop->forcedPathsBelow(lhsp), flp, keep)
-                                  : m_state.createReleaseBelow(*varInfop, lhsp, keep);
-            stmtListp = AstNode::addNextNull<AstNode, AstNode>(belowp, stmtListp);
+            stmtListp = AstNode::addNextNull<AstNode, AstNode>(
+                m_state.createReleaseBelow(*varInfop, lhsp, !releasedVarp->isContinuously()),
+                stmtListp);
         }
 
         // IEEE 1800-2023 10.6.2: When released, if the variable is not continuously driven,
@@ -1811,13 +1805,6 @@ class ForceConvertVisitor final : public VNVisitor {
             nodep->unlinkFrBack();
         }
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
-    }
-
-    void visit(AstActive* nodep) override {
-        VL_RESTORER(m_inComboActive);
-        const AstSenTree* const senTreep = nodep->sentreep();
-        m_inComboActive = senTreep && (senTreep->hasCombo() || senTreep->hasHybrid());
-        iterateChildren(nodep);
     }
 
     void visit(AstNode* nodep) override { iterateChildren(nodep); }

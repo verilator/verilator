@@ -943,8 +943,8 @@ module t;
     `checkh(cd.k, 3'h3);
   end
 
-  // Members forced, the variable released from a combinational process, where the statements
-  // stay in place, and from the initial process
+  // Members forced, the variable released from a combinational process and from the initial
+  // process
   typedef struct {
     logic [6:0] a;
     logic [6:0] b;
@@ -1101,6 +1101,55 @@ module t;
     `checkh(Cls::s.a[1], 8'h66);
     `checkh(Cls::s.a[2], 8'h55);
   end
+
+  // Members forced, the variable released from two combinational processes
+  typedef struct {
+    logic [7:0] a;
+    logic [7:0] b;
+    logic [7:0] c;
+  } cc_t;
+  cc_t cc;
+  logic ccRel = 1'b0;
+  logic ccRel2 = 1'b0;
+  logic [7:0] ccSeen;
+  // verilator lint_off LATCH
+  // verilator lint_off MULTIDRIVEN
+  always_comb if (ccRel) release cc;
+  always_comb if (ccRel2) release cc;
+  // verilator lint_on LATCH
+  always_comb ccSeen = cc.b;
+  initial begin
+    cc.a = 8'h01;
+    cc.b = 8'h02;
+    cc.c = 8'h03;
+    force cc.a = 8'h55;
+    force cc.b = 8'h66;
+    #1;
+    `checkh(ccSeen, 8'h66);
+    ccRel = 1'b1;
+    #1;
+    `checkh(cc.a, 8'h55);
+    `checkh(cc.b, 8'h66);
+    `checkh(cc.c, 8'h03);
+    `checkh(ccSeen, 8'h66);
+    cc.b = 8'h12;
+    #1;
+    `checkh(cc.b, 8'h12);
+    `checkh(ccSeen, 8'h12);
+    ccRel = 1'b0;
+    force cc.b = 8'h67;
+    #1;
+    `checkh(ccSeen, 8'h67);
+    ccRel2 = 1'b1;
+    #1;
+    `checkh(cc.b, 8'h67);
+    `checkh(ccSeen, 8'h67);
+    cc.b = 8'h13;
+    #1;
+    `checkh(cc.b, 8'h13);
+    `checkh(ccSeen, 8'h13);
+  end
+  // verilator lint_on MULTIDRIVEN
 
   // After every case
   initial begin
