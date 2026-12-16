@@ -641,12 +641,16 @@ class TristateVisitor final : public TristateBaseVisitor {
     static VVarType canonicalNetType(const AstVar* varp) {
         return varp->varType() == VVarType::TRIWIRE ? VVarType{VVarType::WIRE} : varp->varType();
     }
-    static bool extractSliceRange(AstNodeExpr* exprp, int lsb, int width,
-                                  std::vector<SlicePiece>& outPieces, AstNodeExpr*& badNodep) {
+    static bool extractSliceRange(
+        AstNodeExpr* exprp, int lsb, int width, std::vector<SlicePiece>& outPieces,
+        AstNodeExpr*& badNodep,
+        const std::unordered_map<const AstVar*, size_t>* localVars = nullptr) {
         if (lsb >= 0 && width >= 0 && width <= exprp->width() - lsb) {
             if (AstVarRef* const refp = VN_CAST(exprp, VarRef)) {
-                outPieces.push_back(SlicePiece{refp->varp(), lsb, width});
-                return true;
+                if (!localVars || localVars->count(refp->varp())) {
+                    outPieces.push_back(SlicePiece{refp->varp(), lsb, width});
+                    return true;
+                }
             }
             if (const AstConcat* const concatp = VN_CAST(exprp, Concat)) {
                 const int rhsW = concatp->rhsp()->width();
@@ -654,12 +658,13 @@ class TristateVisitor final : public TristateBaseVisitor {
                 bool ok = true;
                 if (lsb < rhsW) {
                     const int takeR = std::min(end, rhsW) - lsb;
-                    ok = extractSliceRange(concatp->rhsp(), lsb, takeR, outPieces, badNodep);
+                    ok = extractSliceRange(concatp->rhsp(), lsb, takeR, outPieces, badNodep,
+                                           localVars);
                 }
                 if (ok && end > rhsW) {
                     const int loL = std::max(lsb, rhsW);
                     ok = extractSliceRange(concatp->lhsp(), loL - rhsW, end - loL, outPieces,
-                                           badNodep);
+                                           badNodep, localVars);
                 }
                 return ok;
             }
@@ -669,7 +674,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                     const int selLsb = lsbp->toSInt();
                     if (selLsb >= 0 && selp->widthConst() <= selp->fromp()->width() - selLsb) {
                         return extractSliceRange(selp->fromp(), selLsb + lsb, width, outPieces,
-                                                 badNodep);
+                                                 badNodep, localVars);
                     }
                 }
             }
@@ -888,7 +893,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                 std::vector<SlicePiece> pieces2;
                 AstNodeExpr* badNodep = nullptr;
                 const bool ok2 = extractSliceRange(VN_AS(pin2p->exprp(), NodeExpr), pa.m_lsb2,
-                                                   pa.m_width, pieces2, badNodep);
+                                                   pa.m_width, pieces2, badNodep, &declRank);
                 const auto it1 = pinByPort.find(pa.m_port1p);
                 AstPin* const pin1p = it1 != pinByPort.end() ? it1->second : nullptr;
                 UASSERT_OBJ(pin1p, cellp, "Missing linked pin for aliased port");
@@ -902,7 +907,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                 }
                 if (!ok2
                     || !extractSliceRange(VN_AS(pin1p->exprp(), NodeExpr), pa.m_lsb1, pa.m_width,
-                                          pieces1, badNodep)) {
+                                          pieces1, badNodep, &declRank)) {
                     warnBadPortAliasExpr(badNodep);
                     continue;
                 }
