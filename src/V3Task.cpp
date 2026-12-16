@@ -250,8 +250,7 @@ private:
     // A call of a virtual method may run any method overriding it, so the method
     // is treated as calling its overrides
     void addOverrideEdges(AstNodeFTask* nodep, const AstClass* classp) {
-        for (const AstClassExtends* cextp = classp->extendsp(); cextp;
-             cextp = VN_AS(cextp->nextp(), ClassExtends)) {
+        for (const AstClassExtends* cextp : classp->extendspList()) {
             const AstClass* const basep = cextp->classp();
             if (AstNodeFTask* const overriddenp
                 = VN_CAST(m_memberMap.findMember(basep, nodep->name()), NodeFTask)) {

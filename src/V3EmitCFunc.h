@@ -1404,7 +1404,6 @@ public:
         const size_t n = m_labelNumbers.size();
         const bool newEntry = m_labelNumbers.emplace(nodep, n).second;
         UASSERT_OBJ(newEntry, nodep, "AstJumpBlock visited twide");
-        // Emit
         VL_RESTORER(m_createdScopeHash);
         // The block closes before the label, so a jump to it never crosses a declaration
         putns(nodep, "{\n");
