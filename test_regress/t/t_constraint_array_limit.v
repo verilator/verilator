@@ -12,9 +12,10 @@
 
 class Packet;
   rand int data[32];
+  rand int small_data[4];
 
   constraint c {data.sum() with (item) < 1000;}
-  constraint unique_data {unique {data};}
+  constraint unique_data {unique {small_data, data};}
 
   function void verify();
     int i;
