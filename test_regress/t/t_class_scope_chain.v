@@ -50,6 +50,38 @@ package P;
     localparam int counters = c.counters;
     typedef logic [width-1:0] data_t;
   endclass
+
+  // Typedef scope chains with specialization at different depths.
+  class Value #(type T = byte);
+    typedef T value_t;
+  endclass
+
+  class Middle #(type T = byte);
+    typedef Value#(T) next_t;
+  endclass
+
+  class TypeChain #(type T = byte);
+    typedef Middle#(T) next_t;
+  endclass
+
+  class Inherited extends TypeChain#(shortint);
+  endclass
+
+  class Leaf extends Inherited;
+  endclass
+
+  class Container;
+    class Generic #(type T = byte);
+      typedef Value#(T) next_t;
+    endclass
+
+    typedef TypeChain#(shortint) alias_t;
+    typedef Leaf inherited_t;
+
+    class Plain;
+      typedef longint value_t;
+    endclass
+  endclass
 endpackage
 
 // Class-scoped types crossing a module boundary, as a port and inside a
@@ -77,6 +109,8 @@ module Sub #(
 endmodule
 
 module t;
+  import P::TypeChain;
+
   // (1) pkg::cls::type -- no parameters
   P::Plain::t a;
   // (2) pkg::cls#(P)::type -- parameterized
@@ -101,6 +135,17 @@ module t;
       .dout (dout)
   );
 
+  P::Container::Plain::value_t plain_value;
+  TypeChain#(shortint)::next_t::next_t::value_t direct_value;
+  P::TypeChain#(int)::next_t::next_t::value_t outer_value;
+  P::TypeChain#(longint)::next_t::next_t::value_t wide_value;
+  P::Container::Generic#(shortint)::next_t::value_t inner_value;
+  P::Container::Generic#()::next_t::value_t default_value;
+  P::Container::Generic#(int)::T parameter_value;
+  P::Container::alias_t::next_t::next_t::value_t alias_value;
+  P::Leaf::next_t::next_t::value_t inherited_value;
+  P::Container::inherited_t::next_t::next_t::value_t inherited_alias_value;
+
   initial begin
     a = '0;
     b = '0;
@@ -114,6 +159,16 @@ module t;
     `checkh($bits(dout), 12);
     `checkh(na, 32'd8);
     `checkh(nb, 32'd12);
+    `checkh($bits(plain_value), 64);
+    `checkh($bits(direct_value), 16);
+    `checkh($bits(outer_value), 32);
+    `checkh($bits(wide_value), 64);
+    `checkh($bits(inner_value), 16);
+    `checkh($bits(default_value), 8);
+    `checkh($bits(parameter_value), 32);
+    `checkh($bits(alias_value), 16);
+    `checkh($bits(inherited_value), 16);
+    `checkh($bits(inherited_alias_value), 16);
     $write("*-* All Finished *-*\n");
     $finish;
   end

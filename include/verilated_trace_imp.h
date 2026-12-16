@@ -693,6 +693,22 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpGroupDispatch(Buffer* bufp, const G
 }
 
 template <>
+void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpX(Buffer* bufp) VL_MT_UNSAFE {
+    for (const std::pair<VlRtmdActSet, Group>& pair : m_groupVec) {
+        const Group& group = pair.second;
+        if (group.m_storage == StorageKind::DOUBLE || group.m_storage == StorageKind::EVENT) {
+            continue;  // Has no unknown value
+        }
+        for (const Whole& whole : group.m_wholes) {
+            bufp->emitX(whole.m_code, static_cast<int>(whole.m_bits));
+        }
+        for (const Slice& slice : group.m_slices) {
+            bufp->emitX(slice.m_code, static_cast<int>(slice.m_bits));
+        }
+    }
+}
+
+template <>
 template <bool T_Full>
 void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpShard(Buffer* bufp, Shard& shard) VL_MT_UNSAFE {
     EData* const wideSlicep = shard.m_wideSlice.data();
@@ -752,6 +768,18 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dump(uint64_t timeui) VL_MT_SAFE_EXCLUD
     // Not really VL_MT_SAFE but more VL_MT_UNSAFE_ONE.
     // This does get the mutex, but if multiple threads are trying to dump
     // chances are the data being dumped will have other problems
+
+    // Compute the values only read via the descriptors from the current state. That state is
+    // only valid after the first evaluation.
+    for (VerilatedModel* const modelp : m_modelps) {
+        if (VL_UNLIKELY(!modelp->m_didInit)) {
+            VL_FATAL_MT("", 0, "",
+                        "Testbench C call to 'VerilatedTrace*::dump()' must not be called before "
+                        "the first evaluation of each traced model");
+        }
+        modelp->evalRtmdcomb();
+    }
+
     const VerilatedLockGuard lock{m_mutex};
     if (VL_UNCOVERABLE(m_didSomeDump && timeui <= m_timeLastDump)) {  // LCOV_EXCL_START
         VL_PRINTF_MT("%%Warning: previous dump at t=%" PRIu64 ", requesting t=%" PRIu64
@@ -761,6 +789,11 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dump(uint64_t timeui) VL_MT_SAFE_EXCLUD
     }  // LCOV_EXCL_STOP
     m_timeLastDump = timeui;
     m_didSomeDump = true;
+
+    // $dumpoff and $dumpon take effect at the end of the time they were executed
+    const bool suspend = m_dumpOn && !m_dumpOnReq;
+    if (VL_UNLIKELY(!m_dumpOn && !m_dumpOnReq)) return;
+    m_dumpOn = m_dumpOnReq;
 
     Verilated::quiesce();
 
@@ -773,6 +806,15 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dump(uint64_t timeui) VL_MT_SAFE_EXCLUD
 
     // Update time point
     emitTimeChange(timeui);
+
+    if (VL_UNLIKELY(suspend)) {
+        Buffer* const bufp = getTraceBuffer();
+        dumpX(bufp);
+        commitTraceBuffer(bufp);
+        // Resume with a full dump, as changes while suspended are not tracked
+        m_fullDump = true;
+        return;
+    }
 
     // Dump the described models
     const bool full = m_fullDump;

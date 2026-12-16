@@ -30,8 +30,10 @@
 #include "V3Lexer.yy.cpp"
 #undef yyFlexLexer
 
-#if YY_FLEX_MINOR_VERSION > 6 || (YY_FLEX_MINOR_VERSION == 6 && YY_FLEX_SUBMINOR_VERSION >= 5)
-// Flex 2.6.5 declares yyread in FlexLexer.h, but only defines it when YY_INPUT is not overridden
+#if (YY_FLEX_MINOR_VERSION == 6 && YY_FLEX_SUBMINOR_VERSION >= 5) \
+    || (YY_FLEX_MINOR_VERSION == 7 && YY_FLEX_SUBMINOR_VERSION < 17)
+// Flex 2.6.5 to 2.7.16 declare yyread in FlexLexer.h, but only define it when YY_INPUT is not
+// overridden. Flex 2.7.17 always defines it.
 int V3LexerBase::yyread(char*, size_t) { return 0; }
 #endif
 

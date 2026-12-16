@@ -417,7 +417,7 @@ detailed descriptions of these arguments.
      -CFLAGS <flags>            C++ compiler arguments for makefile
     --compiler <compiler-name>  Tune for specified C++ compiler
     --compiler-include          Include additional header in the precompiled one
-    --constraint-array-limit <size>   Maximum array size for constraint array reduction
+    --constraint-array-limit <size>   Maximum array size for unique/reduction constraints
     --converge-limit <loops>    Tune convergence settle time
     --coverage                  Enable all coverage
     --coverage-branch           Enable branch coverage

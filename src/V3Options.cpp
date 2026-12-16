@@ -1549,6 +1549,7 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
         fl->v3warn(DEPRECATED, "Option '-fno-dfg-post-inline' is deprecated and has no effect");
     });
     DECL_OPTION("-fdfg-push-down-sels", FOnOff, &m_fDfgPushDownSels);
+    DECL_OPTION("-fdfg-rtmd-separate", FOnOff, &m_fDfgRtmdSeparate);
     DECL_OPTION("-fdfg-synthesize-all", FOnOff, &m_fDfgSynthesizeAll);
     DECL_OPTION("-fdfg-scoped", CbFOnOff, [this, fl](bool flag) {
         fl->v3warn(DEPRECATED, "Option '-fno-dfg-scoped' is deprecated, use '-fno-dfg' instead.");
@@ -1584,6 +1585,7 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-foutline", FOnOff, &m_fOutline);
     DECL_OPTION("-freloop", FOnOff, &m_fReloop);
     DECL_OPTION("-freorder", FOnOff, &m_fReorder);
+    DECL_OPTION("-frtmd-ondemand", FOnOff, &m_fRtmdOnDemand);
     DECL_OPTION("-fslice", FOnOff, &m_fSlice);
     DECL_OPTION("-fslice-element-limit", CbVal, [this, fl](const char* valp) {
         m_fSliceElementLimit = std::atoi(valp);
@@ -1632,8 +1634,8 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-inline-cfuncs-product", Set, &m_inlineCFuncsProduct);
     DECL_OPTION("-inline-mult", Set, &m_inlineMult);
     DECL_OPTION("-instr-count-dpi", CbVal, [this, fl](int val) {
+        if (val < 0) fl->v3fatal("--instr-count-dpi must be non-negative: " << val);
         m_instrCountDpi = val;
-        if (m_instrCountDpi < 0) fl->v3fatal("--instr-count-dpi must be non-negative: " << val);
     });
 
     DECL_OPTION("-json-edit-nums", OnOff, &m_jsonEditNums);
@@ -2487,6 +2489,7 @@ void V3Options::optimize(int level) {
     m_fMergeCond = flag;
     m_fReloop = flag;
     m_fReorder = flag;
+    m_fRtmdOnDemand = flag;
     m_fSplit = flag;
     m_fSubst = flag;
     m_fSubstConst = flag;

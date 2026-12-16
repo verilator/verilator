@@ -20,7 +20,7 @@ test.execute()
 test.run(cmd=[os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
               "--annotate-points",
               "--annotate", test.obj_dir + "/annotated",
-              test.obj_dir + "/coverage.dat"],
+              test.coverage_filename],
          verilator_run=True)  # yapf:disable
 
 test.files_identical(test.obj_dir + "/annotated/t_cover_line.v", test.golden_filename)
@@ -30,7 +30,7 @@ test.run(cmd=[os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
               "--filter-type", "line",
               "--annotate-points",
               "--annotate", test.obj_dir + "/annotated-line",
-              test.obj_dir + "/coverage.dat"],
+              test.coverage_filename],
          verilator_run=True)  # yapf:disable
 
 test.files_identical(test.obj_dir + "/annotated-line/t_cover_line.v", "t/t_cover_line_only.out")
@@ -38,7 +38,7 @@ test.files_identical(test.obj_dir + "/annotated-line/t_cover_line.v", "t/t_cover
 # Also try lcov
 test.run(cmd=[os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
               "--write-info", test.obj_dir + "/coverage.info",
-              test.obj_dir + "/coverage.dat"],
+              test.coverage_filename],
          verilator_run=True)  # yapf:disable
 
 test.files_identical(test.obj_dir + "/coverage.info", "t/" + test.name + ".info.out")

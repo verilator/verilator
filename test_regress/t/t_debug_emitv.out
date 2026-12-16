@@ -545,6 +545,9 @@ module t;
             if ($past(cyc[1], 32'sh5)) begin
                 $write("");
             end
+            if ($past(cyc[1], 32'sh1, , @( clk))) begin
+                $write("");
+            end
             if (($unsigned(4'(signed_val())) != 4'hf)) begin
                 $stop;
             end
@@ -2088,19 +2091,15 @@ package std;
             KILLED = 32'h4
         } state;
         protected chandle m_process;
+        function new();
+            $c(m_process = vlProcess;);
+        endfunction
         static function process self();
             process p;
             begin : label11
                 self = /*CRESET*/;
                 p = /*CRESET*/;
-                $c(vlProcess->initFromSelf(p););
-                if ((p == null)) begin
-                    begin
-                        p = new();
-                        $c(p.m_process = vlProcess;);
-                        $c(vlProcess->setSelf(&*p););
-                    end
-                end
+                $c(VlProcess::self(p, vlProcess, vlSymsp););
                 self = p;
                 disable label11;
             end
@@ -2166,8 +2165,6 @@ package std;
         task set_randstate(input string s);
             $c(m_process->randstate(s););
         endtask
-        function new();
-        endfunction
         process::FINISHEDprocess::KILLEDprocess::RUNNINGprocess::SUSPENDEDprocess::WAITINGendclass
     class semaphore;
         typedef struct {

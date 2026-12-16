@@ -19,6 +19,6 @@ test.compile(verilator_flags2=['--cc --coverage-fsm', '-fno-inline'])
 
 test.execute()
 
-test.files_identical(test.obj_dir + "/coverage.dat", "t/t_cover_fsm_transition_shapes_multi.out")
+test.files_identical(test.coverage_filename, "t/t_cover_fsm_transition_shapes_multi.out")
 
 test.passes()

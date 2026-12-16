@@ -141,6 +141,46 @@
         
         endmodule
         
+        interface intf;
+%000002   logic sig;
+          // CHECK_COVER(-1,"top.t.a*","sig:0->1",2)
+          // CHECK_COVER(-2,"top.t.a*","sig:1->0",0)
+%000006   logic [7:0] data;
+          // CHECK_COVER(-1,"top.t.a*","data[0]:0->1",4)
+          // CHECK_COVER(-2,"top.t.a*","data[0]:1->0",0)
+          // CHECK_COVER(-3,"top.t.a*","data[1]:0->1",4)
+          // CHECK_COVER(-4,"top.t.a*","data[1]:1->0",0)
+          // CHECK_COVER(-5,"top.t.a*","data[2]:0->1",4)
+          // CHECK_COVER(-6,"top.t.a*","data[2]:1->0",0)
+          // CHECK_COVER(-7,"top.t.a*","data[3]:0->1",4)
+          // CHECK_COVER(-8,"top.t.a*","data[3]:1->0",0)
+          // CHECK_COVER(-9,"top.t.a*","data[4]:0->1",6)
+          // CHECK_COVER(-10,"top.t.a*","data[4]:1->0",0)
+          // CHECK_COVER(-11,"top.t.a*","data[5]:0->1",6)
+          // CHECK_COVER(-12,"top.t.a*","data[5]:1->0",0)
+          // CHECK_COVER(-13,"top.t.a*","data[6]:0->1",6)
+          // CHECK_COVER(-14,"top.t.a*","data[6]:1->0",0)
+          // CHECK_COVER(-15,"top.t.a*","data[7]:0->1",6)
+          // CHECK_COVER(-16,"top.t.a*","data[7]:1->0",0)
+          int q_arr[$];
+          int wildcard_arr[*];
+          int dyn_arr[];
+        endinterface
+        
+        typedef virtual intf vintf_t;
+        
+        class class_input;
+          vintf_t vintf_field;
+        endclass
+        
+        program toggle_cover_prog(
+          class_input cls_field,
+          class_input cls_arr[2],
+          virtual intf vif,
+          virtual intf vif_arr[2]
+        );
+        endprogram
+        
         module alpha (/*AUTOARG*/
           // Outputs
           toggle_up,
@@ -184,6 +224,45 @@
           // CHECK_COVER(-1,"top.t.a*","toggle_up:0->1",2)
           // CHECK_COVER(-2,"top.t.a*","toggle_up:1->0",2)
           // (t.a1 and t.a2)
+        
+          intf iface_0();
+          intf iface_1();
+          intf iface_2();
+        
+          vintf_t va;
+          virtual intf vif_arr[2];
+        
+          class_input cls;
+          class_input cls_arr[2];
+        
+          int assoc_arr[string];
+        
+          initial begin
+            cls = new();
+        
+            va = iface_0;
+            cls.vintf_field = va;
+            cls.vintf_field.sig = 1'b1;
+        
+            va.data = 8'hff;
+            va.sig = 1'b1;
+            va.q_arr.push_back(1);
+            assoc_arr["a"] = 5;
+            va.dyn_arr = new[2];
+            va.dyn_arr[0]=6;
+        
+            vif_arr[0] = iface_1;
+            vif_arr[1] = iface_2;
+            vif_arr[0].data = 8'hf0;
+            vif_arr[1].data = 8'hff;
+          end
+        
+          toggle_cover_prog prog(
+            .cls_field(cls),
+            .cls_arr(cls_arr),
+            .vif(va),
+            .vif_arr(vif_arr)
+          );
         
           always @ (posedge clk) begin
             toggle_internal <= toggle;

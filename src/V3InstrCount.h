@@ -40,7 +40,7 @@ public:
     // Optional osp is stream to dump critical path to.
     //
     // Also predicts each AstIf without a prediction yet, see V3Branch.
-    static uint32_t count(AstNode* nodep, bool assertNoDups,
+    static uint64_t count(AstNode* nodep, bool assertNoDups,
                           std::ostream* osp = nullptr) VL_MT_DISABLED;
 };
 

@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2022 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+class Cls;
+  rand real r;
+  constraint c {r dist {[0.0 : $] :/ 1};}
+endclass
+
 module t;
   initial begin
     if ($) $stop;

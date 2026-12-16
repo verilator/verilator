@@ -21,6 +21,7 @@
 //  - Schedule static, initial and final logic classes in source order
 //  - Break combinational cycles by introducing hybrid logic
 //  - Create 'settle' region that restores the combinational invariant
+//  - Create 'rtmdcomb' region, computing the combinational logic only read by the RTMD
 //  - Partition the clocked and combinational (including hybrid) logic into pre/act/nba.
 //    All clocks (signals referenced in an AstSenTree) generated via a blocking assignment
 //    (including combinationally generated signals) are computed within the act region.
@@ -246,13 +247,17 @@ LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
                 if (senTreep->hasCombo()) {
                     implicitSensitivities = util::computeImplicitSensitivities(procp);
                 }
-                // Combinational logic without implicit sensitivities is really an
-                // initial block in disguise, V3Order would prune it otherwise.
-                ProcessList& procList
-                    = logicClassp == &result.m_comb && implicitSensitivities.empty()
-                          ? result.m_initial
-                          : *logicClassp;
-                procList.add({scopep, senTreep, procp, std::move(implicitSensitivities)});
+                ProcessList* procListp = logicClassp;
+                if (logicClassp == &result.m_comb) {
+                    // Combinational logic without implicit sensitivities is really an
+                    // initial block in disguise, V3Order would prune it otherwise.
+                    if (implicitSensitivities.empty()) {
+                        procListp = &result.m_initial;
+                    } else if (procp->rtmdOnlyComb()) {
+                        procListp = &result.m_rtmdComb;
+                    }
+                }
+                procListp->add({scopep, senTreep, procp, std::move(implicitSensitivities)});
             }
             VL_DO_DANGLING(deleter.pushDeletep(activep->unlinkFrBack()), activep);
         });
@@ -295,6 +300,8 @@ void orderSequentially(AstCFunc* funcp, ProcessList& procList) {
                 subFuncp = createNewSubFuncp(scopep);
                 subFuncp->name(subFuncp->name() + "__Vtiming__" + cvtToStr(scopep->user2Inc()));
                 subFuncp->rtnType("VlCoroutine");
+                const AstInitial* const initialp = VN_CAST(procp, Initial);
+                if (initialp && initialp->inReactive()) subFuncp->isProgramInitial(true);
             }
             subFuncp->addStmtsp(bodyp);
             if (procp->needsVlProcess()) subFuncp->setNeedsVlProcess();
@@ -413,6 +420,15 @@ void createSettle(AstNetlist* netlistp, AstCFunc* const initFuncp, SenExprBuilde
         }(),
         // Work statements: Invoke the 'stl' function
         util::callVoidFunc(stlFuncp));
+}
+
+// Order the combinational logic computing values observable only via the RTMD.
+void createRtmdcombRegion(AstNetlist* netlistp, LogicClasses& logicClasses,
+                          const CovergroupRefBindings& cgRefBindings) {
+    AstCFunc* const bodyp
+        = V3Order::orderUntriggered({&logicClasses.m_rtmdComb}, cgRefBindings, "rtmdcomb");
+    util::splitCheck(bodyp);
+    netlistp->evalFuncp(VEval::RTMDCOMB)->addStmtsp(util::callVoidFunc(bodyp));
 }
 
 //============================================================================
@@ -816,6 +832,7 @@ void schedule(AstNetlist* netlistp) {
         addSizeStat("size of class: clocked", logicClasses.m_clocked);
         addSizeStat("size of class: combinational", logicClasses.m_comb);
         addSizeStat("size of class: hybrid", logicClasses.m_hybrid);
+        addSizeStat("size of class: rtmd combinational", logicClasses.m_rtmdComb);
         V3Stats::statsStage("sched-break-cycles");
     }
 
@@ -828,6 +845,10 @@ void schedule(AstNetlist* netlistp) {
     // Step 6: Create 'settle' region that restores the combinational invariant
     createSettle(netlistp, staticp, senExprBuilder, logicClasses, cgRefBindings);
     if (v3Global.opt.stats()) V3Stats::statsStage("sched-settle");
+
+    // Step 6b: Create 'rtmdcomb' region computing the combinational logic only read by the RTMD
+    createRtmdcombRegion(netlistp, logicClasses, cgRefBindings);
+    if (v3Global.opt.stats()) V3Stats::statsStage("sched-rtmdcomb");
 
     // Step 7: Partition the clocked and combinational (including hybrid) logic into pre/act/nba.
     // All clocks (signals referenced in an AstSenTree) generated via a blocking assignment
@@ -889,9 +910,6 @@ void schedule(AstNetlist* netlistp) {
     const TriggerKit trigKit
         = TriggerKit::create(netlistp, staticp, senExprBuilder, preTreeps, senTreeps, "act",
                              extraTriggers, false, v3Global.usesTiming());
-
-    // Add post updates from the timing kit
-    if (timingKit.m_postUpdatesp) trigKit.compBasep()->addStmtsp(timingKit.m_postUpdatesp);
 
     if (dpiExportTriggerVscp) {
         trigKit.addExtraTriggerAssignment(dpiExportTriggerVscp, dpiExportTriggerIndex);

@@ -105,22 +105,24 @@ public:
 };
 
 class OrderGraph final : public V3Graph {
-    const V3Sched::TriggerKit& m_trigKit;  // The TriggerKit of the triggers
+    // The TriggerKit of the triggers, nullptr if all logic runs unconditionally
+    const V3Sched::TriggerKit* const m_trigKitp;
     AstVarScope* const m_trigVscp;  // The trigger vector for this graph
     std::set<OrderDomain> m_domains;  // The interned domains
 
 public:
     // CONSTRUCTOR
-    OrderGraph(const V3Sched::TriggerKit& trigKit, AstVarScope* trigVscp)
-        : m_trigKit{trigKit}
+    OrderGraph(const V3Sched::TriggerKit* trigKitp, AstVarScope* trigVscp)
+        : m_trigKitp{trigKitp}
         , m_trigVscp{trigVscp} {}
 
     // METHODS
     AstVarScope* trigVscp() const { return m_trigVscp; }
+    bool isTriggered() const { return m_trigKitp; }
 
     // The AstSenItem the given trigger index stands for, nullptr if none
     const AstSenItem* trigSenItemp(uint32_t index) const {
-        return m_trigKit.trigIdx2SenItem().at(index);
+        return m_trigKitp->trigIdx2SenItem().at(index);
     }
 
     // Get the interned instance of the given domain

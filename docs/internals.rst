@@ -643,14 +643,28 @@ scheduler must adhere to a certain procedure:
        co_await __VdynSched.evaluation();
        <pre updates>;
        __Vtrigger = <trigger eval>;
-       [optionally] co_await __VdynSched.postUpdate();
        <post updates>;
    }
    co_await __VdynSched.resumption();
 
 The coroutines get resumed at trigger evaluation time, evaluate their local
-triggers, optionally await the post update step, and if the trigger is set,
-await proper resumption in the 'act' eval step.
+triggers, and if the trigger is set, await proper resumption in the 'act'
+eval step.
+
+Named events use a single model-wide counter, ``__Vm_fireSeqNum``. Each
+time any named event fires, the counter goes up by one, and the event
+stores the new counter value as the number of its last fire.
+
+When a wait on an event starts, the wait stores the current counter value,
+to know from which point it is waiting. The event counts as fired for that
+wait if the number of its last fire is greater than the stored value, that
+is, if it fired after the wait started.
+
+- A dynamic wait stores the counter when it starts, and again after each
+  check.
+- A static sensitivity stores it after every evaluation, even if the event
+  reference is null or the ``iff`` condition is false. The
+  ``__VbeforeTrig`` functions use the same stored value.
 
 ``VlForkSync``
 ~~~~~~~~~~~~~~
@@ -820,6 +834,18 @@ trigger, used for all variables written by suspendable code. Logic reading
 those variables is then re-evaluated in the following 'act' region. Program
 threads waking other program threads also pass through the 'act' region, as
 triggers are only evaluated there.
+
+The simulation ends when all ``initial`` blocks of all ``programs`` have
+ended (IEEE 1800-2023 24.3), without waiting for threads they forked. Each
+such ``initial``, with its body run in a subprocess so a kill or disable of
+the body still ends it, counts in the verilated context while it runs
+(``VlProgramInitial``), across all models using the context. The count
+reaches zero when the last one ends or is killed, which finishes the
+simulation. A model with a program also holds one count until its
+``initial`` blocks have started. Deleting a model releases its counts
+without finishing. Without timing these blocks complete as they start. As
+the subprocess is a single statement of the ``initial``, it is not split by
+:vlopt:`--output-split-cfuncs`.
 
 Forks
 ~~~~~

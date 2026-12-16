@@ -18,7 +18,7 @@ if not test.have_coroutines:
 
 test.compile(verilator_flags2=["--binary", "--coverage-fsm"])
 
-test.execute(all_run_flags=[" +verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
+test.execute(all_run_flags=[" +verilator+coverage+file+" + test.coverage_filename])
 
 hier_log = test.obj_dir + "/hierarchy.log"
 combined_log = test.obj_dir + "/vlcov.log"
@@ -26,7 +26,7 @@ combined_log = test.obj_dir + "/vlcov.log"
 init_log(combined_log)
 run_vlcov(vlcov_run_context(test, combined_log, hier_log),
           "verilator_coverage --report hierarchy --levels 3 coverage.dat",
-          args=["--report", "hierarchy", "--levels", "3", test.obj_dir + "/coverage.dat"])
+          args=["--report", "hierarchy", "--levels", "3", test.coverage_filename])
 
 test.files_identical(combined_log, test.golden_filename)
 

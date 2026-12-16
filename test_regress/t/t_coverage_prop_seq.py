@@ -13,14 +13,14 @@ test.scenarios('simulator')
 
 test.compile(verilator_flags2=['--binary --coverage'])
 
-test.execute(all_run_flags=[" +verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
+test.execute(all_run_flags=[" +verilator+coverage+file+" + test.coverage_filename])
 
 # Only the cover statements get a user coverage point, not the sequence event control
-test.file_grep_count(test.obj_dir + "/coverage.dat", r"v_user/", 6)
+test.file_grep_count(test.coverage_filename, r"v_user/", 6)
 
 test.run(cmd=[
     os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage", "--filter-type line", "--write-info",
-    test.obj_dir + "/line.info", test.obj_dir + "/coverage.dat"
+    test.obj_dir + "/line.info", test.coverage_filename
 ],
          verilator_run=True)
 

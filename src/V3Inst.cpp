@@ -111,7 +111,7 @@ class InstVisitor final : public VNVisitor {
             if (m_cellp->modp()->user2() > 1) return false;
         }
         // Only a whole variable can be aliased, anything else needs the assignment
-        AstVarRef* const refp = VN_CAST(exprp, VarRef);
+        AstNodeVarRef* const refp = VN_CAST(exprp, NodeVarRef);
         if (!refp) return false;
         AstVar* const exprVarp = refp->varp();
         // A virtual interface port connected to a real interface can't be an alias
@@ -302,6 +302,8 @@ public:
             // Done. Interface
         } else if (!alwaysCvt && connectXRefp && connectXRefp->varp()
                    && connectXRefp->varp()->isIfaceRef()) {
+        } else if (!alwaysCvt && (connectRefp || connectXRefp) && pinVarp->isRef()) {
+            // Done. tryAliasPin makes the ref port an alias of the connected variable
         } else if (!alwaysCvt && connBasicp && pinBasicp
                    && connBasicp->width() == pinBasicp->width()
                    && connBasicp->lo() == pinBasicp->lo()

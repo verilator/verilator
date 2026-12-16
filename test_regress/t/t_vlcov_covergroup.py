@@ -24,7 +24,7 @@ test.run(cmd=[
     "--annotate",
     test.obj_dir + "/annotated",
     "--annotate-points",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
 ],
          verilator_run=True)
 
@@ -37,7 +37,7 @@ test.run(cmd=[
     "--rank",
     "--filter-type",
     "covergroup",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
 ],
          logfile=test.obj_dir + "/rank.log",
          tee=False,

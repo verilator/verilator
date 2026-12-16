@@ -19,12 +19,23 @@
 //   Each cell:
 //      Create CUse for cell forward declaration
 //   Search for dtypes referencing class, and create CUse for forward declaration
+//   Each class extends:
+//      Create CUse for base class interface include
+//      Create CUse for implementation include of classes used by base class members
+//   Each function:
+//      Create CUse for implementation include of classes used by its locals, statements
+//      and parameters of called functions
+//   Each node is visited at most twice, once for header and once for implementation uses
+// Constant pool:
+//   Create CUse for implementation include of classes used by variable types
 //
 //*************************************************************************
 
 #include "V3PchAstNoMT.h"  // VL_MT_DISABLED_CODE_UNIT
 
 #include "V3CUse.h"
+
+#include "V3Stats.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
@@ -35,16 +46,37 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 // compiles
 class CUseVisitor final : public VNVisitorConst {
     // NODE STATE
-    //  AstNode::user1()     -> bool.  True if already visited
+    //  AstNode::user1()     -> VisitState.
     const VNUser1InUse m_inuser1;
+
+    // TYPES
+    enum VisitState : std::uint8_t {
+        VS_NONE,  // Not visited
+        VS_IMPL,  // Visited in implementation only
+        VS_FULL,  // Visited fully
+    };
 
     // MEMBERS
     AstNodeModule* const m_modp;  // Current module
     std::map<std::string, std::pair<FileLine*, VUseType>> m_didUse;  // What we already used
+    bool m_impOnly = false;  // Inside implementation, no need to include in header
 
     // METHODS
-    void addNewUse(const AstNode* nodep, VUseType useType, const string& name) {
-        auto e = m_didUse.emplace(name, std::make_pair(nodep->fileline(), useType));
+    bool alreadyVisited(AstNode* const nodep) const {
+        const VisitState currVisitState = m_impOnly ? VS_IMPL : VS_FULL;
+        if (nodep->user1() >= currVisitState) return true;
+        nodep->user1(currVisitState);
+        return false;
+    }
+    void addNewUse(const AstNode* const nodep, VUseType useType, const AstNodeModule* const modp) {
+        if (modp == m_modp) return;
+        if (m_impOnly) {
+            // Implementation files include Syms header, which should have every non-class already
+            // included
+            if (!VN_IS(modp, Class)) return;
+            useType = VUseType::IMP_INCLUDE;
+        }
+        auto e = m_didUse.emplace(modp->name(), std::make_pair(nodep->fileline(), useType));
         if (e.second || ((e.first->second.second & useType) != useType)) {
             e.first->second.second = e.first->second.second | useType;
         }
@@ -52,46 +84,66 @@ class CUseVisitor final : public VNVisitorConst {
 
     // VISITORS
     void visit(AstClassRefDType* nodep) override {
-        addNewUse(nodep, VUseType::INT_FWD_CLASS, nodep->classp()->name());
+        addNewUse(nodep, VUseType::INT_FWD_CLASS | VUseType::IMP_INCLUDE, nodep->classp());
+    }
+    void visit(AstClassExtends* nodep) override {
+        if (alreadyVisited(nodep)) return;
+        addNewUse(nodep, VUseType::INT_INCLUDE, nodep->classp());
+        // clone() in implementation file uses copy constructor, which copies base class members;
+        // copying VlClassRef<T> needs T complete. Regular parent's member accesses are handled by
+        // the regular visit
+        VL_RESTORER(m_impOnly);
+        m_impOnly = true;
+        nodep->classp()->foreachMember(
+            [&](AstClass*, AstVar* varp) { iterateConst(varp->dtypep()); });
     }
     void visit(AstCFunc* nodep) override {
-        if (nodep->user1SetOnce()) return;
+        if (alreadyVisited(nodep)) return;
         iterateAndNextConstNull(nodep->argsp());
+        VL_RESTORER(m_impOnly);
+        m_impOnly = true;
+        // Types of local variables are needed too
+        iterateAndNextConstNull(nodep->varsp());
         iterateAndNextConstNull(nodep->stmtsp());
     }
-    void visit(AstCCall* /*nodep*/) override {}
+    void visit(AstNodeCCall* nodep) override {
+        UASSERT_OBJ(m_impOnly, nodep, "Call outside of implementation file");
+        if (alreadyVisited(nodep)) return;
+        // Parameter types are needed even if argument has other type.
+        iterateAndNextConstNull(nodep->funcp()->argsp());
+        iterateConstNull(nodep->dtypep());
+        iterateChildrenConst(nodep);
+    }
     void visit(AstCReturn* nodep) override {
-        UASSERT_OBJ(!nodep->user1SetOnce(), nodep, "Visited same return twice");
+        UASSERT_OBJ(m_impOnly, nodep, "Return outside of implementation file");
+        UASSERT_OBJ(!alreadyVisited(nodep), nodep, "Visited same return twice");
         iterateConst(nodep->lhsp()->dtypep());
     }
     void visit(AstNodeDType* nodep) override {
-        if (nodep->user1SetOnce()) return;  // Process once
+        if (alreadyVisited(nodep)) return;  // Process once
         if (nodep->virtRefDTypep()) iterateConst(nodep->virtRefDTypep());
         if (nodep->virtRefDType2p()) iterateConst(nodep->virtRefDType2p());
+        if (nodep->skipRefp() != nodep) iterateConst(nodep->skipRefp());
 
         // Add a CUse for every struct that requires a declaration
-        AstNodeUOrStructDType* const stypep = VN_CAST(nodep->skipRefp(), NodeUOrStructDType);
+        AstNodeUOrStructDType* const stypep = VN_CAST(nodep, NodeUOrStructDType);
         if (stypep && stypep->classOrPackagep()) {
-            addNewUse(nodep, VUseType::INT_INCLUDE, stypep->classOrPackagep()->name());
+            addNewUse(nodep, VUseType::INT_INCLUDE, stypep->classOrPackagep());
             iterateChildrenConst(stypep);
-        } else if (const AstClassRefDType* const classp
-                   = VN_CAST(nodep->skipRefp(), ClassRefDType)) {
-            addNewUse(nodep, VUseType::INT_FWD_CLASS, classp->name());
-        } else if (const AstIfaceRefDType* const ifacep
-                   = VN_CAST(nodep->skipRefp(), IfaceRefDType)) {
-            addNewUse(nodep, VUseType::INT_FWD_CLASS, ifacep->ifaceViaCellp()->name());
+        } else if (const AstIfaceRefDType* const ifacep = VN_CAST(nodep, IfaceRefDType)) {
+            addNewUse(nodep, VUseType::INT_FWD_CLASS, ifacep->ifaceViaCellp());
         }
     }
     void visit(AstNode* nodep) override {
-        if (nodep->user1SetOnce()) return;  // Process once
+        if (alreadyVisited(nodep)) return;  // Process once
         if (nodep->dtypep()) iterateConst(nodep->dtypep());
         iterateChildrenConst(nodep);
     }
     void visit(AstCell* nodep) override {
-        if (nodep->user1SetOnce()) return;  // Process once
+        if (alreadyVisited(nodep)) return;  // Process once
         if (nodep->modp()->isConstPool()) return;  // Special emit rules
         // Currently no IMP_INCLUDE because we include __Syms which has them all
-        addNewUse(nodep, VUseType::INT_FWD_CLASS, nodep->modp()->name());
+        addNewUse(nodep, VUseType::INT_FWD_CLASS, nodep->modp());
         iterateChildrenConst(nodep);
     }
 
@@ -99,13 +151,33 @@ public:
     // CONSTRUCTORS
     explicit CUseVisitor(AstNodeModule* modp)
         : m_modp{modp} {
-        iterateConst(modp);
-
+        if (modp->isConstPool()) {
+            // Constant pool has no header file, so all its uses are implementation includes
+            VL_RESTORER(m_impOnly);
+            m_impOnly = true;
+            // Only variables' dtypes need visiting, values use the same types; avoids walking
+            // large tables
+            for (const AstNode* const nodep : modp->stmtspList()) {
+                if (const AstVar* const varp = VN_CAST(nodep, Var)) iterateConst(varp->dtypep());
+            }
+        } else {
+            iterateConst(modp);
+        }
+        uint64_t statFwdDeclarations = 0;
+        uint64_t statIntIncludes = 0;
+        uint64_t statImplIncludes = 0;
         for (const auto& used : m_didUse) {
             AstCUse* const newp = new AstCUse{used.second.first, used.second.second, used.first};
             m_modp->addStmtsp(newp);
             UINFO(8, "Insert " << newp);
+            if (newp->useType().containsAny(VUseType::INT_FWD_CLASS)) ++statFwdDeclarations;
+            if (newp->useType().containsAny(VUseType::INT_INCLUDE)) ++statIntIncludes;
+            if (newp->useType().containsAny(VUseType::IMP_INCLUDE)) ++statImplIncludes;
         }
+
+        V3Stats::addStatSum("CUse, Interface class forward declarations", statFwdDeclarations);
+        V3Stats::addStatSum("CUse, Interface includes", statIntIncludes);
+        V3Stats::addStatSum("CUse, Implementation includes", statImplIncludes);
     }
     ~CUseVisitor() override = default;
     VL_UNCOPYABLE(CUseVisitor);
@@ -118,7 +190,6 @@ void V3CUse::cUseAll() {
     UINFO(2, __FUNCTION__ << ":");
     // Call visitor separately for each module, so visitor state is cleared
     for (AstNodeModule* const modp : v3Global.rootp()->modulespList()) {
-        if (modp->isConstPool()) continue;  // Special emit rules
         // Insert under this module; someday we should e.g. make Ast
         // for each output file and put under that
         CUseVisitor{modp};

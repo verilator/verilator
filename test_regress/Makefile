@@ -51,27 +51,37 @@ endif
 
 ######################################################################
 
+.PHONY: prep
+prep: coverage.dat
+
+# Create read-only so can detect if a test uses default coverage name
+coverage.dat:
+	@echo "Do not use this file; test probably missing a coverage_filename" > coverage.dat
+	@chmod a-rwx coverage.dat
+
+######################################################################
+
 SCENARIOS ?= --vlt --vltmt --dist
 DRIVER_HASHSET ?=
 
 .PHONY: test
-test:
+test: prep
 	$(PYTHON3) driver.py $(DRIVER_FLAGS) $(SCENARIOS) $(DRIVER_HASHSET)
 
 ######################################################################
 
-vlt:
+vlt: prep
 	$(PYTHON3) driver.py $(DRIVER_FLAGS) --vlt --stop
 
-vltmt:
+vltmt: prep
 	$(PYTHON3) driver.py $(DRIVER_FLAGS) --vltmt --stop
 
 ######################################################################
 
-random:
+random: prep
 	$(PYTHON3) driver.py $(DRIVER_FLAGS) --optimize : --stop
 
-random_forever:
+random_forever: prep
 	while ( VERILATOR_NO_DEBUG=1 CPPFLAGS_ADD=-Wno-error $(MAKE) random ) ; do \
 		echo ; \
 	done
@@ -87,6 +97,8 @@ maintainer-copy::
 clean mostlyclean distclean maintainer-clean::
 	-rm -rf obj_*/ obj_* simv* simx* csrc cov_work INCA_libs *.log *.key logs vc_hdrs.h
 	-rm -rf t/obj_* t/__pycache__
+	-chmod a+rwx coverage.dat
+	-rm -rf coverage.dat
 
 distclean::
 	-rm -rf snapshot

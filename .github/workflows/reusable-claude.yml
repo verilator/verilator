@@ -111,7 +111,7 @@ jobs:
 
       - name: Claude
         id: claude
-        uses: anthropics/claude-code-action/base-action@8691f69327002595490e21392d8cf8d0308763df  # v1.0.294
+        uses: anthropics/claude-code-action/base-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f  # v1.0.296
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: ${{ inputs.prompt }}

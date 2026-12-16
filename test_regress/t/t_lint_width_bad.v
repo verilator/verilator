@@ -68,6 +68,30 @@ module t;
   // A nested cast's type expression is checked independently of its operand.
   initial $display("%0d", int'(type(6'd45 == 5'd25)'(1'b1)));
 
+  // An associative array index of a different width than an integral or enum key is
+  // truncated or extended.
+  initial begin
+    typedef enum bit [1:0] {ASSOC_A} assoc_enum_t;
+    int by_byte[bit [7:0]];
+    int by_enum[assoc_enum_t];
+    bit [15:0] wide_index;
+    bit narrow_index;
+    wide_index = 16'h1234;
+    narrow_index = 1'b1;
+    by_byte[narrow_index] = 1;
+    by_byte.exists(narrow_index);
+    by_byte.delete(narrow_index);
+    by_enum[narrow_index] = 1;
+    by_enum.exists(narrow_index);
+    by_enum.delete(narrow_index);
+    by_byte[wide_index] = 1;
+    by_byte.exists(wide_index);
+    by_byte.delete(wide_index);
+    by_enum[wide_index] = 1;
+    by_enum.exists(wide_index);
+    by_enum.delete(wide_index);
+  end
+
 endmodule
 
 module p #(

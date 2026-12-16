@@ -16,6 +16,6 @@ test.compile(verilator_flags2=['--cc --coverage-toggle --coverage-underscore'])
 
 test.execute()
 
-test.file_grep(test.obj_dir + "/coverage.dat", "_under_toggle")
+test.file_grep(test.coverage_filename, "_under_toggle")
 
 test.passes()

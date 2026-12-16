@@ -13,7 +13,7 @@ test.scenarios('vlt')
 
 test.compile(verilator_flags2=["--dump-dfg-patterns --no-skip-identical"])
 
-test.files_identical(test.obj_dir + "/" + test.vm_prefix + "__dfg_patterns.txt",
+test.files_identical(test.obj_dir + "/" + test.vm_prefix + "__dfg_patterns-main.txt",
                      test.golden_filename)
 
 test.passes()

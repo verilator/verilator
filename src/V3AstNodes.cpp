@@ -893,6 +893,7 @@ void AstCFunc::dump(std::ostream& str) const {
     if (isCoroutine()) str << " [CORO]";
     if (needsVlProcess()) str << " [NPRC]";
     if (isProcessKill()) str << " [PROCESSKILL]";
+    if (isProgramInitial()) str << " [PROGINIT]";
     if (entryPoint()) str << " [ENTRY]";
     if (noLife()) str << " [NOLIFE]";
     if (voidSelf()) str << " [VOIDSELF]";
@@ -919,6 +920,7 @@ void AstCFunc::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isCoroutine);
     dumpJsonBoolFuncIf(str, needsVlProcess);
     dumpJsonBoolFuncIf(str, isProcessKill);
+    dumpJsonBoolFuncIf(str, isProgramInitial);
     dumpJsonBoolFuncIf(str, noLife);
     dumpJsonBoolFuncIf(str, voidSelf);
     dumpJsonStr(str, "isConst", isConst().ascii());
@@ -969,7 +971,7 @@ bool AstCMethodHard::getPurity() {
     }
     return true;
 }
-int AstCMethodHard::instrCount() const {
+uint64_t AstCMethodHard::instrCount() const {
     return 0;  // TODO
 }
 void AstCReset::dump(std::ostream& str) const {
@@ -2422,7 +2424,7 @@ void AstNetlist::addEvalStats(const std::string& phase) {
         AstCFunc* const funcp = m_evalFuncps[i];
         if (!funcp) continue;
         const uint32_t nodes = funcp->nodeCount();
-        const uint32_t instr = V3InstrCount::count(funcp, false);
+        const uint64_t instr = V3InstrCount::count(funcp, false);
         V3Stats::addStat("Size of eval, nodes - '" + eval.tag() + "', " + phase, nodes);
         V3Stats::addStat("Size of eval, instr - '" + eval.tag() + "', " + phase, instr);
     }
@@ -3499,10 +3501,12 @@ void AstNodeProcedure::dump(std::ostream& str) const {
     Super::dump(str);
     if (isSuspendable()) str << " [SUSP]";
     if (needsVlProcess()) str << " [NPRC]";
+    if (rtmdOnlyComb()) str << " [RTMDONLYCOMB]";
 }
 void AstNodeProcedure::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isSuspendable);
     dumpJsonBoolFuncIf(str, needsVlProcess);
+    dumpJsonBoolFuncIf(str, rtmdOnlyComb);
     dumpJsonGen(str);
 }
 const char* AstNodeQuadop::broken() const {
@@ -5173,7 +5177,7 @@ void AstVarRef::dump(std::ostream& str) const {
     }
 }
 void AstVarRef::dumpJson(std::ostream& str) const { dumpJsonGen(str); }
-int AstVarRef::instrCount() const {
+uint64_t AstVarRef::instrCount() const {
     // Account for the target of hard-coded method calls as just an address computation
     if (const AstCMethodHard* const callp = VN_CAST(backp(), CMethodHard)) {
         if (callp->fromp() == this) return 1;

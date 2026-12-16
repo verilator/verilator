@@ -13,7 +13,8 @@ test.scenarios('vlt_all')
 test.golden_filename = 't/' + test.name + ".$VERILATOR_FORMAT.out"
 
 test.compile(verilator_flags2=[
-    "--binary", "--trace-fst", "--trace-saif", "--trace-vcd", "-Wno-MINTYPMAXDLY"
+    "--binary", "--trace-fst", "--trace-saif", "--trace-structs", "--trace-vcd",
+    "-Wno-MINTYPMAXDLY"
 ])
 
 test.execute()

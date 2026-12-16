@@ -24,9 +24,9 @@ test.compile(top_filename="t/t_cover_per_instance.v",
                  '--timing',
              ])
 
-test.execute(all_run_flags=[" +verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
+test.execute(all_run_flags=[" +verilator+coverage+file+" + test.coverage_filename])
 
-cov = test.obj_dir + "/coverage.dat"
+cov = test.coverage_filename
 
 test.files_identical(cov, "t/t_cover_per_instance.dat.out")
 
