@@ -42,7 +42,8 @@ class DataflowOptimize final {
     // - bit3: Written by logic in same module/netlist not represented in DFG
     // - bit4: Has READWRITE references
     // - bit5: Has DfgPrev instance
-    // - bit31-6: Reference count, how many DfgVertexVar represent this variable
+    // - bit6: Only read externally via the RTMD
+    // - bit31-7: Reference count, how many DfgVertexVar represent this variable
     //
     // AstNode::user2/user3/user4 can be used by various DFG algorithms
     const VNUser1InUse m_user1InUse;
@@ -77,6 +78,7 @@ class DataflowOptimize final {
     // Mark variables with external references
     void markExternallyReferencedVariables(AstNetlist* netlistp) {
         std::vector<AstVarScope*> ifaceVscps;  // Variables in interfaces
+        std::vector<AstVarScope*> rtmdRefps;  // Variables referenced via RTMD
         netlistp->foreach([&](AstNode* nodep) {
             // Check variable flags
             if (AstVarScope* const vscp = VN_CAST(nodep, VarScope)) {
@@ -104,9 +106,8 @@ class DataflowOptimize final {
                 if (refp->access().isWriteOrRW()) varp->user1(varp->user1() | 0x02);
                 return;
             }
-            // Variables read by descriptors are read externally
             if (const AstRtmdVar* const sigp = VN_CAST(nodep, RtmdVar)) {
-                if (sigp->refp()) DfgVertexVar::setHasExtRdRefs(sigp->vscp());
+                if (sigp->refp()) rtmdRefps.push_back(sigp->vscp());
                 return;
             }
             // Check references
@@ -128,6 +129,91 @@ class DataflowOptimize final {
         for (AstVarScope* const vscp : ifaceVscps) {
             if (vscp->varp()->user1() & 0x01) DfgVertexVar::setHasExtRdRefs(vscp);
         }
+        // Variables read via RTMD descriptors. If this is the only reference, mark it as such.
+        for (AstVarScope* const vscp : rtmdRefps) {
+            if (DfgVertexVar::hasExtRdRefs(vscp)) continue;
+            DfgVertexVar::setHasExtRdRefs(vscp);
+            DfgVertexVar::setHasOnlyRtmdExtRdRefs(vscp);
+        }
+    }
+
+    // Copy the logic computing variables only read externally via the RTMD. The copies are hidden,
+    // so the original components are optimized as if the RTMD only logic didn't exist
+    // (i.e. as in the build without --rtmd).
+    std::vector<std::unique_ptr<DfgGraph>>
+    makeRtmdOnlyCopies(const std::vector<std::unique_ptr<DfgGraph>>& comps) {
+        std::vector<std::unique_ptr<DfgGraph>> rtmdComps;
+        if (!v3Global.opt.fDfgRtmdSeparate()) return rtmdComps;
+        for (const std::unique_ptr<DfgGraph>& cp : comps) {
+            std::unique_ptr<DfgGraph> rtmdCp
+                = V3DfgPasses::copyRtmdOnly(*cp, m_ctx.m_rtmdSeparateContext);
+            if (!rtmdCp->size()) continue;
+            // Hide variables that are not an input of the RTMD only logic
+            // (i.e. those that can be recomputed)
+            for (DfgVertexVar& vtx : rtmdCp->varVertices()) {
+                if (vtx.srcp()) vtx.hideThisCopy(true);
+            }
+            rtmdComps.emplace_back(std::move(rtmdCp));
+        }
+        return rtmdComps;
+    }
+
+    // Reconstruct the RTMD only copies from values 'dfg' still computes after optimization
+    void reconRtmdOnlyCopies(const DfgGraph& dfg,
+                             const std::vector<std::unique_ptr<DfgGraph>>& rtmdComps) {
+        // Unhide variable references in the RTMD only components
+        for (const std::unique_ptr<DfgGraph>& cp : rtmdComps) {
+            for (DfgVertexVar& vtx : cp->varVertices()) {
+                if (vtx.srcp()) vtx.hideThisCopy(false);
+            }
+        }
+        // Mark variables driven in 'dfg'
+        const VNUser2InUse user2InUse;
+        for (const DfgVertexVar& vtx : dfg.varVertices()) {
+            if (vtx.srcp()) vtx.vscp()->user2(1);
+        }
+        // Disconnect drivers in the RTMD only components, they will read the computed values
+        for (const std::unique_ptr<DfgGraph>& cp : rtmdComps) {
+            for (DfgVertexVar& vtx : cp->varVertices()) {
+                if (!vtx.srcp()) continue;
+                if (!vtx.vscp()->user2()) continue;
+                ++m_ctx.m_rtmdSeparateContext.m_varsReused;
+                vtx.srcp(nullptr);
+                vtx.defaultp(nullptr);
+            }
+            // Remove the logic that computed them
+            V3DfgPasses::removeUnused(*cp);
+        }
+    }
+
+    void optimizeCommon(const std::string& name, DfgGraph& dfg,
+                        std::vector<std::unique_ptr<DfgGraph>>& comps) {
+        for (const auto& cp : comps) V3DfgPasses::inlineVars(*cp);
+        endOfStage(name + "-inlineVars", dfg, comps);
+        for (auto& cp : comps) V3DfgPasses::cse(*cp, m_ctx.m_cseContext0);
+        endOfStage(name + "-cse0", dfg, comps);
+        for (auto& cp : comps) V3DfgPasses::binToOneHot(*cp, m_ctx.m_binToOneHotContext);
+        endOfStage(name + "-binToOneHot", dfg, comps);
+        for (auto& cp : comps) V3DfgPasses::peephole(*cp, m_ctx.m_peepholeContext);
+        endOfStage(name + "-peephole", dfg, comps);
+
+        // Accumulate patterns for reporting
+        if (v3Global.opt.dumpDfgPatterns()) V3DfgPasses::dumpPatterns(comps, "-" + name);
+
+        for (auto& cp : comps) V3DfgPasses::pushDownSels(*cp, m_ctx.m_pushDownSelsContext);
+        endOfStage(name + "-pushDownSels", dfg, comps);
+        for (auto& cp : comps) V3DfgPasses::cse(*cp, m_ctx.m_cseContext1);
+        endOfStage(name + "-cse1", dfg, comps);
+
+        // Merge everything back under the main graph
+        dfg.mergeGraphs(std::move(comps));
+        endOfStage(name + "-optimized", dfg, {});
+
+        // Regularize the graph after merging it all back together so all
+        // references are known and we only need to iterate the Ast once
+        // to replace redundant variables.
+        V3DfgPasses::regularize(dfg, m_ctx.m_regularizeContext);
+        endOfStage(name + "-regularize", dfg, {});
     }
 
     void optimize(DfgGraph& dfg) {
@@ -154,36 +240,31 @@ class DataflowOptimize final {
         endOfStage("splitAcyclic", dfg, comps);
 
         // Main pass pipeline - optimize each acyclic component
-        {
-            for (auto& cp : comps) V3DfgPasses::removeSelects(*cp, m_ctx.m_removeSelectsContext);
-            endOfStage("removeSelects", dfg, comps);
-            for (const auto& cp : comps) V3DfgPasses::inlineVars(*cp);
-            endOfStage("inlineVars", dfg, comps);
-            for (auto& cp : comps) V3DfgPasses::cse(*cp, m_ctx.m_cseContext0);
-            endOfStage("cse0", dfg, comps);
-            for (auto& cp : comps) V3DfgPasses::binToOneHot(*cp, m_ctx.m_binToOneHotContext);
-            endOfStage("binToOneHot", dfg, comps);
-            for (auto& cp : comps) V3DfgPasses::peephole(*cp, m_ctx.m_peepholeContext);
-            endOfStage("peephole", dfg, comps);
+        for (auto& cp : comps) V3DfgPasses::removeSelects(*cp, m_ctx.m_removeSelectsContext);
+        endOfStage("removeSelects", dfg, comps);
 
-            // Accumulate patterns for reporting
-            if (v3Global.opt.dumpDfgPatterns()) V3DfgPasses::dumpPatterns(comps);
+        // Extract logic computing variables only read externally via the RTMD
+        std::vector<std::unique_ptr<DfgGraph>> rtmdps = makeRtmdOnlyCopies(comps);
+        endOfStage("rtmd-copy", dfg, rtmdps);
 
-            for (auto& cp : comps) V3DfgPasses::pushDownSels(*cp, m_ctx.m_pushDownSelsContext);
-            endOfStage("pushDownSels", dfg, comps);
-            for (auto& cp : comps) V3DfgPasses::cse(*cp, m_ctx.m_cseContext1);
-            endOfStage("cse1", dfg, comps);
-        }
+        // Apply common optimizations to the main components
+        optimizeCommon("main", dfg, comps);
 
-        // Merge everything back under the main graph
-        dfg.mergeGraphs(std::move(comps));
-        endOfStage("optimized", dfg, {});
+        if (rtmdps.empty()) return;
 
-        // Regularize the graph after merging it all back together so all
-        // references are known and we only need to iterate the Ast once
-        // to replace redundant variables.
-        V3DfgPasses::regularize(dfg, m_ctx.m_regularizeContext);
-        endOfStage("regularize", dfg, {});
+        // Reconstruct the RTMD only copies from values 'dfg' still computes after optimization
+        reconRtmdOnlyCopies(dfg, rtmdps);
+        endOfStage("rtmd-recon", dfg, rtmdps);
+
+        // Apply common optimizations to the RTMD only logic components
+        std::unique_ptr<DfgGraph> rtmdp = std::make_unique<DfgGraph>(m_ctx, "rtmdOnly");
+        optimizeCommon("rtmd", *rtmdp, rtmdps);
+
+        // Merge the RTMD only logic into 'dfg'
+        rtmdps.clear();
+        rtmdps.emplace_back(std::move(rtmdp));
+        dfg.mergeGraphs(std::move(rtmdps));
+        endOfStage("rtmd-merge", dfg, {});
     }
 
     explicit DataflowOptimize(AstNetlist* netlistp) {

@@ -37,9 +37,9 @@ def verilation(n, nobs):
 
 # Copies of an expression that has two other uses are kept
 test.op_count_ok(verilation(SIZE_SMALL, 2), verilation(SIZE_LARGE, 2), MIN_RATIO, MAX_RATIO,
-                 r'dfg-peephole$')
+                 r'dfg-main-peephole$')
 # Copies of an expression that has no other use are removed
 test.op_count_ok(verilation(SIZE_SMALL, 0), verilation(SIZE_LARGE, 0), MIN_RATIO, MAX_RATIO,
-                 r'dfg-peephole$')
+                 r'dfg-main-peephole$')
 
 test.passes()
