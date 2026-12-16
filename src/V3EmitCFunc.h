@@ -1405,11 +1405,12 @@ public:
         const bool newEntry = m_labelNumbers.emplace(nodep, n).second;
         UASSERT_OBJ(newEntry, nodep, "AstJumpBlock visited twide");
         // Emit
-        putns(nodep, "{\n");  // Make it visually obvious label jumps outside these
         VL_RESTORER(m_createdScopeHash);
+        // The block closes before the label, so a jump to it never crosses a declaration
+        putns(nodep, "{\n");
         iterateAndNextConstNull(nodep->stmtsp());
-        puts("__Vlabel" + std::to_string(n) + ": ;\n");
         puts("}\n");
+        puts("__Vlabel" + std::to_string(n) + ": ;\n");
     }
     void visit(AstJumpGo* nodep) override {
         // Retrieve target label number - must already exist (from enclosing AstJumpBlock)
