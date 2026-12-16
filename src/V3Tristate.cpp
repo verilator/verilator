@@ -2165,7 +2165,16 @@ class TristateVisitor final : public TristateBaseVisitor {
     void visit(AstConst* nodep) override {
         UINFO(9, dbgState() << nodep);
         if (m_graphing) {
-            if (!m_alhs && nodep->num().hasZ()) m_tgraph.setTristate(nodep);
+            if (!m_alhs && nodep->num().hasZ()) {
+                const AstNode* const parentp = nodep->firstAbovep();
+                const bool ordinaryComparison = VN_IS(parentp, Eq) || VN_IS(parentp, Neq)
+                                                || VN_IS(parentp, Lt) || VN_IS(parentp, LtS)
+                                                || VN_IS(parentp, Lte) || VN_IS(parentp, LteS)
+                                                || VN_IS(parentp, Gt) || VN_IS(parentp, GtS)
+                                                || VN_IS(parentp, Gte) || VN_IS(parentp, GteS);
+                // In ordinary comparisons, literal Z is a value, not a tristate driver.
+                if (!ordinaryComparison) m_tgraph.setTristate(nodep);
+            }
         } else {
             // Detect any Z consts and convert them to 0's with an enable that is also 0.
             if (m_alhs && nodep->user1p()) {

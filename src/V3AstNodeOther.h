@@ -633,6 +633,7 @@ class AstCFunc final : public AstNode {
                         // state
     bool m_isCovergroupSample : 1;  // Automatic covergroup sample() function
     bool m_isProcessKill : 1;  // std::process::kill() method
+    bool m_isProgramInitial : 1;  // Coroutine of a program initial, counted to end simulation
     bool m_voidSelf : 1;  // Loose method taking its 'self' pointer as 'void* vlVoidSelf'
     int m_cost;  // Function call cost
 public:
@@ -666,6 +667,7 @@ public:
         m_noLife = false;
         m_isCovergroupSample = false;
         m_isProcessKill = false;
+        m_isProgramInitial = false;
         m_voidSelf = false;
         m_cost = v3Global.opt.instrCountDpi();  // As proxy for unknown general DPI cost
     }
@@ -678,6 +680,7 @@ public:
         const AstCFunc* const asamep = VN_DBG_AS(samep, CFunc);
         return ((rtnTypeVoid() == asamep->rtnTypeVoid()) && (argTypes() == asamep->argTypes())
                 && isLoose() == asamep->isLoose() && voidSelf() == asamep->voidSelf()
+                && isProgramInitial() == asamep->isProgramInitial()
                 && (!(dpiImportPrototype() || dpiExportImpl()) || name() == asamep->name()));
     }
     //
@@ -752,6 +755,8 @@ public:
     void cost(int cost) { m_cost = cost; }
     bool isProcessKill() const { return m_isProcessKill; }
     void isProcessKill(bool flag) { m_isProcessKill = flag; }
+    bool isProgramInitial() const { return m_isProgramInitial; }
+    void isProgramInitial(bool flag) { m_isProgramInitial = flag; }
     // Special methods
     bool emptyBody() const {
         return !keepIfEmpty() && !argsp() && !varsp() && !stmtsp() && !scopeNamep() && !isVirtual()

@@ -17,14 +17,14 @@ test.compile(verilator_flags2=['--cc --coverage-line +define+ATTRIBUTE'])
 test.execute()
 
 # Only the requested kind of coverage point exists
-test.file_grep(test.obj_dir + "/coverage.dat", r'page.v_line/')
-test.file_grep_not(test.obj_dir + "/coverage.dat", r'page.v_branch/')
+test.file_grep(test.coverage_filename, r'page.v_line/')
+test.file_grep_not(test.coverage_filename, r'page.v_branch/')
 
 # t_cover_line_cc checks it gets the same line points with branch coverage too
 test.run(cmd=[os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
               "--annotate-points",
               "--annotate", test.obj_dir + "/annotated",
-              test.obj_dir + "/coverage.dat"],
+              test.coverage_filename],
          verilator_run=True)  # yapf:disable
 
 test.files_identical(test.obj_dir + "/annotated/t_cover_line.v", test.golden_filename)

@@ -835,6 +835,18 @@ those variables is then re-evaluated in the following 'act' region. Program
 threads waking other program threads also pass through the 'act' region, as
 triggers are only evaluated there.
 
+The simulation ends when all ``initial`` blocks of all ``programs`` have
+ended (IEEE 1800-2023 24.3), without waiting for threads they forked. Each
+such ``initial``, with its body run in a subprocess so a kill or disable of
+the body still ends it, counts in the verilated context while it runs
+(``VlProgramInitial``), across all models using the context. The count
+reaches zero when the last one ends or is killed, which finishes the
+simulation. A model with a program also holds one count until its
+``initial`` blocks have started. Deleting a model releases its counts
+without finishing. Without timing these blocks complete as they start. As
+the subprocess is a single statement of the ``initial``, it is not split by
+:vlopt:`--output-split-cfuncs`.
+
 Forks
 ~~~~~
 

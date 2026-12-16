@@ -1407,8 +1407,8 @@ class ConstVisitor final : public VNVisitor {
             return false;
         };
 
-        const bool orLIsRedundant = checkBottomClear(orp->lhsp());
-        const bool orRIsRedundant = checkBottomClear(orp->rhsp());
+        const bool orLIsRedundant = checkBottomClear(orp->lhsp()) && orp->lhsp()->isPure();
+        const bool orRIsRedundant = checkBottomClear(orp->rhsp()) && orp->rhsp()->isPure();
 
         if (orLIsRedundant && orRIsRedundant) {
             nodep->replaceWithKeepDType(
@@ -1759,17 +1759,20 @@ class ConstVisitor final : public VNVisitor {
         return false;  // input node is still valid, keep going
     }
     bool operandBiExtendConstOver(const AstNodeBiop* nodep) {
-        // EQ(const{width32}, EXTEND(xx{width3})) -> constant
-        // When the constant has non-zero bits above the extend it's a constant.
-        // Avoids compiler warning
+        // A known one opposite a zero-extension bit proves inequality, even with X/Z elsewhere.
+        // An ordering comparison needs the whole constant to be known.
         const AstExtend* const extendp = VN_CAST(nodep->rhsp(), Extend);
         if (!extendp) return false;
         const AstNode* const smallerp = extendp->lhsp();
         const int subsize = smallerp->width();
         const AstConst* const constp = VN_CAST(nodep->lhsp(), Const);
         if (!constp) return false;
-        if (constp->num().isBitsZero(constp->width() - 1, subsize)) return false;
-        return true;
+        if (VN_IS(nodep, Eq) || VN_IS(nodep, Neq) || !constp->num().isFourState()) {
+            for (int bit = subsize; bit < constp->width(); ++bit) {
+                if (constp->num().bitIs1(bit)) return true;
+            }
+        }
+        return false;
     }
 
     // Extraction checks
@@ -4627,12 +4630,12 @@ class ConstVisitor final : public VNVisitor {
     TREEOPV("AstGte   {$rhsp.castExtend,operandBiExtendConstShrink(nodep)}",    "DONE");
     TREEOPV("AstLt    {$rhsp.castExtend,operandBiExtendConstShrink(nodep)}",    "DONE");
     TREEOPV("AstLte   {$rhsp.castExtend,operandBiExtendConstShrink(nodep)}",    "DONE");
-    TREEOPV("AstEq    {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceZero(nodep)");
-    TREEOPV("AstNeq   {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceNum(nodep,1)");
-    TREEOPV("AstGt    {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceNum(nodep,1)");
-    TREEOPV("AstGte   {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceNum(nodep,1)");
-    TREEOPV("AstLt    {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceZero(nodep)");
-    TREEOPV("AstLte   {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceZero(nodep)");
+    TREEOPV("AstEq    {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceValChkPure(nodep,0)");
+    TREEOPV("AstNeq   {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceValChkPure(nodep,1)");
+    TREEOPV("AstGt    {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceValChkPure(nodep,1)");
+    TREEOPV("AstGte   {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceValChkPure(nodep,1)");
+    TREEOPV("AstLt    {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceValChkPure(nodep,0)");
+    TREEOPV("AstLte   {$rhsp.castExtend,operandBiExtendConstOver(nodep)}",      "replaceValChkPure(nodep,0)");
     // Identical operands on both sides
     // AstLogAnd/AstLogOr already converted to AstAnd/AstOr for these rules
     // AstAdd->ShiftL(#,1) but uncommon
@@ -4696,6 +4699,9 @@ class ConstVisitor final : public VNVisitor {
     TREEOPC("AstAnd {$lhsp.castConst, $rhsp.castRedXor, matchBitOpTree(nodep)}", "DONE");
     TREEOPV("AstOneHot{$lhsp.width1}",          "replaceWLhs(nodep)");
     TREEOPV("AstOneHot0{$lhsp.width1}",         "replaceNum(nodep,1)");
+    // Optimizations for case pattern ((a ^ b) & mask)
+    TREEOP ("AstAnd{!nodep->isFourstateOrNoDtype(), $rhsp.castXor, VN_IS(VN_AS($rhsp,,Xor)->lhsp(),,Const), operandIsTwostate($lhsp)}", "AstXor{AstAnd{$rhsp->castXor()->lhsp(), nodep->lhsp()->cloneTree(false)}, AstAnd{$rhsp->castXor()->rhsp(), nodep->lhsp()->cloneTree(false)}}");
+    TREEOP ("AstRedOr{$lhsp.castXor}", "AstNeq{$lhsp->castXor()->lhsp(), $lhsp->castXor()->rhsp()}");
     // Binary AND/OR is faster than logical and/or (usually)
     TREEOPV("AstLogAnd{matchBiopToBitwise(nodep)}", "AstAnd{$lhsp,$rhsp}");
     TREEOPV("AstLogOr {matchBiopToBitwise(nodep)}", "AstOr{$lhsp,$rhsp}");
