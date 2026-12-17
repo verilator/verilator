@@ -212,18 +212,7 @@ jobs:
   passed:
     name: Regression tests passed  # This job is used as a required status check on PRs
     if: ${{ !cancelled() && needs.start.result != 'skipped' }}
-    needs:
-      - start
-      - build-2604-gcc
-      - build-2604-clang
-      - build-2404-gcc
-      - build-2404-clang
-      - build-windows
-      - test-2604-gcc
-      - test-2604-clang
-      - test-2404-gcc
-      - test-2404-clang
-      - lint-py
+    needs: [start, build-2604-gcc, build-2604-clang, build-2404-gcc, build-2404-clang, build-windows, test-2604-gcc, test-2604-clang, test-2404-gcc, test-2404-clang, lint-py]
     runs-on: ubuntu-slim
     steps:
       - name: Check all needed jobs succeeded
