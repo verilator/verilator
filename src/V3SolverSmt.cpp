@@ -3845,7 +3845,12 @@ class SolverSmtLowering final : public V3SolverLowering {
                 for (auto it = guards.rbegin(); it != guards.rend(); ++it) {
                     AstNodeExpr* condp = it->first->cloneTreePure(false);
                     if (it->second) condp = new AstLogNot{fl, condp};
-                    checkp->exprp(new AstLogOr{fl, condp, checkp->exprp()->unlinkFrBack()});
+                    AstNodeExpr* const bodyp = checkp->exprp()->unlinkFrBack();
+                    // A state guard must short-circuit the body before its solver text is built.
+                    AstCond* const guardedp
+                        = new AstCond{fl, condp, new AstConst{fl, AstConst::BitTrue{}}, bodyp};
+                    guardedp->user1(bodyp->user1());
+                    checkp->exprp(guardedp);
                 }
                 constrExprp->replaceWith(checkp);
                 VL_DO_DANGLING(pushDeletep(constrExprp), constrExprp);

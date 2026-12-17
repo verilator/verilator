@@ -74,6 +74,32 @@ class Guarded;
   constraint c_and {if (r > 4'd3 && m != null) m.nf dist {5 := 1};}
 endclass
 
+class GuardedRandItem;
+  rand bit [2:0] v;
+  bit [2:0] held;
+  bit en, clash;
+  constraint c {
+    v dist {
+      3'd2 := 1,
+      3'd5 := 1
+    };
+    if (en)
+    (~held) dist {v := 1};
+    else
+    v == 3'd2;
+    if (clash) v == 3'd2;
+  }
+endclass
+
+class GuardedNullableRandItem;
+  Mixed m;
+  rand uint item;
+  constraint c {
+    if (m != null)
+    m.nf dist {item := 1};
+  }
+endclass
+
 class ZeroWeights;
   rand bit r;
   bit [3:0] zc = 5, zr = 5;
@@ -145,6 +171,42 @@ module t;
       gd.m.nf = 6;
       ok = gd.randomize();
       `checkd(ok, 0);
+    end
+
+    // The guard controls whether membership constrains the new random value.
+    begin
+      automatic GuardedRandItem gr = new;
+      gr.held = 3'd2;
+      ok = gr.randomize();
+      `checkd(ok, 1);
+      `checkd(gr.v, 2);
+      gr.en = 1;
+      gr.v = 3'd2;
+      ok = gr.randomize();
+      `checkd(ok, 1);
+      `checkd(gr.v, 5);
+      `checkd(gr.held, 2);
+      gr.clash = 1;
+      gr.v = 3'd5;
+      ok = gr.randomize();
+      `checkd(ok, 0);
+      `checkd(gr.v, 5);
+      `checkd(gr.held, 2);
+    end
+
+    // The disabled guard must not read a null handle, even with a random item.
+    begin
+      automatic GuardedNullableRandItem gn = new;
+      ok = gn.randomize();
+      `checkd(ok, 1);
+      `checkd(gn.m == null, 1'b1);
+      gn.m = new;
+      gn.m.nf = 5;
+      gn.item = 2;
+      ok = gn.randomize();
+      `checkd(ok, 1);
+      `checkd(gn.item, 5);
+      `checkd(gn.m.nf, 5);
     end
 
     // No value has a nonzero weight, so every value is outside the set.
