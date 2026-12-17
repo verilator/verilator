@@ -473,12 +473,7 @@ class AstNode VL_NOT_FINAL {
     // field masking resulting in unnecessary read-modify-write ops.
     uint8_t m_brokenState = 0;
 
-#ifdef VL_ASAN_WRITES
-    // A fresh node must not inherit a forward link for a reused address.
-    uint32_t m_cloneCnt = s_cloneCntGbl;
-#else
-    uint32_t m_cloneCnt = 0;  // Generation of the last clone link
-#endif
+    uint32_t m_cloneCnt = s_cloneCntGbl;  // Generation of the last clone link
 
 #if defined(__x86_64__) && defined(__gnu_linux__)
     // Only assert this on known platforms, as it only affects performance, not correctness
