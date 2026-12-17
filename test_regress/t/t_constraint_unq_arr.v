@@ -148,6 +148,12 @@ module t;
 
   endclass : UniqueMultipleArray
 
+  class Large;
+    rand bit [7:0] arr[128];
+
+    constraint uniq {unique {arr};}
+  endclass
+
   initial begin
     automatic C cc = new();
     automatic UniqueMultipleArray a = new();
@@ -157,6 +163,16 @@ module t;
 
     repeat (20) cc.check_unique();
     repeat (20) a.check_unique();
+
+    begin
+      automatic Large at_limit = new;
+      bit [255:0] seen;
+      if (at_limit.randomize() != 1) $error("Failed to randomize Large");
+      foreach (at_limit.arr[i]) begin
+        if (seen[at_limit.arr[i]]) $error("Duplicate value in Large: %0d", at_limit.arr[i]);
+        seen[at_limit.arr[i]] = 1'b1;
+      end
+    end
 
     $write("*-* All Finished *-*\n");
     $finish;

@@ -615,7 +615,12 @@ class ForkVisitor final : public VNVisitor {
         const AstConst* const constp = VN_CAST(delayp->lhsp(), Const);
         return constp && (constp->toUQuad() == std::numeric_limits<uint64_t>::max());
     }
+    static bool isDeferredAssertRegisterStmt(const AstNode* const nodep) {
+        const AstDeferredAssertFlush* const flushp = VN_CAST(nodep, DeferredAssertFlush);
+        return flushp && flushp->registerResumeFlush();
+    }
     static bool isDisableQueuePushSelfPrefix(AstNode* nodep) {
+        while (isDeferredAssertRegisterStmt(nodep)) nodep = nodep->nextp();
         while (AstJumpBlock* const jumpBlockp = VN_CAST(nodep, JumpBlock)) {
             nodep = jumpBlockp->stmtsp();
         }
@@ -626,6 +631,8 @@ class ForkVisitor final : public VNVisitor {
                                                           AstNode* const firstStmtp,
                                                           AstNodeStmt* const delayp) {
         AstNode* insertBeforep = firstStmtp;
+        while (isDeferredAssertRegisterStmt(insertBeforep)) insertBeforep = insertBeforep->nextp();
+        AstNode* const afterMarkerp = insertBeforep;
         while (insertBeforep && insertBeforep->isDisableQueuePushSelfStmt()) {
             insertBeforep = insertBeforep->nextp();
         }
@@ -635,7 +642,7 @@ class ForkVisitor final : public VNVisitor {
                 return true;
             }
         }
-        if (insertBeforep == firstStmtp) return false;
+        if (insertBeforep == afterMarkerp) return false;
         if (insertBeforep) {
             insertBeforep->addHereThisAsNext(delayp);
         } else {

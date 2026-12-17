@@ -971,7 +971,7 @@ bool AstCMethodHard::getPurity() {
     }
     return true;
 }
-int AstCMethodHard::instrCount() const {
+uint64_t AstCMethodHard::instrCount() const {
     return 0;  // TODO
 }
 void AstCReset::dump(std::ostream& str) const {
@@ -2232,12 +2232,14 @@ void AstLoop::dump(std::ostream& str) const {
         str << " [unrollfull]";
     else if (unroll().isSetFalse())
         str << " [unrollnone]";
+    if (iterationsEst() != 1) str << " [iterations=" << iterationsEst() << "]";
 }
 void AstLoop::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "unroll",
                 unroll().isSetTrue()    ? "full"
                 : unroll().isSetFalse() ? "none"
                                         : "default");
+    if (iterationsEst() != 1) dumpJsonNumFunc(str, iterationsEst);
     dumpJsonGen(str);
 }
 const char* AstLoopTest::broken() const {
@@ -2440,7 +2442,7 @@ void AstNetlist::addEvalStats(const std::string& phase) {
         AstCFunc* const funcp = m_evalFuncps[i];
         if (!funcp) continue;
         const uint32_t nodes = funcp->nodeCount();
-        const uint32_t instr = V3InstrCount::count(funcp, false);
+        const uint64_t instr = V3InstrCount::count(funcp, false);
         V3Stats::addStat("Size of eval, nodes - '" + eval.tag() + "', " + phase, nodes);
         V3Stats::addStat("Size of eval, instr - '" + eval.tag() + "', " + phase, instr);
     }
@@ -3481,6 +3483,7 @@ void AstNodeModule::dump(std::ostream& str) const {
     if (parameterizedTemplate()) str << " [PAR-TEMPL]";
     if (threadsGroup()) str << " [THREADS-GROUP]";
     if (verilatorLib()) str << " [VERILATOR-LIB]";
+    if (inStdPackage()) str << " [STD]";
     if (unconnectedDrive().isTrue()) str << " [UCDRV]";
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
     str << " [" << timeunit() << "]";
@@ -3499,6 +3502,7 @@ void AstNodeModule::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, recursive);
     dumpJsonBoolFuncIf(str, threadsGroup);
     dumpJsonBoolFuncIf(str, verilatorLib);
+    dumpJsonBoolFuncIf(str, inStdPackage);
     dumpJsonStr(str, "unconnectedDrive", unconnectedDrive().ascii());
     dumpJsonStr(str, "lifetime", lifetime().ascii());
     dumpJsonStr(str, "timeunit", timeunit().ascii());
@@ -5193,7 +5197,7 @@ void AstVarRef::dump(std::ostream& str) const {
     }
 }
 void AstVarRef::dumpJson(std::ostream& str) const { dumpJsonGen(str); }
-int AstVarRef::instrCount() const {
+uint64_t AstVarRef::instrCount() const {
     // Account for the target of hard-coded method calls as just an address computation
     if (const AstCMethodHard* const callp = VN_CAST(backp(), CMethodHard)) {
         if (callp->fromp() == this) return 1;

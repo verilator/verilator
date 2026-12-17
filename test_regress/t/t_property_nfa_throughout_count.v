@@ -11,9 +11,9 @@
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
-module t (
-    input clk
-);
+module t;
+  bit clk;
+  always #5 clk = ~clk;
 
   bit fixed_start = 0, fixed_guard = 1, drop_tag = 0;
   int fixed_fail = 0, negated_pass = 0, negated_cover = 0;

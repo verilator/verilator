@@ -9,9 +9,10 @@
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
 // verilog_format: on
 
-module t (
-    input clk
-);
+module t;
+
+  bit clk;
+  always #5 clk = ~clk;
 
   integer cyc = 0;
   reg [63:0] crc;
@@ -62,8 +63,6 @@ module t (
     else if (cyc < 10) begin
       sum <= '0;
     end
-    else if (cyc < 90) begin
-    end
     else if (cyc == 99) begin
       $write("[%0t] cyc==%0d crc=%x sum=%x\n", $time, cyc, crc, sum);
       if (crc !== 64'hc77bb9b3784ea091) $stop;
@@ -72,7 +71,7 @@ module t (
       // The delayed NBA from the latest negedge updates after this posedge's active region
       // (IEEE 1800-2023 4.4.2.4)
       `checkd(negedge_cnt, cyc);
-      `checkd(negedge_iff_cnt, cyc - 1);
+      `checkd(negedge_iff_cnt, cyc);
       // What checksum will we end up with (above print should match)
       `define EXPECTED_SUM 64'hd55eb7da9ba3354a
       if (sum !== `EXPECTED_SUM) $stop;

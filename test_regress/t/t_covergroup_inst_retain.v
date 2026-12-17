@@ -25,9 +25,9 @@
 `define checkalive(hv) do if ((hv) == null) begin $write("%%Error: %s:%0d:  handle is null\n", `__FILE__,`__LINE__); `stop; end while(0);
 // verilog_format: on
 
-module t (
-    input clk
-);
+module t;
+  bit clk;
+  always #5 clk = ~clk;
 
   int cyc = 0;
   logic [1:0] v;

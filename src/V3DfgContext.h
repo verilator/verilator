@@ -259,6 +259,23 @@ private:
         addStat("logic deleted", m_logicDeleted);
     }
 };
+class V3DfgRtmdSeparateContext final : public V3DfgSubContext {
+    // Only V3DfgContext can create an instance
+    friend class V3DfgContext;
+
+public:
+    // STATE
+    VDouble0 m_varsCopied;  // Number of variables copied
+    VDouble0 m_varsReused;  // Number of copied variables read from the main graph instead
+
+private:
+    V3DfgRtmdSeparateContext()
+        : V3DfgSubContext{"RtmdSeparate"} {}
+    ~V3DfgRtmdSeparateContext() {
+        addStat("variables copied", m_varsCopied);
+        addStat("variables reused", m_varsReused);
+    }
+};
 class V3DfgSynthesisContext final : public V3DfgSubContext {
     // Only V3DfgContext can create an instance
     friend class V3DfgContext;
@@ -408,6 +425,7 @@ public:
     V3DfgRemoveSelectsContext m_removeSelectsContext;  // Stats context for V3DfgRemoveSelects
     V3DfgRemoveUnobservableContext
         m_removeUnobservableContext;  // Stats context for V3DfgRemoveUnobservable
+    V3DfgRtmdSeparateContext m_rtmdSeparateContext;  // Statistics context for -fdfg-rtmd-separate
     V3DfgSynthesisContext m_synthContext;  // Statistics context for V3DfgSynthesize
 
     // Temporary variables created by all algorithms, shared by instances

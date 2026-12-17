@@ -18,7 +18,7 @@ test.clean_objs()
 
 test.compile(verilator_flags2=[
     't/t_hier_block.cpp', '--stats', '--hierarchical', '--Wno-TIMESCALEMOD', '--CFLAGS',
-    '"-pipe -DCPP_MACRO=cplusplus"', '--binary', '--coverage-line'
+    '"-pipe -DCPP_MACRO=cplusplus"', '--binary', '--no-main-clk', '--coverage-line'
 ])
 
 # Coverage is written after final, so the blocks' counters must still be valid

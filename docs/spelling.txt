@@ -1138,10 +1138,12 @@ reproducibility
 resetall
 respecified
 reusability
+roadmap
 rodata
 rolloverSize
 rr
 rst
+rtlmeter
 rtmd
 runnable
 runtime

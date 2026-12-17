@@ -53,6 +53,10 @@ void binToOneHot(DfgGraph&, V3DfgBinToOneHotContext&) VL_MT_DISABLED;
 void cse(DfgGraph&, V3DfgCseContext&) VL_MT_DISABLED;
 // Inline fully driven variables
 void inlineVars(DfgGraph&) VL_MT_DISABLED;
+// Return a new graph computing the variables only read externally via the RTMD, with a copy
+// of the logic computing them from variables 'dfg' keeps. 'dfg' is not changed.
+std::unique_ptr<DfgGraph>  //
+copyRtmdOnly(const DfgGraph& dfg, V3DfgRtmdSeparateContext&) VL_MT_DISABLED;
 // Push down selects through concatenations
 void pushDownSels(DfgGraph& dfg, V3DfgPushDownSelsContext& ctx) VL_MT_DISABLED;
 // Peephole optimizations
@@ -63,7 +67,7 @@ void regularize(DfgGraph&, V3DfgRegularizeContext&) VL_MT_DISABLED;
 void dfgToAst(DfgGraph&, V3DfgContext&) VL_MT_DISABLED;
 // Dump the patterns in the given graphs
 void dumpPatterns(const std::vector<std::unique_ptr<DfgGraph>>&,
-                  const std::string& suffix = "") VL_MT_DISABLED;
+                  const std::string& suffix) VL_MT_DISABLED;
 
 //===========================================================================
 // Intermediate/internal operations

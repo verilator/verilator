@@ -1,54 +1,54 @@
-%Warning-ASSIGNDLY: t/t_delay.v:24:10: Ignoring timing control on this assignment/primitive due to --no-timing
+%Warning-ASSIGNDLY: t/t_delay.v:30:10: Ignoring timing control on this assignment/primitive due to --no-timing
                                      : ... note: In instance 't'
-   24 |   assign #(1.2000000000000000) dly1 = dly0 + 32'h1;
+   30 |   assign #(1.2000000000000000) dly1 = dly0 + 32'h1;
       |          ^
                     ... For warning description see https://verilator.org/warn/ASSIGNDLY?v=latest
                     ... Use "/* verilator lint_off ASSIGNDLY */" and lint_on around source to disable this message.
-%Warning-ASSIGNDLY: t/t_delay.v:25:10: Ignoring timing control on this assignment/primitive due to --no-timing
+%Warning-ASSIGNDLY: t/t_delay.v:31:10: Ignoring timing control on this assignment/primitive due to --no-timing
                                      : ... note: In instance 't'
-   25 |   assign #(sub.delay) dly3 = dly1 + 1;
+   31 |   assign #(sub.delay) dly3 = dly1 + 1;
       |          ^
-%Warning-ASSIGNDLY: t/t_delay.v:26:10: Ignoring timing control on this assignment/primitive due to --no-timing
+%Warning-ASSIGNDLY: t/t_delay.v:32:10: Ignoring timing control on this assignment/primitive due to --no-timing
                                      : ... note: In instance 't'
-   26 |   assign #sub.delay dly4 = dly1 + 1;
+   32 |   assign #sub.delay dly4 = dly1 + 1;
       |          ^
-%Warning-ASSIGNDLY: t/t_delay.v:33:15: Ignoring timing control on this assignment/primitive due to --no-timing
+%Warning-ASSIGNDLY: t/t_delay.v:39:15: Ignoring timing control on this assignment/primitive due to --no-timing
                                      : ... note: In instance 't'
-   33 |       dly0 <= #0 32'h11;
+   39 |       dly0 <= #0 32'h11;
       |               ^
-%Warning-ASSIGNDLY: t/t_delay.v:36:15: Ignoring timing control on this assignment/primitive due to --no-timing
+%Warning-ASSIGNDLY: t/t_delay.v:42:15: Ignoring timing control on this assignment/primitive due to --no-timing
                                      : ... note: In instance 't'
-   36 |       dly0 <= #0.12 dly0 + 32'h12;
+   42 |       dly0 <= #0.12 dly0 + 32'h12;
       |               ^
-%Warning-ASSIGNDLY: t/t_delay.v:44:15: Ignoring timing control on this assignment/primitive due to --no-timing
+%Warning-ASSIGNDLY: t/t_delay.v:50:15: Ignoring timing control on this assignment/primitive due to --no-timing
                                      : ... note: In instance 't'
-   44 |       dly0 <= #(dly_s.dly) 32'h55;
+   50 |       dly0 <= #(dly_s.dly) 32'h55;
       |               ^
-%Warning-STMTDLY: t/t_delay.v:50:7: Ignoring delay on this statement due to --no-timing
+%Warning-STMTDLY: t/t_delay.v:56:7: Ignoring delay on this statement due to --no-timing
                                   : ... note: In instance 't'
-   50 |       #100 $finish;
+   56 |       #100 $finish;
       |       ^
                   ... For warning description see https://verilator.org/warn/STMTDLY?v=latest
                   ... Use "/* verilator lint_off STMTDLY */" and lint_on around source to disable this message.
-%Warning-BLKSEQ: t/t_delay.v:43:17: Blocking assignment '=' in sequential logic process
+%Warning-BLKSEQ: t/t_delay.v:49:17: Blocking assignment '=' in sequential logic process
                                   : ... note: In instance 't'
                                   : ... Suggest using delayed assignment '<='
-   43 |       dly_s.dly = 55;
+   49 |       dly_s.dly = 55;
       |                 ^
                  ... For warning description see https://verilator.org/warn/BLKSEQ?v=latest
                  ... Use "/* verilator lint_off BLKSEQ */" and lint_on around source to disable this message.
-%Warning-UNUSEDSIGNAL: t/t_delay.v:19:15: Signal is not used: 'dly4'
+%Warning-UNUSEDSIGNAL: t/t_delay.v:25:15: Signal is not used: 'dly4'
                                         : ... note: In instance 't'
-   19 |   wire [31:0] dly4;
+   25 |   wire [31:0] dly4;
       |               ^~~~
                        ... For warning description see https://verilator.org/warn/UNUSEDSIGNAL?v=latest
                        ... Use "/* verilator lint_off UNUSEDSIGNAL */" and lint_on around source to disable this message.
-%Warning-UNUSEDSIGNAL: t/t_delay.v:22:11: Signal is not used: 'dly_s'
+%Warning-UNUSEDSIGNAL: t/t_delay.v:28:11: Signal is not used: 'dly_s'
                                         : ... note: In instance 't'
-   22 |   dly_s_t dly_s;
+   28 |   dly_s_t dly_s;
       |           ^~~~~
-%Warning-UNUSEDSIGNAL: t/t_delay.v:57:12: Signal is not used: 'delay'
+%Warning-UNUSEDSIGNAL: t/t_delay.v:63:12: Signal is not used: 'delay'
                                         : ... note: In instance 't.sub'
-   57 |   realtime delay = 2.3;
+   63 |   realtime delay = 2.3;
       |            ^~~~~
 %Error: Exiting due to

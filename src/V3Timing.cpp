@@ -88,7 +88,7 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 
 // ######################################################################
 
-enum NodeFlag : uint8_t {
+enum NodeFlag : uint16_t {
     T_SUSPENDEE = 1 << 0,  // Suspendable (due to dependence on another suspendable)
     T_SUSPENDER = 1 << 1,  // Suspendable due to a timing control (own or in a callee)
     T_ALLOCS_PROC = 1 << 2,  // Can allocate VlProcess
@@ -97,6 +97,7 @@ enum NodeFlag : uint8_t {
     T_HAS_PROC = 1 << 5,  // Has VlProcess argument in the signature
     T_NBA_UPDATE = 1 << 6,  // Fork branch of a pending NBA update, which is not a subprocess
     T_DPI_CALL = 1 << 7,  // Calls a context DPI imported task, directly or indirectly
+    T_FLUSHES_ASSERTS = 1 << 8,  // Can reach a deferred assertion flush point (own or callee)
 };
 
 enum ForkType : uint8_t {
@@ -112,9 +113,9 @@ enum PropagationType : uint8_t {
 };
 
 // Add timing flag to a node
-static void addFlags(AstNode* const nodep, uint8_t flags) { nodep->user2Or(flags); }
+static void addFlags(AstNode* const nodep, uint16_t flags) { nodep->user2Or(flags); }
 // Check if a node has ALL of the expected flags set
-static bool hasFlags(AstNode* const nodep, uint8_t flags) { return !(~nodep->user2() & flags); }
+static bool hasFlags(AstNode* const nodep, uint16_t flags) { return !(~nodep->user2() & flags); }
 
 // ######################################################################
 //  Detect nodes affected by timing and/or requiring a process
@@ -204,6 +205,9 @@ class TimingSuspendableVisitor final : public VNVisitor {
     std::vector<AstCFunc*> m_dpiImportTaskCallers;  // Process/functions containing DPI task calls
     std::vector<AstCFunc*> m_dpiExports;  // Contains DPI exports
     std::vector<AstNode*> m_obsFlushProcs;  // Processes with on-resume deferred flushes
+    bool m_inStdPackage = false;  // Inside SystemVerilog std package or its classes
+    bool m_inNonBlockingTiming = false;  // Inside intra-assign timing of NBA or '->>'
+    bool m_hasObsFlush = false;  // At least one process needs on-resume deferred assertion flush
     unsigned m_suspendableExports = 0;  // Suspendable DPI exports counted for statistics
 
     // METHODS
@@ -266,10 +270,12 @@ class TimingSuspendableVisitor final : public VNVisitor {
     }
 
     // VISITORS
-    void visit(AstClass* nodep) override {
-        UASSERT_OBJ(!m_classp, nodep, "Class under class");
+    void visit(AstNodeModule* nodep) override {
+        UASSERT_OBJ(!m_classp, nodep, "Module or class under class");
         VL_RESTORER(m_classp);
-        m_classp = nodep;
+        VL_RESTORER(m_inStdPackage);
+        m_classp = VN_CAST(nodep, Class);
+        m_inStdPackage = nodep->inStdPackage() || nodep == v3Global.rootp()->stdPackagep();
         iterateChildren(nodep);
     }
     void visit(AstNodeProcedure* nodep) override {
@@ -297,6 +303,7 @@ class TimingSuspendableVisitor final : public VNVisitor {
     void visit(AstWaitFork* nodep) override {
         visit(static_cast<AstNode*>(nodep));
         addFlags(m_procp, T_FORCES_PROC | T_NEEDS_PROC);
+        if (!m_inStdPackage) addFlags(m_procp, T_FLUSHES_ASSERTS);
     }
     void visit(AstWait* nodep) override {
         UINFO(9, "suspendable-visit " << nodep);
@@ -316,10 +323,45 @@ class TimingSuspendableVisitor final : public VNVisitor {
                 VL_DO_DANGLING(pushDeletep(nodep), nodep);
                 return;
             }
+        } else if (m_procp && !m_inStdPackage && !m_inNonBlockingTiming) {
+            addFlags(m_procp, T_FLUSHES_ASSERTS);
         }
         v3Global.setUsesTiming();
         if (m_procp) addFlags(m_procp, T_SUSPENDEE | T_SUSPENDER | T_NEEDS_PROC);
         iterateChildren(nodep);
+    }
+    void visit(AstEventControl* nodep) override {
+        if (m_procp && !nodep->isCycleDelay() && !m_inStdPackage && !m_inNonBlockingTiming) {
+            addFlags(m_procp, T_FLUSHES_ASSERTS);
+        }
+        visit(static_cast<AstNode*>(nodep));
+    }
+    void visit(AstAssign* nodep) override {
+        if (m_procp && !m_inStdPackage && VN_IS(nodep->timingControlp(), SenTree)) {
+            addFlags(m_procp, T_FLUSHES_ASSERTS);
+        }
+        visit(static_cast<AstNode*>(nodep));
+    }
+    void visit(AstAssignDly* nodep) override {
+        if (nodep->isTimingControl()) {
+            v3Global.setUsesTiming();
+            if (m_procp) addFlags(m_procp, T_SUSPENDEE | T_SUSPENDER | T_NEEDS_PROC);
+        }
+        iterateAndNextNull(nodep->lhsp());
+        iterateAndNextNull(nodep->rhsp());
+        VL_RESTORER(m_inNonBlockingTiming);
+        m_inNonBlockingTiming = true;
+        iterateAndNextNull(nodep->timingControlp());
+    }
+    void visit(AstFireEvent* nodep) override {
+        if (nodep->isTimingControl()) {
+            v3Global.setUsesTiming();
+            if (m_procp) addFlags(m_procp, T_SUSPENDEE | T_SUSPENDER | T_NEEDS_PROC);
+        }
+        iterateAndNextNull(nodep->operandp());
+        VL_RESTORER(m_inNonBlockingTiming);
+        m_inNonBlockingTiming = true;
+        iterateAndNextNull(nodep->timingControlp());
     }
     void visit(AstCFunc* nodep) override {
         VL_RESTORER(m_procp);
@@ -474,6 +516,16 @@ public:
             if (hasFlags(depVtx.nodep(), T_SUSPENDEE)) propagateFlags(&depVtx, T_SUSPENDEE);
             if (hasFlags(depVtx.nodep(), T_DPI_CALL)) propagateFlags(&depVtx, T_DPI_CALL);
             if (hasFlags(depVtx.nodep(), T_SUSPENDER)) propagateFlags(&depVtx, T_SUSPENDER);
+            if (hasFlags(depVtx.nodep(), T_FLUSHES_ASSERTS)) {
+                propagateFlagsIf(&depVtx, T_FLUSHES_ASSERTS, [](const V3GraphEdge* ep) -> bool {
+                    if (ep->weight() == P_FORK) {
+                        const AstForkItem* const itemp
+                            = VN_CAST(static_cast<const DepVtx*>(ep->fromp())->nodep(), ForkItem);
+                        return itemp && itemp->disableWrapper();
+                    }
+                    return true;
+                });
+            }
         }
 
         for (AstCFunc* const dpiExportp : m_dpiExports) {
@@ -486,7 +538,10 @@ public:
         if (dumpGraphLevel() >= 6) m_suspGraph.dumpDotFilePrefixed("timing_deps");
 
         for (AstNode* const procp : m_obsFlushProcs) {
-            if (hasFlags(procp, T_SUSPENDER)) addFlags(procp, T_FORCES_PROC | T_NEEDS_PROC);
+            if (hasFlags(procp, T_FLUSHES_ASSERTS)) {
+                addFlags(procp, T_FORCES_PROC | T_NEEDS_PROC);
+                m_hasObsFlush = true;
+            }
         }
 
         // Propagate T_HAS_PROCESS
@@ -521,7 +576,7 @@ public:
         }
         if (dumpGraphLevel() >= 6) m_procGraph.dumpDotFilePrefixed("proc_deps");
     }
-    bool hasObsFlush() const { return !m_obsFlushProcs.empty(); }
+    bool hasObsFlush() const { return m_hasObsFlush; }
     ~TimingSuspendableVisitor() override {
         V3Stats::addStat("Timing, suspendable DPI exports", m_suspendableExports);
     }
@@ -555,6 +610,7 @@ class TimingControlVisitor final : public VNVisitor {
     AstScope* const m_scopeTopp = m_topScopep->scopep();  // Scope at the top
     AstClass* m_classp = nullptr;  // Current class
     AstScope* m_scopep = nullptr;  // Current scope
+    bool m_inStdPackage = false;  // Inside SystemVerilog std package or its classes
     AstActive* m_activep = nullptr;  // Current active
     AstNode* m_procp = nullptr;  // NodeProcedure/CFunc/ForkItem we're under
     bool m_hasProcess = false;  // True if current scope has a VlProcess handle available
@@ -959,7 +1015,9 @@ class TimingControlVisitor final : public VNVisitor {
     void visit(AstNodeModule* nodep) override {
         UASSERT_OBJ(!m_classp, nodep, "Module or class under class");
         VL_RESTORER(m_classp);
+        VL_RESTORER(m_inStdPackage);
         m_classp = VN_CAST(nodep, Class);
+        m_inStdPackage = nodep->inStdPackage() || nodep == v3Global.rootp()->stdPackagep();
         VL_RESTORER(m_forkCnt);
         m_forkCnt = 0;
         iterateChildren(nodep);
@@ -1275,8 +1333,8 @@ class TimingControlVisitor final : public VNVisitor {
         if (nodep->stmtsp()) nodep->addNextHere(nodep->stmtsp()->unlinkFrBackWithNext());
         // IEEE 1800-2023 16.4.2: Cycle delays and built-in std:: synchronization methods
         // (mailbox, semaphore, process::await) are not deferred assertion flush points.
-        const bool flushDeferred = m_hasObsFlush && m_hasProcess && !nodep->isCycleDelay()
-                                   && flp->filename() != V3Options::getStdPackagePath();
+        const bool flushDeferred
+            = m_hasObsFlush && m_hasProcess && !nodep->isCycleDelay() && !m_inStdPackage;
         if (needDynamicTrigger(nodep->sentreep())) {
             // Create the trigger variable and init it with 0
             AstVarScope* const trigvscp
@@ -1527,7 +1585,8 @@ class TimingControlVisitor final : public VNVisitor {
             return;
         }
         UASSERT_OBJ(m_procp, nodep, "AstDeferredAssertFlush outside procedure");
-        if (hasFlags(m_procp, T_SUSPENDER)) {
+        AstNodeStmt* replp = nodep->initsp() ? nodep->initsp()->unlinkFrBackWithNext() : nullptr;
+        if (hasFlags(m_procp, T_FLUSHES_ASSERTS)) {
             UASSERT_OBJ(m_hasProcess, nodep, "Observed deferred flush process needs VlProcess");
             UASSERT_OBJ(!m_classp, nodep, "Observed deferred assertion in class");
             FileLine* const flp = nodep->fileline();
@@ -1543,11 +1602,14 @@ class TimingControlVisitor final : public VNVisitor {
             setp->add("vlProcess->setDeferredAssertFlush([vlSelf]() { ");
             setp->add(callp);
             setp->add("; });");
-            nodep->replaceWith(setp);
-            VL_DO_DANGLING(pushDeletep(nodep), nodep);
-            return;
+            replp = AstNode::addNextNull(replp, setp);
         }
-        VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+        if (replp) {
+            nodep->replaceWith(replp);
+        } else {
+            nodep->unlinkFrBack();
+        }
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
     void visit(AstDisableFork* nodep) override {
         if (m_hasProcess) return;
@@ -1632,7 +1694,8 @@ class TimingControlVisitor final : public VNVisitor {
         if (hasFlags(nodep, T_NBA_UPDATE)) m_hasProcess = false;
         m_procp = nodep;
         if (m_hasProcess) nodep->setNeedsVlProcess();
-        if (m_hasObsFlush && nodep->disableWrapper() && m_hasProcess) {
+        if (m_hasObsFlush && nodep->disableWrapper() && m_hasProcess
+            && hasFlags(nodep, T_FLUSHES_ASSERTS)) {
             nodep->prependStmtsp(
                 new AstCStmt{nodep->fileline(), "vlProcess->inheritDeferredAssertFlush();"});
         }

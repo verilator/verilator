@@ -13,7 +13,8 @@ test.scenarios('vlt_all')
 test.top_filename = 't/t_covergroup_merge_instances.v'
 
 # The last setting applies, so the IEEE default: instances averaged unless merged explicitly
-test.compile(verilator_flags2=['--coverage-merge-instances', '--no-coverage-merge-instances'])
+test.compile(
+    verilator_flags2=['--binary', '--coverage-merge-instances', '--no-coverage-merge-instances'])
 
 test.execute()
 

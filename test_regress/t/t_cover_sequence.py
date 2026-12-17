@@ -11,8 +11,8 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.compile(timing_loop=True, verilator_flags2=['--assert', '--timing', '--coverage-user'])
+test.compile(verilator_flags2=['--binary', '--assert', '--coverage-user'])
 
-test.execute()
+test.execute(all_run_flags=["+verilator+coverage+file+" + test.coverage_filename])
 
 test.passes()

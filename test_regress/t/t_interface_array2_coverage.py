@@ -12,8 +12,8 @@ import vltest_bootstrap
 test.scenarios('simulator')
 test.top_filename = "t/t_interface_array2.v"
 
-test.compile(timing_loop=True, v_flags2=["--coverage --timing"])
+test.compile(v_flags2=["--binary --coverage"])
 
-test.execute()
+test.execute(all_run_flags=["+verilator+coverage+file+" + test.coverage_filename])
 
 test.passes()

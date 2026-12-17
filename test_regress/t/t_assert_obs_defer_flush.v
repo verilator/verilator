@@ -518,8 +518,162 @@ module t;
     join
   end
 
+  // Thread 1: `line directive remapping to verilated_std.sv must still flush
+  bit line_remap_wake;
+  int line_remap_count;
+  int line_remap_resumed;
+  function void record_line_remap();
+    line_remap_count++;
+  endfunction
+
   initial begin
-    #3;
+    #1;
+    assert #0 (0)
+    else record_line_remap();
+// verilog_format: off
+`line 70 "include/verilated_std.sv" 0
+    @(posedge line_remap_wake);
+`line 1000 "t/t_assert_obs_defer_flush.v" 0
+// verilog_format: on
+    line_remap_resumed++;
+  end
+
+  initial begin
+    #1;
+    #0;
+    line_remap_wake = 1;
+  end
+
+  // Thread 2: Non-flushing delay-only process in a design with other flushers
+  int delay_only_count;
+  function void record_delay_only();
+    delay_only_count++;
+  endfunction
+
+  initial begin
+    repeat (3) begin
+      #1;
+      assert #0 (0)
+      else record_delay_only();
+    end
+  end
+
+  // Non-blocking delayed event trigger (->>) must not flush enclosing process
+  event fire_ev_src;
+  event fire_ev_dst;
+  int fire_ev_count;
+  function void record_fire_ev();
+    fire_ev_count++;
+  endfunction
+
+  initial begin
+    #1;
+    assert #0 (0)
+    else record_fire_ev();
+    ->> @(fire_ev_src) fire_ev_dst;
+  end
+
+  initial begin
+    #1;
+    #0;
+    ->fire_ev_src;
+  end
+
+  // Thread 3a: Fork processes in a loop must have independent pending queues
+  bit fork_loop_wake;
+  int fork_loop_count;
+  function void record_fork_loop();
+    fork_loop_count++;
+  endfunction
+  task automatic wait_fork_loop();
+    @(posedge fork_loop_wake);
+  endtask
+
+  initial begin
+    #1;
+    for (int i = 0; i < 2; i++) begin
+      fork
+        begin
+          if (i == 1) wait_fork_loop();
+          if (i == 0)
+            assert #0 (0)
+            else record_fork_loop();
+        end
+        begin
+          #0;
+          if (i == 1) fork_loop_wake = 1;
+        end
+      join
+    end
+  end
+
+  // Thread 3b: Per-fork-process snapshotted value queue flushing (pop_back) and
+  // reactive reset of curPending across a #delay before a later event control
+  bit fork_val_wake;
+  bit fork_val_wake2;
+  int fork_val_sum;
+  int fork_val_calls;
+  function void record_fork_val(int v);
+    fork_val_sum += v;
+    fork_val_calls++;
+  endfunction
+  task automatic wait_fork_val();
+    @(posedge fork_val_wake);
+  endtask
+
+  initial begin
+    #1;
+    for (int i = 0; i < 2; i++) begin
+      fork
+        begin
+          if (i == 0) begin
+            assert #0 (0)
+            else record_fork_val(10);
+          end else begin
+            assert #0 (0)
+            else record_fork_val(20);
+            wait_fork_val();
+            assert #0 (0)
+            else record_fork_val(30);
+            #1;
+            @(posedge fork_val_wake2);
+          end
+        end
+        begin
+          #0;
+          if (i == 1) begin
+            fork_val_wake = 1;
+            #1;
+            #0;
+            fork_val_wake2 = 1;
+          end
+        end
+      join
+    end
+  end
+
+  // Non-flushing fork branch (delay-only): exercises initsp without setDeferredAssertFlush
+  int fork_noflush_count;
+  function void record_fork_noflush();
+    fork_noflush_count++;
+  endfunction
+
+  initial begin
+    #1;
+    fork
+      begin
+        assert #0 (0)
+        else record_fork_noflush();
+        #1;
+      end
+      begin
+        #1;
+      end
+    join
+  end
+
+  initial begin
+    #5;
     `checkd(fork_isolation_count, 1);
     `checkd(external_disable_count, 0);
     `checkd(branch_disable_count, 0);
@@ -553,6 +707,14 @@ module t;
     `checkd(disabled_fork_count, 0);
     `checkd(self_disable_late, 0);
     `checkd(self_disable_count, 0);
+    `checkd(line_remap_count, 0);
+    `checkd(line_remap_resumed, 1);
+    `checkd(delay_only_count, 3);
+    `checkd(fire_ev_count, 1);
+    `checkd(fork_loop_count, 1);
+    `checkd(fork_val_calls, 2);
+    `checkd(fork_val_sum, 40);
+    `checkd(fork_noflush_count, 1);
     $write("*-* All Finished *-*\n");
     $finish;
   end

@@ -314,6 +314,14 @@ module t;
                     end
                 end
             end
+            begin : unnamedblk4
+                int i;
+                i = 32'sh0;
+                while ((i < 32'sh64)) begin
+                    sum = (sum + i);
+                    i = (i + 32'h1);
+                end
+            end
             if ((cyc == 32'sh63)) begin
                 $finish;
             end
@@ -395,7 +403,7 @@ module t;
                 if ((SUB_B !== 2'h1)) begin
                     begin
                         $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", "t/t_debug_emitv.v", 
-                               32'sh1a2, SUB_B, 2'h1);
+                               32'sh1a4, SUB_B, 2'h1);
                         $stop;
                     end
                 end
@@ -1559,7 +1567,7 @@ module t;
     cg_live_cross cg_live_cross_inst;
     cg_live_cross_inst = new();
     initial begin
-        begin : unnamedblk4
+        begin : unnamedblk5
             Cls obj;
             obj = /*CRESET*/;
             obj = new();
@@ -1582,7 +1590,7 @@ module t;
         endtask
     endclass
     initial begin
-        begin : unnamedblk5
+        begin : unnamedblk6
             ProcessKiller killer;
             killer = /*CRESET*/;
             killer = new(self());
@@ -1592,7 +1600,7 @@ module t;
         begin
             fork
             begin
-                begin : unnamedblk6
+                begin : unnamedblk7
                     int snapshot;
                     snapshot = 32'sh1;
                     #1;
