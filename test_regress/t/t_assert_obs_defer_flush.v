@@ -611,6 +611,7 @@ module t;
   // reactive reset of curPending across a #delay before a later event control
   bit fork_val_wake;
   bit fork_val_wake2;
+  int fork_val_arg;
   int fork_val_sum;
   int fork_val_calls;
   function void record_fork_val(int v);
@@ -624,17 +625,16 @@ module t;
   initial begin
     #1;
     for (int i = 0; i < 2; i++) begin
+      fork_val_arg = (i == 0) ? 10 : 20;
       fork
         begin
-          if (i == 0) begin
-            assert #0 (0)
-            else record_fork_val(10);
-          end else begin
-            assert #0 (0)
-            else record_fork_val(20);
+          assert #0 (0)
+          else record_fork_val(fork_val_arg);
+          if (i == 1) begin
             wait_fork_val();
+            fork_val_arg = 30;
             assert #0 (0)
-            else record_fork_val(30);
+            else record_fork_val(fork_val_arg);
             #1;
             @(posedge fork_val_wake2);
           end
