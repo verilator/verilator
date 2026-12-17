@@ -45,6 +45,27 @@ module t (
   wire [6:0] asc_out;
   alias {asc_in[4:7], asc_in[1:3]} = asc_out;
 
+  // Little-endian [1:8] aliases (bare, sliced, concat) and opposite endianness ([1:8] <-> [7:0])
+  // verilator lint_off ASCRANGE
+  wire [1:8] le_a = crc[7:0];
+  wire [1:8] le_b;
+  wire [1:8] le_sw;
+  wire [1:8] opp_le = crc[15:8];
+  wire [7:0] opp_be;
+  wire [7:0] opp_be2;
+  wire [1:8] opp_le2;
+  wire [1:8] opp_port_le = crc[31:24];
+  wire [7:0] opp_port_be;
+  // verilator lint_on ASCRANGE
+  alias le_a = le_b;
+  alias {le_a[5:8], le_a[1:4]} = le_sw;
+  alias opp_le = opp_be;
+  assign opp_le2[1:4] = crc[23:20];
+  assign opp_be2[3:0] = crc[19:16];
+  alias opp_be2[7:4] = opp_le2[1:4];
+  alias opp_be2[3:0] = opp_le2[5:8];
+  EndianTest endian_test (.a(opp_port_le), .b(opp_port_be));
+
   // Declare halves first so pull nets rewrite to concats and split
   tri1 [1:0] pu_hi;
   tri1 [2:0] pu_lo;
@@ -157,6 +178,21 @@ module t (
       `checkh(lo_drv[5:2], crc[5:2]);
       `checkh(nz_out, {crc[3:0], crc[6:4]});
       `checkh(asc_out, {crc[10:7], crc[13:11]});
+      `checkh(le_b, crc[7:0]);
+      `checkh(le_b[1:4], crc[7:4]);
+      `checkh(le_b[5:8], crc[3:0]);
+      `checkh(le_sw[1:4], crc[3:0]);
+      `checkh(le_sw[5:8], crc[7:4]);
+      `checkh(opp_be, crc[15:8]);
+      `checkh(opp_be[7:4], opp_le[1:4]);
+      `checkh(opp_be[3:0], opp_le[5:8]);
+      `checkh(opp_be[7], opp_le[1]);
+      `checkh(opp_be[0], opp_le[8]);
+      `checkh(opp_be2, crc[23:16]);
+      `checkh(opp_le2, crc[23:16]);
+      `checkh(opp_le2[1:4], crc[23:20]);
+      `checkh(opp_le2[5:8], crc[19:16]);
+      `checkh(opp_port_be, crc[31:24]);
       `checkh(pu_hi, 2'b11);
       `checkh(pu_lo, 3'b111);
       `checkh(pu_w, 5'h1f);
@@ -210,4 +246,13 @@ module Test (
     inout wire [31:0] b
 );
   alias {a[7:0], a[15:8], a[23:16], a[31:24]} = b;
+endmodule
+
+module EndianTest (
+    // verilator lint_off ASCRANGE
+    inout wire [1:8] a,
+    // verilator lint_on ASCRANGE
+    inout wire [7:0] b
+);
+  alias a = b;
 endmodule

@@ -21,12 +21,14 @@ module t (  /*AUTOARG*/
   wire [2:0] d, e;
   alias c[6:0] = {d, e};
 
-  // verilator lint_off SELRANGE
   wire [3:0] oor_a;
   wire [3:0] oor_b;
   alias oor_a[5:2] = oor_b;
   wire [5:2] oor_c;
   alias oor_c[3:0] = oor_b;
-  // verilator lint_on SELRANGE
+  wire [1:0] oor_d;
+  alias oor_a[7:6] = oor_d;
+  wire oor_e;
+  alias oor_a[6] = oor_e;
 
 endmodule

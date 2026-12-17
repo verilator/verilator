@@ -479,6 +479,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     const VNUser2InUse m_inuser2;
     const VNUser3InUse m_inuser3;
     const VNUser4InUse m_inuser4;
+    const VNUser5InUse m_inuser5;  // AstNodeModule::user5p() -> std::vector<PortAlias>*
 
     struct AuxAstVar final {
         AstPull* pullp = nullptr;  // pullup/pulldown direction (whole variable)
@@ -630,7 +631,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     // Map: interface AstVar* -> list of per-module (enVarp, outVarp) contribution pairs
     std::map<AstVar*, std::vector<std::pair<AstVar*, AstVar*>>> m_ifaceContribs;
     // Propagated child port-to-port alias slices, keyed by child module
-    std::unordered_map<const AstNodeModule*, std::vector<PortAlias>> m_modPortAliases;
+    VNUser5Allocator<AstNodeModule, std::vector<PortAlias>> m_modPortAliases;
     // Ordered aliased variables and their canonical slice mappings in current module
     std::vector<std::pair<AstVar*, std::vector<AliasMapping>>> m_aliasEntries;
     std::unordered_map<const AstVar*, size_t> m_aliasMap;  // Index in m_aliasEntries
@@ -798,17 +799,6 @@ class TristateVisitor final : public TristateBaseVisitor {
         }
         return resultp;
     }
-    static void splitPullConcat(AstPull* pullp, AstNodeExpr* lhsp, int dir) {
-        if (AstConcat* const concatp = VN_CAST(lhsp, Concat)) {
-            AstNodeExpr* const lExprp = concatp->lhsp()->unlinkFrBack();
-            AstNodeExpr* const rExprp = concatp->rhsp()->unlinkFrBack();
-            splitPullConcat(pullp, lExprp, dir);
-            splitPullConcat(pullp, rExprp, dir);
-            VL_DO_DANGLING(concatp->deleteTree(), concatp);
-            return;
-        }
-        pullp->addNextHere(new AstPull{pullp->fileline(), lhsp, dir != 0});
-    }
     //######################################################################
     // Rewrite local references of lowered slice, concat, and port aliases
     // to their canonical variable slices, splitting concatenated pulls.
@@ -840,11 +830,22 @@ class TristateVisitor final : public TristateBaseVisitor {
             nodep->replaceWith(newp);
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
         }
+        void splitPullConcatRecurse(AstPull* pullp, AstNodeExpr* lhsp, int dir) {
+            if (AstConcat* const concatp = VN_CAST(lhsp, Concat)) {
+                AstNodeExpr* const lExprp = concatp->lhsp()->unlinkFrBack();
+                AstNodeExpr* const rExprp = concatp->rhsp()->unlinkFrBack();
+                splitPullConcatRecurse(pullp, lExprp, dir);
+                splitPullConcatRecurse(pullp, rExprp, dir);
+                VL_DO_DANGLING(pushDeletep(concatp), concatp);
+                return;
+            }
+            pullp->addNextHere(new AstPull{pullp->fileline(), lhsp, dir != 0});
+        }
         void visit(AstPull* nodep) override {
             iterateChildren(nodep);
             if (!VN_IS(nodep->lhsp(), Concat)) return;
             AstNodeExpr* const lhsp = nodep->lhsp()->unlinkFrBack();
-            splitPullConcat(nodep, lhsp, nodep->direction());
+            splitPullConcatRecurse(nodep, lhsp, nodep->direction());
             VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
         }
         void visit(AstNode* nodep) override { iterateChildren(nodep); }
@@ -964,7 +965,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                 if (pinp->modVarp()) pinByPort.emplace(pinp->modVarp(), pinp);
             }
             std::unordered_map<AstPin*, int> mergedBits;
-            for (const PortAlias& pa : m_modPortAliases.at(cellp->modp())) {
+            std::vector<AstPin*> deletePins;
+            for (const PortAlias& pa : m_modPortAliases(cellp->modp())) {
                 const auto it2 = pinByPort.find(pa.m_port2p);
                 AstPin* const pin2p = it2 != pinByPort.end() ? it2->second : nullptr;
                 if (!pin2p || !pin2p->exprp()) continue;
@@ -1009,12 +1011,12 @@ class TristateVisitor final : public TristateBaseVisitor {
                 }
                 if (typeMismatch) continue;
                 slicePairs.insert(slicePairs.end(), portPairs.begin(), portPairs.end());
-                mergedBits[pin2p] += pa.m_width;
-            }
-            for (const auto& kv : mergedBits) {
-                if (kv.second == kv.first->modVarp()->width()) {
-                    VL_DO_DANGLING(pushDeletep(kv.first->unlinkFrBack()), kv.first);
+                if ((mergedBits[pin2p] += pa.m_width) == pin2p->modVarp()->width()) {
+                    deletePins.push_back(pin2p);
                 }
+            }
+            for (AstPin* const pinp : deletePins) {
+                VL_DO_DANGLING(pushDeletep(pinp->unlinkFrBack()), pinp);
             }
         }
     }
@@ -1147,7 +1149,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                                     : segLsb[i] < segLsb[b];
             if (better) rootCanon[r] = i;
         }
-        std::vector<PortAlias>& modPorts = m_modPortAliases[modp];
+        std::vector<PortAlias> modPorts;
         for (size_t v = 0; v < numVars; ++v) {
             AstVar* const varp = vars[v];
             const size_t base = varSegBase[v];
@@ -1192,7 +1194,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             m_aliasEntries.emplace_back(varp, std::move(mappings));
             m_allAliasedVars.insert(varp);
         }
-        if (modPorts.empty()) m_modPortAliases.erase(modp);
+        if (!modPorts.empty()) m_modPortAliases(modp) = std::move(modPorts);
     }
     void prepareAliases(AstNodeModule* modp) {
         struct DeferredAlias final {
@@ -1246,7 +1248,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                         DeferredAlias{aliasp, std::move(vars), std::move(aliasPairs)});
                 }
             } else if (AstCell* const cellp = VN_CAST(stmtp, Cell)) {
-                if (m_modPortAliases.count(cellp->modp())) cells.push_back(cellp);
+                if (cellp->modp()->user5p()) cells.push_back(cellp);
             } else if (const AstVar* const varp = VN_CAST(stmtp, Var)) {
                 declRank.emplace(varp, nextRank++);
             }

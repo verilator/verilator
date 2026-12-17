@@ -415,6 +415,7 @@ class WidthVisitor final : public VNVisitor {
     // Function whose port default or static initial value is visited, evaluated outside it
     const AstNodeFTask* m_valueOutsideFTaskp = nullptr;
     bool m_inParamOverride = false;  // True if visiting the value of a parameter override pin
+    bool m_inAlias = false;  // True if visiting operands of an AstAlias
     // Created dimension and enum tables, mapped to a reference reading the table (always cloned)
     // (enum next tables are also keyed by how many items they move forwards, others by 0)
     std::map<std::tuple<const AstNodeDType*, VAttrType, size_t>, AstVarRef*> m_tableMap;
@@ -1577,7 +1578,7 @@ class WidthVisitor final : public VNVisitor {
             // If we have a width problem with GENERATE etc, this will reduce
             // it down and mask it, so we have no chance of finding a real
             // error in the future. So don't do this for them.
-            if (!m_doGenerate) {
+            if (!m_doGenerate && !m_inAlias) {
                 // lsbp() must be self-determined, however for performance
                 // we want the select to be truncated to fit within the
                 // maximum select range, e.g. turn Xs outside of the select
@@ -1726,14 +1727,14 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
-    bool checkNetAliasExprOk(AstNodeExpr* exprp) {
+    bool checkNetAliasExprOkRecurse(AstNodeExpr* exprp) {
         if (VN_IS(exprp, VarXRef)) {
             exprp->v3error("Hierarchical reference used for net alias (IEEE 1800-2023 10.11)");
             return false;
         }
         if (const AstConcat* const concatp = VN_CAST(exprp, Concat)) {
-            bool ok = checkNetAliasExprOk(concatp->lhsp());
-            ok &= checkNetAliasExprOk(concatp->rhsp());
+            bool ok = checkNetAliasExprOkRecurse(concatp->lhsp());
+            ok &= checkNetAliasExprOkRecurse(concatp->rhsp());
             return ok;
         }
         if (const AstSel* const selp = VN_CAST(exprp, Sel)) {
@@ -1746,7 +1747,7 @@ class WidthVisitor final : public VNVisitor {
                     selp->v3error("Alias select out of range (IEEE 1800-2023 10.11).");
                     return false;
                 }
-                return checkNetAliasExprOk(selp->fromp());
+                return checkNetAliasExprOkRecurse(selp->fromp());
             }
         }
         const AstVarRef* const varRefp = VN_CAST(exprp, VarRef);
@@ -1770,15 +1771,17 @@ class WidthVisitor final : public VNVisitor {
     }
     void visit(AstAlias* nodep) override {
         if (!nodep->didWidthAndSet()) {
+            VL_RESTORER(m_inAlias);
+            m_inAlias = true;
             userIterateAndNext(nodep->itemsp(), WidthVP{SELF, BOTH}.p());
         }
 
         AstNodeExpr* const firstItemp = nodep->itemsp();
-        checkNetAliasExprOk(firstItemp);
+        checkNetAliasExprOkRecurse(firstItemp);
         AstNodeDType* const firstItemDtypep = firstItemp->dtypep();
         for (AstNode* const itemp : VNList<AstNode>{firstItemp->nextp()}) {
             AstNodeExpr* const itemExprp = VN_AS(itemp, NodeExpr);
-            checkNetAliasExprOk(itemExprp);
+            checkNetAliasExprOkRecurse(itemExprp);
             const bool hasExpr = !VN_IS(firstItemp, VarRef) || !VN_IS(itemp, VarRef);
             const bool packedOk = hasExpr && firstItemDtypep->skipRefp()->isIntegralOrPacked()
                                   && itemp->dtypep()->skipRefp()->isIntegralOrPacked()
