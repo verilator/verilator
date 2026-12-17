@@ -244,6 +244,17 @@ private:
                     }
                 }
             }
+            // The reads of the variable that feed another tristate carry its Z there
+            for (V3GraphEdge& edge : vtxp->outEdges()) {
+                TristateVertex* const vvertexp = static_cast<TristateVertex*>(edge.top());
+                if (const AstVarRef* const refp = VN_CAST(vvertexp->nodep(), VarRef)) {
+                    if (refp->access().isReadOnly() && vvertexp->feedsTri()
+                        && !vvertexp->isTristate()) {
+                        vvertexp->isTristate(true);
+                        graphWalkRecurseFwd(vvertexp, level + 1);
+                    }
+                }
+            }
         }
     }
     void graphWalkRecurseBack(TristateVertex* vtxp, int level) {
@@ -264,6 +275,17 @@ private:
                 if (!vvertexp->feedsTri()) {
                     vvertexp->feedsTri(true);
                     graphWalkRecurseBack(vvertexp, level + 1);
+                }
+            }
+        } else {
+            // A variable feeding a tristate: so do the LHS VARREFs that drive it
+            for (V3GraphEdge& edge : vtxp->inEdges()) {
+                TristateVertex* const vvertexp = static_cast<TristateVertex*>(edge.fromp());
+                if (const AstVarRef* const refp = VN_CAST(vvertexp->nodep(), VarRef)) {
+                    if (refp->access().isWriteOrRW() && !vvertexp->feedsTri()) {
+                        vvertexp->feedsTri(true);
+                        graphWalkRecurseBack(vvertexp, level + 1);
+                    }
                 }
             }
         }
@@ -292,6 +314,11 @@ public:
         }
         for (V3GraphVertex& vtx : m_graph.vertices()) {
             graphWalkRecurseBack(static_cast<TristateVertex*>(&vtx), 0);
+        }
+        // Again forward: through the variables the backward walk found feeding a tristate
+        m_graph.userClearVertices();
+        for (V3GraphVertex& vtx : m_graph.vertices()) {
+            graphWalkRecurseFwd(static_cast<TristateVertex*>(&vtx), 0);
         }
         if (dumpGraphLevel() >= 9) m_graph.dumpDotFilePrefixed("tri_pos__" + nodep->name());
     }
@@ -2480,6 +2507,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                        && m_tgraph.feedsTri(nodep)) {
                 // Then propagate the enable from the original variable
                 UINFO(9, "     Ref-to-tri " << nodep);
+                m_tgraph.didProcess(nodep, true);
                 FileLine* const fl = nodep->fileline();
                 AstVar* const enVarp = getCreateEnVarp(nodep->varp(), false);
                 if (AstVarXRef* const xrefp = VN_CAST(nodep, VarXRef)) {
