@@ -768,6 +768,9 @@ class TristateVisitor final : public TristateBaseVisitor {
         if (p.m_lsb == 0 && p.m_width == p.m_varp->width()) return refp;
         return new AstSel{fl, refp, new AstConst{fl, static_cast<uint32_t>(p.m_lsb)}, p.m_width};
     }
+    static bool cmpAliasEnd(int pos, const AliasMapping& m) {
+        return pos < m.m_local.m_lsb + m.m_local.m_width;
+    }
     AstNodeExpr* buildCanonicalExpr(FileLine* fl, AstVar* varp, int lsb, int width,
                                     VAccess access) const {
         const auto it = m_aliasMap.find(varp);
@@ -775,10 +778,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         const std::vector<AliasMapping>& mappings = m_aliasEntries[it->second].second;
         std::vector<SlicePiece> pieces;
         const int end = lsb + width;
-        auto mit = std::upper_bound(mappings.begin(), mappings.end(), lsb,
-                                    [](int targetLsb, const AliasMapping& m) {
-                                        return targetLsb < m.m_local.m_lsb + m.m_local.m_width;
-                                    });
+        auto mit = std::upper_bound(mappings.begin(), mappings.end(), lsb, cmpAliasEnd);
         for (; mit != mappings.end() && mit->m_local.m_lsb < end; ++mit) {
             const int mEnd = mit->m_local.m_lsb + mit->m_local.m_width;
             const int lo = std::max(mit->m_local.m_lsb, lsb);
