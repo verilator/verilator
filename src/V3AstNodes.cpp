@@ -2216,12 +2216,14 @@ void AstLoop::dump(std::ostream& str) const {
         str << " [unrollfull]";
     else if (unroll().isSetFalse())
         str << " [unrollnone]";
+    if (iterationsEst() != 1) str << " [iterations=" << iterationsEst() << "]";
 }
 void AstLoop::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "unroll",
                 unroll().isSetTrue()    ? "full"
                 : unroll().isSetFalse() ? "none"
                                         : "default");
+    if (iterationsEst() != 1) dumpJsonNumFunc(str, iterationsEst);
     dumpJsonGen(str);
 }
 const char* AstLoopTest::broken() const {

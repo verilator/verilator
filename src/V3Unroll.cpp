@@ -336,6 +336,8 @@ class UnrollOneVisitor final : VNVisitor {
         do {
             if (iterCount > iterLimit) {
                 cantUnroll(m_loopp, m_stats.m_nFailUnrollCount);
+                // The loop is known to run more than the limit, the true count is unknown
+                m_loopp->iterationsEst(iterCount);
                 if (m_unrollFull) {
                     loopp->v3error("Unrolling procedural loop with '/* verilator unroll_full */' "
                                    "took too long; probably this is an infinite loop, otherwise "

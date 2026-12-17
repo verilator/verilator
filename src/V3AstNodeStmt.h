@@ -975,6 +975,7 @@ class AstLoop final : public AstNodeStmt {
     // @astgen op1 := stmtsp : List[AstNodeStmt]
     // @astgen op2 := contsp : List[AstNodeStmt] // Empty after LinkJump
     VOptionBool m_unroll;  // Full, none, or default unrolling
+    uint64_t m_iterationsEst = 1;  // Estimated iterations (a minimum if known to be large), else 1
 public:
     explicit AstLoop(FileLine* fl, AstNodeStmt* stmtsp = nullptr)
         : ASTGEN_SUPER_Loop(fl) {
@@ -985,6 +986,7 @@ public:
     void dumpJson(std::ostream& str) const override;
     bool sameNode(const AstNode* thatp) const override {
         return m_unroll == VN_DBG_AS(thatp, Loop)->m_unroll;
+        // Intentionally ignoring m_iterationsEst; no correctness impact
     }
     bool isGateOptimizable() const override { return false; }
     uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
@@ -992,6 +994,8 @@ public:
     // ACCESSORS
     VOptionBool unroll() const { return m_unroll; }
     void unroll(const VOptionBool flag) { m_unroll = flag; }
+    uint64_t iterationsEst() const { return m_iterationsEst; }
+    void iterationsEst(uint64_t iterations) { m_iterationsEst = iterations; }
 };
 class AstLoopTest final : public AstNodeStmt {
     // The condition test inside an AstLoop. If the condition is true,

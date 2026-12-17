@@ -249,6 +249,13 @@ private:
             if (nodep->thenp()) nodep->thenp()->user2(0);  // Don't dump it
         }
     }
+    void visit(AstLoop* nodep) override {
+        if (m_ignoreRemaining) return;
+        const VisitBase vb{this, nodep};
+        iterateChildrenConst(nodep);
+        // An await in the body ends the count there, so no later iteration is counted
+        if (!m_ignoreRemaining) m_instrCount *= nodep->iterationsEst();
+    }
     void visit(AstCAwait* nodep) override {
         if (m_ignoreRemaining) return;
         iterateChildrenConst(nodep);
