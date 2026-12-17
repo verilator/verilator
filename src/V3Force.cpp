@@ -1253,16 +1253,17 @@ public:
     AstNodeStmt* newReleaseBelowCall(const VarForceInfo& varInfo, AstCFunc* funcp, FileLine* flp) {
         AstCCall* const callp = new AstCCall{flp, funcp};
         callp->dtypeSetVoid();
-        for (const auto& arg : {std::make_pair(varInfo.m_varVscp, VAccess::READWRITE),
-                                std::make_pair(varInfo.m_forceVecVscp, VAccess::READWRITE),
-                                std::make_pair(varInfo.m_forceEnVscp, VAccess::READ),
-                                std::make_pair(varInfo.m_forceValVscp, VAccess::READ)}) {
-            if (!arg.first) continue;  // Not forceable
-            AstVarRef* const refp = new AstVarRef{flp, arg.first, arg.second};
+        const auto addArg = [&](AstVarScope* vscp, VAccess access) {
+            if (!vscp) return;  // Not forceable
+            AstVarRef* const refp = new AstVarRef{flp, vscp, access};
             // Neither the force nor the assign pass replaces the variable passed
             markPermanentlyProtected(refp);
             callp->addArgsp(refp);
-        }
+        };
+        addArg(varInfo.m_varVscp, VAccess::READWRITE);
+        addArg(varInfo.m_forceVecVscp, VAccess::READWRITE);
+        addArg(varInfo.m_forceEnVscp, VAccess::READ);
+        addArg(varInfo.m_forceValVscp, VAccess::READ);
         return callp->makeStmt();
     }
 
