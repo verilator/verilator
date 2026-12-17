@@ -27,4 +27,8 @@
                                          : ... note: In instance 't'
    42 |   alias nt_c = nt_d;
       |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:43:3: Incompatible net types used for net alias (IEEE 1800-2023 10.11): 'triand' and 'trior'.
+                                         : ... note: In instance 't'
+   43 |   alias {nt_a[1:0], nt_a[3:2]} = {nt_b[1:0], nt_b[3:2]};
+      |   ^~~~~
 %Error: Exiting due to

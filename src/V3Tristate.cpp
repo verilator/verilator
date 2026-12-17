@@ -28,8 +28,7 @@
 //     - Propagate slice endpoints across aligned slice pairs to partition each
 //       touched net into atomic cut intervals, union aligned intervals into
 //       equivalence classes, and choose one "canonical" representative slice per
-//       class (IO before internal, primary IO before non-primary, lower
-//       declaration rank, then lower LSB).
+//       class (IO before internal, lower declaration rank, then lower LSB).
 //     - Rewrite references to non-canonical slices into canonical slices/concats,
 //       delete fully merged child port pins, and record port-to-port mappings
 //       for parent modules. Non-net or incompatible-net-type port connections,
@@ -559,10 +558,9 @@ class TristateVisitor final : public TristateBaseVisitor {
             m_maxEnd[node] = std::max(m_maxEnd[node * 2], m_maxEnd[node * 2 + 1]);
         }
         void build() {
-            std::sort(m_edges.begin(), m_edges.end(), [](const CutEdge& a, const CutEdge& b) {
-                return a.m_srcLsb != b.m_srcLsb ? a.m_srcLsb < b.m_srcLsb
-                                                : a.m_srcEnd < b.m_srcEnd;
-            });
+            UASSERT(!m_edges.empty(), "Empty cut edge tree");
+            std::sort(m_edges.begin(), m_edges.end(),
+                      [](const CutEdge& a, const CutEdge& b) { return a.m_srcLsb < b.m_srcLsb; });
             m_maxEnd.resize(4 * m_edges.size());
             buildNode(1, 0, m_edges.size());
         }
@@ -788,8 +786,8 @@ class TristateVisitor final : public TristateBaseVisitor {
             const int canonLsb = mit->m_canon.m_lsb + (lo - mit->m_local.m_lsb);
             pieces.push_back(SlicePiece{mit->m_canon.m_varp, canonLsb, len});
         }
-        if (pieces.size() == 1 && pieces[0].m_varp == varp && pieces[0].m_lsb == lsb
-            && pieces[0].m_width == width) {
+        if (pieces.size() == 1 && pieces[0].m_varp == varp && pieces[0].m_lsb == lsb) {
+            UASSERT_OBJ(pieces[0].m_width == width, varp, "Canonical slice width mismatch");
             return nullptr;
         }
         AstNodeExpr* resultp = nullptr;
@@ -889,8 +887,8 @@ class TristateVisitor final : public TristateBaseVisitor {
             }
         };
         struct OffsetPairHash final {
-            static constexpr size_t HASH_MIX = 0x9e3779b9;
             size_t operator()(const OffsetPairKey& k) const {
+                static constexpr size_t HASH_MIX = 0x9e3779b9;
                 size_t h = std::hash<size_t>{}(k.m_idLo);
                 h ^= std::hash<size_t>{}(k.m_idHi) + HASH_MIX + (h << 6) + (h >> 2);
                 h ^= std::hash<int>{}(k.m_offset) + HASH_MIX + (h << 6) + (h >> 2);
@@ -1144,8 +1142,6 @@ class TristateVisitor final : public TristateBaseVisitor {
             const AstVar* const candp = segVar[i];
             const AstVar* const bestp = segVar[b];
             const bool better = candp->isIO() != bestp->isIO() ? candp->isIO()
-                                : candp->isPrimaryIO() != bestp->isPrimaryIO()
-                                    ? candp->isPrimaryIO()
                                 : declRank.at(candp) != declRank.at(bestp)
                                     ? declRank.at(candp) < declRank.at(bestp)
                                     : segLsb[i] < segLsb[b];
@@ -1184,8 +1180,9 @@ class TristateVisitor final : public TristateBaseVisitor {
             }
             if (varp->isIO()) {
                 for (const AliasMapping& m : mappings) {
-                    if (m.m_canon.m_varp->isIO()
-                        && (m.m_canon.m_varp != varp || m.m_canon.m_lsb != m.m_local.m_lsb)) {
+                    UASSERT_OBJ(m.m_canon.m_varp->isIO(), varp,
+                                "IO port alias canonical must be IO");
+                    if (m.m_canon.m_varp != varp || m.m_canon.m_lsb != m.m_local.m_lsb) {
                         modPorts.push_back(PortAlias{m.m_canon.m_varp, varp, m.m_canon.m_lsb,
                                                      m.m_local.m_lsb, m.m_local.m_width});
                     }

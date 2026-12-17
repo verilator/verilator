@@ -84,6 +84,17 @@ module t (
   wire [29:0] arr_d_out;
   dir_bswap u_dir_arr[1:0] (.a(arr_d_in), .b(arr_d_out));
 
+  // IO port aliased to internal wires declared before and after the port
+  wire [3:0] io_int_p;
+  assign io_int_p[3:2] = crc[35:34];
+  wire [3:0] io_int_q;
+  io_int_alias u_io_int (.drv(crc[33:32]), .p(io_int_p), .q(io_int_q));
+
+  // Self-aliased slices on the same IO port
+  wire [7:0] self_port_w;
+  assign self_port_w[3:0] = crc[39:36];
+  self_port_alias u_self_port (.a(self_port_w));
+
   always @(posedge clk) begin
     cyc <= cyc + 1;
     crc <= {crc[62:0], crc[63] ^ crc[2] ^ crc[0]};
@@ -109,6 +120,9 @@ module t (
     `checkh(arr_out, crc[20:0]);
     `checkh(arr_bc_out, {3{crc[27:21]}});
     `checkh(arr_d_out, {crc[21:15], crc[29:22], crc[6:0], crc[14:7]});
+    `checkh(io_int_q, crc[35:32]);
+    `checkh(io_int_p[1:0], crc[33:32]);
+    `checkh(self_port_w[7:4], crc[39:36]);
     if (cyc == 16) begin
       $write("*-* All Finished *-*\n");
       $finish;
@@ -220,4 +234,22 @@ module tri1_alias (
     inout tri1 [3:0] b
 );
   alias a = b;
+endmodule
+
+module io_int_alias (drv, p, q);
+  input wire [1:0] drv;
+  wire [3:0] w;
+  inout wire [3:0] p;
+  output wire [3:0] q;
+  wire [3:0] w_after;
+  alias w = p;
+  alias p = w_after;
+  assign w[1:0] = drv;
+  assign q = {w_after[3:2], w[1:0]};
+endmodule
+
+module self_port_alias (
+    inout wire [7:0] a
+);
+  alias a[7:4] = a[3:0];
 endmodule

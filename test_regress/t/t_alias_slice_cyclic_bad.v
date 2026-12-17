@@ -40,4 +40,5 @@ module t;
   wand [3:0] nt_c;
   wire [3:0] nt_d;
   alias nt_c = nt_d;
+  alias {nt_a[1:0], nt_a[3:2]} = {nt_b[1:0], nt_b[3:2]};
 endmodule
