@@ -1059,7 +1059,7 @@ public:
     virtual bool isUnlikely() const { return false; }
     // Is an IEEE system function (versus internally-generated)
     virtual bool isSystemFunc() const { return false; }
-    virtual int instrCount() const { return 0; }
+    virtual uint64_t instrCount() const { return 0; }
     // Iff node is identical to another node
     virtual bool isSame(const AstNode* samep) const {
         return type() == samep->type() && sameNode(samep);

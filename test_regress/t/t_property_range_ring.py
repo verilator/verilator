@@ -11,7 +11,8 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.sim_time = 1940
-test.compile(timing_loop=True, verilator_flags2=['--assert', '--timing'])
+test.compile(verilator_flags2=['--binary'])
+
 test.execute()
+
 test.passes()

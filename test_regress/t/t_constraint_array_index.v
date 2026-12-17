@@ -134,11 +134,11 @@ endclass
 
 // Test: Very large array (stress test)
 class Test13_VeryLargeArray;
-  rand int data[50];
+  rand int data[128];
 
   constraint c {
-    // Test scalability - sum of first 50 indices = 1225
-    data.sum() with (item.index) == 1225;
+    // Test scalability - sum of first 128 indices = 8128
+    data.sum() with (item.index) == 8128;
   }
 endclass
 
@@ -256,7 +256,7 @@ module t;
     i = t12.randomize();
     `checkd(i, 1)
 
-    // Test: Very large array (50 elements)
+    // Test: Very large array (128 elements)
     t13 = new;
     i = t13.randomize();
     `checkd(i, 1)

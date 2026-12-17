@@ -7,8 +7,14 @@
 `timescale 100ns / 1ns
 
 module t (
-    input clk
+`ifndef VERILATOR_TIMING
+  input clk
+`endif
 );
+`ifdef VERILATOR_TIMING
+  bit clk;
+  always #5 clk = ~clk;
+`endif
 
   int cyc;
 

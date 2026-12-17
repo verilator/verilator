@@ -1549,6 +1549,7 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
         fl->v3warn(DEPRECATED, "Option '-fno-dfg-post-inline' is deprecated and has no effect");
     });
     DECL_OPTION("-fdfg-push-down-sels", FOnOff, &m_fDfgPushDownSels);
+    DECL_OPTION("-fdfg-rtmd-separate", FOnOff, &m_fDfgRtmdSeparate);
     DECL_OPTION("-fdfg-synthesize-all", FOnOff, &m_fDfgSynthesizeAll);
     DECL_OPTION("-fdfg-scoped", CbFOnOff, [this, fl](bool flag) {
         fl->v3warn(DEPRECATED, "Option '-fno-dfg-scoped' is deprecated, use '-fno-dfg' instead.");
@@ -1633,8 +1634,8 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-inline-cfuncs-product", Set, &m_inlineCFuncsProduct);
     DECL_OPTION("-inline-mult", Set, &m_inlineMult);
     DECL_OPTION("-instr-count-dpi", CbVal, [this, fl](int val) {
+        if (val < 0) fl->v3fatal("--instr-count-dpi must be non-negative: " << val);
         m_instrCountDpi = val;
-        if (m_instrCountDpi < 0) fl->v3fatal("--instr-count-dpi must be non-negative: " << val);
     });
 
     DECL_OPTION("-json-edit-nums", OnOff, &m_jsonEditNums);
@@ -1683,6 +1684,9 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
         addIncDirFallback(m_makeDir);  // Need to find generated files there too
     }).notForRerun();
     DECL_OPTION("-main", OnOff, &m_main);
+    // If primary inputs have 'clk', then apply a clock to it in main().
+    // Used by test driver; not documented to avoid "improvement" feature creep.
+    DECL_OPTION("-main-clk", OnOff, &m_mainClk).undocumented();
     DECL_OPTION("-main-top-name", Set, &m_mainTopName);
     DECL_OPTION("-make", CbVal, [this, fl](const char* valp) {
         if (!std::strcmp(valp, "gmake")) {
@@ -1918,7 +1922,7 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
                 [this](const std::string& flag) { m_topModule = AstNode::encodeName(flag); });
     DECL_OPTION("-top-module", CbVal,
                 [this](const std::string& flag) { m_topModule = AstNode::encodeName(flag); });
-    DECL_OPTION("-top-module-encoded", Set, &m_topModule).undocumented();
+    DECL_OPTION("-top-module-encoded", Set, &m_topModule).undocumented();  // Hierarchical
     DECL_OPTION("-trace", OnOff, &m_trace);
     DECL_OPTION("-trace-saif", CbCall, [this]() { m_traceEnabledSaif = true; });
     DECL_OPTION("-trace-coverage", OnOff, &m_traceCoverage);

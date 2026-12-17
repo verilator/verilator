@@ -12,7 +12,7 @@ import vltest_bootstrap
 test.scenarios('vlt_all')
 test.top_filename = 't/t_covergroup_binsof.v'
 
-test.compile(verilator_flags2=['-CFLAGS -std=c++14'], threads=(2 if test.vltmt else 1))
+test.compile(verilator_flags2=['--binary -CFLAGS -std=c++14'], threads=(2 if test.vltmt else 1))
 test.execute()
 
 test.passes()

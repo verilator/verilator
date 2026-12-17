@@ -159,7 +159,6 @@ public:
     std::array<bool, VDfgPeepholePattern::_ENUM_END> m_enabled;
     // Count of applications for each optimization (for statistics)
     std::array<VDouble0, VDfgPeepholePattern::_ENUM_END> m_count;
-    std::vector<AstNode*> m_deleteps;  // AstVar/AstVarScope that can be deleted at the end
 
 private:
     V3DfgPeepholeContext()
@@ -176,9 +175,6 @@ private:
 #undef OPTIMIZATION_CHECK_ENABLED
     }
     ~V3DfgPeepholeContext() {
-        for (AstNode* const nodep : m_deleteps) {
-            VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
-        }
         const auto emitStat = [this](VDfgPeepholePattern id) {
             std::string str{id.ascii()};
             std::transform(str.begin(), str.end(), str.begin(), [](unsigned char c) {  //
@@ -213,7 +209,6 @@ class V3DfgRegularizeContext final : public V3DfgSubContext {
 
 public:
     // STATE
-    std::vector<AstNode*> m_deleteps;  // AstVar/AstVarScope that can be deleted at the end
     VDouble0 m_usedVarsInlined;  // Number of used variables inlined
     VDouble0 m_unusedRemoved;  // Number of unused vertices remoevd
     VDouble0 m_temporariesIntroduced;  // Number of temporaries introduced for reuse
@@ -222,9 +217,6 @@ private:
     V3DfgRegularizeContext()
         : V3DfgSubContext{"Regularize"} {}
     ~V3DfgRegularizeContext() {
-        for (AstNode* const nodep : m_deleteps) {
-            VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
-        }
         addStat("used variables inlined", m_usedVarsInlined);
         addStat("unused vertices removed", m_unusedRemoved);
         addStat("temporaries introduced", m_temporariesIntroduced);
@@ -255,7 +247,6 @@ class V3DfgRemoveUnobservableContext final : public V3DfgSubContext {
 public:
     // STATE
     VDouble0 m_varsRemoved;  // Number of variables removed from the Dfg
-    VDouble0 m_varsDeleted;  // Number of variables removed from the Dfg and the Ast
     VDouble0 m_logicRemoved;  // Number of logic blocks removed from the Dfg
     VDouble0 m_logicDeleted;  // Number of logic blocks removed from the Dfg and the Ast
 
@@ -264,9 +255,25 @@ private:
         : V3DfgSubContext{"RemoveUnobservable"} {}
     ~V3DfgRemoveUnobservableContext() {
         addStat("variables removed", m_varsRemoved);
-        addStat("variables deleted", m_varsDeleted);
         addStat("logic removed", m_logicRemoved);
         addStat("logic deleted", m_logicDeleted);
+    }
+};
+class V3DfgRtmdSeparateContext final : public V3DfgSubContext {
+    // Only V3DfgContext can create an instance
+    friend class V3DfgContext;
+
+public:
+    // STATE
+    VDouble0 m_varsCopied;  // Number of variables copied
+    VDouble0 m_varsReused;  // Number of copied variables read from the main graph instead
+
+private:
+    V3DfgRtmdSeparateContext()
+        : V3DfgSubContext{"RtmdSeparate"} {}
+    ~V3DfgRtmdSeparateContext() {
+        addStat("variables copied", m_varsCopied);
+        addStat("variables reused", m_varsReused);
     }
 };
 class V3DfgSynthesisContext final : public V3DfgSubContext {
@@ -418,6 +425,7 @@ public:
     V3DfgRemoveSelectsContext m_removeSelectsContext;  // Stats context for V3DfgRemoveSelects
     V3DfgRemoveUnobservableContext
         m_removeUnobservableContext;  // Stats context for V3DfgRemoveUnobservable
+    V3DfgRtmdSeparateContext m_rtmdSeparateContext;  // Statistics context for -fdfg-rtmd-separate
     V3DfgSynthesisContext m_synthContext;  // Statistics context for V3DfgSynthesize
 
     // Temporary variables created by all algorithms, shared by instances

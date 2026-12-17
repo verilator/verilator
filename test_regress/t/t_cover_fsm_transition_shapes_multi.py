@@ -15,6 +15,6 @@ test.compile(verilator_flags2=['--cc --coverage-fsm'])
 
 test.execute()
 
-test.files_identical(test.obj_dir + "/coverage.dat", "t/" + test.name + ".out")
+test.files_identical(test.coverage_filename, "t/" + test.name + ".out")
 
 test.passes()

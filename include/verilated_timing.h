@@ -307,6 +307,32 @@ public:
 };
 
 //=============================================================================
+// VlProgramInitial is a local of the coroutine of a program's initial.
+// Uses RAII to track initial in `program` running.
+
+class VlProgramInitial final {
+    // MEMBERS
+    VerilatedContext* m_contextp;  // Context counting this initial, null once ended
+
+public:
+    // CONSTRUCTORS
+    explicit VlProgramInitial(VerilatedContext* contextp)
+        : m_contextp{contextp} {
+        m_contextp->programPendingAdd();
+    }
+    // Destroyed while suspended when the model is deleted, which must not end the simulation
+    ~VlProgramInitial() {
+        if (m_contextp) m_contextp->programPendingRelease();
+    }
+    VL_UNCOPYABLE(VlProgramInitial);
+    // METHODS
+    void end() {
+        m_contextp->programPendingEnd();
+        m_contextp = nullptr;
+    }
+};
+
+//=============================================================================
 // VlTriggerScheduler stores coroutines to be resumed by a trigger. It does not keep track of its
 // trigger, relying on calling code to resume when appropriate. Coroutines are kept in three stages
 // - 'awaiting', 'fired' and 'toResume'. Whenever a coroutine is suspended, it lands in the
@@ -375,13 +401,11 @@ public:
 //         <pre updates>;
 //         __Vtrigger = <trigger eval>;
 //         __VdynShed.anyTriggered(__Vtrigger);
-//         [optionally] co_await __VdynSched.postUpdate();
 //         <post updates>;
 //     }
 //    co_await __VdynSched.resumption();
-// The coroutines get resumed at trigger evaluation time, evaluate their local triggers, optionally
-// await the post update step, and if the trigger is set, await proper resumption in the 'act' eval
-// step.
+// The coroutines get resumed at trigger evaluation time, evaluate their local triggers, and if the
+// trigger is set, await proper resumption in the 'act' eval step.
 
 class VlDynamicTriggerScheduler final {
     // TYPES
@@ -392,8 +416,6 @@ class VlDynamicTriggerScheduler final {
     VlCoroutineVec m_suspended;  // Suspended coroutines awaiting trigger evaluation
     VlCoroutineVec m_evaluated;  // Coroutines currently being evaluated (for evaluate())
     VlCoroutineVec m_triggered;  // Coroutines whose triggers were set, and are awaiting resumption
-    VlCoroutineVec m_post;  // Coroutines awaiting the post update step (only relevant for triggers
-                            // with destructive post updates, e.g. named events)
 
     // METHODS
     auto awaitable(VlProcessRef process, VlCoroutineVec& queue, const char* filename, int lineno) {
@@ -416,8 +438,6 @@ public:
     bool evaluate();
     // Called by coroutines that evaluate triggers to notify the scheduler if any triggers were set
     void anyTriggered(bool triggered) { m_anyTriggered = m_anyTriggered || triggered; }
-    // Runs post updates for all dynamic triggers (resumes coroutines that co_await postUpdate())
-    void doPostUpdates();
     // Resumes all coroutines whose triggers are set (those that co_await resumption())
     void resume();
 #ifdef VL_DEBUG
@@ -429,14 +449,6 @@ public:
         VL_DEBUG_IF(VL_DBG_MSGF("         Suspending process waiting for %s at %s:%d\n",
                                 eventDescription, filename, lineno););
         return awaitable(process, m_suspended, filename, lineno);
-    }
-    // Used by coroutines for co_awaiting the trigger post update step
-    auto postUpdate(VlProcessRef process, const char* eventDescription, const char* filename,
-                    int lineno) {
-        VL_DEBUG_IF(
-            VL_DBG_MSGF("         Process waiting for %s at %s:%d awaiting the post update step\n",
-                        eventDescription, filename, lineno););
-        return awaitable(process, m_post, filename, lineno);
     }
     // Used by coroutines for co_awaiting the resumption step (in 'act' eval)
     auto resumption(VlProcessRef process, const char* eventDescription, const char* filename,

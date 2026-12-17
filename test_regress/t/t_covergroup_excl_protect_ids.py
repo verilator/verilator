@@ -14,11 +14,12 @@ test.scenarios('vlt_all')
 test.top_filename = 't/t_covergroup_auto_exclusions.v'
 
 test.compile(verilator_flags2=[
-    '--coverage-user', '--protect-ids', '--protect-key AUTO_EXCLUSION_KEY', '-Wno-INSECURE'
+    '--binary', '--coverage-user', '--protect-ids', '--protect-key AUTO_EXCLUSION_KEY',
+    '-Wno-INSECURE'
 ],
              threads=(2 if test.vltmt else 1))
 
-test.execute()
+test.execute(all_run_flags=[" +verilator+coverage+file+" + test.coverage_filename])
 
 test.file_grep_not(
     test.coverage_filename,

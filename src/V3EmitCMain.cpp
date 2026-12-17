@@ -115,6 +115,19 @@ private:
             puts("\n");
         }
 
+        bool clk = false;
+        if (v3Global.opt.mainClk()) {
+            const AstNodeModule* const modp = v3Global.rootp()->modulesp();
+            for (AstNode* const stmtp : modp->stmtspList()) {
+                if (AstVar* const varp = VN_CAST(stmtp, Var)) {
+                    if (varp->isInput() && varp->name() == "clk") {
+                        clk = true;
+                        break;
+                    }
+                }
+            }
+        }
+
         puts("// Simulate until $finish\n");
         puts("while (VL_LIKELY(!contextp->gotFinish())) {\n");
         if (v3Global.opt.vpi()) {
@@ -122,6 +135,10 @@ private:
             puts(/**/ "VerilatedVpi::callTimedCbs();\n");
             puts(/**/ "VerilatedVpi::callCbs(cbNextSimTime);\n");  // Before next event queue
             puts(/**/ "VerilatedVpi::callCbs(cbAtStartOfSimTime);\n");  // Before time queue
+        }
+        if (clk) {
+            puts(/**/ "// Input stimulus (--main-clk)\n");
+            puts(/**/ "topp->clk = (contextp->time() % 10) <= 5;\n");
         }
         puts(/**/ "// Evaluate model\n");
         puts(/**/ "topp->eval();\n");
@@ -133,11 +150,12 @@ private:
             puts(/**/ "VerilatedVpi::callCbs(cbReadOnlySynch);\n");  // After cbReadWriteSynch
         }
         puts(/**/ "// Advance time\n");
-        if (v3Global.rootp()->delaySchedulerp() || v3Global.opt.timing()) {
+        if ((v3Global.rootp()->delaySchedulerp() || v3Global.opt.timing()) && !clk) {
             puts("if (!topp->eventsPending()) break;\n");
         }
-        const std::string nextSlot = v3Global.rootp()->delaySchedulerp() ? "topp->nextTimeSlot()"
-                                                                         : "contextp->time() + 1";
+        const std::string nextSlot = (v3Global.rootp()->delaySchedulerp() && !clk)
+                                         ? "topp->nextTimeSlot()"
+                                         : "contextp->time() + 1";
         if (v3Global.opt.vpi()) {
             puts("contextp->time(std::min("s + nextSlot + ", VerilatedVpi::cbNextDeadline()));\n");
         } else {
