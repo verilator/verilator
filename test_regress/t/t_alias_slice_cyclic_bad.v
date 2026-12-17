@@ -25,6 +25,14 @@ module t;
   alias bus16[15:4] = high12;
   alias bus16 = {high12[11:8], low12};
 
+  wire [7:0] ov_a, ov_b;
+  alias ov_a[7:4] = ov_b[7:4];
+  alias ov_a[5:0] = ov_b[5:0];
+
+  wire [7:0] self_sw;
+  alias self_sw[7:4] = self_sw[3:0];
+  alias self_sw[3:0] = self_sw[7:4];
+
   wand [3:0] nt_a;
   wor [3:0] nt_b;
   alias nt_a[1:0] = nt_b[1:0];

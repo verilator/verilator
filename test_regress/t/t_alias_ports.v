@@ -63,6 +63,27 @@ module t (
   part_in_lo_alias u_pin_lo (.a({4'b1010, pin_slice_w[3:0]}), .b(pin_lo_out));
   part_in_hi_alias u_pin_hi (.a({pin_slice_w[7:4], 4'b0101}), .b(pin_hi_out));
 
+  // Matching non-wire net types (tri1 + tri1, wire + tri) across child port aliases
+  tri1 [3:0] t1_a;
+  tri1 [3:0] t1_b;
+  assign t1_a = crc[62] ? crc[62:59] : 4'bz;
+  tri1_alias u_tri1 (.a(t1_a), .b(t1_b));
+
+  wire [6:0] wt_a = crc[6:0];
+  tri [6:0] wt_b;
+  pass_io u_wt (.p(wt_a), .q(wt_b));
+
+  // Arrayed instances with aliased ports (packed per-instance, broadcast, and directional)
+  wire [20:0] arr_in = crc[20:0];
+  wire [20:0] arr_out;
+  pass_io u_arr[2:0] (.p(arr_in), .q(arr_out));
+  wire [6:0] arr_bc_in = crc[27:21];
+  wire [20:0] arr_bc_out;
+  pass_io u_arr_bc[2:0] (.p(arr_bc_in), .q(arr_bc_out));
+  wire [29:0] arr_d_in = crc[29:0];
+  wire [29:0] arr_d_out;
+  dir_bswap u_dir_arr[1:0] (.a(arr_d_in), .b(arr_d_out));
+
   always @(posedge clk) begin
     cyc <= cyc + 1;
     crc <= {crc[62:0], crc[63] ^ crc[2] ^ crc[0]};
@@ -83,6 +104,11 @@ module t (
     `checkh(wide_user, {crc[47:44], crc[43:40]});
     `checkh(pin_lo_out, crc[54:51]);
     `checkh(pin_hi_out, crc[58:55]);
+    `checkh(t1_b, crc[62] ? crc[62:59] : 4'hf);
+    `checkh(wt_b, crc[6:0]);
+    `checkh(arr_out, crc[20:0]);
+    `checkh(arr_bc_out, {3{crc[27:21]}});
+    `checkh(arr_d_out, {crc[21:15], crc[29:22], crc[6:0], crc[14:7]});
     if (cyc == 16) begin
       $write("*-* All Finished *-*\n");
       $finish;
@@ -187,4 +213,11 @@ module part_in_hi_alias (
   // verilator lint_off ASSIGNIN
   alias a[7:4] = b;
   // verilator lint_on ASSIGNIN
+endmodule
+
+module tri1_alias (
+    inout tri1 [3:0] a,
+    inout tri1 [3:0] b
+);
+  alias a = b;
 endmodule

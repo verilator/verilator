@@ -11,12 +11,20 @@
                                          : ... note: In instance 't'
    26 |   alias bus16 = {high12[11:8], low12};
       |   ^~~~~
-%Error: t/t_alias_slice_cyclic_bad.v:30:3: Incompatible net types used for net alias (IEEE 1800-2023 10.11): 'triand' and 'trior'.
+%Error: t/t_alias_slice_cyclic_bad.v:30:3: Alias is specified more than once (IEEE 1800-2023 10.11): 'ov_a'
                                          : ... note: In instance 't'
-   30 |   alias nt_a[1:0] = nt_b[1:0];
+   30 |   alias ov_a[5:0] = ov_b[5:0];
       |   ^~~~~
-%Error: t/t_alias_slice_cyclic_bad.v:34:3: Incompatible net types used for net alias (IEEE 1800-2023 10.11): 'triand' and 'wire'.
+%Error: t/t_alias_slice_cyclic_bad.v:34:3: Alias is specified more than once (IEEE 1800-2023 10.11): 'self_sw'
                                          : ... note: In instance 't'
-   34 |   alias nt_c = nt_d;
+   34 |   alias self_sw[3:0] = self_sw[7:4];
+      |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:38:3: Incompatible net types used for net alias (IEEE 1800-2023 10.11): 'triand' and 'trior'.
+                                         : ... note: In instance 't'
+   38 |   alias nt_a[1:0] = nt_b[1:0];
+      |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:42:3: Incompatible net types used for net alias (IEEE 1800-2023 10.11): 'triand' and 'wire'.
+                                         : ... note: In instance 't'
+   42 |   alias nt_c = nt_d;
       |   ^~~~~
 %Error: Exiting due to

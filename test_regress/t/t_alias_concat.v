@@ -113,6 +113,29 @@ module t (
   assign tri_b[7:4] = !crc[60] ? ~crc[63:60] : 4'bz;
   alias tri_a[3:0] = tri_b[3:0];
 
+  // Wide multi-word non-power-of-2 bus with whole-net, narrow-slice, and split-slice aliases
+  wire [254:0] wide_canon;
+  wire [254:0] wide_whole;
+  wire [7:0] wide_s0;
+  wire [14:0] wide_s1;
+  wire [11:0] wide_s2;
+  wire [254:0] wide_mix;
+  assign wide_canon[7:0] = crc[42:35];
+  assign wide_s0 = crc[34:27];
+  assign wide_whole[127:16] = {crc[47:0], crc};
+  assign wide_s1 = crc[26:12];
+  assign wide_canon[242:143] = {crc[35:0], crc};
+  assign wide_s2 = crc[11:0];
+  alias wide_whole = wide_canon;
+  alias wide_whole[15:8] = wide_s0;
+  alias wide_whole[142:128] = wide_s1;
+  alias wide_whole[254:243] = wide_s2;
+  alias wide_mix[254:243] = wide_canon[254:243];
+  alias wide_mix[15:0] = wide_canon[15:0];
+  alias wide_mix[142:128] = wide_canon[142:128];
+  assign wide_mix[127:116] = crc[11:0];
+  assign wide_mix[149:143] = crc[6:0];
+
   always @(posedge clk) begin
 `ifdef TEST_VERBOSE
     $write("[%0t] cyc==%0d crc=%x y_fwd=%x x_bwd=%x\n", $time, cyc, crc, y_fwd, x_bwd);
@@ -158,6 +181,19 @@ module t (
       `checkh(sl_b, crc[55:48]);
       `checkh(sl_c, crc[55:48]);
       `checkh(tri_b, {crc[60] ? crc[63:60] : ~crc[63:60], crc[59:56]});
+      `checkh(wide_whole[15:0], {crc[34:27], crc[42:35]});
+      `checkh(wide_whole[127:16], {crc[47:0], crc});
+      `checkh(wide_whole[142:128], crc[26:12]);
+      `checkh(wide_whole[242:143], {crc[35:0], crc});
+      `checkh(wide_whole[254:243], crc[11:0]);
+      `checkh(wide_canon[15:0], {crc[34:27], crc[42:35]});
+      `checkh(wide_canon[254:243], crc[11:0]);
+      `checkh(wide_mix[11:4], {crc[30:27], crc[42:39]});
+      `checkh(wide_mix[135:130], crc[19:14]);
+      `checkh(wide_mix[254:243], crc[11:0]);
+      `checkh(wide_mix[135:120], {crc[19:12], crc[11:4]});
+      `checkh(wide_mix[127:116], crc[11:0]);
+      `checkh(wide_mix[149:143], crc[6:0]);
     end
     if (cyc == 99) begin
       $write("[%0t] cyc==%0d crc=%x sum=%x\n", $time, cyc, crc, sum);
