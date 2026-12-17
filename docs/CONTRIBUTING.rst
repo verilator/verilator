@@ -136,6 +136,46 @@ permission from the third-party owners to use, modify, and distribute those
 materials under terms compliant with Verilator's licensing policies.
 
 
+Large-Feature Policy
+--------------------
+
+Some features may have great potential but a large maintenance cost,
+uncertain long term stability, or unclear popularity. Please discuss such
+large features in an issue before investing in a large pull request. Each
+pull request is judged individually, and may have unique criteria.
+Considerations include:
+
+- How many people or organizations use or want the feature? (Comment on the
+  issue, or announce your tool in the "Tools/Flows using Verilator" issue.)
+
+- Are there similar features in other tools?
+
+- How stable is it; is it still experimental with many changes coming, or
+  stable with future changes unlikely?
+
+- What is the measured benefit versus current master (e.g. with rtlmeter)?
+
+- Is a named contributor (ideally 2+) willing to maintain and support it
+  for at least a year?
+
+- How large is the maintenance cost of the feature itself, and maintenance
+  tax on other code? Is the code in Verilator itself (not a submodule)?
+
+- How will it be tested, and what is the impact on CI runners, including
+  anything CI cannot run? Does it replace an existing algorithm or add a
+  permanent mode that must be cross-product tested against other modes?
+
+- Is it compatible with the C++ standard, API stability, and license
+  requirements of the project?
+
+The answers will result in a roadmap to integration, or the pull request
+may be asked to wait, for example two releases, to demonstrate popularity,
+stability and dedication to maintenance. In the meantime, generic cleanups
+and small hooks that reduce the size of the feature's patch set are welcome
+separately. Contributors are always welcome to keep a personal public fork
+or branch with the feature, kept up to date with master or stable.
+
+
 Code of Conduct
 ---------------
 

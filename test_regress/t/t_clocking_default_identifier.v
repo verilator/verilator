@@ -4,9 +4,11 @@
 // SPDX-FileCopyrightText: 2026 Antmicro
 // SPDX-License-Identifier: CC0-1.0
 
-module t (
-    input clk
-);
+module t;
+
+  bit clk;
+  assign #5 clk = ~clk;
+
   int cyc = 0;
 
   always @(negedge clk) begin  // negedge so there is nothing after $finish

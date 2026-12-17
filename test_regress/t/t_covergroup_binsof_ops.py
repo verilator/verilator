@@ -18,7 +18,6 @@ test.compile(verilator_flags2=[
     '--coverage', '--debug-self-test', '--dump-tree', '--dump-tree-json', '--binary'
 ],
              ms_flags2=['-suppress', '13196'],
-             timing_loop=True,
              threads=(2 if test.vltmt else 1))
 
 test.execute(all_run_flags=["+verilator+coverage+file+" + test.coverage_filename])

@@ -598,7 +598,7 @@ class EmitCModel final : public EmitCFunc {
 
         putSectionDelimiter("Events and timing");
         if (auto* const delaySchedp = v3Global.rootp()->delaySchedulerp()) {
-            putns(modp, "bool " + EmitCUtil::topClassName()
+            putns(modp, "\nbool " + EmitCUtil::topClassName()
                             + "::eventsPending() { return !vlSymsp->vlInst.TOP.");
             puts(varName(delaySchedp));
             puts(".empty() && !contextp()->gotFinish(); }\n\n");
@@ -608,8 +608,8 @@ class EmitCModel final : public EmitCFunc {
             puts(varName(delaySchedp));
             puts(".nextTimeSlot(); }\n");
         } else {
-            putns(modp,
-                  "bool " + EmitCUtil::topClassName() + "::eventsPending() { return false; }\n\n");
+            putns(modp, "\nbool " + EmitCUtil::topClassName()
+                            + "::eventsPending() { return false; }\n\n");
             puts("uint64_t " + EmitCUtil::topClassName() + "::nextTimeSlot() {\n");
             puts("VL_FATAL_MT(__FILE__, __LINE__, \"\", \"No delays in the design\");\n");
             puts("return 0;\n}\n");
@@ -634,7 +634,7 @@ class EmitCModel final : public EmitCFunc {
         puts("}\n");
 
         putSectionDelimiter("Implementations of abstract methods from VerilatedModel\n");
-        putns(modp, "const char* " + EmitCUtil::topClassName()
+        putns(modp, "\nconst char* " + EmitCUtil::topClassName()
                         + "::hierName() const { return vlSymsp->name(); }\n");
         putns(modp, "const char* " + EmitCUtil::topClassName() + "::modelName() const { return \""
                         + EmitCUtil::topClassName() + "\"; }\n");

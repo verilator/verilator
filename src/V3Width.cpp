@@ -1670,14 +1670,38 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
+    // Report a widthed real index of an integral-keyed associative array, as it cannot be cast
+    // to the integral key type (IEEE 1800-2023 7.8.4). Returns the index or its replacement.
+    AstNode* assocIndexRealCheck(AstNode* indexp) {
+        if (!indexp->isDouble()) return indexp;
+        indexp->v3error("Real expression cannot index an integral associative array"
+                        " (IEEE 1800-2023 7.8.4)");
+        AstNode* const newp = new AstConst{indexp->fileline(), AstConst::BitFalseErroring{}};
+        indexp->replaceWith(newp);
+        VL_DO_DANGLING(pushDeletep(indexp), indexp);
+        return newp;
+    }
+    // Width an associative array index; for an integral key it is evaluated
+    // as a cast to the key type (IEEE 1800-2023 7.8.4)
+    void iterateCheckAssocIndex(AstNode* parentp, const char* side, AstNode* underp,
+                                AstNodeDType* keyDtp) {
+        if (!keyDtp->skipRefp()->isIntegralOrPacked()) {
+            iterateCheckTyped(parentp, side, underp, keyDtp, BOTH);
+            return;
+        }
+        underp = assocIndexRealCheck(
+            userIterateSubtreeReturnEdits(underp, WidthVP{SELF, PRELIM}.p()));
+        iterateCheck(parentp, side, underp, CONTEXT_DET, FINAL, keyDtp->skipRefp(), EXTEND_EXP);
+    }
+
     void visit(AstAssocSel* nodep) override {
         // Signed/Real: Output type based on array-declared type; binary operator
         assertAtExpr(nodep);
         if (m_vup->prelim()) {
             const AstAssocArrayDType* const adtypep
                 = VN_AS(nodep->fromp()->dtypep()->skipRefp(), AssocArrayDType);
-            iterateCheckTyped(nodep, "Associative select", nodep->bitp(), adtypep->keyDTypep(),
-                              BOTH);
+            iterateCheckAssocIndex(nodep, "Associative select", nodep->bitp(),
+                                   adtypep->keyDTypep());
             nodep->dtypeFrom(adtypep->subDTypep());
         }
     }
@@ -5846,8 +5870,8 @@ class WidthVisitor final : public VNVisitor {
         } else if (nodep->name() == "exists") {  // function int exists(input index)
             // IEEE really should have made this a "bit" return
             methodOkArguments(nodep, 1, 1);
-            iterateCheckTyped(nodep, "argument", methodArg(nodep, 0), adtypep->keyDTypep(), BOTH);
-            AstNodeExpr* const index_exprp = methodCallAssocIndexExpr(nodep, adtypep);
+            iterateCheckAssocIndex(nodep, "argument", methodArg(nodep, 0), adtypep->keyDTypep());
+            AstNodeExpr* const index_exprp = methodArg(nodep, 0);
             newp = new AstCMethodHard{nodep->fileline(), nodep->fromp()->unlinkFrBack(),
                                       VCMethod::ASSOC_EXISTS, index_exprp->unlinkFrBack()};
             newp->dtypeSetBitUnsized(32, 1, VSigning::SIGNED);
@@ -5859,9 +5883,9 @@ class WidthVisitor final : public VNVisitor {
                                           VCMethod::ASSOC_CLEAR};
                 newp->dtypeSetVoid();
             } else {
-                iterateCheckTyped(nodep, "argument", methodArg(nodep, 0), adtypep->keyDTypep(),
-                                  BOTH);
-                AstNodeExpr* const index_exprp = methodCallAssocIndexExpr(nodep, adtypep);
+                iterateCheckAssocIndex(nodep, "argument", methodArg(nodep, 0),
+                                       adtypep->keyDTypep());
+                AstNodeExpr* const index_exprp = methodArg(nodep, 0);
                 newp = new AstCMethodHard{nodep->fileline(), nodep->fromp()->unlinkFrBack(),
                                           VCMethod::ASSOC_ERASE, index_exprp->unlinkFrBack()};
                 newp->dtypeSetVoid();
@@ -7296,6 +7320,7 @@ class WidthVisitor final : public VNVisitor {
         // it (IEEE 1800-2023 7.8.4), but not truncated before checking it for X or Z
         if (keyDTypep->skipRefp()->isIntegralOrPacked() && patp->keyExprp()) {
             userIterate(patp->keyExprp(), WidthVP{keyDTypep, PRELIM}.p());
+            if (!indexConsp) assocIndexRealCheck(patp->keyExprp());
             keySigned = patp->keyExprp()->isSigned();
             const int width = std::max(patp->keyExprp()->width(), keyDTypep->width());
             AstNodeDType* const contextDTypep

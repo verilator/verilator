@@ -4,7 +4,7 @@
 // SPDX-FileCopyrightText: 2024 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
-// Test that array reduction constraints are ignored when array size exceeds --constraint-array-limit
+// Test diagnostics for constraints exceeding --constraint-array-limit.
 // verilog_format: off
 `define stop $stop
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
@@ -12,8 +12,10 @@
 
 class Packet;
   rand int data[32];
+  rand int small_data[4];
 
   constraint c {data.sum() with (item) < 1000;}
+  constraint unique_data {unique {small_data, data};}
 
   function void verify();
     int i;

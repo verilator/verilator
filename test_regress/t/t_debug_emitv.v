@@ -372,6 +372,8 @@ module t (/*AUTOARG*/
       if (sum > 10) break;
       else sum += 1;
     end
+    // Loop with many iterations
+    for (int i = 0; i < 100; ++i) sum += i;
     if (cyc == 99) $finish;
     if (cyc == 100) $stop;
 
