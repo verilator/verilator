@@ -122,9 +122,10 @@ class VlCoverpoint VL_NOT_FINAL : public VlCoverpointIf {
         std::vector<uint32_t> m_next;  // m_active for the next sample, being computed
         explicit Transition(uint32_t words)
             : m_words{words} {}
-        bool matches(uint32_t item, WDataInP valuep) const;  // Whether item 'item' holds it
+        bool matches(uint32_t item, WDataAnyInP valuep) const;  // Whether item 'item' holds it
     };
     std::vector<Transition> m_transitions;  // In transitionAdd() order
+    bool transitionSampleWAny(uint32_t seq, WDataAnyInP valuep);
     friend class VlCoverCrossDyn;
 
 protected:
@@ -185,6 +186,13 @@ public:
     void registerBins(VerilatedCovContext* covcontextp, const char* page, uint32_t itemWeight,
                       uint32_t groupWeight, bool mergeInstances);
 
+    /// Wide APIs accept either contiguous words or a stride-2 plane without copying solely to
+    /// change layout.  They never inspect bval.  Construction inputs (bin bounds and wildcard
+    /// values/masks) use the compiler-provided planes, preserving their metadata semantics.
+    /// Before calling stateless valueExcludedW() or sizedSampleW() on aval, the caller must
+    /// reject a nonzero bval.  Transition sampling must still update its state for every sample.
+    /// Wide outputs write only the supplied plane, so a stride-2 aval output leaves the adjacent
+    /// bval unchanged.
     /// Configure construction-time value metadata for exclusions and cross selections.
     void valueType(uint32_t bits, bool isSigned);
     /// Describe bin values as {bin, low words, high words} entries, without enumerating them.
@@ -201,13 +209,14 @@ public:
     void valueFinalize();
     /// Drop the per-bin values once every cross has been built; sampling needs only exclusions.
     void valueRelease();
-    /// Test state exclusions independently of sampling-time iff guards.
+    /// Test state exclusions independently of sampling-time iff guards.  For a four-state
+    /// sample, the caller must skip this call when bval is nonzero, rather than passing aval.
     bool valueExcluded(QData value) const;
-    bool valueExcludedW(WDataInP valuep) const;
+    bool valueExcludedW(WDataAnyInP valuep) const;
     /// Add the coverpoint values lo..hi of the next range list element of a sized array of
     /// bins, in declaration order.
     void sizedRange(QData lo, QData hi);
-    void sizedRangeW(WDataInP lop, WDataInP hip);
+    void sizedRangeW(WDataAnyInP lop, WDataAnyInP hip);
     /// Distribute the values sizedRange() added over the bins of the sized array 'name[count]'
     /// (IEEE 1800-2023 19.5.1).  'positive' is false for a count below one, which is invalid.
     /// At most 'limit' bins may hold values.  Needs valueType(); bins append after those of
@@ -226,12 +235,12 @@ public:
     /// once too many values are kept
     bool withNext();
     QData withLo() const;
-    void withLoW(WDataOutP valuep) const;
+    void withLoW(WDataAnyOutP valuep) const;
     QData withHi() const;
-    void withHiW(WDataOutP valuep) const;
+    void withHiW(WDataAnyOutP valuep) const;
     /// Keep the values lo..hi, in the order the filter kept them; false once too many are
     bool withRun(QData lo, QData hi);
-    bool withRunW(WDataInP lop, WDataInP hip);
+    bool withRunW(WDataAnyInP lop, WDataAnyInP hip);
     /// Make the bins of the values kept, a sized array 'name[count]' for Fixed grouping (see
     /// sizedFinish())
     void withFinish(VlCovBinKind kind, QData count, bool positive, const char* name,
@@ -250,16 +259,24 @@ public:
     // Ignore/Illegal/Default: count only; never propagates to cross coverage.
     void recordHit(uint32_t i) { ++m_counts[i]; }
     /// Count a sample in the bins of the sized array 'sized' holding the value, once each,
-    /// if 'enabled'.  True if a bin holds the value, enabled or not.
+    /// if 'enabled'.  True if a bin holds the value, enabled or not.  For a four-state sample,
+    /// the caller must skip this call when bval is nonzero, rather than passing aval.
     bool sizedSample(uint32_t sized, QData value, bool enabled);
-    bool sizedSampleW(uint32_t sized, WDataInP valuep, bool enabled);
+    bool sizedSampleW(uint32_t sized, WDataAnyInP valuep, bool enabled);
     // Sample a value into transition sequence 'seq'; true if it completes a match.  Matches
     // may overlap, and each counts (IEEE 1800-2023 19.5.2).  Costs, per partial match the
     // samples end with, a binary search of the values of its next item.  Partial matches
     // number at most one per item, and more than a few only for a sequence whose beginning
-    // recurs in it, as in a periodic one.
+    // recurs in it, as in a periodic one.  Unknown four-state transition samples are not yet
+    // supported.  When adding support, update sampling to inspect bval and break partial
+    // matches that rely on known values.
     bool transitionSample(uint32_t seq, QData value);
-    bool transitionSampleW(uint32_t seq, WDataInP valuep);
+    bool transitionSampleW(uint32_t seq, WXDataInP<> valuep) {
+        return transitionSampleWAny(seq, valuep);
+    }
+    bool transitionSampleW(uint32_t seq, WXDataInP<2> valuep) {
+        return transitionSampleWAny(seq, valuep);
+    }
     // incrementBin (Normal bin: count + hit-list append) lives in VlCoverpointT<MaxHits>,
     // where MaxHits is the gen-time max per-sample bin overlap.
 
@@ -555,8 +572,9 @@ public:
     void selectAll();
     /// Start a binsof term over the live bins declared in [first, end) of dimension 'dim'.
     void selectDim(uint32_t dim, uint32_t first, uint32_t end, bool negated, bool intersect);
+    /// These are bin bounds, not samples: generated value/mask metadata already represents X/Z.
     void selectRange(QData lo, QData hi);
-    void selectRangeW(WDataInP lop, WDataInP hip);
+    void selectRangeW(WDataAnyInP lop, WDataAnyInP hip);
     void selectDimEnd();
     void selectAnd();
     void selectOr();
@@ -571,7 +589,7 @@ public:
     bool withNext();
     /// The value of the dimension 'dim', one the filter reads, of the value tuple
     QData withValue(uint32_t dim) const;
-    void withValueW(uint32_t dim, WDataOutP valuep) const;
+    void withValueW(uint32_t dim, WDataAnyOutP valuep) const;
     /// Whether the filter is true for the value tuple
     void withTest(bool keep);
     /// Replace the selection with the bin tuples the filter selected

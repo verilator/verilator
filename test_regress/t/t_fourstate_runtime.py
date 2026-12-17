@@ -13,6 +13,7 @@ test.scenarios('vlt_all')
 
 test.compile(make_top_shell=False, make_main=False, verilator_flags2=['--exe', test.pli_filename])
 
+test.write_wholefile(test.obj_dir + '/wide.txt', 'wide\n')
 test.execute(check_finished=True)
 
 test.passes()
