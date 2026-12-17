@@ -235,12 +235,16 @@ public:
         }
 
         // True if a force or release target has an array select below a variable forced by
-        // path, and a selector that cannot be on a forced path, such as of a class member
+        // path, or is a whole unpacked array there, and a selector that cannot be on a forced
+        // path, such as of a class member.  V3Slice leaves the array whole with --fno-slice, or
+        // where an element each would repeat a side effect, as of an associative array select
         static bool isUnsupportedPath(AstNodeExpr* lhsp) {
             const AstVar* const varp = getOneVarRef(lhsp)->varp();
             string key;
             return !isBitwiseDType(varp) && !isUnpackedArrayDType(varp->dtypep())
-                   && !getArraySelInfo(lhsp).m_sels.empty() && findOpaquePathSelector(lhsp, key);
+                   && (!getArraySelInfo(lhsp).m_sels.empty()
+                       || isUnpackedArrayDType(lhsp->dtypep()))
+                   && findOpaquePathSelector(lhsp, key);
         }
 
         // True if a force or release target is a path of a forceable unpacked struct without an

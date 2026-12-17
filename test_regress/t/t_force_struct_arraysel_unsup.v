@@ -103,7 +103,9 @@ module t;
     force sd.ar[3][2] = 7'h71;
     force sd.f[2] = 7'h72;
     release sd.ar[3][2];
+    // verilator lint_off SIDEEFFECT
     force sd.ar[3] = sd.f;
+    // verilator lint_on SIDEEFFECT
     force w[3][2] = 7'h73;
     force c.pa[2] = 7'h74;
     force c.pa = sd.f;

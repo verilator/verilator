@@ -1,9 +1,3 @@
-%Warning-SIDEEFFECT: t/t_force_struct_arraysel_unsup.v:106:16: Expression side effect may be mishandled
-                                                             : ... Suggest use a temporary variable in place of this expression
-  106 |     force sd.ar[3] = sd.f;
-      |                ^
-                     ... For warning description see https://verilator.org/warn/SIDEEFFECT?v=latest
-                     ... Use "/* verilator lint_off SIDEEFFECT */" and lint_on around source to disable this message.
 %Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:103:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.sd'
   103 |     force sd.ar[3][2] = 7'h71;
       |     ^~~~~
@@ -11,20 +5,20 @@
 %Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:105:5: Unsupported: release of a path through a selector other than a struct member or a fixed-size array element: 't.sd'
   105 |     release sd.ar[3][2];
       |     ^~~~~~~
-%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:106:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.sd'
-  106 |     force sd.ar[3] = sd.f;
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:107:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.sd'
+  107 |     force sd.ar[3] = sd.f;
       |     ^~~~~
-%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:107:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.w'
-  107 |     force w[3][2] = 7'h73;
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:109:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.w'
+  109 |     force w[3][2] = 7'h73;
       |     ^~~~~
-%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:108:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.c'
-  108 |     force c.pa[2] = 7'h74;
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:110:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.c'
+  110 |     force c.pa[2] = 7'h74;
       |     ^~~~~
-%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:109:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.c'
-  109 |     force c.pa = sd.f;
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:111:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.c'
+  111 |     force c.pa = sd.f;
       |     ^~~~~
-%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:110:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.vi'
-  110 |     force vi.f[2] = 7'h75;
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:112:5: Unsupported: force of a path through a selector other than a struct member or a fixed-size array element: 't.vi'
+  112 |     force vi.f[2] = 7'h75;
       |     ^~~~~
 %Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:37:19: Unsupported: non-constant array index reading a struct with a forced array element: 't.s'
    37 |     qr = get(s.arr[i].value);
@@ -50,18 +44,20 @@
 %Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:75:19: Unsupported: non-constant array index reading a struct with a forced array element: 't.sw'
    75 |   assign qw = sw.m[i];
       |                   ^
-%Warning-SIDEEFFECT: t/t_force_struct_arraysel_unsup.v:114:22: Expression side effect may be mishandled
+%Warning-SIDEEFFECT: t/t_force_struct_arraysel_unsup.v:116:22: Expression side effect may be mishandled
                                                              : ... Suggest use a temporary variable in place of this expression
-  114 |     deassign sd.ar[3][2];
+  116 |     deassign sd.ar[3][2];
       |                      ^
-%Warning-SIDEEFFECT: t/t_force_struct_arraysel_unsup.v:114:19: Expression side effect may be mishandled
+                     ... For warning description see https://verilator.org/warn/SIDEEFFECT?v=latest
+                     ... Use "/* verilator lint_off SIDEEFFECT */" and lint_on around source to disable this message.
+%Warning-SIDEEFFECT: t/t_force_struct_arraysel_unsup.v:116:19: Expression side effect may be mishandled
                                                              : ... Suggest use a temporary variable in place of this expression
-  114 |     deassign sd.ar[3][2];
+  116 |     deassign sd.ar[3][2];
       |                   ^
-%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:112:5: Unsupported: procedural continuous assignment of a path through a selector other than a struct member or a fixed-size array element: 't.vi'
-  112 |     assign vi.f[3] = 7'h76;
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:114:5: Unsupported: procedural continuous assignment of a path through a selector other than a struct member or a fixed-size array element: 't.vi'
+  114 |     assign vi.f[3] = 7'h76;
       |     ^~~~~~
-%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:114:5: Unsupported: deassign of a path through a selector other than a struct member or a fixed-size array element: 't.sd'
-  114 |     deassign sd.ar[3][2];
+%Error-UNSUPPORTED: t/t_force_struct_arraysel_unsup.v:116:5: Unsupported: deassign of a path through a selector other than a struct member or a fixed-size array element: 't.sd'
+  116 |     deassign sd.ar[3][2];
       |     ^~~~~~~~
 %Error: Exiting due to
