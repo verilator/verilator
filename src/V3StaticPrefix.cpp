@@ -63,6 +63,7 @@ class StaticPrefixVisitor final : public VNVisitorConst {
                 if (grains.empty()) return;  // Omit if entirely out of range
                 V3StaticPrefix::Refs& refs = m_result.m_varRefs[vscp];
                 if (refp->access().isReadOnly()) {
+                    refs.m_mayRdFirst.add(grains.minus(refs.m_mayWr).minus(refs.m_mayRw));
                     refs.m_mayRd.add(grains);
                     if (exact) refs.m_defRd.add(grains);
                 } else if (refp->access().isRW()) {

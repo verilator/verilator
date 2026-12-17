@@ -229,8 +229,9 @@ std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProce
     if (alwaysp
         && (alwaysp->keyword() == VAlwaysKwd::ALWAYS_COMB
             || alwaysp->keyword() == VAlwaysKwd::ALWAYS_LATCH)) {
-        // The longest static prefixes read, except those also written (IEEE 1800-2023 9.2.2.2.1),
-        // approximated, as optimizations may have changed the prefixes since elaboration
+        // The longest static prefixes read, except those written earlier in the block. IEEE
+        // 1800-2023 9.2.2.2.1 also excludes those written later, but that read might be a
+        // substitute an optimization made for the read of another variable, a sensitivity.
         const V3StaticPrefix prefixes{procp};
         for (const auto& pair : prefixes.varRefs()) {
             AstVarScope* const vscp = pair.first;
@@ -240,7 +241,7 @@ std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProce
                 if (refs.m_mayRd.empty() && refs.m_mayRw.empty()) continue;
             } else {
                 // The read of a read-write reference is covered by its own write
-                if (refs.m_mayRd.minus(refs.m_mayWr).minus(refs.m_mayRw).empty()) continue;
+                if (refs.m_mayRdFirst.empty()) continue;
             }
             implicitSensitivities.emplace(vscp);
         }

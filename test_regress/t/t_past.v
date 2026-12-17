@@ -67,6 +67,9 @@ class Holder;
   function bit [6:0] get();
     return x;
   endfunction
+  function Holder self();
+    return this;
+  endfunction
   function bit [7:0] plus(bit [7:0] a);
     return a + 8'(x);
   endfunction
@@ -303,6 +306,12 @@ module UnpackedSamples(input clk, input [31:0] in);
   Holder holder;
   HolderIf holder_if ();
   virtual HolderIf vif;
+  function automatic Holder get_cfg();
+    return holder;
+  endfunction
+  function automatic virtual HolderIf get_vif();
+    return vif;
+  endfunction
   bit [6:0] previous_held = 7'd0;
   bit [6:0] previous_vif = 7'd0;
   bit previous_seeded = 0;
@@ -322,16 +331,27 @@ module UnpackedSamples(input clk, input [31:0] in);
     `checkh($past(holder.get()), previous_held)
     `checkh($past(holder.get_randstate() != ""), previous_seeded)
     `checkh($past(vif.x), previous_vif)
+    `checkh($past(get_cfg().x), previous_held)
+    `checkh($past(1 + get_cfg().x), 1 + previous_held)
+    `checkh($past(get_cfg().get()), previous_held)
+    `checkh($past(get_cfg().self().x), previous_held)
+    `checkh($past(get_cfg().get_randstate() != ""), previous_seeded)
+    `checkh($past(get_vif().x), previous_vif)
   end
 
   // Methods of a handle initialized at its declaration run on that handle, built-in methods of
   // other types run on the default value
   Holder fixed = new;
+  function automatic Holder get_fixed();
+    return fixed;
+  endfunction
   int previous_queue_size = 0;
   always @(posedge clk) begin
     previous_queue_size <= item.q.size();
     `checkh($past(fixed.plus(arg)), previous_arg)
     `checkh($past(fixed.get_randstate() != ""), 1'b1)
+    `checkh($past(get_fixed().get_randstate() != ""), 1'b1)
+    `checkh($past(get_fixed().plus(8'd5)), 8'd5)
     `checkh($past(item.q.size()), previous_queue_size)
   end
 endmodule
