@@ -79,6 +79,24 @@ inline void collectForceReadEdgeIgnores(const AstNodeProcedure* nodep, VarScopeS
             if (refp->access().isReadOrRW() && writtenVars.count(vscp)) out.emplace(vscp);
         });
     });
+
+    // A function releasing the paths below a forced path (see V3Force) is passed the force
+    // vector it writes, and reads the variables it is passed only as the original values of
+    // its force reads, as the same statements in place would
+    nodep->foreach([&](const AstCCall* callp) {
+        bool passesForceVec = false;
+        for (const AstNode* argp = callp->argsp(); argp; argp = argp->nextp()) {
+            const AstVarRef* const refp = VN_CAST(argp, VarRef);
+            if (refp && writtenForceVecs.count(refp->varScopep())) passesForceVec = true;
+        }
+        if (!passesForceVec) return;
+        for (const AstNode* argp = callp->argsp(); argp; argp = argp->nextp()) {
+            const AstVarRef* const refp = VN_CAST(argp, VarRef);
+            if (refp && refp->access().isReadOrRW() && writtenVars.count(refp->varScopep())) {
+                out.emplace(refp->varScopep());
+            }
+        }
+    });
 }
 
 // Compute the implicit sensitivities of the given combinational process
