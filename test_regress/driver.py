@@ -776,9 +776,9 @@ class VlTest:
         self.errors = None
         self.errors_keep_going = None
         self.main_time_multiplier = 1
-        self.make_main = 1  # Make __main.cpp
-        self.make_pli = 0  # need to compile pli
-        self.make_top_shell = 1  # Make a default __top.v file
+        self.make_main = True  # Make __main.cpp
+        self.make_pli = False  # need to compile pli
+        self.make_top_shell = True  # Make a default __top.v file
         self.rerunnable = True  # Rerun if fails
         self.sc_time_resolution_multiplier = 1  # Time resolution multiplier
         self.sc_time_resolution = "SC_PS"  # Keep - PS is SystemC default
@@ -1262,7 +1262,10 @@ class VlTest:
             verilator_flags += ["--debug-partition"]
         if param['threads'] >= 0:
             verilator_flags += ["--threads", str(param['threads'])]
-        if param['make_main'] and param['verilator_make_gmake']:
+        if param['make_main'] and re.search(r'( -?-main\b| -?-binary\b)', checkflags):
+            # If no user main.cpp && .v has an 'input clk' then drive the clock
+            verilator_flags += ["--main-clk"]
+        elif param['make_main'] and param['verilator_make_gmake']:
             verilator_flags += ["--exe"]
             # The main goes in the model archive via Makefile_obj. Not with SystemC: only
             # libsystemc references sc_main, and it links after the archive.

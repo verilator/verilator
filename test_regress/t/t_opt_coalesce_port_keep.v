@@ -54,9 +54,11 @@ module string_reader (
   initial `checks(x, "first");
 endmodule
 
-module t (
-    input clk
-);
+module t;
+
+  bit clk;
+  assign #5 clk = ~clk;
+
   int cyc = 0;
   wire [7:0] y1, y2, o1, o2;
   logic [7:0] p1 = 8'h10;
