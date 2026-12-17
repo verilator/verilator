@@ -50,6 +50,8 @@ template <typename T_Value, std::size_t N_Depth>
 class VlUnpacked;
 template <typename T_Value, std::size_t N_Depth>
 class VlUnpackedSliceRef;
+template <std::size_t N_Words>
+struct VlWide;
 
 //=========================================================================
 // Debug functions
@@ -74,6 +76,63 @@ class VlUnpackedSliceRef;
 #endif
 
 //===================================================================
+/// Verilog four-state packed bit containers.
+
+#define _FOURSTATE_DATA_IMPL(T) \
+    using stored_type = T; \
+    stored_type m_aval; /* aval of four-state value */ \
+    stored_type m_bval; /* bval of four-state value */ \
+    const stored_type& aval() const VL_MT_SAFE { return m_aval; } \
+    const stored_type& bval() const VL_MT_SAFE { return m_bval; } \
+    stored_type& aval_mut() VL_MT_SAFE { return m_aval; } \
+    stored_type& bval_mut() VL_MT_SAFE { return m_bval; }
+
+struct C4Data final {
+    _FOURSTATE_DATA_IMPL(CData)
+};
+static_assert(sizeof(C4Data) == sizeof(CData) * 2,
+              "One four-state bit is stored in two two-state bits");
+struct S4Data final {
+    _FOURSTATE_DATA_IMPL(SData)
+};
+static_assert(sizeof(S4Data) == sizeof(SData) * 2,
+              "One four-state bit is stored in two two-state bits");
+struct I4Data final {
+    _FOURSTATE_DATA_IMPL(IData)
+};
+static_assert(sizeof(I4Data) == sizeof(IData) * 2,
+              "One four-state bit is stored in two two-state bits");
+struct Q4Data final {
+    _FOURSTATE_DATA_IMPL(QData)
+};
+static_assert(sizeof(Q4Data) == sizeof(QData) * 2,
+              "One four-state bit is stored in two two-state bits");
+struct E4Data final {
+    _FOURSTATE_DATA_IMPL(EData)
+    void operator=(const I4Data other) {
+        m_aval = static_cast<stored_type>(other.m_aval);
+        m_bval = static_cast<stored_type>(other.m_bval);
+    }
+    operator I4Data() const { return I4Data{m_aval, m_bval}; }
+};
+static_assert(sizeof(E4Data) == sizeof(EData) * 2,
+              "One four-state bit is stored in two two-state bits");
+#undef _FOURSTATE_DATA_IMPL
+
+template <typename>
+struct VlIsFourstate : public std::false_type {};
+template <>
+struct VlIsFourstate<C4Data> : public std::true_type {};
+template <>
+struct VlIsFourstate<S4Data> : public std::true_type {};
+template <>
+struct VlIsFourstate<I4Data> : public std::true_type {};
+template <>
+struct VlIsFourstate<Q4Data> : public std::true_type {};
+template <>
+struct VlIsFourstate<E4Data> : public std::true_type {};
+
+//===================================================================
 /// Verilog wide packed bit container.
 /// Similar to std::array<EData, N>, but lighter weight, only methods needed
 /// by Verilator, to help compile time.
@@ -86,73 +145,139 @@ class VlUnpackedSliceRef;
 /// zero in memory, but during intermediate operations in the Verilated
 /// internals is unpredictable.
 
-template <std::size_t N_Words>
-struct VlWide final {
-    static constexpr size_t Words = N_Words;
+// Read-Write VlWide handle
+template <std::size_t N_Stride = 1>
+class WXDataOutP final {
+    EData* m_datap;  // The backing store - non const as the handle is assignable
 
-    // MEMBERS
-    // This should be the only data member, otherwise generated static initializers need updating
-    EData m_storage[N_Words];  // Contents of the packed array
+    // Use WXDataInP::external() to create a handle from a raw pointer
+    explicit WXDataOutP(EData* datap) VL_PURE : m_datap{datap} {}
+
+public:
+    static constexpr size_t values_stride = N_Stride;
+
+    // FACTORY METHODS
+    // Create a handle from a raw pointer - only to be used in verilated*.h
+    static WXDataOutP external(EData* datap) VL_PURE { return WXDataOutP{datap}; }
 
     // CONSTRUCTORS
-    // Default constructors and destructor are used. Note however that C++20 requires that
-    // aggregate types do not have a user declared constructor, not even an explicitly defaulted
-    // one.
+    template <std::size_t N_Words, std::size_t N_StrideCtor = N_Stride,
+              typename std::enable_if<N_StrideCtor == 1, int>::type = 0>
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WXDataOutP(VlWide<N_Words>& vlWide) VL_PURE : m_datap{vlWide.data()} {}
+    WXDataOutP(const WXDataOutP<N_Stride>& other) VL_PURE = default;
+    WXDataOutP(WXDataOutP<N_Stride>&& other) VL_PURE = default;
+    WXDataOutP& operator=(const WXDataOutP<N_Stride>& other) VL_PURE = default;
 
-    // OPERATOR METHODS
-    bool operator==(const VlWide<N_Words>& that) const VL_PURE {
-        return std::memcmp(m_storage, that.m_storage, N_Words * sizeof(EData)) == 0;
+    // METHODS
+    EData* datap() const VL_PURE { return m_datap; }
+    operator bool() const VL_PURE { return m_datap; }
+    EData& operator[](size_t index) const VL_PURE { return m_datap[index * N_Stride]; }
+    WXDataOutP operator+(size_t index) const VL_PURE {
+        return WXDataOutP(m_datap + index * N_Stride);
     }
-    bool operator!=(const VlWide<N_Words>& that) const VL_PURE { return !(*this == that); }
-    EData& operator[](size_t index) VL_MT_SAFE { return m_storage[index]; }
-    const EData& operator[](size_t index) const VL_MT_SAFE { return m_storage[index]; }
-    VlWide<N_Words>& operator&=(const VlWide& rhs) {
-        VL_AND_W(N_Words, *this, *this, rhs);
+    WXDataOutP operator+(int index) const VL_PURE {
+        return WXDataOutP(m_datap + index * N_Stride);
+    }
+};
+static_assert(sizeof(WXDataOutP<>) == sizeof(EData*), "WXDataOutP should be a single pointer");
+
+// Read-Only VlWide handle
+template <std::size_t N_Stride = 1>
+class WXDataInP final {
+    const EData* m_datap;  // The backing store - non const as the handle is assignable
+
+    // Use WXDataInP::external() to create a handle from a raw pointer
+    explicit WXDataInP(const EData* datap) VL_PURE : m_datap{datap} {}
+
+public:
+    static constexpr size_t values_stride = N_Stride;
+
+    // FACTORY METHODS
+    // Create a handle from a raw pointer - only to be used in verilated*.h
+    static WXDataInP external(const EData* datap) VL_PURE { return WXDataInP{datap}; }
+
+    // Initialize with 'nullptr'
+    explicit WXDataInP(std::nullptr_t) VL_PURE : m_datap{nullptr} {}
+    template <std::size_t N_Words, std::size_t N_StrideCtor = N_Stride,
+              typename std::enable_if<N_StrideCtor == 1, int>::type = 0>
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WXDataInP(const VlWide<N_Words>& vlWide) VL_PURE : m_datap{vlWide.data()} {}
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WXDataInP(WXDataOutP<N_Stride> other) VL_PURE : m_datap{other.datap()} {}
+    WXDataInP(const WXDataInP& other) VL_PURE = default;
+    WXDataInP(WXDataInP&& other) VL_PURE = default;
+    WXDataInP& operator=(const WXDataInP& other) VL_PURE = default;
+    template <std::size_t N_Words>
+    WXDataInP& operator=(const VlWide<N_Words>& vlWide) VL_PURE {
+        static_assert(N_Stride == 1, "VlWide uses contiguous word storage");
+        m_datap = vlWide.data();
         return *this;
     }
-    VlWide<N_Words>& operator|=(const VlWide& rhs) {
-        VL_OR_W(N_Words, *this, *this, rhs);
-        return *this;
-    }
-    VlWide<N_Words>& operator^=(const VlWide& rhs) {
-        VL_XOR_W(N_Words, *this, *this, rhs);
-        return *this;
-    }
-    VlWide<N_Words>& operator+=(const VlWide& rhs) {
-        VL_ADD_W(N_Words, *this, *this, rhs);
-        return *this;
-    }
-    VlWide<N_Words>& operator*=(const VlWide& rhs) {
-        VlWide<N_Words> out{};
-        VL_MUL_W(N_Words, out, *this, rhs);
-        for (size_t i = 0; i < N_Words; ++i) m_storage[i] = out.m_storage[i];
+    WXDataInP& operator=(WXDataOutP<N_Stride> other) VL_PURE {
+        m_datap = other.datap();
         return *this;
     }
 
     // METHODS
-    EData& at(size_t index) VL_MT_SAFE { return m_storage[index]; }
-    const EData& at(size_t index) const VL_MT_SAFE { return m_storage[index]; }
-    size_t size() const VL_PURE { return N_Words; }
-    EData* data() VL_MT_SAFE { return &m_storage[0]; }
-    const EData* data() const VL_MT_SAFE { return &m_storage[0]; }
-    inline bool operator<(const VlWide<N_Words>& rhs) const VL_PURE;
+    const EData* datap() const VL_PURE { return m_datap; }
+    operator bool() const VL_PURE { return m_datap; }
+    const EData& operator[](size_t index) const VL_PURE { return m_datap[index * N_Stride]; }
+    WXDataInP operator+(size_t index) const VL_PURE {
+        return WXDataInP(m_datap + index * N_Stride);
+    }
+    WXDataInP operator+(int index) const VL_PURE { return WXDataInP(m_datap + index * N_Stride); }
+};
+static_assert(sizeof(WXDataInP<>) == sizeof(EData*), "WXDataInP should be a single pointer");
+
+class WDataOutPAny final {
+    EData* const m_datap;  // The backing store
+    const std::size_t m_stride;  // Stride to a next word
+
+public:
+    WDataOutPAny(const WDataOutPAny& other) VL_PURE = default;
+    template <std::size_t N_Stride>
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataOutPAny(WXDataOutP<N_Stride> data) VL_PURE : m_datap{data.datap()},
+                                                                     m_stride{N_Stride} {}
+    template <std::size_t N_Words>
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataOutPAny(VlWide<N_Words>& data) VL_PURE : m_datap{data.data()},
+                                                                 m_stride{1} {}
+
+    EData* datap() const VL_PURE { return m_datap; }
+    std::size_t stride() const VL_PURE { return m_stride; }
+    EData& operator[](size_t index) const VL_PURE { return m_datap[index * m_stride]; }
 };
 
-// Type trait to check if a type is VlWide
-template <typename>
-struct VlIsVlWide : public std::false_type {};
-template <std::size_t N_Words>
-struct VlIsVlWide<VlWide<N_Words>> : public std::true_type {};
+class WDataInPAny final {
+    const EData* const m_datap;  // The backing store
+    const std::size_t m_stride;  // Stride to a next word
 
-// Opaque handles to backing store of a VlWide, These are used to pass the
-// backing store to runtime functions without having to template all the
-// runtime functions on the VlWide template patameters. They created via
-// implicit constructors from any VlWide, so a VlWide can be passed directly
-// to functions that take one of these handles. The handles are 'opaque' in
-// the sense that they are not primitive C++ types. They have necessary
-// operators defined to allow them to behave like pointers to the extent
-// it is necessary to implement the runtime functions. They are still only
-// a single pointer underneath, so they will be passed in registers.
+public:
+    /* implicit */ WDataInPAny(const WDataInPAny& other) VL_PURE : m_datap{other.m_datap},
+                                                                   m_stride{other.m_stride} {}
+    explicit WDataInPAny(std::nullptr_t) VL_PURE : m_datap{nullptr}, m_stride{1} {}
+    template <std::size_t N_Words>
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataInPAny(const VlWide<N_Words>& data) VL_PURE : m_datap{data.data()},
+                                                                      m_stride{1} {}
+    template <std::size_t N_Stride>
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataInPAny(WXDataInP<N_Stride> data) VL_PURE : m_datap{data.datap()},
+                                                                   m_stride{N_Stride} {}
+    template <std::size_t N_Stride>
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataInPAny(WXDataOutP<N_Stride> data) VL_PURE : m_datap{data.datap()},
+                                                                    m_stride{N_Stride} {}
+
+    const EData* datap() const VL_PURE { return m_datap; }
+    std::size_t stride() const VL_PURE { return m_stride; }
+    operator bool() const VL_PURE { return m_datap; }
+    const EData& operator[](size_t index) const VL_PURE { return m_datap[index * m_stride]; }
+};
+
+#ifndef VL_NO_LEGACY
 
 // Read-Write VlWide handle
 class WDataOutP final {
@@ -171,6 +296,13 @@ public:
     template <std::size_t N_Words>
     // cppcheck-suppress noExplicitConstructor
     /* implicit */ WDataOutP(VlWide<N_Words>& vlWide) VL_PURE : m_datap{vlWide.data()} {}
+    // From newer types
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataOutP(WXDataOutP<1> other) VL_PURE : m_datap{other.datap()} {}
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataOutP(WDataOutPAny other) VL_PURE : m_datap{other.datap()} {
+        VL_DEBUG_IFDEF(assert(other.stride() == 1););
+    }
     WDataOutP(const WDataOutP& other) VL_PURE = default;
     WDataOutP(WDataOutP&& other) VL_PURE = default;
     WDataOutP& operator=(const WDataOutP& other) VL_PURE = default;
@@ -178,6 +310,9 @@ public:
     // METHODS
     EData* datap() const VL_PURE { return m_datap; }
     operator bool() const VL_PURE { return m_datap; }
+    operator WXDataOutP<1>() const VL_PURE { return WXDataOutP<1>::external(m_datap); }
+    operator WDataOutPAny() const VL_PURE { return WXDataOutP<1>::external(m_datap); }
+    operator WDataInPAny() const VL_PURE { return WXDataInP<1>::external(m_datap); }
     EData& operator[](size_t index) const VL_PURE { return m_datap[index]; }
     WDataOutP operator+(size_t index) const VL_PURE { return WDataOutP(m_datap + index); }
     WDataOutP operator+(int index) const VL_PURE { return WDataOutP(m_datap + index); }
@@ -208,6 +343,20 @@ public:
     // Implicit conversion from 'WDataOutP'
     // cppcheck-suppress noExplicitConstructor
     /* implicit */ WDataInP(const WDataOutP& owp) VL_PURE : m_datap{owp.datap()} {}
+    // From newer types
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataInP(WXDataInP<1> other) VL_PURE : m_datap{other.datap()} {}
+    // Implicit conversion from 'WXDataOutP'
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataInP(WXDataOutP<1> owp) VL_PURE : m_datap{owp.datap()} {}
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataInP(WDataOutPAny owp) VL_PURE : m_datap{owp.datap()} {
+        assert(owp.stride() == 1);
+    }
+    // cppcheck-suppress noExplicitConstructor
+    /* implicit */ WDataInP(WDataInPAny other) VL_PURE : m_datap{other.datap()} {
+        assert(other.stride() == 1);
+    }
     // Initialize with 'nullptr'
     explicit WDataInP(std::nullptr_t) VL_PURE : m_datap{nullptr} {}
     WDataInP(const WDataInP& other) VL_PURE = default;
@@ -217,6 +366,8 @@ public:
     // METHODS
     const EData* datap() const VL_PURE { return m_datap; }
     operator bool() const VL_PURE { return m_datap; }
+    operator WXDataInP<1>() const VL_PURE { return WXDataInP<1>::external(m_datap); }
+    operator WDataInPAny() const VL_PURE { return WXDataInP<1>::external(m_datap); }
     const EData& operator[](size_t index) const VL_PURE { return m_datap[index]; }
     WDataInP operator+(size_t index) const VL_PURE { return WDataInP(m_datap + index); }
     WDataInP operator+(int index) const VL_PURE { return WDataInP(m_datap + index); }
@@ -225,25 +376,176 @@ static_assert(sizeof(WDataInP) == sizeof(EData*), "WDataInP should be a single p
 
 inline int _vl_cmp_w(int words, WDataInP const lwp, WDataInP const rwp) VL_PURE;
 
+#endif
+
+template <std::size_t N_Words>
+struct VlWide final {
+    static constexpr size_t Words = N_Words;
+
+    // MEMBERS
+    // This should be the only data member, otherwise generated static initializers need updating
+    EData m_storage[N_Words];  // Contents of the packed array
+
+    // CONSTRUCTORS
+    // Default constructors and destructor are used. Note however that C++20 requires that
+    // aggregate types do not have a user declared constructor, not even an explicitly defaulted
+    // one.
+
+    // OPERATOR METHODS
+    bool operator==(const VlWide<N_Words>& that) const VL_PURE {
+        return std::memcmp(m_storage, that.m_storage, N_Words * sizeof(EData)) == 0;
+    }
+    bool operator!=(const VlWide<N_Words>& that) const VL_PURE { return !(*this == that); }
+    EData& operator[](size_t index) VL_MT_SAFE { return m_storage[index]; }
+    const EData& operator[](size_t index) const VL_MT_SAFE { return m_storage[index]; }
+    VlWide<N_Words>& operator&=(const VlWide& rhs) {
+        VL_AND_W(N_Words, aval_mut(), aval(), rhs.aval());
+        return *this;
+    }
+    VlWide<N_Words>& operator|=(const VlWide& rhs) {
+        VL_OR_W(N_Words, aval_mut(), aval(), rhs.aval());
+        return *this;
+    }
+    VlWide<N_Words>& operator^=(const VlWide& rhs) {
+        VL_XOR_W(N_Words, aval_mut(), aval(), rhs.aval());
+        return *this;
+    }
+    VlWide<N_Words>& operator+=(const VlWide& rhs) {
+        VL_ADD_W(N_Words, aval_mut(), aval(), rhs.aval());
+        return *this;
+    }
+    VlWide<N_Words>& operator*=(const VlWide& rhs) {
+        VlWide<N_Words> out{};
+        VL_MUL_W(N_Words, out.aval_mut(), aval(), rhs.aval());
+        for (size_t i = 0; i < N_Words; ++i) m_storage[i] = out.m_storage[i];
+        return *this;
+    }
+
+    // METHODS
+    EData& at(size_t index) VL_MT_SAFE { return m_storage[index]; }
+    const EData& at(size_t index) const VL_MT_SAFE { return m_storage[index]; }
+    size_t size() const VL_PURE { return N_Words; }
+    EData* data() VL_MT_SAFE { return &m_storage[0]; }
+    const EData* data() const VL_MT_SAFE { return &m_storage[0]; }
+    inline bool operator<(const VlWide<N_Words>& rhs) const VL_PURE;
+
+    WXDataInP<> aval() const VL_PURE { return WXDataInP<>::external(data()); }
+    WXDataOutP<> aval_mut() VL_PURE { return WXDataOutP<>::external(data()); }
+};
+
+// Type trait to check if a type is VlWide
+template <typename>
+struct VlIsVlWide : public std::false_type {};
+template <std::size_t N_Words>
+struct VlIsVlWide<VlWide<N_Words>> : public std::true_type {};
+
+// Opaque handles to backing store of a VlWide, These are used to pass the
+// backing store to runtime functions without having to template all the
+// runtime functions on the VlWide template patameters. They created via
+// implicit constructors from any VlWide, so a VlWide can be passed directly
+// to functions that take one of these handles. The handles are 'opaque' in
+// the sense that they are not primitive C++ types. They have necessary
+// operators defined to allow them to behave like pointers to the extent
+// it is necessary to implement the runtime functions. They are still only
+// a single pointer underneath, so they will be passed in registers.
+
+template <std::size_t N_StrideLeft, std::size_t N_StrideRight>
+inline int _vl_cmp_w(int words, WXDataInP<N_StrideLeft> lwp, WXDataInP<N_StrideRight> rwp) VL_PURE;
+
 template <std::size_t N_Words>
 bool VlWide<N_Words>::operator<(const VlWide<N_Words>& rhs) const VL_PURE {
-    return _vl_cmp_w(N_Words, *this, rhs) < 0;
+    return _vl_cmp_w(N_Words, aval(), rhs.aval()) < 0;
+}
+
+template <std::size_t N_Words>
+struct Vl4Wide final {
+    static constexpr size_t Words = N_Words;
+    static constexpr size_t TotalWords = N_Words * 2;
+
+    // MEMBERS
+    // This should be the only data member, otherwise generated static initializers need updating
+    E4Data m_storage[Words];  // Contents of the packed array
+
+    // CONSTRUCTORS
+    // Default constructors and destructor are used. Note however that C++20 requires that
+    // aggregate types do not have a user declared constructor, not even an explicitly defaulted
+    // one.
+
+    // OPERATOR METHODS
+    bool operator==(const Vl4Wide<N_Words>& that) const VL_PURE {
+        static_assert(sizeof(E4Data) % 8 == 0, "m_storage must be packed so memcmp works");
+        return std::memcmp(m_storage, that.m_storage, N_Words * sizeof(E4Data)) == 0;
+    }
+    bool operator!=(const Vl4Wide<N_Words>& that) const VL_PURE { return !(*this == that); }
+    E4Data& operator[](size_t index) VL_MT_SAFE { return m_storage[index]; }
+    const E4Data& operator[](size_t index) const VL_MT_SAFE { return m_storage[index]; }
+
+    // METHODS
+    E4Data& at(size_t index) VL_MT_SAFE { return m_storage[index]; }
+    const E4Data& at(size_t index) const VL_MT_SAFE { return m_storage[index]; }
+    size_t size() const VL_PURE { return N_Words; }
+    E4Data* data() VL_MT_SAFE { return &m_storage[0]; }
+    const E4Data* data() const VL_MT_SAFE { return &m_storage[0]; }
+    inline bool operator<(const Vl4Wide<N_Words>& rhs) const VL_PURE;
+
+    WXDataInP<2> aval() const VL_PURE { return WXDataInP<2>::external(&m_storage[0].m_aval); }
+    WXDataInP<2> bval() const VL_PURE { return WXDataInP<2>::external(&m_storage[0].m_bval); }
+    WXDataOutP<2> aval_mut() VL_PURE { return WXDataOutP<2>::external(&m_storage[0].m_aval); }
+    WXDataOutP<2> bval_mut() VL_PURE { return WXDataOutP<2>::external(&m_storage[0].m_bval); }
+};
+
+template <std::size_t N_Words>
+struct VlIsFourstate<Vl4Wide<N_Words>> : public std::true_type {};
+
+template <std::size_t N_Words>
+bool Vl4Wide<N_Words>::operator<(const Vl4Wide<N_Words>& rhs) const VL_PURE {
+    // sort first by aval() since usually there will be a difference (if so, we will be able to
+    // omit bval() traversal) and operator<() is only used for ordering in std::map
+    const int avalCmp = _vl_cmp_w(N_Words, aval(), rhs.aval());
+    return avalCmp < 0 || (avalCmp == 0 && _vl_cmp_w(N_Words, bval(), rhs.bval()) < 0);
+}
+
+template <typename T>
+inline auto VL_PURE vl_wide_input(const T& value) -> decltype(value.aval()) {
+    return value.aval();
+}
+template <std::size_t N_Stride>
+inline WXDataInP<N_Stride> vl_wide_input(WXDataInP<N_Stride> value) VL_PURE {
+    return value;
+}
+template <std::size_t N_Stride>
+inline WXDataInP<N_Stride> vl_wide_input(WXDataOutP<N_Stride> value) VL_PURE {
+    return WXDataInP<N_Stride>{value};
+}
+template <std::size_t N_Words>
+inline WXDataInP<> vl_wide_input(const EData (&words)[N_Words]) VL_PURE {
+    return WXDataInP<>::external(words);
 }
 
 //===================================================================
 // String formatters (required by below containers)
 
-extern std::string VL_TO_STRING_W(int words, const WDataInP obj);
+extern std::string VL_TO_STRING_W(int words, WDataInPAny obj);
+extern std::string VL_TO_STRING_W(int words, WDataInPAny aval, WDataInPAny bval);
 
 extern std::string VL_TO_STRING(CData lhs);
 extern std::string VL_TO_STRING(SData lhs);
 extern std::string VL_TO_STRING(IData lhs);
 extern std::string VL_TO_STRING(QData lhs);
+extern std::string VL_TO_STRING(C4Data lhs);
+extern std::string VL_TO_STRING(S4Data lhs);
+extern std::string VL_TO_STRING(I4Data lhs);
+extern std::string VL_TO_STRING(Q4Data lhs);
+extern std::string VL_TO_STRING(E4Data lhs);
 extern std::string VL_TO_STRING(double lhs);
 extern std::string VL_TO_STRING(const std::string& obj) VL_PURE;
 template <std::size_t N_Words>
 inline std::string VL_TO_STRING(const VlWide<N_Words>& obj) {
-    return VL_TO_STRING_W(N_Words, obj);
+    return VL_TO_STRING_W(N_Words, obj.aval());
+}
+template <std::size_t N_Words>
+inline std::string VL_TO_STRING(const Vl4Wide<N_Words>& obj) {
+    return VL_TO_STRING_W(N_Words, obj.aval(), obj.bval());
 }
 
 //=========================================================================
@@ -575,7 +877,7 @@ public:
 inline IData VL_RANDOM_RNG_I(VlRNG& rngr) VL_MT_UNSAFE { return rngr.rand64(); }
 inline QData VL_RANDOM_RNG_Q(VlRNG& rngr) VL_MT_UNSAFE { return rngr.rand64(); }
 extern double VL_RANDOM_RNG_D(VlRNG& rngr) VL_MT_UNSAFE;
-extern WDataOutP VL_RANDOM_RNG_W(VlRNG& rngr, int obits, WDataOutP outwp) VL_MT_UNSAFE;
+extern WXDataOutP<> VL_RANDOM_RNG_W(VlRNG& rngr, int obits, WXDataOutP<> outwp) VL_MT_UNSAFE;
 
 //===================================================================
 // Readmem/Writemem operation classes

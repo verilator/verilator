@@ -113,6 +113,7 @@ module tpub (
         if (24'habca != publicGetSetLong(24'h1234)) $stop;
         if (60'h4444_3333_2222 != publicGetSetQuad(60'h123_4567_89ab)) $stop;
         if (72'h12_5678_9123_1245_2352 != publicGetSetWide(72'hac_abca_aaaa_bbbb_1234)) $stop;
+        if (64 != publicClog2Wide(96'h1_0000_0000_0000_0000)) $stop;
       end
       if (cyc == 4) begin
         publicGetBool(got_bool);
@@ -146,8 +147,9 @@ module tpub (
         if (24'h11bca != got_long) $stop;
         $c("{ uint64_t qq; this->publicGetQuad(qq); this->got_quad=qq; }");
         if (60'haaaa_bbbb_cccc != got_quad) $stop;
-        $c("{ EData gw[3]; this->publicGetWide(gw); VL_ASSIGN_W(72,this->got_wide,WDataInP::external(gw)); }");
+        $c("{ EData gw[3]; this->publicGetWide(gw); VL_ASSIGN_W(72,this->got_wide,WXDataInP<>::external(gw)); }");
         if (72'hac_abca_aaaa_bbbb_1234 != got_wide) $stop;
+        $c("{ EData words[3] = {0, 0, 1}; if (this->publicClog2Wide(words) != 64U) abort(); }");
         //Below doesn't work, because we're calling it inside the loop that sets var_flop
         // if (12'h321 != var_flop) $stop;
       end
@@ -226,6 +228,11 @@ module tpub (
     output [71:0] out_wide;
     out_wide = var_wide;
   endtask
+
+  function automatic int publicClog2Wide(input bit [95:0] value);
+    // verilator public
+    return $clog2(value);
+  endfunction
 
   function publicGetSetBool;
     // verilator public
