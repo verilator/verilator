@@ -472,6 +472,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     //   *::user1p              -> pointer to output enable __en expressions
     //   *::user2               -> int - visit and diagnostic flags, see U2_ enum
     //   AstVar::user3p         -> See AuxAstVar via m_varAux
+    //   AstNodeModule::user3p  -> PortAlias vector via m_modPortAliases
     // See TristateGraph:
     //   AstVar::user4p         -> TristateVertex* for variable being built
     //   AstStmt::user4p        -> TristateVertex* for this statement
@@ -479,7 +480,6 @@ class TristateVisitor final : public TristateBaseVisitor {
     const VNUser2InUse m_inuser2;
     const VNUser3InUse m_inuser3;
     const VNUser4InUse m_inuser4;
-    const VNUser5InUse m_inuser5;  // AstNodeModule::user5p() -> std::vector<PortAlias>*
 
     struct AuxAstVar final {
         AstPull* pullp = nullptr;  // pullup/pulldown direction (whole variable)
@@ -545,29 +545,30 @@ class TristateVisitor final : public TristateBaseVisitor {
         int m_dstLsb;  // Destination slice LSB
     };
     struct CutEdgeTree final {
-        std::vector<CutEdge> m_edges;  // Edges sorted by (m_srcLsb, m_srcEnd)
+        std::vector<CutEdge> m_edges;  // Edges sorted by m_srcLsb
         std::vector<int> m_maxEnd;  // Maximum m_srcEnd in subtree
 
-        void buildNode(size_t node, size_t l, size_t r) {
+        void buildNodeRecurse(size_t node, size_t l, size_t r) {
             if (l + 1 == r) {
                 m_maxEnd[node] = m_edges[l].m_srcEnd;
                 return;
             }
             const size_t mid = l + (r - l) / 2;
-            buildNode(node * 2, l, mid);
-            buildNode(node * 2 + 1, mid, r);
+            buildNodeRecurse(node * 2, l, mid);
+            buildNodeRecurse(node * 2 + 1, mid, r);
             m_maxEnd[node] = std::max(m_maxEnd[node * 2], m_maxEnd[node * 2 + 1]);
         }
         void build() {
             UASSERT(!m_edges.empty(), "Empty cut edge tree");
-            std::sort(m_edges.begin(), m_edges.end(),
-                      [](const CutEdge& a, const CutEdge& b) { return a.m_srcLsb < b.m_srcLsb; });
+            std::stable_sort(
+                m_edges.begin(), m_edges.end(),
+                [](const CutEdge& a, const CutEdge& b) { return a.m_srcLsb < b.m_srcLsb; });
             m_maxEnd.resize(4 * m_edges.size());
-            buildNode(1, 0, m_edges.size());
+            buildNodeRecurse(1, 0, m_edges.size());
         }
-        void propagateNode(size_t node, size_t l, size_t r, int pos,
-                           std::vector<std::set<int>>& cuts,
-                           std::vector<std::pair<size_t, int>>& worklist) const {
+        void propagateNodeRecurse(size_t node, size_t l, size_t r, int pos,
+                                  std::vector<std::set<int>>& cuts,
+                                  std::vector<std::pair<size_t, int>>& worklist) const {
             if (m_edges[l].m_srcLsb >= pos || m_maxEnd[node] <= pos) return;
             if (l + 1 == r) {
                 const CutEdge& edge = m_edges[l];
@@ -578,12 +579,12 @@ class TristateVisitor final : public TristateBaseVisitor {
                 return;
             }
             const size_t mid = l + (r - l) / 2;
-            propagateNode(node * 2, l, mid, pos, cuts, worklist);
-            propagateNode(node * 2 + 1, mid, r, pos, cuts, worklist);
+            propagateNodeRecurse(node * 2, l, mid, pos, cuts, worklist);
+            propagateNodeRecurse(node * 2 + 1, mid, r, pos, cuts, worklist);
         }
         void propagate(int pos, std::vector<std::set<int>>& cuts,
                        std::vector<std::pair<size_t, int>>& worklist) const {
-            propagateNode(1, 0, m_edges.size(), pos, cuts, worklist);
+            propagateNodeRecurse(1, 0, m_edges.size(), pos, cuts, worklist);
         }
     };
     struct LhsProjection final {
@@ -631,7 +632,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     // Map: interface AstVar* -> list of per-module (enVarp, outVarp) contribution pairs
     std::map<AstVar*, std::vector<std::pair<AstVar*, AstVar*>>> m_ifaceContribs;
     // Propagated child port-to-port alias slices, keyed by child module
-    VNUser5Allocator<AstNodeModule, std::vector<PortAlias>> m_modPortAliases;
+    VNUser3Allocator<AstNodeModule, std::vector<PortAlias>> m_modPortAliases;
     // Ordered aliased variables and their canonical slice mappings in current module
     std::vector<std::pair<AstVar*, std::vector<AliasMapping>>> m_aliasEntries;
     std::unordered_map<const AstVar*, size_t> m_aliasMap;  // Index in m_aliasEntries
@@ -692,7 +693,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     static VVarType canonicalNetType(const AstVar* varp) {
         return varp->varType() == VVarType::TRIWIRE ? VVarType{VVarType::WIRE} : varp->varType();
     }
-    static bool extractSliceRange(
+    static bool extractSliceRangeRecurse(
         AstNodeExpr* exprp, int lsb, int width, std::vector<SlicePiece>& outPieces,
         AstNodeExpr*& badNodep,
         const std::unordered_map<const AstVar*, size_t>* localVars = nullptr) {
@@ -709,13 +710,13 @@ class TristateVisitor final : public TristateBaseVisitor {
                 bool ok = true;
                 if (lsb < rhsW) {
                     const int takeR = std::min(end, rhsW) - lsb;
-                    ok = extractSliceRange(concatp->rhsp(), lsb, takeR, outPieces, badNodep,
-                                           localVars);
+                    ok = extractSliceRangeRecurse(concatp->rhsp(), lsb, takeR, outPieces,
+                                                  badNodep, localVars);
                 }
                 if (ok && end > rhsW) {
                     const int loL = std::max(lsb, rhsW);
-                    ok = extractSliceRange(concatp->lhsp(), loL - rhsW, end - loL, outPieces,
-                                           badNodep, localVars);
+                    ok = extractSliceRangeRecurse(concatp->lhsp(), loL - rhsW, end - loL,
+                                                  outPieces, badNodep, localVars);
                 }
                 return ok;
             }
@@ -724,8 +725,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                 if (lsbp && !lsbp->num().isFourState()) {
                     const int selLsb = lsbp->toSInt();
                     if (selLsb >= 0 && selp->widthConst() <= selp->fromp()->width() - selLsb) {
-                        return extractSliceRange(selp->fromp(), selLsb + lsb, width, outPieces,
-                                                 badNodep, localVars);
+                        return extractSliceRangeRecurse(selp->fromp(), selLsb + lsb, width,
+                                                        outPieces, badNodep, localVars);
                     }
                 }
             }
@@ -973,8 +974,9 @@ class TristateVisitor final : public TristateBaseVisitor {
                 std::vector<SlicePiece> pieces1;
                 std::vector<SlicePiece> pieces2;
                 AstNodeExpr* badNodep = nullptr;
-                const bool ok2 = extractSliceRange(VN_AS(pin2p->exprp(), NodeExpr), pa.m_lsb2,
-                                                   pa.m_width, pieces2, badNodep, &declRank);
+                const bool ok2
+                    = extractSliceRangeRecurse(VN_AS(pin2p->exprp(), NodeExpr), pa.m_lsb2,
+                                               pa.m_width, pieces2, badNodep, &declRank);
                 const auto it1 = pinByPort.find(pa.m_port1p);
                 AstPin* const pin1p = it1 != pinByPort.end() ? it1->second : nullptr;
                 UASSERT_OBJ(pin1p, cellp, "Missing linked pin for aliased port");
@@ -988,8 +990,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                     pin1p->exprp(new AstVarRef{pin1p->fileline(), ucVarp, acc});
                 }
                 if (!ok2
-                    || !extractSliceRange(VN_AS(pin1p->exprp(), NodeExpr), pa.m_lsb1, pa.m_width,
-                                          pieces1, badNodep, &declRank)) {
+                    || !extractSliceRangeRecurse(VN_AS(pin1p->exprp(), NodeExpr), pa.m_lsb1,
+                                                 pa.m_width, pieces1, badNodep, &declRank)) {
                     warnBadPortAliasExpr(badNodep);
                     continue;
                 }
@@ -1225,7 +1227,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                     if (!VN_IS(exprp, VarRef)) needsLower = true;
                     std::vector<SlicePiece> pieces;
                     AstNodeExpr* badNodep = nullptr;
-                    const bool ok = extractSliceRange(exprp, 0, exprp->width(), pieces, badNodep);
+                    const bool ok = extractSliceRangeRecurse(exprp, 0, exprp->width(), pieces,
+                                                             badNodep);
                     UASSERT_OBJ(ok, badNodep, "Unexpected net alias operand");
                     for (const SlicePiece& piece : pieces) {
                         UASSERT_OBJ(piece.m_varp->isNet(), piece.m_varp,
@@ -1248,7 +1251,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                         DeferredAlias{aliasp, std::move(vars), std::move(aliasPairs)});
                 }
             } else if (AstCell* const cellp = VN_CAST(stmtp, Cell)) {
-                if (cellp->modp()->user5p()) cells.push_back(cellp);
+                if (cellp->modp()->user3p()) cells.push_back(cellp);
             } else if (const AstVar* const varp = VN_CAST(stmtp, Var)) {
                 declRank.emplace(varp, nextRank++);
             }
