@@ -859,6 +859,28 @@ Verilator requires a C++14 or newer compiler.]])
 fi
 AC_SUBST(CFG_CXXFLAGS_STD)
 
+# Work around GCC PR 125359 when a C++20 string move fails to link at -Os.
+AC_MSG_CHECKING([whether $CXX needs a workaround for GCC PR 125359])
+vl_save_CXXFLAGS="$CXXFLAGS"
+CXXFLAGS="$CXXFLAGS -std=gnu++20 -Os"
+vl_need_no_declone=no
+m4_pushdef([vl_string_move], [AC_LANG_PROGRAM([[#include <string>
+#include <utility>]], [[
+  std::string source("test");
+  std::string destination(std::move(source));
+  return destination.empty();
+]])])
+AC_LINK_IFELSE([vl_string_move], [], [
+  CXXFLAGS="$CXXFLAGS -fno-declone-ctor-dtor"
+  AC_LINK_IFELSE([vl_string_move], [
+    CFG_CXXFLAGS_NO_UNUSED="$CFG_CXXFLAGS_NO_UNUSED -fno-declone-ctor-dtor"
+    vl_need_no_declone=yes
+  ])
+])
+m4_popdef([vl_string_move])
+CXXFLAGS="$vl_save_CXXFLAGS"
+AC_MSG_RESULT([$vl_need_no_declone])
+
 # Compiler precompiled header options (assumes either gcc or clang++)
 AC_MSG_CHECKING([for $CXX precompile header include option])
 if $CXX --help | grep include-pch >/dev/null 2>/dev/null ; then
