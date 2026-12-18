@@ -750,10 +750,12 @@ class LinkCellsVisitor final : public VNVisitor {
             // and it's easier to do it now than in V3LinkDot when we'd need to repeat steps.
             for (AstNode* const portnodep : nodep->modp()->stmtspList()) {
                 if (const AstPort* const portp = VN_CAST(portnodep, Port)) {
-
-                    if (ports.find(portp->name()) == ports.end()
-                        && ports.find("__pinNumber" + cvtToStr(portp->pinNum())) == ports.end()) {
-                        if (pinStarFlp) {
+                    const string posName = "__pinNumber" + std::to_string(portp->pinNum());
+                    const bool connectedByName
+                        = !portp->isUnnamed() && ports.find(portp->name()) != ports.end();
+                    const bool connectedByPos = ports.find(posName) != ports.end();
+                    if (!connectedByName && !connectedByPos) {
+                        if (pinStarFlp && !portp->isUnnamed()) {
                             UINFO(9, "    need .* PORT  " << portp);
                             // Create any not already connected
                             AstPin* const newp = new AstPin{
@@ -774,35 +776,42 @@ class LinkCellsVisitor final : public VNVisitor {
                             // Get the AstVar for this AstPort, if it exists, using this
                             // inefficient O(n) lookup to match the port name.
                             const AstVar* portp_varp = nullptr;
-                            for (AstNode* const module_stmtsp : nodep->modp()->stmtspList()) {
-                                if (const AstVar* const varp = VN_CAST(module_stmtsp, Var)) {
-                                    if (!varp->isParam() && varp->name() == portp->name()) {
-                                        // not a parameter, same name, break, this is our varp
-                                        // (AstVar*)
-                                        portp_varp = varp;
-                                        break;
+                            if (!portp->isUnnamed()) {
+                                for (AstNode* const module_stmtsp : nodep->modp()->stmtspList()) {
+                                    if (const AstVar* const varp = VN_CAST(module_stmtsp, Var)) {
+                                        if (!varp->isParam() && varp->name() == portp->name()) {
+                                            portp_varp = varp;
+                                            break;
+                                        }
                                     }
                                 }
                             }
 
+                            const string pinTargetName
+                                = portp->isUnnamed() ? posName : portp->name();
                             // Is the matching Module port: an INPUT, with default value (in
                             // valuep):
                             if (portp_varp && portp_varp->isInput() && portp_varp->valuep()) {
                                 // Do not warn
                                 // Create b/c not already connected, and it does exist.
                                 AstPin* const newp
-                                    = new AstPin{nodep->fileline(), 0, portp->name(), nullptr};
+                                    = new AstPin{nodep->fileline(), 0, pinTargetName, nullptr};
                                 nodep->addPinsp(newp);
                             } else {
+                                const string missingName
+                                    = portp->isUnnamed()
+                                          ? ("<unnamed port #" + std::to_string(portp->pinNum())
+                                             + ">")
+                                          : portp->prettyNameQ();
                                 nodep->v3warn(PINMISSING,
                                               "Instance has missing pin: "
-                                                  << portp->prettyNameQ() << '\n'
+                                                  << missingName << '\n'
                                                   << nodep->warnContextPrimary() << '\n'
                                                   << portp->warnOther()
                                                   << "... Location of port declaration\n"
                                                   << portp->warnContextSecondary());
                                 AstPin* const newp
-                                    = new AstPin{nodep->fileline(), 0, portp->name(), nullptr};
+                                    = new AstPin{nodep->fileline(), 0, pinTargetName, nullptr};
                                 nodep->addPinsp(newp);
                             }
                         }

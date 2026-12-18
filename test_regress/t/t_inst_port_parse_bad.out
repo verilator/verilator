@@ -1,0 +1,5 @@
+%Error: t/t_inst_port_parse_bad.v:10:4: Illegal array dimension in non-ANSI port expression (IEEE 1800-2023 23.2.2.1)
+   10 |   a[]
+      |    ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to
