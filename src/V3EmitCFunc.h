@@ -526,12 +526,19 @@ public:
             iterateAndNextConstNull(nodep->varsp());
         }
 
+        // Counts the initial until it ends or the coroutine is destroyed
+        if (nodep->isProgramInitial()) {
+            puts("VlProgramInitial __VprogramInitial{vlSymsp->_vm_contextp__};\n");
+        }
+
         if (nodep->stmtsp()) {
             putsDecoration(nodep, "// Body\n");
             iterateAndNextConstNull(nodep->stmtsp());
         }
 
         m_usevlSelfRef = false;
+
+        if (nodep->isProgramInitial()) puts("__VprogramInitial.end();\n");
 
         if (nodep->isCoroutine()) {
             // Sometimes coroutines don't have co_awaits,
@@ -1158,10 +1165,10 @@ public:
             // $dumplimit currently ignored
             break;
         case VDumpCtlType::OFF:
-            // Currently ignored as both Vcd and Fst do not support them, as would need "X" dump
+            if (v3Global.opt.trace()) putns(nodep, "vlSymsp->_traceDumpOff();\n");
             break;
         case VDumpCtlType::ON:
-            // Currently ignored as $dumpoff is also ignored
+            if (v3Global.opt.trace()) putns(nodep, "vlSymsp->_traceDumpOn();\n");
             break;
         default: nodep->v3fatalSrc("Bad case, unexpected " << nodep->ctlType().ascii());
         }
@@ -1397,12 +1404,12 @@ public:
         const size_t n = m_labelNumbers.size();
         const bool newEntry = m_labelNumbers.emplace(nodep, n).second;
         UASSERT_OBJ(newEntry, nodep, "AstJumpBlock visited twide");
-        // Emit
-        putns(nodep, "{\n");  // Make it visually obvious label jumps outside these
         VL_RESTORER(m_createdScopeHash);
+        // The block closes before the label, so a jump to it never crosses a declaration
+        putns(nodep, "{\n");
         iterateAndNextConstNull(nodep->stmtsp());
-        puts("__Vlabel" + std::to_string(n) + ": ;\n");
         puts("}\n");
+        puts("__Vlabel" + std::to_string(n) + ": ;\n");
     }
     void visit(AstJumpGo* nodep) override {
         // Retrieve target label number - must already exist (from enclosing AstJumpBlock)

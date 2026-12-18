@@ -10,9 +10,10 @@
 `define checkp(gotv,expv_s) do begin string gotv_s; gotv_s = $sformatf("%p", gotv); if ((gotv_s) != (expv_s)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv_s), (expv_s)); `stop; end end while(0);
 // verilog_format: on
 
-module t (
-    input clk
-);
+module t;
+  bit clk;
+  always #5 clk = ~clk;
+
   localparam int BIG_DELAY = 1024;
   localparam int END_CYC = BIG_DELAY + 300;
 

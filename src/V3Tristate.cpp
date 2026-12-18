@@ -1747,6 +1747,8 @@ class TristateVisitor final : public TristateBaseVisitor {
             } else if (nodep->strengthSpecp()) {
                 nodep->strengthSpecp()->unlinkFrBack()->deleteTree();
             }
+        } else if (AstVarRef* const varRefp = VN_CAST(nodep->lhsp()->baseFromp(true), VarRef)) {
+            if (varRefp->varp()->isWiredNet()) { m_assigns[varRefp->varp()].push_back(nodep); }
         } else if (nodep->strengthSpecp()) {
             nodep->v3warn(E_UNSUPPORTED,
                           "Unsupported: Assignments with signal strength with LHS of type: "
@@ -1807,33 +1809,28 @@ class TristateVisitor final : public TristateBaseVisitor {
     void mergeWiredNetsAssignments() {
         // Support for WOR/TRIOR/WAND/TRIAND, by merging the Assignments for the
         // same Net (merge by or for WOR/TIOR and merge by and for WAND/TRIAND).
+        // Only assignments with the same LHS (e.g. the same bit select) are merged.
         for (auto& varpAssigns : m_assigns) {
             Assigns& assigns = varpAssigns.second;
             if (assigns.size() <= 1) continue;
             AstVar* const varp = varpAssigns.first;
             if (!varp->isWiredNet()) continue;
-            auto it = assigns.begin();
-            AstAssignW* const assignWp0 = *it;
-            FileLine* const fl = assignWp0->fileline();
-            AstNodeExpr* wExp = nullptr;
-            while (++it != assigns.end()) {
-                AstAssignW* assignWpip = *it;
-                if (!wExp) {
-                    wExp = newMergeExpr(assignWp0->rhsp()->cloneTreePure(false),
-                                        assignWpip->rhsp()->cloneTreePure(false), fl,
-                                        varp->isWor());
-                } else {
-                    wExp = newMergeExpr(wExp, assignWpip->rhsp()->cloneTreePure(false), fl,
-                                        varp->isWor());
+            // First assignment seen for each distinct LHS, which receives the merged RHS
+            std::unordered_map<VNRef<AstNodeExpr>, AstAssignW*> firstByLhs;
+            Assigns firstps;
+            for (AstAssignW* assignp : assigns) {
+                const auto pair = firstByLhs.emplace(*assignp->lhsp(), assignp);
+                if (pair.second) {
+                    firstps.push_back(assignp);
+                    continue;
                 }
-                VL_DO_DANGLING((assignWpip->unlinkFrBack()->deleteTree()), assignWpip);
+                AstAssignW* const firstp = pair.first->second;
+                firstp->rhsp(newMergeExpr(firstp->rhsp()->unlinkFrBack(),
+                                          assignp->rhsp()->unlinkFrBack(), firstp->fileline(),
+                                          varp->isWor()));
+                VL_DO_DANGLING(pushDeletep(assignp->unlinkFrBack()), assignp);
             }
-            AstVarRef* const wVarRefp = new AstVarRef{fl, varp, VAccess::WRITE};
-            AstAssignW* const wAssignp = new AstAssignW{fl, wVarRefp, wExp};
-            assignWp0->replaceWith(wAssignp);
-            VL_DO_DANGLING(pushDeletep(assignWp0), assignWp0);
-            assigns.clear();
-            assigns.push_back(wAssignp);
+            assigns = std::move(firstps);
         }
     }
 
@@ -1864,6 +1861,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         for (auto& varpAssigns : m_assigns) {
             Assigns& assigns = varpAssigns.second;
             if (assigns.size() <= 1) continue;
+            if (varpAssigns.first->isWiredNet()) continue;
             const AstAssignW* const strongest0p = getStrongestAssignmentOfValue(assigns, 0);
             const AstAssignW* const strongest1p = getStrongestAssignmentOfValue(assigns, 1);
             const AstAssignW* strongestp = nullptr;
@@ -1895,6 +1893,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         for (auto& entry : m_assigns) {
             Assigns& assigns = entry.second;
             if (assigns.size() <= 1) continue;
+            if (entry.first->isWiredNet()) continue;
             const AstAssignW* strongestp = nullptr;
             uint8_t greatestKnownStrength = 0;
             for (const AstAssignW* const assignp : assigns) {
@@ -1915,7 +1914,16 @@ class TristateVisitor final : public TristateBaseVisitor {
     void visit(AstConst* nodep) override {
         UINFO(9, dbgState() << nodep);
         if (m_graphing) {
-            if (!m_alhs && nodep->num().hasZ()) m_tgraph.setTristate(nodep);
+            if (!m_alhs && nodep->num().hasZ()) {
+                const AstNode* const parentp = nodep->firstAbovep();
+                const bool ordinaryComparison = VN_IS(parentp, Eq) || VN_IS(parentp, Neq)
+                                                || VN_IS(parentp, Lt) || VN_IS(parentp, LtS)
+                                                || VN_IS(parentp, Lte) || VN_IS(parentp, LteS)
+                                                || VN_IS(parentp, Gt) || VN_IS(parentp, GtS)
+                                                || VN_IS(parentp, Gte) || VN_IS(parentp, GteS);
+                // In ordinary comparisons, literal Z is a value, not a tristate driver.
+                if (!ordinaryComparison) m_tgraph.setTristate(nodep);
+            }
         } else {
             // Detect any Z consts and convert them to 0's with an enable that is also 0.
             if (m_alhs && nodep->user1p()) {

@@ -12,9 +12,9 @@
 // deleted at the start of the *next* eval_step, so a single-eval test would
 // never actually free them and would not exercise this at all.
 
-module t (
-    input clk
-);
+module t;
+  bit clk;
+  always #5 clk = ~clk;
 
   int cyc = 0;
   logic [1:0] v;

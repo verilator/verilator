@@ -9,9 +9,9 @@
 `define checkr(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d: got=%f exp=%f\n", `__FILE__, `__LINE__, (gotv), (expv)); `stop; end while (0);
 // verilog_format: on
 
-module t (
-    input clk
-);
+module t;
+  bit clk;
+  always #5 clk = ~clk;
   int cyc = 0;
 
   // IEEE 1800-2023 19.11.1: retain auto_1={2,3}, auto_2={4}, auto_3={7}.

@@ -26,7 +26,7 @@ test.run(cmd=[
     "--annotate-points",
     "--annotate",
     test.obj_dir + "/annotated",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
 ],
          verilator_run=True)
 

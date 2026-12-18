@@ -19,7 +19,7 @@ test.top_filename = "t/t_paramgraph_iface_template_nested.v"
 test.compile(v_flags2=["--binary --stats"])
 
 test.file_grep(test.stats, r'IfaceCapture, Captured refs\s+(\d+)', 11)
-test.file_grep(test.stats, r'IfaceCapture, Ledger fixups in V3Param\s+(\d+)', 5)
+test.file_grep(test.stats, r'IfaceCapture, Ledger fixups in V3Param\s+(\d+)', 2)
 test.file_grep(test.stats, r'IfaceCapture, Captured refs resolved\s+(\d+)', 18)
 
 test.execute()

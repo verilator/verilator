@@ -1037,9 +1037,8 @@ void EmitCSyms::emitSymHdr() {
 
     puts("\n// INCLUDE MODULE CLASSES\n");
     for (AstNodeModule* const nodep : v3Global.rootp()->modulespList()) {
-        const AstClass* const classp = VN_CAST(nodep, Class);
-        if (classp && classp->classOrPackagep()) continue;  // Included with its ClassPackage
         if (nodep->isConstPool()) continue;  // Special emit rules
+        if (VN_IS(nodep, Class)) continue;
         putns(nodep, "#include \"" + EmitCUtil::prefixNameProtect(nodep) + ".h\"\n");
     }
 
@@ -1089,6 +1088,12 @@ void EmitCSyms::emitSymHdr() {
             puts("std::vector<VlAssignableEvent> __Vm_triggeredEvents;\n");
         } else {
             puts("std::vector<VlEvent*> __Vm_triggeredEvents;\n");
+        }
+        if (v3Global.opt.mtasks()) {
+            // Atomic, as parallel 'nba' mtasks may fire events and start waits
+            puts("std::atomic<uint64_t> __Vm_fireSeqNum{0};\n");
+        } else {
+            puts("uint64_t __Vm_fireSeqNum = 0;\n");
         }
     }
     if (v3Global.hasClasses()) puts("VlDeleter __Vm_deleter;\n");
@@ -1167,7 +1172,7 @@ void EmitCSyms::emitSymHdr() {
             puts("__Vm_triggeredEvents.push_back(&event);\n");
         }
         puts("}\n");
-        puts("event.fire();\n");
+        puts("event.fire(++__Vm_fireSeqNum);\n");
         puts("}\n");
         puts("void clearTriggeredEvents() {\n");
         if (v3Global.assignsEvents()) {
@@ -1183,6 +1188,8 @@ void EmitCSyms::emitSymHdr() {
         if (!optSystemC()) puts("void _traceDump();\n");
         puts("void _traceDumpOpen();\n");
         puts("void _traceDumpClose();\n");
+        puts("void _traceDumpOff();\n");
+        puts("void _traceDumpOn();\n");
     }
 
     if (v3Global.opt.savable()) {
@@ -1801,6 +1808,17 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
                  + " = nullptr);\n");
         }
         puts("}\n");
+
+        // $dumpoff and $dumpon before $dumpvars have no dumper to control
+        for (const std::string& ctl : {"Off"s, "On"s}) {
+            puts("\nvoid " + symClassName() + "::_traceDump" + ctl + "() {\n");
+            puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
+            for (const std::string& format : v3Global.opt.traceFormatsU()) {
+                puts("if (" + dumperVar(format) + ") " + dumperVar(format) + "->dump" + ctl
+                     + "();\n");
+            }
+            puts("}\n");
+        }
     }
 
     if (v3Global.opt.savable()) {

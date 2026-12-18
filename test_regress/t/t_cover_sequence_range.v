@@ -9,9 +9,14 @@
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
-module t (
-    input clk
-);
+module top;
+  t t();  // So check_cover will work
+endmodule
+
+module t;
+  bit clk;
+  always #5 clk = ~clk;
+
   int cyc = 0;
   int hits_implicit = 0;
   bit a = 0;
@@ -67,10 +72,6 @@ module t (
   );
 
   always @(negedge clk) begin
-    if (cyc == 1000) begin
-      $write("*-* All Finished *-*\n");
-      $finish;
-    end
     rst = (cyc == 500 || cyc == 501);
     crc = {crc[30:0], crc[31] ^ crc[21] ^ crc[1] ^ crc[0]};
     // Isolated starts, full windows across wraps, draining, then varied traffic.
@@ -89,6 +90,10 @@ module t (
     else begin
       a = crc[0];
       b = crc[9];
+    end
+    if (cyc == 1000) begin
+      $write("*-* All Finished *-*\n");
+      $finish;
     end
     cyc++;
   end

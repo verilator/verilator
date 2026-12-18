@@ -16,6 +16,8 @@ test.scenarios('vlt_all')
 coverage_covergroup_common.run(
     test,
     verilator_flags2=[
+        "--binary",
+        "--no-timing",
         "--dumpi-tree",
         "9",
         "--dumpi-tree-json",

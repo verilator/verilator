@@ -4,19 +4,17 @@
 # This program is free software; you can redistribute it and/or modify it
 # under the terms of either the GNU Lesser General Public License Version 3
 # or the Perl Artistic License Version 2.0.
-# SPDX-FileCopyrightText: 2024 Wilson Snyder
+# SPDX-FileCopyrightText: 2026 Wilson Snyder
 # SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
 import vltest_bootstrap
 
-test.scenarios('simulator')
-test.top_filename = "t/t_gate_basic.v"
+test.scenarios('vlt')
 
-test.main_time_multiplier = 10e-7 / 10e-9
+test.compile(verilator_flags2=["--cc --exe", test.pli_filename],
+             make_top_shell=False,
+             make_main=False)
 
-test.compile(timing_loop=True,
-             verilator_flags2=["--timing --timescale 10ns/1ns -Wno-RISEFALLDLY -Wno-SPECIFYIGN"])
-
-test.execute()
+test.execute(fails=True, expect_filename=test.golden_filename)
 
 test.passes()

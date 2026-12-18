@@ -45,23 +45,24 @@ class InstrCountVisitor final : public VNVisitorConst {
     const VNUser2InUse m_inuser2;
 
     // MEMBERS
-    uint32_t m_instrCount = 0;  // Running count of instructions
+    uint64_t m_instrCount = 0;  // Running count of instructions
     const AstNode* const m_startNodep;  // Start node of count
     bool m_tracingCall = false;  // Iterating into a CCall to a CFunc
     bool m_inCFunc = false;  // Inside AstCFunc
+    bool m_inCFuncHard = false;  // Inside AstCFuncHard
     bool m_ignoreRemaining = false;  // Ignore remaining statements in the block
     int m_unlikely = 0;  // Excuses for branch likely not taken
     size_t m_statLikely = 0;  // Statistic tracking
     size_t m_statUnlikely = 0;  // Statistic tracking
     const bool m_assertNoDups;  // Check for duplicates
     const std::ostream* const m_osp;  // Dump file
-    std::unordered_map<const AstCFunc*, uint32_t> m_funcCosts;  // Cost of each function
+    std::unordered_map<const AstCFunc*, uint64_t> m_funcCosts;  // Cost of each function
 
     // TYPES
     // Little class to cleanly call startVisitBase/endVisitBase
     class VisitBase final {
         // MEMBERS
-        uint32_t m_savedCount;  // Count before visit applied
+        uint64_t m_savedCount;  // Count before visit applied
         AstNode* const m_nodep;  // Node helper is visiting
         InstrCountVisitor* const m_visitorp;  // Visitor whose start/endVisitBase are called
 
@@ -92,14 +93,14 @@ public:
     }
 
     // METHODS
-    uint32_t instrCount() const { return m_instrCount; }
+    uint64_t instrCount() const { return m_instrCount; }
 
 private:
     void reset() {
         m_instrCount = 0;
         m_ignoreRemaining = false;
     }
-    uint32_t startVisitBase(AstNode* nodep) {
+    uint64_t startVisitBase(AstNode* nodep) {
         UASSERT_OBJ(!m_ignoreRemaining, nodep, "Should not reach here if ignoring");
         if (nodep->isUnlikely()) ++m_unlikely;
         if (m_assertNoDups && !m_inCFunc) {
@@ -123,11 +124,11 @@ private:
         // Save the count, and add it back in during ~VisitBase This allows
         // debug prints to show local cost of each subtree, so we can see a
         // hierarchical view of the cost when in debug mode.
-        const uint32_t savedCount = m_instrCount;
+        const uint64_t savedCount = m_instrCount;
         m_instrCount = nodep->instrCount();
         return savedCount;
     }
-    void endVisitBase(uint32_t savedCount, AstNode* nodep) {
+    void endVisitBase(uint64_t savedCount, AstNode* nodep) {
         UINFO(8, "cost " << std::setw(6) << std::left << m_instrCount << "  " << nodep);
         markCost(nodep);
         if (!m_ignoreRemaining) m_instrCount += savedCount;
@@ -184,20 +185,20 @@ private:
         // Unlikely statements below count only for the branch they are in
         VL_RESTORER(m_unlikely);
         iterateAndNextConstNull(nodep->condp());
-        const uint32_t savedCount = m_instrCount;
+        const uint64_t savedCount = m_instrCount;
 
         UINFO(8, "thensp:");
         reset();
         m_unlikely = 0;
         iterateAndNextConstNull(nodep->thensp());
-        uint32_t ifCount = m_instrCount;
+        uint64_t ifCount = m_instrCount;
         const int thenUnlikely = m_unlikely;
 
         UINFO(8, "elsesp:");
         reset();
         m_unlikely = 0;
         iterateAndNextConstNull(nodep->elsesp());
-        uint32_t elseCount = m_instrCount;
+        uint64_t elseCount = m_instrCount;
         const int elseUnlikely = m_unlikely;
 
         if (nodep->branchPred().unknown()) {
@@ -227,17 +228,17 @@ private:
         // one of the two expressions, so only count the max.
         const VisitBase vb{this, nodep};
         iterateAndNextConstNull(nodep->condp());
-        const uint32_t savedCount = m_instrCount;
+        const uint64_t savedCount = m_instrCount;
 
         UINFO(8, "?");
         reset();
         iterateAndNextConstNull(nodep->thenp());
-        const uint32_t ifCount = m_instrCount;
+        const uint64_t ifCount = m_instrCount;
 
         UINFO(8, ":");
         reset();
         iterateAndNextConstNull(nodep->elsep());
-        const uint32_t elseCount = m_instrCount;
+        const uint64_t elseCount = m_instrCount;
 
         reset();
         if (ifCount >= elseCount) {
@@ -247,6 +248,13 @@ private:
             m_instrCount = savedCount + elseCount;
             if (nodep->thenp()) nodep->thenp()->user2(0);  // Don't dump it
         }
+    }
+    void visit(AstLoop* nodep) override {
+        if (m_ignoreRemaining) return;
+        const VisitBase vb{this, nodep};
+        iterateChildrenConst(nodep);
+        // An await in the body ends the count there, so no later iteration is counted
+        if (!m_ignoreRemaining) m_instrCount *= nodep->iterationsEst();
     }
     void visit(AstCAwait* nodep) override {
         if (m_ignoreRemaining) return;
@@ -258,7 +266,7 @@ private:
         if (m_ignoreRemaining) return;
         const VisitBase vb{this, nodep};
         iterateAndNextConstNull(nodep->stmtsp());
-        uint32_t totalCount = m_instrCount;
+        uint64_t totalCount = m_instrCount;
         // Sum counts in each statement until the first await
         for (AstNode* const stmtp : nodep->forkspList()) {
             reset();
@@ -284,19 +292,37 @@ private:
         markCost(nodep);
         UASSERT_OBJ(nodep == m_startNodep, nodep, "Multiple actives, or not start node");
     }
-    void visit(AstNodeCCall* nodep) override {
-        if (m_ignoreRemaining) return;
-        const VisitBase vb{this, nodep};
-        iterateChildrenConst(nodep);
-        const auto it = m_funcCosts.find(nodep->funcp());
+    void countCalleeIterate(const AstNode* callp, AstCFunc* funcp) {
+        const auto it = m_funcCosts.find(funcp);
         if (it == m_funcCosts.end()) {
+            VL_RESTORER(m_inCFuncHard);
+            m_inCFuncHard = false;
             m_tracingCall = true;
-            iterateConst(nodep->funcp());
-            UASSERT_OBJ(!m_tracingCall, nodep,
+            iterateConst(funcp);
+            UASSERT_OBJ(!m_tracingCall, callp,
                         "visit(AstCFunc) should have cleared m_tracingCall.");
         } else {
             m_instrCount += it->second;  // This guards and adds zero cost on recursive calls
         }
+    }
+    void visit(AstNodeCCall* nodep) override {
+        if (m_ignoreRemaining) return;
+        const VisitBase vb{this, nodep};
+        iterateChildrenConst(nodep);
+        // nodep->funcp() is an `@astgen ptr`, so `iterate*` calls do not visit it
+        countCalleeIterate(nodep, nodep->funcp());
+    }
+    void visit(AstCFuncHard* nodep) override {
+        if (m_ignoreRemaining) return;
+        const VisitBase vb{this, nodep};
+        VL_RESTORER(m_inCFuncHard);
+        m_inCFuncHard = true;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstAddrOfCFunc* nodep) override {
+        if (!m_inCFuncHard) return;
+        // nodep->funcp() is an `@astgen ptr`, so `iterate*` calls do not visit it
+        countCalleeIterate(nodep, nodep->funcp());
     }
     void visit(AstCFunc* nodep) override {
         // Don't count a CFunc other than by tracing a call or counting it
@@ -311,10 +337,10 @@ private:
         UASSERT_OBJ(emplacePair.second, nodep, "Should visit every CFunc at most once");
         // The caller's branch counts the call, not the statements within
         VL_RESTORER(m_unlikely);
-        uint32_t& funcCostr = emplacePair.first->second;
+        uint64_t& funcCostr = emplacePair.first->second;
         m_tracingCall = false;
 
-        const uint32_t savedCount = m_instrCount;
+        const uint64_t savedCount = m_instrCount;
         reset();
         {
             VL_RESTORER(m_inCFunc);
@@ -377,7 +403,7 @@ private:
     VL_UNCOPYABLE(InstrCountDumpVisitor);
 };
 
-uint32_t V3InstrCount::count(AstNode* nodep, bool assertNoDups, std::ostream* osp) {
+uint64_t V3InstrCount::count(AstNode* nodep, bool assertNoDups, std::ostream* osp) {
     const InstrCountVisitor visitor{nodep, assertNoDups, osp};
     if (osp) const InstrCountDumpVisitor dumper{nodep, osp};
     return visitor.instrCount();

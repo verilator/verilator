@@ -1113,7 +1113,7 @@ class CaptureVisitor final : public VNVisitor {
         AstClass* const classp = VN_CAST(nodep->taskp()->user2p(), Class);
         if ((classp == m_callerp) && VN_IS(m_callerp, Class)) {
             AstArg* const argsp = nodep->argsp();
-            if (argsp) argsp->unlinkFrBack();  // TODO: should this be unlinkFrBackWithNext?
+            if (argsp) argsp->unlinkFrBackWithNext();
             AstVar* const thisp = importThisp(nodep->fileline());
             AstVarRef* const thisRefp = new AstVarRef{
                 nodep->fileline(), thisp, nodep->isPure() ? VAccess::READ : VAccess::READWRITE};
@@ -1124,8 +1124,11 @@ class CaptureVisitor final : public VNVisitor {
             methodCallp->dtypep(nodep->dtypep());
             nodep->replaceWith(methodCallp);
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
+            // Arguments are captured when the replacement is iterated
             m_ignore.emplace(methodCallp);
+            return;
         }
+        iterateChildren(nodep);
     }
     void visit(AstMemberRef* nodep) override {
         if (!isReferenceToInnerMember(nodep)) {
