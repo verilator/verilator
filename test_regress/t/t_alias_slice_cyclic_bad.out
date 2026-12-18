@@ -1,0 +1,34 @@
+%Error: t/t_alias_slice_cyclic_bad.v:12:3: Alias is specified more than once (IEEE 1800-2023 10.11): 'b'
+                                         : ... note: In instance 't.u_sub'
+   12 |   alias b = a;
+      |   ^~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_alias_slice_cyclic_bad.v:20:3: Alias is specified more than once (IEEE 1800-2023 10.11): 'p'
+                                         : ... note: In instance 't'
+   20 |   alias p[3:0] = p[3:0];
+      |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:26:3: Alias is specified more than once (IEEE 1800-2023 10.11): 'bus16'
+                                         : ... note: In instance 't'
+   26 |   alias bus16 = {high12[11:8], low12};
+      |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:30:3: Alias is specified more than once (IEEE 1800-2023 10.11): 'ov_a'
+                                         : ... note: In instance 't'
+   30 |   alias ov_a[5:0] = ov_b[5:0];
+      |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:34:3: Alias is specified more than once (IEEE 1800-2023 10.11): 'self_sw'
+                                         : ... note: In instance 't'
+   34 |   alias self_sw[3:0] = self_sw[7:4];
+      |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:38:3: Incompatible net types used for net alias (IEEE 1800-2023 10.11): 'triand' and 'trior'.
+                                         : ... note: In instance 't'
+   38 |   alias nt_a[1:0] = nt_b[1:0];
+      |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:42:3: Incompatible net types used for net alias (IEEE 1800-2023 10.11): 'triand' and 'wire'.
+                                         : ... note: In instance 't'
+   42 |   alias nt_c = nt_d;
+      |   ^~~~~
+%Error: t/t_alias_slice_cyclic_bad.v:43:3: Incompatible net types used for net alias (IEEE 1800-2023 10.11): 'triand' and 'trior'.
+                                         : ... note: In instance 't'
+   43 |   alias {nt_a[1:0], nt_a[3:2]} = {nt_b[1:0], nt_b[3:2]};
+      |   ^~~~~
+%Error: Exiting due to
