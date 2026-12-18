@@ -2759,9 +2759,10 @@ class WidthVisitor final : public VNVisitor {
             userIterateAndNext(nodep->lhsp(), WidthVP{CONTEXT_DET, PRELIM}.p());
             userIterateAndNext(nodep->rhsp(), WidthVP{CONTEXT_DET, PRELIM}.p());
             if (nodep->lhsp()->isDouble() || nodep->rhsp()->isDouble()) {
-                spliceCvtD(nodep->lhsp());
-                spliceCvtD(nodep->rhsp());
-                VL_DO_DANGLING(replaceWithDVersion(nodep), nodep);
+                AstNodeBiop* const newp = replaceWithDVersion(nodep);
+                VL_DANGLING(nodep);
+                iterateCheckReal(newp, "LHS", newp->lhsp(), FINAL);
+                iterateCheckReal(newp, "RHS", newp->rhsp(), FINAL);
                 return;
             }
             checkCvtUS(nodep->lhsp(), false);
@@ -10320,8 +10321,6 @@ class WidthVisitor final : public VNVisitor {
                 checkCvtUS(nodep->rhsp(), false);
             }
             if (nodep->lhsp()->isDouble() || nodep->rhsp()->isDouble()) {
-                spliceCvtD(nodep->lhsp());
-                spliceCvtD(nodep->rhsp());
                 if (AstNodeBiop* const newp = replaceWithDVersion(nodep)) {
                     VL_DANGLING(nodep);
                     nodep = newp;  // Process new node instead
