@@ -96,6 +96,7 @@
 
 #include "V3PchAstNoMT.h"  // VL_MT_DISABLED_CODE_UNIT
 
+#include "V3CallTargets.h"
 #include "V3Control.h"
 #include "V3Global.h"
 #include "V3Graph.h"
@@ -103,6 +104,7 @@
 #include "V3OrderMTaskGraph.h"
 
 #include <algorithm>
+#include <memory>
 #include <set>
 #include <unordered_set>
 #include <vector>
@@ -114,39 +116,51 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 
 // Scan node, indicate whether it contains a call to a DPI imported routine.
 class DpiImportCallVisitor final : public VNVisitorConst {
+    const V3CallTargets& m_callTargets;  // Possible targets of each call
     bool m_hasDpiHazard = false;  // Found a DPI import call.
-    bool m_tracingCall = false;  // Iterating into a CCall to a CFunc
     std::unordered_set<const AstCFunc*> m_visitedps;  // Functions already visited
     // METHODS
-    void visit(AstCFunc* nodep) override {
-        if (!m_tracingCall) return;
-        m_tracingCall = false;
-        if (nodep->dpiImportWrapper()) {
-            if (nodep->dpiPure() ? !v3Global.opt.threadsDpiPure()
+    void traceFunc(AstCFunc* const funcp) {
+        // Enter each function at most once, as functions can be recursive
+        if (!m_visitedps.emplace(funcp).second) return;
+        if (funcp->dpiImportWrapper()) {
+            if (funcp->dpiPure() ? !v3Global.opt.threadsDpiPure()
                                  : !v3Global.opt.threadsDpiUnpure()) {
                 // If hierarchical DPI wrapper cost is not found or is of a 0 cost,
                 // we have a normal DPI which induces DPI hazard by default.
-                const bool dpiHazard = V3Control::getProfileData(nodep->cname()) == 0;
+                const bool dpiHazard = V3Control::getProfileData(funcp->cname()) == 0;
                 m_hasDpiHazard |= dpiHazard;
-                UINFO(9, "DPI wrapper '" << nodep->cname() << "' has dpi hazard = " << dpiHazard);
+                UINFO(9, "DPI wrapper '" << funcp->cname() << "' has dpi hazard = " << dpiHazard);
+                if (m_hasDpiHazard) return;
             }
         }
-        iterateChildrenConst(nodep);
+        iterateChildrenConst(funcp);
     }
+    void visit(AstCFunc*) override {}
     void visit(AstNodeCCall* nodep) override {
+        if (m_hasDpiHazard) return;
         iterateChildrenConst(nodep);
-        // Enter the function and trace it, once, as functions can be recursive
-        if (!m_visitedps.emplace(nodep->funcp()).second) return;
-        m_tracingCall = true;
-        iterateConst(nodep->funcp());
+        if (m_hasDpiHazard) return;
+        for (AstCFunc* const funcp : m_callTargets.getTargets(nodep)) {
+            traceFunc(funcp);
+            if (m_hasDpiHazard) return;
+        }
     }
-    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+    void visit(AstNode* nodep) override {
+        if (m_hasDpiHazard) return;
+        iterateChildrenConst(nodep);
+    }
 
     // CONSTRUCTORS
-    explicit DpiImportCallVisitor(AstNode* nodep) { iterateConst(nodep); }
+    DpiImportCallVisitor(AstNode* const nodep, const V3CallTargets& callTargets)
+        : m_callTargets{callTargets} {
+        iterateConst(nodep);
+    }
 
 public:
-    static bool hasDpiHazard(AstNode* nodep) { return DpiImportCallVisitor{nodep}.m_hasDpiHazard; }
+    static bool hasDpiHazard(AstNode* const nodep, const V3CallTargets& callTargets) {
+        return DpiImportCallVisitor{nodep, callTargets}.m_hasDpiHazard;
+    }
 };
 
 //######################################################################
@@ -289,7 +303,7 @@ class FixDataHazards final {
         for (size_t i = 1; i < mtaskps.size(); ++i) addEdgeIfNeeded(mtaskps[i - 1], mtaskps[i]);
     }
 
-    bool hasDpiHazard(LogicMTask* mtaskp) {
+    static bool hasDpiHazard(LogicMTask* const mtaskp, const V3CallTargets& callTargets) {
         for (const OrderMoveVertex& mVtx : mtaskp->vertexList()) {
             OrderLogicVertex* const lvtxp = mVtx.logicp();
             if (!lvtxp) continue;
@@ -299,7 +313,7 @@ class FixDataHazards final {
 
             // Find all calls to DPI-imported functions, we can put those into a serial order at
             // least. That should solve the most likely DPI-related data hazards.
-            if (DpiImportCallVisitor::hasDpiHazard(lvtxp->nodep())) return true;
+            if (DpiImportCallVisitor::hasDpiHazard(lvtxp->nodep(), callTargets)) return true;
         }
         return false;
     }
@@ -357,10 +371,11 @@ class FixDataHazards final {
 
         // Serialize DPI calls unless user gave '--threads-dpi none'.
         if (!v3Global.opt.threadsDpiPure() || !v3Global.opt.threadsDpiUnpure()) {
+            const std::unique_ptr<V3CallTargets> callTargetsp = V3CallTargets::build();
             m_scratch.clear();
             for (V3GraphVertex& vtx : m_mTaskGraph.vertices()) {
                 LogicMTask& mtask = static_cast<LogicMTask&>(vtx);
-                if (hasDpiHazard(&mtask)) m_scratch.push_back(&mtask);
+                if (hasDpiHazard(&mtask, *callTargetsp)) m_scratch.push_back(&mtask);
             }
             serializeMTasks(m_scratch);
         }
