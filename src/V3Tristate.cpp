@@ -558,11 +558,12 @@ class TristateVisitor final : public TristateBaseVisitor {
             buildNodeRecurse(node * 2 + 1, mid, r);
             m_maxEnd[node] = std::max(m_maxEnd[node * 2], m_maxEnd[node * 2 + 1]);
         }
+        static bool cmpEdgeLsb(const CutEdge& a, const CutEdge& b) {
+            return a.m_srcLsb < b.m_srcLsb;
+        }
         void build() {
             UASSERT(!m_edges.empty(), "Empty cut edge tree");
-            std::stable_sort(
-                m_edges.begin(), m_edges.end(),
-                [](const CutEdge& a, const CutEdge& b) { return a.m_srcLsb < b.m_srcLsb; });
+            std::stable_sort(m_edges.begin(), m_edges.end(), cmpEdgeLsb);
             m_maxEnd.resize(4 * m_edges.size());
             buildNodeRecurse(1, 0, m_edges.size());
         }
