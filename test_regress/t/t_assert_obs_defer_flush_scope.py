@@ -17,7 +17,11 @@ test.compile(verilator_flags2=['--binary'])
 
 # Verify Process 1 (process::self() caller) has no flushDeferredAsserts()
 # and Process 3 (unrelated wait_ready() caller) passes nullptr with no VlProcess allocation
-cpp_all = "\n".join(open(f, encoding="utf-8").read() for f in glob.glob(test.obj_dir + "/*.cpp"))
+cpp_chunks = []
+for f in glob.glob(test.obj_dir + "/*.cpp"):
+    with open(f, encoding="utf-8") as fh:
+        cpp_chunks.append(fh.read())
+cpp_all = "\n".join(cpp_chunks)
 funcs = dict(re.findall(r"VlCoroutine\s+(\w+)\([^)]*\)\s*\{(.*?)\n\}", cpp_all, re.S))
 
 proc_self_funcs = [

@@ -675,9 +675,11 @@ module t;
   // Fork branch string payload flushed on @posedge before Reactive (must not be folded by V3Life)
   bit life_flush_clk;
   string life_flush_payload = "snapshot whose size can exceed small-string optimization";
+  string life_flush_got;
   int life_flush_count;
   function void record_life_flush(string s);
     life_flush_count++;
+    life_flush_got = s;
   endfunction
 
   initial begin
@@ -689,6 +691,14 @@ module t;
         @(posedge life_flush_clk);
       end
       #0 life_flush_clk = 1;
+    join
+    // Unflushed branch must still preserve the non-SSO string payload when flush is reachable
+    fork
+      begin
+        assert #0 (0)
+        else record_life_flush(life_flush_payload);
+        if ($time > 100) @(posedge life_flush_clk);
+      end
     join
   end
 
@@ -764,7 +774,8 @@ module t;
     `checkd(fork_val_sum, 40);
     `checkd(fork_noflush_count, 1);
     #7;
-    `checkd(life_flush_count, 0);
+    `checkd(life_flush_count, 1);
+    if (life_flush_got != life_flush_payload) `stop;
     `checkd(susp_action_reports, 2);
     `checkd(susp_action_sum, 3);
     $write("*-* All Finished *-*\n");

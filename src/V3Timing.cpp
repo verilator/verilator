@@ -121,8 +121,7 @@ static bool hasFlags(AstNode* const nodep, uint16_t flags) { return !(~nodep->us
 // out of stdPackagep() under the reserved "std__03A__03A" prefix before V3Timing)
 static bool isInStdPackage(const AstNodeModule* const nodep) {
     const AstPackage* const stdPkgp = v3Global.rootp()->stdPackagep();
-    return stdPkgp
-           && (nodep == stdPkgp || VString::startsWith(nodep->name(), "std__03A__03A"));
+    return stdPkgp && (nodep == stdPkgp || VString::startsWith(nodep->name(), "std__03A__03A"));
 }
 
 // ######################################################################
@@ -1720,9 +1719,8 @@ class TimingControlVisitor final : public VNVisitor {
         m_procp = nodep;
         if (m_hasProcess) nodep->setNeedsVlProcess();
         if (nodep->disableWrapper() && m_hasProcess && hasFlags(nodep, T_OBS_FLUSH_CALLER)) {
-            nodep->prependStmtsp(
-                new AstCStmt{nodep->fileline(),
-                             "if (vlProcess) vlProcess->inheritDeferredAssertFlush();"});
+            nodep->prependStmtsp(new AstCStmt{
+                nodep->fileline(), "if (vlProcess) vlProcess->inheritDeferredAssertFlush();"});
         }
         iterateChildren(nodep);
     }

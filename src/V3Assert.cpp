@@ -650,8 +650,8 @@ class AssertVisitor final : public VNVisitor {
         // process can reach a flush point, covering event controls/waits in called tasks and
         // blocking intra-assigns.
         addResumeFlush(procp, /*registerResumeFlush=*/true);
-        VL_DO_DANGLING(m_obsFlushp->deleteTree(), m_obsFlushp);
-        if (m_obsInitp) VL_DO_DANGLING(m_obsInitp->deleteTree(), m_obsInitp);
+        VL_DO_CLEAR(m_obsFlushp->deleteTree(), m_obsFlushp = nullptr);
+        if (m_obsInitp) VL_DO_CLEAR(m_obsInitp->deleteTree(), m_obsInitp = nullptr);
     }
     template <typename T_HasStmtsp>
     void addResumeFlush(T_HasStmtsp* nodep, bool registerResumeFlush = false) const {
@@ -957,10 +957,10 @@ class AssertVisitor final : public VNVisitor {
                 m_obsInitp, new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
                                           new AstConst{flp, 0}});
             queuesp = AstNode::addNext(
-                queuesp, new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
-                                       new AstAdd{flp,
-                                                  new AstVarRef{flp, curPendingp, VAccess::READ},
-                                                  new AstConst{flp, 1}}});
+                queuesp,
+                new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                              new AstAdd{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
+                                         new AstConst{flp, 1}}});
             // Guard against underflow if pendingp was already drained before flush
             m_obsFlushp = AstNode::addNext(
                 m_obsFlushp,
@@ -981,17 +981,16 @@ class AssertVisitor final : public VNVisitor {
                                   new AstConst{flp, 0}});
             } else {
                 AstLoop* const popLoopp = new AstLoop{flp};
+                popLoopp->addStmtsp(new AstLoopTest{
+                    flp, popLoopp, new AstVarRef{flp, curPendingp, VAccess::READ}});
                 popLoopp->addStmtsp(
-                    new AstLoopTest{flp, popLoopp,
-                                    new AstVarRef{flp, curPendingp, VAccess::READ}});
-                popLoopp->addStmtsp(new AstAssign{
-                    flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
-                    new AstSub{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
-                               new AstConst{flp, 1}}});
+                    new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                                  new AstSub{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
+                                             new AstConst{flp, 1}}});
                 for (AstVar* const queuep : valQueues) {
-                    AstCMethodHard* const popp = new AstCMethodHard{
-                        flp, new AstVarRef{flp, queuep, VAccess::READWRITE},
-                        VCMethod::ARRAY_POP_BACK};
+                    AstCMethodHard* const popp
+                        = new AstCMethodHard{flp, new AstVarRef{flp, queuep, VAccess::READWRITE},
+                                             VCMethod::ARRAY_POP_BACK};
                     popp->dtypeFrom(VN_AS(queuep->dtypep()->skipRefp(), QueueDType)->subDTypep());
                     popLoopp->addStmtsp(popp->makeStmt());
                 }
@@ -1038,12 +1037,12 @@ class AssertVisitor final : public VNVisitor {
         if (curPendingp) {
             // Keep curPendingp <= pendingp before callsp so a suspending action task cannot
             // leave stale curPendingp for a concurrent flush
-            reactLoopp->addStmtsp(new AstIf{
-                flp,
-                new AstGt{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
-                          new AstVarRef{flp, pendingp, VAccess::READ}},
-                new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
-                              new AstVarRef{flp, pendingp, VAccess::READ}}});
+            reactLoopp->addStmtsp(
+                new AstIf{flp,
+                          new AstGt{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
+                                    new AstVarRef{flp, pendingp, VAccess::READ}},
+                          new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                                        new AstVarRef{flp, pendingp, VAccess::READ}}});
         }
         reactLoopp->addStmtsp(callsp);
         m_obsReactivep->addStmtsp(reactLoopp);
@@ -1947,6 +1946,7 @@ class AssertVisitor final : public VNVisitor {
         VL_RESTORER(m_obsDoneVarp);
         VL_RESTORER(m_inForkBranch);
         m_procedurep = nodep;
+        m_obsFlushp = nullptr;
         m_obsInitp = nullptr;
         m_inForkBranch = false;
         AstBegin* const scopep = VN_CAST(nodep->stmtsp(), Begin);
