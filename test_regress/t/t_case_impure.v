@@ -26,6 +26,16 @@ module t;
     endcase
   endfunction
 
+  function automatic int scan_local_label(int select, string s);
+    // verilator no_inline_task
+    int value;
+    value = 17;
+    case (select)
+      0, $sscanf(s, "%d", value): return value;
+      default: return -1;
+    endcase
+  endfunction
+
   class Cls;
     int m;
     function new(int m);
@@ -49,6 +59,8 @@ module t;
     cnt = 0;
     `checkd(pick(4), 30);
     `checkd(cnt, 3);
+    `checkd(scan_local_label(0, "23"), 17);
+    `checkd(scan_local_label(1, "23"), 23);
     // The case expression is evaluated once
     cnt = 0;
     case (count(2))
