@@ -694,10 +694,11 @@ class TristateVisitor final : public TristateBaseVisitor {
     static VVarType canonicalNetType(const AstVar* varp) {
         return varp->varType() == VVarType::TRIWIRE ? VVarType{VVarType::WIRE} : varp->varType();
     }
-    static bool extractSliceRangeRecurse(
-        AstNodeExpr* exprp, int lsb, int width, std::vector<SlicePiece>& outPieces,
-        AstNodeExpr*& badNodep,
-        const std::unordered_map<const AstVar*, size_t>* localVars = nullptr) {
+    static bool extractSliceRangeRecurse(AstNodeExpr* exprp, int lsb, int width,
+                                         std::vector<SlicePiece>& outPieces,
+                                         AstNodeExpr*& badNodep,
+                                         const std::unordered_map<const AstVar*, size_t>* localVars
+                                         = nullptr) {
         if (lsb >= 0 && width >= 0 && width <= exprp->width() - lsb) {
             if (AstVarRef* const refp = VN_CAST(exprp, VarRef)) {
                 if (!localVars || (localVars->count(refp->varp()) && refp->varp()->isNet())) {
@@ -711,8 +712,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                 bool ok = true;
                 if (lsb < rhsW) {
                     const int takeR = std::min(end, rhsW) - lsb;
-                    ok = extractSliceRangeRecurse(concatp->rhsp(), lsb, takeR, outPieces,
-                                                  badNodep, localVars);
+                    ok = extractSliceRangeRecurse(concatp->rhsp(), lsb, takeR, outPieces, badNodep,
+                                                  localVars);
                 }
                 if (ok && end > rhsW) {
                     const int loL = std::max(lsb, rhsW);
@@ -763,8 +764,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     static void warnBadPortAliasExpr(AstNodeExpr* badNodep) {
         UASSERT(badNodep, "Missing bad node for port alias warning");
         badNodep->v3warn(E_UNSUPPORTED,
-                         "Unsupported: Aliased port connected to "
-                             << badNodep->prettyTypeNameQ());
+                         "Unsupported: Aliased port connected to " << badNodep->prettyTypeNameQ());
     }
     static AstNodeExpr* makeSliceExpr(FileLine* fl, const SlicePiece& p, VAccess access) {
         AstVarRef* const refp = new AstVarRef{fl, p.m_varp, access};
@@ -865,9 +865,8 @@ class TristateVisitor final : public TristateBaseVisitor {
 
         void visit(AstVarXRef* nodep) override {
             if (m_aliasedVars.count(nodep->varp())) {
-                nodep->v3warn(E_UNSUPPORTED,
-                              "Unsupported: Hierarchical reference to aliased net: "
-                                  << nodep->prettyNameQ());
+                nodep->v3warn(E_UNSUPPORTED, "Unsupported: Hierarchical reference to aliased net: "
+                                                 << nodep->prettyNameQ());
             }
         }
         void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
@@ -951,9 +950,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                 intervals.emplace_hint(it, lo, hi);
             }
             if (isDup && reportedDup.emplace(sp.m_aliasp).second) {
-                sp.m_aliasp->v3error(
-                    "Alias is specified more than once (IEEE 1800-2023 10.11): "
-                    << sp.m_a.m_varp->prettyNameQ());
+                sp.m_aliasp->v3error("Alias is specified more than once (IEEE 1800-2023 10.11): "
+                                     << sp.m_a.m_varp->prettyNameQ());
             }
         }
     }
@@ -982,12 +980,11 @@ class TristateVisitor final : public TristateBaseVisitor {
                 AstPin* const pin1p = it1 != pinByPort.end() ? it1->second : nullptr;
                 UASSERT_OBJ(pin1p, cellp, "Missing linked pin for aliased port");
                 if (ok2 && !pin1p->exprp()) {
-                    AstVar* const ucVarp = getCreateUnconnVarp(
-                        pin1p, pa.m_port1p->dtypep(), pa.m_port1p->varType());
+                    AstVar* const ucVarp = getCreateUnconnVarp(pin1p, pa.m_port1p->dtypep(),
+                                                               pa.m_port1p->varType());
                     declRank.emplace(ucVarp, nextRank++);
-                    const VAccess acc = pa.m_port1p->declDirection().isWritable()
-                                            ? VAccess::WRITE
-                                            : VAccess::READ;
+                    const VAccess acc = pa.m_port1p->declDirection().isWritable() ? VAccess::WRITE
+                                                                                  : VAccess::READ;
                     pin1p->exprp(new AstVarRef{pin1p->fileline(), ucVarp, acc});
                 }
                 if (!ok2
@@ -1228,12 +1225,11 @@ class TristateVisitor final : public TristateBaseVisitor {
                     if (!VN_IS(exprp, VarRef)) needsLower = true;
                     std::vector<SlicePiece> pieces;
                     AstNodeExpr* badNodep = nullptr;
-                    const bool ok = extractSliceRangeRecurse(exprp, 0, exprp->width(), pieces,
-                                                             badNodep);
+                    const bool ok
+                        = extractSliceRangeRecurse(exprp, 0, exprp->width(), pieces, badNodep);
                     UASSERT_OBJ(ok, badNodep, "Unexpected net alias operand");
                     for (const SlicePiece& piece : pieces) {
-                        UASSERT_OBJ(piece.m_varp->isNet(), piece.m_varp,
-                                    "Non-net alias operand");
+                        UASSERT_OBJ(piece.m_varp->isNet(), piece.m_varp, "Non-net alias operand");
                         if (piece.m_varp->direction().isAny()) needsLower = true;
                         vars.push_back(piece.m_varp);
                     }
@@ -1309,9 +1305,8 @@ class TristateVisitor final : public TristateBaseVisitor {
             AstVar* triTmpp = nullptr;
             if (m_tgraph.isTristate(varp)) {
                 if (VN_IS(modp, Iface)) {
-                    varp->v3warn(E_UNSUPPORTED,
-                                 "Unsupported: Tristate aliased net in interface: "
-                                     << varp->prettyNameQ());
+                    varp->v3warn(E_UNSUPPORTED, "Unsupported: Tristate aliased net in interface: "
+                                                    << varp->prettyNameQ());
                     continue;
                 }
                 const auto triIt = m_aliasTriLhs.find(varp);

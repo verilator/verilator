@@ -1758,8 +1758,8 @@ class WidthVisitor final : public VNVisitor {
         }
         const AstVar* const varp = varRefp->varp();
         if (!varp->isNet()) {
-            exprp->v3error("Only nets are allowed in alias (IEEE 1800-2023 10.11): "
-                           << varp->prettyNameQ());
+            exprp->v3error(
+                "Only nets are allowed in alias (IEEE 1800-2023 10.11): " << varp->prettyNameQ());
             return false;
         }
         if (varp->direction().isAny() && !varp->dtypep()->skipRefp()->isIntegralOrPacked()) {
