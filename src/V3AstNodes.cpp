@@ -895,6 +895,7 @@ void AstCFunc::dump(std::ostream& str) const {
     if (isProcessKill()) str << " [PROCESSKILL]";
     if (isProgramInitial()) str << " [PROGINIT]";
     if (entryPoint()) str << " [ENTRY]";
+    if (optionalVlProcess()) str << " [OPTPRC]";
     if (noLife()) str << " [NOLIFE]";
     if (voidSelf()) str << " [VOIDSELF]";
     if (isConst().isKnown()) str << (isConst().trueKnown() ? " [CONST]" : " [!CONST]");
@@ -921,6 +922,7 @@ void AstCFunc::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, needsVlProcess);
     dumpJsonBoolFuncIf(str, isProcessKill);
     dumpJsonBoolFuncIf(str, isProgramInitial);
+    dumpJsonBoolFuncIf(str, optionalVlProcess);
     dumpJsonBoolFuncIf(str, noLife);
     dumpJsonBoolFuncIf(str, voidSelf);
     dumpJsonStr(str, "isConst", isConst().ascii());
@@ -3483,7 +3485,6 @@ void AstNodeModule::dump(std::ostream& str) const {
     if (parameterizedTemplate()) str << " [PAR-TEMPL]";
     if (threadsGroup()) str << " [THREADS-GROUP]";
     if (verilatorLib()) str << " [VERILATOR-LIB]";
-    if (inStdPackage()) str << " [STD]";
     if (unconnectedDrive().isTrue()) str << " [UCDRV]";
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
     str << " [" << timeunit() << "]";
@@ -3502,7 +3503,6 @@ void AstNodeModule::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, recursive);
     dumpJsonBoolFuncIf(str, threadsGroup);
     dumpJsonBoolFuncIf(str, verilatorLib);
-    dumpJsonBoolFuncIf(str, inStdPackage);
     dumpJsonStr(str, "unconnectedDrive", unconnectedDrive().ascii());
     dumpJsonStr(str, "lifetime", lifetime().ascii());
     dumpJsonStr(str, "timeunit", timeunit().ascii());

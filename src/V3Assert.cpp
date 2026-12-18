@@ -961,6 +961,14 @@ class AssertVisitor final : public VNVisitor {
                                        new AstAdd{flp,
                                                   new AstVarRef{flp, curPendingp, VAccess::READ},
                                                   new AstConst{flp, 1}}});
+            // Guard against underflow if pendingp was already drained before flush
+            m_obsFlushp = AstNode::addNext(
+                m_obsFlushp,
+                new AstIf{flp,
+                          new AstGt{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
+                                    new AstVarRef{flp, pendingp, VAccess::READ}},
+                          new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                                        new AstVarRef{flp, pendingp, VAccess::READ}}});
             m_obsFlushp = AstNode::addNext(
                 m_obsFlushp,
                 new AstAssign{flp, new AstVarRef{flp, pendingp, VAccess::WRITE},
@@ -1027,12 +1035,18 @@ class AssertVisitor final : public VNVisitor {
         reactLoopp->addStmtsp(new AstAssign{
             flp, new AstVarRef{flp, pendingp, VAccess::WRITE},
             new AstSub{flp, new AstVarRef{flp, pendingp, VAccess::READ}, new AstConst{flp, 1}}});
+        if (curPendingp) {
+            // Keep curPendingp <= pendingp before callsp so a suspending action task cannot
+            // leave stale curPendingp for a concurrent flush
+            reactLoopp->addStmtsp(new AstIf{
+                flp,
+                new AstGt{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
+                          new AstVarRef{flp, pendingp, VAccess::READ}},
+                new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                              new AstVarRef{flp, pendingp, VAccess::READ}}});
+        }
         reactLoopp->addStmtsp(callsp);
         m_obsReactivep->addStmtsp(reactLoopp);
-        if (curPendingp) {
-            m_obsReactivep->addStmtsp(new AstAssign{
-                flp, new AstVarRef{flp, curPendingp, VAccess::WRITE}, new AstConst{flp, 0}});
-        }
         return queuesp;
     }
 

@@ -672,6 +672,54 @@ module t;
     join
   end
 
+  // Fork branch string payload flushed on @posedge before Reactive (must not be folded by V3Life)
+  bit life_flush_clk;
+  string life_flush_payload = "snapshot whose size can exceed small-string optimization";
+  int life_flush_count;
+  function void record_life_flush(string s);
+    life_flush_count++;
+  endfunction
+
+  initial begin
+    #1;
+    fork
+      begin
+        assert #0 (0)
+        else record_life_flush(life_flush_payload);
+        @(posedge life_flush_clk);
+      end
+      #0 life_flush_clk = 1;
+    join
+  end
+
+  // Suspending action task inside fork loop must not leave stale curPendingp to wrap pendingp
+  event susp_action_wake;
+  int susp_action_reports;
+  int susp_action_sum;
+  task automatic record_susp_action(int saved);
+    susp_action_reports++;
+    susp_action_sum += saved;
+    #2;
+  endtask
+
+  initial begin
+    for (int i = 1; i <= 2; i++) begin
+      fork
+        begin
+          #1;
+          assert #0 (0)
+          else record_susp_action(i);
+          @susp_action_wake;
+        end
+        begin
+          #2;
+          ->susp_action_wake;
+        end
+      join
+      #3;
+    end
+  end
+
   initial begin
     #5;
     `checkd(fork_isolation_count, 1);
@@ -715,6 +763,10 @@ module t;
     `checkd(fork_val_calls, 2);
     `checkd(fork_val_sum, 40);
     `checkd(fork_noflush_count, 1);
+    #7;
+    `checkd(life_flush_count, 0);
+    `checkd(susp_action_reports, 2);
+    `checkd(susp_action_sum, 3);
     $write("*-* All Finished *-*\n");
     $finish;
   end

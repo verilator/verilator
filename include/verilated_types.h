@@ -361,7 +361,7 @@ public:
     explicit VlProcess(VlProcessRef parentp)
         : m_state{RUNNING}
         , m_parentp{parentp} {
-        m_parentp->attach(this);
+        if (m_parentp) m_parentp->attach(this);
     }
 
     ~VlProcess() {

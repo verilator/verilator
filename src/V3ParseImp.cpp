@@ -80,13 +80,12 @@ void V3ParseImp::importIfInStd(FileLine* fileline, const string& id) {
         v3Global.setUsesStdPackage();
         AstPackageImport* const impp = new AstPackageImport{stdpkgp->fileline(), stdpkgp, "*"};
         unitPackage(stdpkgp->fileline())->addStmtsp(impp);
-        stdpkgp->inStdPackage(true);
-        for (AstNode* const itemp : stdpkgp->stmtspList()) {
-            if (AstNodeModule* const modp = VN_CAST(itemp, NodeModule)) modp->inStdPackage(true);
+        for (AstNode* const itemp : v3Global.rootp()->stdPackagep()->stmtspList()) {
             if (itemp->name() == "process") {
                 v3Global.rootp()->stdPackageProcessp(VN_AS(itemp, Class));
                 UASSERT_OBJ(v3Global.rootp()->stdPackageProcessp(), v3Global.rootp(),
                             "'std' package class should be found");
+                break;
             }
         }
     }

@@ -74,9 +74,6 @@ class ClassVisitor final : public VNVisitor {
 
     void visit(AstClass* nodep) override {
         if (nodep->user1SetOnce()) return;
-        if (m_modp && (m_modp == v3Global.rootp()->stdPackagep() || m_modp->inStdPackage())) {
-            nodep->inStdPackage(true);
-        }
         // Move this class
         nodep->name(m_prefix + nodep->name());
         nodep->unlinkFrBack();
@@ -91,7 +88,6 @@ class ClassVisitor final : public VNVisitor {
         nodep->classOrPackagep(packagep);
         packagep->classp(nodep);
         packagep->timeunit(nodep->timeunit());
-        packagep->inStdPackage(nodep->inStdPackage());
         v3Global.rootp()->addModulesp(packagep);
         // Add package to hierarchy
         AstCell* const cellp = new AstCell{packagep->fileline(),

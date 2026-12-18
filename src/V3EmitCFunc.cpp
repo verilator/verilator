@@ -399,11 +399,12 @@ void EmitCFunc::emitCCallArgs(const AstNodeCCall* nodep, const string& selfPoint
     if (nodep->funcp()->needsVlProcess()) {
         if (comma) puts(", ");
         if (VN_IS(nodep->backp(), CAwait) || !nodep->funcp()->isCoroutine()) {
-            puts("vlProcess");
+            puts((inProcess || m_instantiatesOwnProcess) ? "vlProcess" : "nullptr");
         } else if (inProcess) {
             puts("std::make_shared<VlProcess>(vlProcess)");
         } else {
-            puts("std::make_shared<VlProcess>()");
+            puts(nodep->funcp()->optionalVlProcess() ? "nullptr"
+                                                     : "std::make_shared<VlProcess>()");
         }
         comma = true;
     }
