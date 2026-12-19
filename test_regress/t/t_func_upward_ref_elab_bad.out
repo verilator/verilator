@@ -1,0 +1,10 @@
+%Error: t/t_func_upward_ref_elab_bad.v:24:22: Parameter values cannot call hierarchical functions (IEEE 1800-2023 6.20.2)
+                                            : ... note: In instance 't.p'
+   24 |   localparam int W = get_value();
+      |                      ^~~~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_func_upward_ref_elab_bad.v:9:11: Can't find definition of task/function: 'func'
+                                           : ... note: In instance 't.c.a'
+    9 |   initial func();
+      |           ^~~~
+%Error: Exiting due to
