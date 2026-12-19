@@ -65,4 +65,10 @@ module t (
     noinline_force(ni_fval);
     noinline_assign(ni_aval);
   end
+
+export "DPI-C" function set_force_repeat;
+
+function void set_force_repeat(input bit [2:0] value);
+    force x = value ^ (value >> 1);
+endfunction
 endmodule

@@ -110,7 +110,20 @@ int main(int argc, char** argv) {
     topp->eval();
     CHECK_EQ(topp->ni_x_out, 0b110);
     CHECK_EQ(topp->ni_y_out, 0);
+    // Repeated function-local RHS operand
+     svBitVecVal repeat_value = 0b100;
+     topp->set_force_repeat(&repeat_value);
+     topp->eval();
+     CHECK_EQ(topp->x, 0b110);
 
-    std::printf("*-* All Finished *-*\n");
+     repeat_value = 0b010;
+     topp->set_force_repeat(&repeat_value);
+     topp->eval();
+     CHECK_EQ(topp->x, 0b011);
+
+     topp->release_forces();
+     topp->eval();
+     CHECK_EQ(topp->x, 0b101);
+     std::printf("*-* All Finished *-*\n");
     return 0;
 }
