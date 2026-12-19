@@ -472,6 +472,25 @@ module indexed_array_io (
     return int'(row);
   endfunction
 
+  // Reading a tristate element must evaluate an impure index only once.
+  wire [6:0] read_data [2];
+  wire [6:0] read_value = 7'(cyc * 5 + 7);
+  assign read_data[0] = cyc[1] ? 7'bz : read_value;
+  assign read_data[1] = cyc[1] ? ~read_value : 7'bz;
+  int condition_calls;
+  function automatic bit choose_branch(input bit condition);
+    ++condition_calls;
+    return condition;
+  endfunction
+  logic [6:0] direct_result;
+  logic [6:0] then_result;
+  logic [6:0] else_result;
+  logic [6:0] condition_result;
+  logic [6:0] expected_read_value;
+  logic expected_read_z;
+  logic expected_direct_enable;
+  logic expected_branch;
+
   logic expected_row;
   logic [6:0] expected_value;
   always @(posedge clk) begin
@@ -481,6 +500,42 @@ module indexed_array_io (
     `checkh(calls, 1);
     expected_row <= !cyc[0];
     expected_value <= 7'(cyc);
+
+    calls = 0;
+    if (cyc[3]) direct_result = read_data[row_index(cyc[0])];
+    else direct_result = 7'bz;
+    `checkh(calls, int'(cyc[3]));
+
+    // Evaluate only the selected branch of a conditional expression.
+    calls = 0;
+    condition_calls = 0;
+    then_result = choose_branch(cyc[2]) ? read_data[row_index(cyc[0])] : 7'bz;
+    `checkh(calls, int'(cyc[2]));
+    `checkh(condition_calls, 1);
+
+    calls = 0;
+    condition_calls = 0;
+    else_result = choose_branch(cyc[2]) ? 7'bz : read_data[row_index(cyc[0])];
+    `checkh(calls, int'(!cyc[2]));
+    `checkh(condition_calls, 1);
+
+    condition_calls = 0;
+    condition_result = choose_branch(cyc[2]) ? 7'(cyc) : 7'bz;
+    `checkh(condition_calls, 1);
+
+    // Case equality also respects short-circuit evaluation of its enclosing expression.
+    begin
+      logic selected_z;
+      calls = 0;
+      selected_z = cyc[4] && (read_data[row_index(cyc[0])] === 7'bz);
+      `checkh(calls, int'(cyc[4]));
+      `checkh(selected_z, cyc[4] && (cyc[0] != cyc[1]));
+    end
+
+    expected_direct_enable <= cyc[3];
+    expected_branch <= cyc[2];
+    expected_read_z <= cyc[0] != cyc[1];
+    expected_read_value <= cyc[0] ? ~read_value : read_value;
   end
   assign pad = driver;
 
@@ -492,6 +547,14 @@ module indexed_array_io (
     for (int col = 0; col < 4; ++col) begin
       `checkh(pad[!expected_row][col], 7'h35);
     end
+    `checkh(direct_result === 7'bz, !expected_direct_enable || expected_read_z);
+    if (expected_direct_enable && !expected_read_z) `checkh(direct_result, expected_read_value);
+    `checkh(then_result === 7'bz, !expected_branch || expected_read_z);
+    if (expected_branch && !expected_read_z) `checkh(then_result, expected_read_value);
+    `checkh(else_result === 7'bz, expected_branch || expected_read_z);
+    if (!expected_branch && !expected_read_z) `checkh(else_result, expected_read_value);
+    `checkh(condition_result === 7'bz, !expected_branch);
+    if (expected_branch) `checkh(condition_result, expected_value);
   end
 endmodule
 
