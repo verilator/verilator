@@ -1,7 +1,7 @@
 // DESCRIPTION: Verilator: Verilog Test module
 //
 // This file ONLY is placed under the Creative Commons Public Domain.
-// SPDX-FileCopyrightText: 2026 Urjasheth20
+// SPDX-FileCopyrightText: 2026 Urja Sheth
 // SPDX-License-Identifier: CC0-1.0
 
 #include "Vt_force_dpi_export.h"
@@ -35,31 +35,72 @@ int main(int argc, char** argv) {
     topp->set_a = 1;
     topp->eval();
     CHECK_EQ(topp->a, 1);
-    CHECK_EQ(topp->x, 0);
+    CHECK_EQ(topp->x, 0b101);
+    CHECK_EQ(topp->z, 0b101);
 
-    topp->set_force(1);
+    // Force values distinct from driver 3'b101
+    topp->set_force(0b011);
     topp->eval();
-    CHECK_EQ(topp->x, 1);
+    CHECK_EQ(topp->x, 0b011);
 
-    topp->set_force(0);
+    topp->set_force(0b000);
     topp->eval();
-    CHECK_EQ(topp->x, 0);
+    CHECK_EQ(topp->x, 0b000);
 
-    topp->set_force(1);
+    topp->set_force(0b110);
     topp->eval();
-    CHECK_EQ(topp->x, 1);
+    CHECK_EQ(topp->x, 0b110);
 
-    topp->release_force();
+    // Mixed force RHS must keep following module-level operand `a`
+    topp->set_force_mix(0b011);
     topp->eval();
-    CHECK_EQ(topp->x, 0);
+    CHECK_EQ(topp->z, 0b011);
 
+    topp->set_a = 0;
+    topp->eval();
+    CHECK_EQ(topp->z, 0b000);
+
+    topp->set_a = 1;
+    topp->eval();
+    CHECK_EQ(topp->z, 0b011);
+
+    topp->release_forces();
+    topp->eval();
+    CHECK_EQ(topp->x, 0b101);
+    CHECK_EQ(topp->z, 0b101);
+
+    // Mixed procedural assign RHS must keep following module-level operand `a`
     topp->set_assign(1);
+    topp->eval();
+    CHECK_EQ(topp->y_out, 1);
+
+    topp->set_a = 0;
+    topp->eval();
+    CHECK_EQ(topp->y_out, 0);
+
+    topp->set_a = 1;
     topp->eval();
     CHECK_EQ(topp->y_out, 1);
 
     topp->set_assign(0);
     topp->eval();
     CHECK_EQ(topp->y_out, 0);
+
+    // Non-inlined SV function (verilator no_inline_task) cases
+    topp->call_noinline(0b010, 1);
+    topp->eval();
+    CHECK_EQ(topp->ni_x_out, 0b010);
+    CHECK_EQ(topp->ni_y_out, 1);
+
+    topp->set_a = 0;
+    topp->eval();
+    CHECK_EQ(topp->ni_x_out, 0b000);
+    CHECK_EQ(topp->ni_y_out, 0);
+
+    topp->set_a = 1;
+    topp->eval();
+    CHECK_EQ(topp->ni_x_out, 0b010);
+    CHECK_EQ(topp->ni_y_out, 1);
 
     std::printf("*-* All Finished *-*\n");
     return 0;
