@@ -146,6 +146,8 @@ public:
         = 0;
     // randomize(null): add the constraint check to funcp, and return its result
     virtual AstNodeExpr* lowerCheckOnly(AstClass* classp, AstFunc* funcp) = 0;
+    // Called after the front end has lowered everything
+    virtual void finish() = 0;
 };
 
 //######################################################################
