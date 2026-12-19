@@ -9499,8 +9499,8 @@ class WidthVisitor final : public VNVisitor {
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
         } else {
             userIterateAndNext(nodep->sensp(), WidthVP{SELF, BOTH}.p());
+            const AstNodeDType* const sensDtp = nodep->sensp()->dtypep()->skipRefp();
             if (nodep->edgeType().anEdge()) {
-                AstNodeDType* const sensDtp = nodep->sensp()->dtypep()->skipRefp();
                 if (sensDtp->isDouble()) {
                     nodep->sensp()->v3error(
                         "Edge event control not legal on real type (IEEE 1800-2023 6.12.1)");
@@ -9511,10 +9511,20 @@ class WidthVisitor final : public VNVisitor {
                                               "treating as 'edge' (IEEE 1800-2023 9.4.2)");
                     }
                     nodep->edgeType(VEdgeType::ET_CHANGED);
-                } else if (sensDtp->basicp() && !sensDtp->basicp()->keyword().isIntNumeric()) {
+                } else if (sensDtp->isAggregateType()
+                           || (sensDtp->basicp()
+                               && !sensDtp->basicp()->keyword().isIntNumeric())) {
                     nodep->sensp()->v3error("Edge event control not legal on non-integral type "
                                             "(IEEE 1800-2023 9.4.2)");
                 }
+            } else if (sensDtp->isAggregateType() && !sensDtp->isDynamicallySized()) {
+                // Dynamically sized types are reported unsupported when scheduled
+                nodep->sensp()->v3warn(NONSTD, "Non-standard event control on aggregate type "
+                                                   << sensDtp->prettyDTypeNameQ()
+                                                   << " (IEEE 1800-2023 9.4.2)\n"
+                                                   << nodep->sensp()->warnMore()
+                                                   << "... Suggest use element selects, or "
+                                                      "always_comb");
             }
             // An event control on an event waits for it to be triggered, not for a value change
             if (nodep->sensp()->isEvent()) nodep->edgeType(VEdgeType::ET_EVENT);
