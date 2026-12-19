@@ -984,12 +984,13 @@ bool VlRandomizer::nextRandomize(VlRNGReseeds& rngr, bool checkOnly) {
     const std::vector<std::string> uniqueExprs = buildUniqueExprs();
 
     // Randc exclusion-based cycling: exclude previously used values per randc var.
-    // When solver returns unsat (all values exhausted), clear history for new cycle.
+    // When solver returns unsat (all values exhausted), start a new cycle.
+    const size_t randcHash = m_randcConstraintHash;
     if (!m_randcVarNames.empty()) {
         const size_t currentHash = hashConstraints(uniqueExprs);
-        // Invalidate history if constraints changed (e.g., constraint_mode toggled)
+        // Start a new cycle if constraints changed (e.g., constraint_mode toggled)
         if (currentHash != m_randcConstraintHash) {
-            m_randcUsedValues.clear();
+            randcSetAside();
             m_randcConstraintHash = currentHash;
         }
     }
@@ -1004,9 +1005,21 @@ bool VlRandomizer::nextRandomize(VlRNGReseeds& rngr, bool checkOnly) {
     } else {
         result = nextFlat(rngr, sess, uniqueExprs);
     }
+    // A failed call does not use up a value of the randc cycle (IEEE 1800-2023 18.4.2)
+    if (!result) {
+        m_randcUsedValues.swap(m_randcSavedValues);
+        m_randcConstraintHash = randcHash;
+    }
+    m_randcSavedValues.clear();
     m_ug2.rngReseeds = rngr.reseeds();
     m_checkOnly = false;
     return result;
+}
+
+void VlRandomizer::randcSetAside() {
+    // A next() sets aside at most once, as after it m_randcUsedValues is empty, which skips
+    // the retry, so m_randcSavedValues is empty here
+    m_randcSavedValues.swap(m_randcUsedValues);
 }
 
 std::vector<std::string> VlRandomizer::buildUniqueExprs() const {
@@ -1127,7 +1140,7 @@ bool VlRandomizer::nextFlat(VlRNG& rngr, VlSolverSession& sess,
             os << "(reset)\n";
             // If randc vars have used values, this may be cycle exhaustion - retry
             if (hasRandc && !m_randcUsedValues.empty() && attempt == 0) {
-                m_randcUsedValues.clear();
+                randcSetAside();
                 continue;  // Retry without exclusions
             }
             // Skip the unsat-core path in check-only: it re-declares vars
@@ -1811,6 +1824,7 @@ void VlRandomizer::clearAll() {
     m_vars.clear();
     m_randcVarNames.clear();
     m_randcUsedValues.clear();
+    m_randcSavedValues.clear();
     m_randcConstraintHash = 0;
 }
 
@@ -1888,7 +1902,7 @@ bool VlRandomizer::nextPhased(VlRNG& rngr, VlSolverSession& sess,
     bool exhausted = false;
     if (solvePhases(rngr, sess, layers, uniqueExprs, exhausted)) return true;
     if (!exhausted) return false;
-    m_randcUsedValues.clear();
+    randcSetAside();
     sess.os() << "(reset)\n";
     return solvePhases(rngr, sess, layers, uniqueExprs, exhausted);
 }
