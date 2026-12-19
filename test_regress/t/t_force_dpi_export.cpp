@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
     topp->eval();
     CHECK_EQ(topp->y_out, 0);
 
-    // Non-inlined SV function (verilator no_inline_task) cases
+    // Ordinary SystemVerilog function cases
     topp->ni_trig = 0;
     topp->ni_fval = 0b010;
     topp->ni_aval = 1;

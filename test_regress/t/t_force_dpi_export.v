@@ -5,16 +5,16 @@
 // SPDX-License-Identifier: CC0-1.0
 
 module t (
-  input wire set_a,
-  input wire ni_trig,
-  input wire [2:0] ni_fval,
-  input wire ni_aval,
-  output reg a,
-  output wire [2:0] x,
-  output wire [2:0] z,
-  output wire y_out,
-  output wire [2:0] ni_x_out,
-  output wire ni_y_out
+    input wire set_a,
+    input wire ni_trig,
+    input wire [2:0] ni_fval,
+    input wire ni_aval,
+    output reg a,
+    output wire [2:0] x,
+    output wire [2:0] z,
+    output wire y_out,
+    output wire [2:0] ni_x_out,
+    output wire ni_y_out
 );
   reg y;
   reg [2:0] ni_x;
@@ -66,9 +66,9 @@ module t (
     noinline_assign(ni_aval);
   end
 
-export "DPI-C" function set_force_repeat;
+  export "DPI-C" function set_force_repeat;
 
-function void set_force_repeat(input bit [2:0] value);
+  function void set_force_repeat(input bit [2:0] value);
     force x = value ^ (value >> 1);
-endfunction
+  endfunction
 endmodule
