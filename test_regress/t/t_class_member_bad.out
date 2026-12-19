@@ -10,4 +10,16 @@
       |             ^
                      ... For warning description see https://verilator.org/warn/WIDTHTRUNC?v=latest
                      ... Use "/* verilator lint_off WIDTHTRUNC */" and lint_on around source to disable this message.
+%Error: t/t_class_member_bad.v:19:7: Member 'missing' not found in class 'Cls2'
+                                   : ... note: In instance 't'
+   19 |     c.missing.f = 1;
+      |       ^~~~~~~
+%Error: t/t_class_member_bad.v:20:7: Member 'missing' not found in class 'Cls2'
+                                   : ... note: In instance 't'
+   20 |     c.missing.a.f = 1;
+      |       ^~~~~~~
+%Error: t/t_class_member_bad.v:21:7: Member 'missing' not found in class 'Cls2'
+                                   : ... note: In instance 't'
+   21 |     c.missing.delete();
+      |       ^~~~~~~
 %Error: Exiting due to
