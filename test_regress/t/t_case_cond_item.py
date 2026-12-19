@@ -12,7 +12,7 @@ import vltest_bootstrap
 test.scenarios('simulator')
 
 # Keep the loop rolled so indexed case items retain their X-valued bounds checks.
-test.compile(verilator_flags2=['--binary', '--unroll-count', '1'])
+test.compile(verilator_flags2=['--binary', '--unroll-count', '1', '--assert'])
 
 test.execute()
 
