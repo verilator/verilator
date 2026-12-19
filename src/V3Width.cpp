@@ -9114,8 +9114,9 @@ class WidthVisitor final : public VNVisitor {
     void checkUnpackedArrayArgs(AstVar* portp, AstNode* pinp) {
         if (AstUnpackArrayDType* const portDtypep
             = VN_CAST(portp->dtypep()->skipRefp(), UnpackArrayDType)) {
-            if (AstUnpackArrayDType* const pinDtypep
-                = VN_CAST(pinp->dtypep()->skipRefp(), UnpackArrayDType)) {
+            AstNodeDType* const actualp = pinp->dtypep()->skipRefp();
+            bool sameElemDType;
+            if (AstUnpackArrayDType* const pinDtypep = VN_CAST(actualp, UnpackArrayDType)) {
                 if (!areSameSize(portDtypep, pinDtypep)) {
                     pinp->v3warn(E_UNSUPPORTED,
                                  "Shape of the argument does not match the shape of the parameter "
@@ -9125,20 +9126,22 @@ class WidthVisitor final : public VNVisitor {
                 const AstBasicDType* const portBasicp = portDtypep->basicp();
                 const AstBasicDType* const pinBasicp = pinDtypep->basicp();
                 // Arrays of unpacked structures have no basic type
-                const bool sameElemDType
+                sameElemDType
                     = portBasicp && pinBasicp
                           ? portBasicp->width() == pinBasicp->width()
                                 && portBasicp->keyword().isSameish(pinBasicp->keyword())
                           : pinDtypep->elemDTypep()->similarDType(portDtypep->elemDTypep());
-                if (!sameElemDType) {
-                    pinp->v3warn(
-                        E_UNSUPPORTED,
-                        "Data type of the argument is incompatible with the parameter"
-                            << warnDTypes(pinp, pinDtypep, portDtypep, "Argument", "Parameter"));
-                }
+            } else if (VN_IS(actualp, DynArrayDType) || VN_IS(actualp, QueueDType)) {
+                sameElemDType = portDtypep->elemDTypep()->similarDType(actualp->elemDTypep());
             } else {
                 pinp->v3warn(E_UNSUPPORTED, "Argument is not an unpacked array while parameter "
                                                 << portp->prettyNameQ() << " is");
+                return;
+            }
+            if (!sameElemDType) {
+                pinp->v3error("Data type of the argument is incompatible with the parameter: "
+                              << actualp->prettyDTypeNameQ() << " vs "
+                              << portDtypep->prettyDTypeNameQ() << " (IEEE 1800-2023 7.7)");
             }
         }
     }
