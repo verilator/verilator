@@ -1,0 +1,7 @@
+%Error: --precompiled-create and --lib-create are mutually exclusive
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Unsupported: --precompiled-create with --savable
+%Error: --link cannot be used with --lib-create
+%Error: --link cannot be used with --precompiled-create
+%Error: Unsupported: --link with --savable
+%Error: Exiting due to

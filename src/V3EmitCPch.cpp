@@ -56,7 +56,9 @@ class EmitCPch final : public EmitCBaseVisitorConst {
 
         puts("\n");
         puts("#include \"" + EmitCUtil::symClassName() + ".h\"\n");
-        puts("#include \"" + EmitCUtil::topClassName() + ".h\"\n");
+        if (!v3Global.opt.precompiledCreate()) {
+            puts("#include \"" + EmitCUtil::topClassName() + ".h\"\n");
+        }
 
         puts("\n// Additional include files added using '--compiler-include'\n");
         for (const string& filename : v3Global.opt.compilerIncludes()) {

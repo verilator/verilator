@@ -484,9 +484,11 @@ class RtmdBuilder final : public VNVisitor {
         if (!rtmdTypep) return;
         // Build the var type descriptor
         AstRtmdVarType* const varTypep = m_typeBuilder.varType(nodep, rtmdTypep);
-        // Build the variable descriptor
-        // Tracing reads values as bits, which a string's storage is not
-        const bool traced = nodep->isTrace() && !nodep->dtypep()->containsString();
+        // Build the variable descriptor. Tracing reads values as bits, which a string's storage
+        // is not. A library's variables are in its own symbol table, which the hierarchy table
+        // cannot address, so they are not traced either.
+        const bool traced
+            = nodep->isTrace() && !nodep->dtypep()->containsString() && !nodep->isPrecompiled();
         AstVarRef* const refp = traced ? new AstVarRef{flp, nodep, VAccess::READ} : nullptr;
         AstRtmdVar* const sigp = new AstRtmdVar{flp, rtmdName(nodep), varTypep, refp};
         sigp->traced(traced);

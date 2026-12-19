@@ -1,0 +1,7 @@
+%Warning-CONSTRAINTIGN: t/t_precompiled_lib_rand_constraintign.v:8:1: Unsupported: Randomizing a class derived from a precompiled library class with constraints, without constraining its rand variable 'x', ignoring the library's constraints
+                                                                    : ... note: In instance 't'
+    8 | class u_only extends libp::Base;
+      | ^~~~~
+                        ... For warning description see https://verilator.org/warn/CONSTRAINTIGN?v=latest
+                        ... Use "/* verilator lint_off CONSTRAINTIGN */" and lint_on around source to disable this message.
+%Error: Exiting due to

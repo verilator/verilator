@@ -55,10 +55,15 @@ class CUseVisitor final : public VNVisitorConst {
         VS_IMPL,  // Visited in implementation only
         VS_FULL,  // Visited fully
     };
+    struct UseInfo final {
+        FileLine* m_flp;  // Fileline of node
+        VUseType m_useType;  // Type of node
+        int m_precompiledLibIdx;  // Lib Idx of node
+    };
 
     // MEMBERS
     AstNodeModule* const m_modp;  // Current module
-    std::map<std::string, std::pair<FileLine*, VUseType>> m_didUse;  // What we already used
+    std::map<std::string, UseInfo> m_didUse;  // What we already used
     bool m_impOnly = false;  // Inside implementation, no need to include in header
 
     // METHODS
@@ -76,9 +81,11 @@ class CUseVisitor final : public VNVisitorConst {
             if (!VN_IS(modp, Class)) return;
             useType = VUseType::IMP_INCLUDE;
         }
-        auto e = m_didUse.emplace(modp->name(), std::make_pair(nodep->fileline(), useType));
-        if (e.second || ((e.first->second.second & useType) != useType)) {
-            e.first->second.second = e.first->second.second | useType;
+        // We also need to propagate the precompiledLibIdx to the AstCUse
+        auto e = m_didUse.emplace(modp->name(),
+                                  UseInfo{nodep->fileline(), useType, modp->precompiledLibIdx()});
+        if (e.second || ((e.first->second.m_useType & useType) != useType)) {
+            e.first->second.m_useType = e.first->second.m_useType | useType;
         }
     }
 
@@ -167,7 +174,8 @@ public:
         uint64_t statIntIncludes = 0;
         uint64_t statImplIncludes = 0;
         for (const auto& used : m_didUse) {
-            AstCUse* const newp = new AstCUse{used.second.first, used.second.second, used.first};
+            AstCUse* const newp = new AstCUse{used.second.m_flp, used.second.m_useType, used.first,
+                                              used.second.m_precompiledLibIdx};
             m_modp->addStmtsp(newp);
             UINFO(8, "Insert " << newp);
             if (newp->useType().containsAny(VUseType::INT_FWD_CLASS)) ++statFwdDeclarations;

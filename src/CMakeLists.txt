@@ -165,6 +165,7 @@ set(HEADERS
     V3PchAstMT.h
     V3PchAstNoMT.h
     V3PoolAllocator.h
+    V3PrecompiledLib.h
     V3PreExpr.h
     V3PreLex.h
     V3PreProc.h
@@ -352,6 +353,7 @@ set(COMMON_SOURCES
     V3ParseImp.cpp
     V3ParseLex.cpp
     V3PatternStats.cpp
+    V3PrecompiledLib.cpp
     V3PreProc.cpp
     V3PreShell.cpp
     V3Premit.cpp

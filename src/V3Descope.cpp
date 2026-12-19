@@ -82,8 +82,18 @@ class DescopeVisitor final : public VNVisitor {
     // Construct a 'vlSyms' self pointer for the given scope
     VSelfPointerText scopeVlSyms(const AstScope* scopep) {
         auto& ret = m_scopeToSelf[scopep];
+        const AstNodeModule* const modp = scopep->modp();
         if (ret.vlSymsPtr.isEmpty()) {
-            ret.vlSymsPtr = VSelfPointerText{VSelfPointerText::VlSyms(), scopep->nameDotless()};
+            // When calling a precompiled function, we have to use the precompiled lib's VlSymsp
+            if (modp && modp->isPrecompiled()) {
+                const string& prefix = v3Global.opt.links()[modp->precompiledLibIdx()].libPrefix();
+                ret.vlSymsPtr
+                    = VSelfPointerText{VSelfPointerText::VlPrecompiledSyms(),
+                                       EmitCUtil::libSymsVarName(prefix), scopep->nameDotless()};
+            } else {
+                ret.vlSymsPtr
+                    = VSelfPointerText{VSelfPointerText::VlSyms(), scopep->nameDotless()};
+            }
         }
         return ret.vlSymsPtr;
     }
@@ -248,6 +258,13 @@ class DescopeVisitor final : public VNVisitor {
         } else if (scopep->modp()->isConstPool()) {
             // Reference to constant pool value need no self pointer
             nodep->selfPointer(VSelfPointerText{VSelfPointerText::Empty()});
+        } else if (varp->isPrecompiled() && !VN_IS(scopep->modp(), Class)) {
+            // A library member merged into a source package is precompiled while its scope is
+            // not, so descopedSelfPointer would pick our own VlSymsp
+            const string& prefix = v3Global.opt.links()[varp->precompiledLibIdx()].libPrefix();
+            nodep->selfPointer(VSelfPointerText{VSelfPointerText::VlPrecompiledSyms(),
+                                                EmitCUtil::libSymsVarName(prefix),
+                                                scopep->nameDotless()});
         } else {
             nodep->selfPointer(descopedSelfPointer(scopep));
         }

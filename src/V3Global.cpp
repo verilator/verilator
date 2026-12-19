@@ -120,6 +120,12 @@ void V3Global::readFiles() {
         // Create library mapping
         V3LibMap::map(v3Global.rootp());
 
+        // Read precompiled library headers, before the sources that use them
+        for (const V3LinkInfo& link : v3Global.opt.links()) {
+            parser.parseFile(new FileLine{FileLine::commandLineFilename()}, link.path(), false,
+                             false, "work", "Cannot find precompiled library header: ");
+        }
+
         // Read top module
         for (const auto& filelib : v3Global.opt.vFiles()) {
             const string& libname = filelib.libname() == "work"
