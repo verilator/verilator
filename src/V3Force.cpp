@@ -30,12 +30,22 @@
 //  For each read of <name>:
 //    - Replace with: VlForceVec::read(<name>, __VforceVec)
 //
+//  A struct variable is forced by path, each path with its own index in the VlForceVec.  A force
+//  or release of a path also releases the forces of the paths below it, and a release first
+//  reads each of them back.  Where that takes more than one statement, the statements are in
+//  one function per path, <name>__VreleaseBelow<N>, called by each such force or release.  It
+//  takes the variables by reference, so later passes see what each call reads and writes.
+//
+//  The public force of such a variable releases them only if its <name>__VforceEn was written
+//  from outside the model: <name>__VforceEnSync holds the value the model last wrote or saw.
+//
 //*************************************************************************
 
 #include "V3PchAstNoMT.h"  // VL_MT_DISABLED_CODE_UNIT
 
 #include "V3Force.h"
 
+#include "V3Sched.h"
 #include "V3Stats.h"
 #include "V3UniqueNames.h"
 #include "V3VNUserAllocator.h"
@@ -54,7 +64,7 @@ public:
     struct ForceInfo final : ForceRange {
         // MEMBERS
         int m_forceId = 0;  // Unique (per signal) variable of this force assignment
-        bool m_hasArraySel = false;  // If this has an array select on LHS
+        bool m_isArrayElement = false;  // Element of an unpacked-array variable, by flat index
         bool m_isExternal = false;  // Synthetic force for the public force controls
         bool m_skipRdRefresh = false;  // finalizeRhsVars's force-rd-update block refreshes forceRd
         AstVarScope* m_rhsVarVscp = nullptr;  // Scope of the var containing RHSID
@@ -62,9 +72,9 @@ public:
 
         ForceInfo() = default;
         ForceInfo(int rangeLsb, int rangeMsb, int padLsb, int padMsb, int forceId,
-                  bool hasArraySel, AstVarScope* rhsVarVscp, AstNodeExpr* rhsExprp)
+                  bool isArrayElement, AstVarScope* rhsVarVscp, AstNodeExpr* rhsExprp)
             : m_forceId{forceId}
-            , m_hasArraySel{hasArraySel}
+            , m_isArrayElement{isArrayElement}
             , m_rhsVarVscp{rhsVarVscp}
             , m_rhsExprp{rhsExprp} {
             m_rangeLsb = rangeLsb;
@@ -74,53 +84,215 @@ public:
         }
     };
 
+    struct ForcedPath final {
+        int m_index = 0;  // Index of the path in the VlForceVec
+        // Copy of the target of a force of the path, deleted by ~ForceState, or nullptr if the
+        // path is only released
+        AstNodeExpr* m_targetp = nullptr;
+    };
+
+    // The statements reading back and releasing the forces of a set of paths below a path of a
+    // variable, shared by the statements releasing it, see createReleaseBelow
+    struct ReleaseBelowFunc final {
+        int m_sites = 0;  // Number of statements releasing them
+        AstCFunc* m_funcp = nullptr;  // Their function, if more than one
+    };
+
+    // A statement releasing the paths below a path of a variable, see createReleaseBelow
+    struct ReleaseBelowSite final {
+        AstNodeStmt* m_placeholderp = nullptr;  // Where the statements go, see emitReleaseBelows
+        AstVarScope* m_vscp = nullptr;  // The variable
+        string m_key;  // Key of the path
+        ReleaseBelowFunc* m_sharedp = nullptr;  // The statements
+    };
+
     struct VarForceInfo final {
         AstVarScope* m_forceVecVscp = nullptr;  // Scope of the __VforceVec (VlForceVec) variable
         AstVarScope* m_forceRdVscp = nullptr;  // Scope of the __VforceRd (read-back) variable
         AstVarScope* m_forceEnVscp = nullptr;  // Scope of the __VforceEn (force enable) variable
         AstVarScope* m_forceValVscp = nullptr;  // Scope of the __VforceVal (force value) variable
+        AstVarScope* m_forceEnSyncVscp = nullptr;  // Scope of the __VforceEnSync variable, if any
+        bool m_forceEnSyncChecked = false;  // m_forceEnSyncVscp is set if needed
         AstVarScope* m_varVscp = nullptr;  // Scope of the forced (original) variable
         AstVar* m_varp = nullptr;  // The forced (original) variable
         AstScope* m_scopep = nullptr;  // Scope containing the forced variable
         std::unordered_map<AstAssignForce*, ForceInfo> m_forces;
-        std::unordered_map<string, int> m_forcePathToIndex;
         int m_nextForcePathIndex = 1;  // Start at 1 so 0 can be the base path (whole signal)
+        // Each path forced or released by path, by key.  Sorted, so a path precedes the paths
+        // below it
+        std::map<string, ForcedPath> m_forcedPaths;
+        // Keys of the paths above the forced paths with an array select, up to the variable,
+        // which has the empty key.  Derived from m_forcedPaths, so a read is checked with one
+        // lookup instead of a scan of the paths below it
+        std::unordered_set<string> m_aboveForcedArrays;
+        // The shared statements reading back and releasing the paths below a path, by key of
+        // the path, or nullptr if no forced path is below it, see createReleaseBelow
+        std::unordered_map<string, ReleaseBelowFunc*> m_releaseBelowFuncps;
 
     private:
-        static void buildForcePathKeyRecurse(AstNodeExpr* nodep, string& out) {
-            if (VN_IS(nodep, VarRef)) return;
+        // Return the first selector of the path that cannot be on a forced path, or nullptr, and
+        // append the key of the path above it to 'key'.  Only a read may have such a selector,
+        // such as of a queue or an associative array, and nothing below it can be forced.
+        static const AstNodeExpr* findOpaquePathSelector(AstNodeExpr* nodep, string& key) {
+            if (VN_IS(nodep, VarRef)) return nullptr;
             if (const AstSel* const selp = VN_CAST(nodep, Sel)) {
-                buildForcePathKeyRecurse(selp->fromp(), out);
-                out += "|S" + cvtToStr(selp->lsbConst()) + ":" + cvtToStr(selp->widthConst());
-                return;
+                if (const AstNodeExpr* const opaquep = findOpaquePathSelector(selp->fromp(), key))
+                    return opaquep;
+                key += "|S" + std::to_string(selp->lsbConst()) + ":"
+                       + std::to_string(selp->widthConst());
+                return nullptr;
             }
             if (AstStructSel* const selp = VN_CAST(nodep, StructSel)) {
-                AstNodeExpr* const fromp = selp->fromp();
-                buildForcePathKeyRecurse(fromp, out);
-                out += "|T" + selp->name();
-                return;
+                if (const AstNodeExpr* const opaquep = findOpaquePathSelector(selp->fromp(), key))
+                    return opaquep;
+                key += "|T" + selp->name();
+                return nullptr;
             }
-            nodep->v3fatalSrc("Unsupported: opaque force path selector "
-                              << nodep->prettyTypeNameQ());
-        }
-
-        static string forcePathKey(AstNodeExpr* nodep) {
-            string out;
-            buildForcePathKeyRecurse(nodep, out);
-            return out;
+            if (const AstArraySel* const selp = VN_CAST(nodep, ArraySel)) {
+                if (const AstNodeExpr* const opaquep = findOpaquePathSelector(selp->fromp(), key))
+                    return opaquep;
+                // Only a read may have a non-constant index, which matches no forced path
+                const AstConst* const constp = VN_CAST(selp->bitp(), Const);
+                key += "|A" + (constp ? std::to_string(constp->toSInt()) : "?");
+                return nullptr;
+            }
+            return nodep;
         }
 
     public:
-        int getOrCreateForcePathIndex(AstNodeExpr* nodep) {
-            const auto pair
-                = m_forcePathToIndex.emplace(forcePathKey(nodep), m_nextForcePathIndex);
-            if (pair.second) ++m_nextForcePathIndex;
-            return pair.first->second;
+        static string forcePathKey(AstNodeExpr* nodep) {
+            string key;
+            const AstNodeExpr* const opaquep = findOpaquePathSelector(nodep, key);
+            UASSERT_OBJ(!opaquep, nodep,
+                        "Unsupported: opaque force path selector " << opaquep->prettyTypeNameQ());
+            return key;
         }
 
+        int getOrCreateForcePathIndex(AstNodeExpr* nodep) {
+            const auto pair
+                = m_forcedPaths.emplace(forcePathKey(nodep), ForcedPath{m_nextForcePathIndex});
+            if (pair.second) ++m_nextForcePathIndex;
+            return pair.first->second.m_index;
+        }
+
+        void addForcedPath(AstNodeExpr* nodep, int index) {
+            string key = forcePathKey(nodep);
+            ForcedPath& pathr = m_forcedPaths[key];
+            if (pathr.m_targetp) return;
+            // A copy, as a force statement is deleted once converted
+            pathr = {index, nodep->cloneTreePure(false)};
+            if (key.find("|A") == string::npos) return;
+            // Each path above one with an array select, up to the variable
+            do {
+                key.erase(key.rfind('|'));
+            } while (m_aboveForcedArrays.emplace(key).second && !key.empty());
+        }
+
+        // True if a force targets a path below the variable
+        bool hasForcedPathBelowVar() const {
+            for (const auto& pair : m_forcedPaths) {
+                if (!pair.first.empty() && pair.second.m_targetp) return true;
+            }
+            return false;
+        }
+
+        // True if a force targets the path of the key
+        bool isForcedKey(const string& key) const {
+            const auto it = m_forcedPaths.find(key);
+            return it != m_forcedPaths.end() && it->second.m_targetp;
+        }
+
+        // The forced paths below the path, in key order
+        std::vector<const ForcedPath*> forcedPathsBelow(AstNodeExpr* nodep) const {
+            return forcedPathsBelow(forcePathKey(nodep));
+        }
+        std::vector<const ForcedPath*> forcedPathsBelow(const string& key) const {
+            std::vector<const ForcedPath*> result;
+            const string prefix = key + "|";
+            for (auto it = m_forcedPaths.lower_bound(prefix);
+                 it != m_forcedPaths.end() && VString::startsWith(it->first, prefix); ++it) {
+                if (it->second.m_targetp) result.push_back(&it->second);
+            }
+            return result;
+        }
+
+        // Number the forced paths in key order, so that the paths below each path have adjacent
+        // indices, whatever the order of the forces
+        void numberForcedPaths() {
+            std::unordered_map<int, int> newIndices;
+            m_nextForcePathIndex = 1;
+            for (auto& pair : m_forcedPaths) {
+                if (pair.first.empty()) continue;  // The variable, index 0
+                newIndices.emplace(pair.second.m_index, m_nextForcePathIndex);
+                pair.second.m_index = m_nextForcePathIndex++;
+            }
+            for (auto& pair : m_forces) {
+                const auto it = newIndices.find(pair.second.m_rangeLsb);
+                if (it == newIndices.end()) continue;  // The variable
+                pair.second.m_rangeLsb = it->second;
+                pair.second.m_rangeMsb = it->second;
+            }
+        }
+
+        // True if a force or release target has an array select below a variable forced by
+        // path, or is a whole unpacked array there, and a selector that cannot be on a forced
+        // path, such as of a class member.  V3Slice leaves the array whole with --fno-slice, or
+        // where an element each would repeat a side effect, as of an associative array select
+        static bool isUnsupportedPath(AstNodeExpr* lhsp) {
+            const AstVar* const varp = getOneVarRef(lhsp)->varp();
+            string key;
+            return !isBitwiseDType(varp) && !isUnpackedArrayDType(varp->dtypep())
+                   && (!getArraySelInfo(lhsp).m_sels.empty()
+                       || isUnpackedArrayDType(lhsp->dtypep()))
+                   && findOpaquePathSelector(lhsp, key);
+        }
+
+        // True if a force or release target is a path of a forceable unpacked struct without an
+        // array select, as its public force holds only forces of the whole variable
+        static bool isForceableMemberPath(AstNodeExpr* lhsp) {
+            const AstVar* const varp = getOneVarRef(lhsp)->varp();
+            return varp->isForceable() && !isBitwiseDType(varp)
+                   && !isUnpackedArrayDType(varp->dtypep()) && !VN_IS(lhsp, VarRef)
+                   && getArraySelInfo(lhsp).m_sels.empty();
+        }
+
+        // Index of the forced path, or -1, also if the path is only released
         int findForcePathIndex(AstNodeExpr* nodep) const {
-            const auto it = m_forcePathToIndex.find(forcePathKey(nodep));
-            return it != m_forcePathToIndex.end() ? it->second : -1;
+            string key;
+            if (findOpaquePathSelector(nodep, key)) return -1;
+            const auto it = m_forcedPaths.find(key);
+            return it != m_forcedPaths.end() && it->second.m_targetp ? it->second.m_index : -1;
+        }
+
+        // True if a forced path is above the path.  A read of a forceable variable already sees a
+        // force of the whole variable through its public force
+        bool isBelowForcedPath(AstNodeExpr* nodep) const {
+            string key;
+            if (findOpaquePathSelector(nodep, key)) return false;
+            while (!key.empty()) {
+                key.erase(key.rfind('|'));
+                if ((!key.empty() || !m_forceRdVscp) && isForcedKey(key)) return true;
+            }
+            return false;
+        }
+
+        // True if a forced path with an array select is below the path
+        bool isAboveForcedArray(AstNodeExpr* nodep) const {
+            string key;
+            return !findOpaquePathSelector(nodep, key) && m_aboveForcedArrays.count(key);
+        }
+
+        // True if a forced path with an array select is an element of the array or below one,
+        // or is the array or above it, so a non-constant index into it may select a forced
+        // value.  Paths forced without an array select are not considered
+        bool isForcedArray(AstNodeExpr* arrayp) const {
+            string key;
+            if (findOpaquePathSelector(arrayp, key)) return false;
+            if (m_aboveForcedArrays.count(key)) return true;
+            for (; key.find("|A") != string::npos; key.erase(key.rfind('|'))) {
+                if (isForcedKey(key)) return true;
+            }
+            return false;
         }
     };
 
@@ -128,6 +300,11 @@ public:
         AstVar* m_rdVarp = nullptr;  // The __VforceRd (read-back) variable
         AstVar* m_enVarp = nullptr;  // The __VforceEn (force enable) variable
         AstVar* m_valVarp = nullptr;  // The __VforceVal (force value) variable
+        AstVar* m_enSyncVarp = nullptr;  // The __VforceEnSync variable, see getForceEnSyncVscp
+        // The shared statements releasing paths below a path of the variable in any of its
+        // scopes, by the keys and indices of the paths, see createReleaseBelow
+        std::unordered_map<string, ReleaseBelowFunc> m_releaseBelowFuncs;
+        int m_nextReleaseBelowFunc = 0;  // Number in the name of the next of their functions
     };
 
     struct ArraySelInfo final {
@@ -136,7 +313,7 @@ public:
     };
 
     struct ForceRangeInfo final : ForceRange {
-        bool m_hasArraySel = false;  // LHS has an array select
+        bool m_isArrayElement = false;  // Element of an unpacked-array variable, by flat index
         ArraySelInfo m_arrayInfo;  // Array-select information collected for the LHS
     };
 
@@ -147,6 +324,7 @@ private:
     //  AstVarRef::user1      -> bool.  Not to replace reference
     //  AstAssignForce::user2 -> bool.  Force is synthetic (externally forceable)
     //  AstVar::user3         -> ForceHelperVars via m_forceHelperVarsByVar
+    //  AstCFunc::user3       -> bool.  Function of shared statements, see createReleaseBelow
     const VNUser1InUse m_user1InUse;
     const VNUser2InUse m_user2InUse;
 
@@ -168,6 +346,9 @@ private:
                                  // statements instead of force statements
     ProtectedVarRefSet& m_permanentlyProtected;
     BuiltVarScopeSet& m_forceRdUpdateBuilt;
+    std::vector<ReleaseBelowSite> m_releaseBelowSites;  // See createReleaseBelow
+    VDouble0 m_statReleaseBelowFuncs;  // Statistic tracking
+    VDouble0 m_statReleaseBelowReadBacks;  // Statistic tracking
 
 public:
     ForceState(bool doingAssign, ForceHelperVarsByVar& forceHelperVarsByVar,
@@ -176,6 +357,17 @@ public:
         , m_doingAssign{doingAssign}
         , m_permanentlyProtected{permanentlyProtected}
         , m_forceRdUpdateBuilt{forceRdUpdateBuilt} {}
+    ~ForceState() {
+        for (const VarForceInfo& info : m_varInfos) {
+            for (const auto& it : info.m_forcedPaths) {
+                if (it.second.m_targetp) it.second.m_targetp->deleteTree();
+            }
+        }
+        if (!m_doingAssign) {
+            V3Stats::addStat("Release-below functions", m_statReleaseBelowFuncs);
+            V3Stats::addStat("Release-below read-backs", m_statReleaseBelowReadBacks);
+        }
+    }
     VL_UNCOPYABLE(ForceState);
 
     // STATIC METHODS
@@ -259,14 +451,25 @@ public:
         return forceps;
     }
 
+    // Of the array selects only ArraySel: elements of dynamically sized arrays cannot be
+    // forced, only the whole array
     static bool isOpaquePathSelector(const AstNode* nodep) {
-        return VN_IS(nodep, Sel) || VN_IS(nodep, NodeSel) || VN_IS(nodep, StructSel);
+        return VN_IS(nodep, Sel) || VN_IS(nodep, ArraySel) || VN_IS(nodep, StructSel);
     }
 
     static bool isOutermostOpaquePathSelector(const AstNode* nodep) {
         if (!isOpaquePathSelector(nodep)) return false;
+        // Only as what a selector selects from is it inside a longer path, not as an index, nor
+        // as the next of a list, whose back is the previous
         const AstNode* const backp = nodep->backp();
-        return !backp || !isOpaquePathSelector(backp);
+        if (const AstSel* const selp = VN_CAST(backp, Sel)) return selp->fromp() != nodep;
+        if (const AstArraySel* const selp = VN_CAST(backp, ArraySel)) {
+            return selp->fromp() != nodep;
+        }
+        if (const AstStructSel* const selp = VN_CAST(backp, StructSel)) {
+            return selp->fromp() != nodep;
+        }
+        return true;
     }
 
     static AstVarRef* getOneVarRef(AstNodeExpr* forceStmtp) {
@@ -316,7 +519,14 @@ public:
                                      bool requireConstRangeSelect) {
         ForceRangeInfo info;
         info.m_arrayInfo = getArraySelInfo(lhsp);
-        info.m_hasArraySel = !info.m_arrayInfo.m_sels.empty();
+        // V3Width rejects a non-constant index of a force or release, not of a procedural assign
+        for (const AstArraySel* const selp : info.m_arrayInfo.m_sels) {
+            UASSERT_OBJ(VN_IS(selp->bitp(), Const), selp,
+                        "Unsupported: force on non-constant array select");
+        }
+        // An array select of a struct variable is instead part of the path of the target
+        info.m_isArrayElement
+            = !info.m_arrayInfo.m_sels.empty() && isUnpackedArrayDType(varp->dtypep());
 
         info.m_padMsb = isBitwiseDType(varp) ? (varp->width() - 1) : 0;
 
@@ -336,14 +546,12 @@ public:
 
         info.m_rangeLsb = info.m_padLsb;
         info.m_rangeMsb = info.m_padMsb;
-        if (info.m_hasArraySel) {
+        if (info.m_isArrayElement) {
             // Unpacked array selections are tracked as a single flattened element index
             // inside VlForceVec, regardless of how many unpacked dimensions the source uses.
             std::vector<int> indices;
             indices.reserve(info.m_arrayInfo.m_sels.size());
             for (AstArraySel* const selp : info.m_arrayInfo.m_sels) {
-                UASSERT_OBJ(VN_IS(selp->bitp(), Const), selp,
-                            "Unsupported: force on non-constant array select");
                 indices.push_back(VN_AS(selp->bitp(), Const)->toSInt());
             }
             info.m_rangeLsb = flattenIndex(indices, arraySelDimSizes(info.m_arrayInfo));
@@ -353,7 +561,7 @@ public:
             lhsp->v3fatalSrc("Whole unpacked-array force/release should have been lowered via "
                              "element selections");
         }
-        if (!isBitwiseDType(varp) && !info.m_hasArraySel && !VN_IS(lhsp, VarRef)) {
+        if (!isBitwiseDType(varp) && !info.m_isArrayElement && !VN_IS(lhsp, VarRef)) {
             // Non-bitwise member/struct paths cannot use a real bit range, so map each distinct
             // source path onto a synthetic index in VlForceVec and use that index consistently
             // for force, release, and readback.
@@ -538,12 +746,48 @@ public:
         return info;
     }
 
+    // The __VforceEnSync variable of a forceable struct, or nullptr.  It holds the value of its
+    // __VforceEn as the model last wrote or saw it.  A procedural force or release writes
+    // __VforceEn and so also runs the update of the public force later in the time step, which
+    // must then not release the forces of the paths below: the procedural statement did, maybe
+    // before newer forces of them.  Only a struct whose public force releases such paths has one.
+    AstVarScope* getForceEnSyncVscp(VarForceInfo& info) {
+        if (info.m_forceEnSyncChecked) return info.m_forceEnSyncVscp;
+        info.m_forceEnSyncChecked = true;
+        AstVar* const varp = info.m_varp;
+        if (!info.m_forceEnVscp || isBitwiseDType(varp) || isUnpackedArrayDType(varp->dtypep())) {
+            return nullptr;
+        }
+        ForceHelperVars& helperVars = m_forceHelperVarsByVar(varp);
+        if (doingAssign()) {
+            // The force pass made it, if the public force needs it
+            if (helperVars.m_enSyncVarp) {
+                info.m_forceEnSyncVscp = findScopeVar(info.m_scopep, helperVars.m_enSyncVarp);
+            }
+            return info.m_forceEnSyncVscp;
+        }
+        if (!info.hasForcedPathBelowVar()) return nullptr;
+        FileLine* const flp = varp->fileline();
+        if (!helperVars.m_enSyncVarp) {
+            helperVars.m_enSyncVarp = new AstVar{
+                flp, VVarType::VAR, varp->name() + "__VforceEnSync", varp->findBitDType()};
+            varp->addNextHere(helperVars.m_enSyncVarp);
+        }
+        info.m_forceEnSyncVscp = new AstVarScope{flp, info.m_scopep, helperVars.m_enSyncVarp};
+        info.m_scopep->addVarsp(info.m_forceEnSyncVscp);
+        return info.m_forceEnSyncVscp;
+    }
+
     void markClockedWrite(AstVar* varp) { m_clockedWrites.insert(varp); }
     bool hasClockedWrite(AstVar* varp) const { return m_clockedWrites.count(varp); }
 
     bool doingAssign() const { return m_doingAssign; }
 
     const VarForceInfo* getVarInfo(AstVarScope* vscp) const {
+        const auto it = m_varToId.find(vscp);
+        return it != m_varToId.end() ? &m_varInfos[it->second] : nullptr;
+    }
+    VarForceInfo* getVarInfo(AstVarScope* vscp) {
         const auto it = m_varToId.find(vscp);
         return it != m_varToId.end() ? &m_varInfos[it->second] : nullptr;
     }
@@ -560,7 +804,7 @@ public:
     }
     void addForceAssignment(AstVar* varp, AstVarScope* vscp, AstNodeExpr* rhsExprp,
                             AstAssignForce* forceStmtp, int rangeLsb, int rangeMsb, int padLsb,
-                            int padMsb, bool hasArraySel, bool skipRdRefresh = false) {
+                            int padMsb, bool isArrayElement, bool skipRdRefresh = false) {
         v3Global.setUsesForce();
         varp->setForcedByCode();
 
@@ -588,10 +832,14 @@ public:
 
         auto pair = info.m_forces.emplace(forceStmtp,
                                           ForceInfo{rangeLsb, rangeMsb, padLsb, padMsb, forceId,
-                                                    hasArraySel, nullptr, rhsExprp});
+                                                    isArrayElement, nullptr, rhsExprp});
         ForceInfo& finfo = pair.first->second;
         finfo.m_isExternal = forceStmtp->user2();
         finfo.m_skipRdRefresh = skipRdRefresh;
+        // Other than an unpacked array, a non-bitwise variable is forced by path
+        if (!isBitwiseDType(varp) && !isArrayElement) {
+            info.addForcedPath(forceStmtp->lhsp(), rangeLsb);
+        }
         if (doingAssign()) {
             std::vector<AstVar*> depVarps;
             finfo.m_rhsExprp->foreach([&](AstVarRef* const refp) {
@@ -619,6 +867,19 @@ public:
         } else if (const auto* const memberp = VN_CAST(exprp, StructSel)) {
             collectArraySelInfo(memberp->fromp(), info);
         }
+    }
+
+    // The first union from the variable that the path selects a member of, or nullptr
+    static AstNodeExpr* firstUnionp(AstNodeExpr* exprp) {
+        if (const AstSel* const selp = VN_CAST(exprp, Sel)) return firstUnionp(selp->fromp());
+        if (const AstArraySel* const selp = VN_CAST(exprp, ArraySel)) {
+            return firstUnionp(selp->fromp());
+        }
+        if (const AstStructSel* const selp = VN_CAST(exprp, StructSel)) {
+            if (AstNodeExpr* const unionp = firstUnionp(selp->fromp())) return unionp;
+            if (VN_IS(selp->fromp()->dtypep()->skipRefp(), UnionDType)) return selp->fromp();
+        }
+        return nullptr;
     }
 
     static ArraySelInfo getArraySelInfo(AstNodeExpr* exprp) {
@@ -687,6 +948,10 @@ public:
     static AstNodeExpr* buildRhsDataExpr(FileLine* flp, const ForceInfo& finfo) {
         UASSERT(finfo.m_rhsVarVscp, "RHS var scope not assigned");
         return new AstVarRef{flp, finfo.m_rhsVarVscp, VAccess::READ};
+    }
+
+    void numberForcedPaths() {
+        for (VarForceInfo& info : m_varInfos) info.numberForcedPaths();
     }
 
     void finalizeRhsVars() {
@@ -877,9 +1142,216 @@ public:
         FileLine* const flp = originalExprp->fileline();
         AstNodeExpr* const exprp = originalExprp->cloneTreePure(false);
         // Must be an LValue to a static variable
-        VN_AS(exprp->getVAccessTargetRecurse(), VarRef)->access(VAccess::READ);
-        return createForceReadCall(varInfo, flp, VCMethod::FORCE_READ_INDEX, exprp, originalExprp,
-                                   indexExprp);
+        AstVarRef* const refp = VN_AS(exprp->getVAccessTargetRecurse(), VarRef);
+        refp->access(VAccess::READ);
+        AstNodeExpr* const readp = createForceReadCall(varInfo, flp, VCMethod::FORCE_READ_INDEX,
+                                                       exprp, originalExprp, indexExprp);
+        // Without a force of its own, a path of a forceable struct has the value of the public
+        // force, which also holds a force of the whole variable
+        if (varInfo.m_forceEnVscp && !isUnpackedArrayDType(varInfo.m_varp->dtypep())) {
+            refp->replaceWith(createForceRdExpression(varInfo, flp));
+            VL_DO_DANGLING(refp->deleteTree(), refp);
+        }
+        return readp;
+    }
+
+    // Read a path of a struct variable through the forces of the path and of each path above it,
+    // outermost first: a newer force of a path has released the forces of the paths below it
+    AstNodeExpr* createForcePathRead(const VarForceInfo& varInfo, AstNodeExpr* exprp) const {
+        FileLine* const flp = exprp->fileline();
+        AstNodeExpr* topp = exprp->cloneTreePure(false);
+        std::vector<AstNodeExpr*> chain;  // From the path in to the variable
+        for (AstNodeExpr* nodep = topp; nodep;) {
+            chain.push_back(nodep);
+            if (const AstSel* const selp = VN_CAST(nodep, Sel)) {
+                nodep = selp->fromp();
+            } else if (const AstArraySel* const selp = VN_CAST(nodep, ArraySel)) {
+                nodep = selp->fromp();
+            } else if (const AstStructSel* const selp = VN_CAST(nodep, StructSel)) {
+                nodep = selp->fromp();
+            } else {
+                nodep = nullptr;
+            }
+        }
+        // A forced path, or one below it, has only these selectors, see findOpaquePathSelector
+        AstVarRef* const refp = VN_AS(chain.back(), VarRef);
+        refp->access(VAccess::READ);
+        markNonReplaceable(refp);
+        // A forceable variable has a force of the whole variable in its public force
+        const bool forceable
+            = varInfo.m_forceEnVscp && !isUnpackedArrayDType(varInfo.m_varp->dtypep());
+        std::vector<int> indices;  // Looked up before the path is edited
+        for (AstNodeExpr* const nodep : chain) {
+            indices.push_back(varInfo.findForcePathIndex(nodep));
+        }
+        if (forceable) indices.back() = -1;
+        for (size_t i = chain.size(); i--;) {
+            if (indices[i] < 0) continue;
+            AstNodeExpr* const nodep = chain[i];
+            VNRelinker relinker;
+            if (nodep != topp) nodep->unlinkFrBack(&relinker);
+            // An aggregate is forced whole or not at all, so is read without a copy
+            const bool aggregate = !isBitwiseDType(nodep) || isUnpackedArrayDType(nodep->dtypep());
+            AstNodeExpr* const readp = createForceReadCall(
+                varInfo, flp,
+                aggregate ? VCMethod::FORCE_READ_INDEX_REF : VCMethod::FORCE_READ_INDEX, nodep,
+                nodep, makeConst32(flp, indices[i]));
+            if (nodep == topp) {
+                topp = readp;
+            } else {
+                relinker.relink(readp);
+            }
+        }
+        if (forceable) {
+            refp->replaceWith(createForceRdExpression(varInfo, flp));
+            VL_DO_DANGLING(refp->deleteTree(), refp);
+        }
+        return topp;
+    }
+
+    // forceVec.release(lsb, msb)
+    static AstCMethodHard* newReleaseCall(const VarForceInfo& varInfo, FileLine* flp, int lsb,
+                                          int msb) {
+        AstCMethodHard* const callp
+            = new AstCMethodHard{flp, new AstVarRef{flp, varInfo.m_forceVecVscp, VAccess::WRITE},
+                                 VCMethod::FORCE_RELEASE, makeConst32(flp, lsb)};
+        callp->addPinsp(makeConst32(flp, msb));
+        callp->dtypeSetVoid();
+        return callp;
+    }
+
+    // Statements releasing the forces of the paths below a path of a variable.  With 'keep' the
+    // variable first takes their values.
+    AstNodeStmt* newReleaseBelowStmts(const VarForceInfo& varInfo,
+                                      const std::vector<const ForcedPath*>& belows, FileLine* flp,
+                                      bool keep) {
+        if (belows.empty()) return nullptr;
+        AstNodeStmt* keepsp = nullptr;
+        for (const ForcedPath* const pathp : belows) {
+            if (!keep) break;
+            // The target, of the variable of 'varInfo', which may be a function argument
+            AstNodeExpr* const targetp = pathp->m_targetp->cloneTreePure(false);
+            AstVarRef* const refp = getOneVarRef(targetp);
+            refp->varScopep(varInfo.m_varVscp);
+            refp->varp(varInfo.m_varVscp->varp());
+            AstNodeExpr* const readp = createForceReadIndexExpression(
+                varInfo, targetp, makeConst32(flp, pathp->m_index));
+            // The statement releasing the path refreshes a __VforceRd once, after these
+            markNonReplaceable(refp);
+            keepsp = AstNode::addNext<AstNodeStmt, AstNodeStmt>(
+                keepsp, new AstAssign{flp, targetp, readp});
+            ++m_statReleaseBelowReadBacks;
+        }
+        // numberForcedPaths gave them adjacent indices
+        const int lsb = belows.front()->m_index;
+        const int msb = belows.back()->m_index;
+        UASSERT_OBJ(msb - lsb + 1 == static_cast<int>(belows.size()), belows.back()->m_targetp,
+                    "Forced paths below a path have no adjacent indices");
+        return AstNode::addNextNull<AstNodeStmt, AstNodeStmt>(
+            keepsp, newReleaseCall(varInfo, flp, lsb, msb)->makeStmt());
+    }
+
+    // Call of the function of shared statements releasing paths below a path of a variable.  It
+    // takes the variable and its force variables by reference, so later passes see what each
+    // call reads and writes
+    AstNodeStmt* newReleaseBelowCall(const VarForceInfo& varInfo, AstCFunc* funcp, FileLine* flp) {
+        AstCCall* const callp = new AstCCall{flp, funcp};
+        callp->dtypeSetVoid();
+        const auto addArg = [&](AstVarScope* vscp, VAccess access) {
+            if (!vscp) return;  // Not forceable
+            AstVarRef* const refp = new AstVarRef{flp, vscp, access};
+            // Neither the force nor the assign pass replaces the variable passed
+            markPermanentlyProtected(refp);
+            callp->addArgsp(refp);
+        };
+        addArg(varInfo.m_varVscp, VAccess::READWRITE);
+        addArg(varInfo.m_forceVecVscp, VAccess::READWRITE);
+        addArg(varInfo.m_forceEnVscp, VAccess::READ);
+        addArg(varInfo.m_forceValVscp, VAccess::READ);
+        return callp->makeStmt();
+    }
+
+    // Make the function of shared statements releasing the paths below a path of a variable,
+    // reading them back first.  Its arguments are as passed by newReleaseBelowCall.
+    AstCFunc* makeReleaseBelowFunc(const VarForceInfo& varInfo,
+                                   const std::vector<const ForcedPath*>& belows) {
+        AstScope* const scopep = varInfo.m_scopep;
+        AstVar* const varp = varInfo.m_varp;
+        ForceHelperVars& helperVars = m_forceHelperVarsByVar(varp);
+        AstCFunc* const funcp = new AstCFunc{
+            varp->fileline(),
+            varp->name() + "__VreleaseBelow" + std::to_string(helperVars.m_nextReleaseBelowFunc++),
+            scopep};
+        funcp->isStatic(false);
+        funcp->isLoose(true);
+        funcp->user3(true);
+        scopep->addBlocksp(funcp);
+        ++m_statReleaseBelowFuncs;
+        const auto newArg = [&](const AstVarScope* vscp, VDirection direction) {
+            return vscp ? V3Sched::util::newArgument(funcp, vscp->varp()->dtypep(),
+                                                     vscp->varp()->name(), direction)
+                        : nullptr;
+        };
+        VarForceInfo argInfo;  // The arguments, in place of the variables
+        argInfo.m_varp = varp;
+        argInfo.m_varVscp = newArg(varInfo.m_varVscp, VDirection::REF);
+        argInfo.m_forceVecVscp = newArg(varInfo.m_forceVecVscp, VDirection::REF);
+        argInfo.m_forceEnVscp = newArg(varInfo.m_forceEnVscp, VDirection::CONSTREF);
+        argInfo.m_forceValVscp = newArg(varInfo.m_forceValVscp, VDirection::CONSTREF);
+        funcp->addStmtsp(newReleaseBelowStmts(argInfo, belows, funcp->fileline(), true));
+        return funcp;
+    }
+
+    // Release the forces of the paths below the path of a variable.  With 'keep' the variable
+    // first takes their values, with one statement each.  Statements releasing the same paths of
+    // the variable, in any of its scopes, share those: inline for one, else a function each
+    // calls.  Until all are known, a placeholder takes their place, see emitReleaseBelows.
+    AstNodeStmt* createReleaseBelow(VarForceInfo& varInfo, AstNodeExpr* exprp, bool keep) {
+        FileLine* const flp = exprp->fileline();
+        // The procedural continuous assignment pass refreshes a right-hand side after each
+        // assignment it sees to a variable it reads
+        if (!keep || doingAssign()) {
+            return newReleaseBelowStmts(varInfo, varInfo.forcedPathsBelow(exprp), flp, keep);
+        }
+        const string key = VarForceInfo::forcePathKey(exprp);
+        const auto pair = varInfo.m_releaseBelowFuncps.emplace(key, nullptr);
+        if (pair.second) {
+            string signature;
+            for (const ForcedPath* const pathp : varInfo.forcedPathsBelow(key)) {
+                signature += VarForceInfo::forcePathKey(pathp->m_targetp) + "#"
+                             + std::to_string(pathp->m_index) + ";";
+            }
+            if (!signature.empty()) {
+                pair.first->second
+                    = &m_forceHelperVarsByVar(varInfo.m_varp).m_releaseBelowFuncs[signature];
+            }
+        }
+        ReleaseBelowFunc* const sharedp = pair.first->second;
+        if (!sharedp) return nullptr;
+        ++sharedp->m_sites;
+        AstNodeStmt* const placeholderp = new AstComment{flp, "release below"};
+        m_releaseBelowSites.push_back({placeholderp, varInfo.m_varVscp, key, sharedp});
+        return placeholderp;
+    }
+
+    // Replace each placeholder of createReleaseBelow with its statements or a call
+    void emitReleaseBelows() {
+        for (const ReleaseBelowSite& site : m_releaseBelowSites) {
+            const VarForceInfo& varInfo = *getVarInfo(site.m_vscp);
+            const std::vector<const ForcedPath*> belows = varInfo.forcedPathsBelow(site.m_key);
+            FileLine* const flp = site.m_placeholderp->fileline();
+            ReleaseBelowFunc& shared = *site.m_sharedp;
+            AstNodeStmt* stmtsp;
+            if (shared.m_sites == 1) {
+                stmtsp = newReleaseBelowStmts(varInfo, belows, flp, true);
+            } else {
+                if (!shared.m_funcp) shared.m_funcp = makeReleaseBelowFunc(varInfo, belows);
+                stmtsp = newReleaseBelowCall(varInfo, shared.m_funcp, flp);
+            }
+            site.m_placeholderp->replaceWith(stmtsp);
+            VL_DO_DANGLING(site.m_placeholderp->deleteTree(), site.m_placeholderp);
+        }
+        m_releaseBelowSites.clear();
     }
 
     static AstNodeExpr* rebuildSelPath(AstNodeExpr* pathp, AstNodeExpr* baseExprp) {
@@ -971,7 +1443,7 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
                 m_state.addForceAssignment(varp, nodep, rhsClonep, forceAssignp,
                                            /*rangeLsb=*/flat, /*rangeMsb=*/flat,
                                            /*padLsb=*/0, /*padMsb=*/innerWidth - 1,
-                                           /*hasArraySel=*/true, /*skipRdRefresh=*/true);
+                                           /*isArrayElement=*/true, /*skipRdRefresh=*/true);
                 return forceAssignp;
             });
         activep->addProcsp(new AstAlways{flp, VAlwaysKwd::ALWAYS, nullptr, alwaysBodyHeadp});
@@ -980,6 +1452,9 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
 
     void visit(AstAssignForce* nodep) override {
         if (nodep->user2()) return;  // External force statements are pre-registered.
+        // Reported when converted
+        if (ForceState::VarForceInfo::isUnsupportedPath(nodep->lhsp())) return;
+        if (ForceState::VarForceInfo::isForceableMemberPath(nodep->lhsp())) return;
         UINFO(2, "Discovering force statement: " << nodep << "\n");
 
         AstVarRef* const lhsVarRefp = m_state.getOneVarRef(nodep->lhsp());
@@ -995,7 +1470,7 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
 
         m_state.addForceAssignment(forcedVarp, lhsVarRefp->varScopep(), rhsExprp, nodep,
                                    rangeInfo.m_rangeLsb, rangeInfo.m_rangeMsb, rangeInfo.m_padLsb,
-                                   rangeInfo.m_padMsb, rangeInfo.m_hasArraySel);
+                                   rangeInfo.m_padMsb, rangeInfo.m_isArrayElement);
     }
 
     void visit(AstAssign* nodep) override {
@@ -1106,16 +1581,55 @@ class ForceConvertVisitor final : public VNVisitor {
     ForceState& m_state;  // Force state shared across passes
     VDouble0 m_releaseReadSels;  // Statistic tracking
 
+    // Report and remove the statement if its target is an unsupported path
+    bool removeUnsupportedPath(AstNodeStmt* nodep, AstNodeExpr* lhsp, const char* whatp) {
+        if (ForceState::VarForceInfo::isUnsupportedPath(lhsp)) {
+            nodep->v3warn(E_UNSUPPORTED,
+                          "Unsupported: "
+                              << whatp
+                              << " of a path through a selector other than a struct member or a "
+                                 "fixed-size array element: "
+                              << ForceState::getOneVarRef(lhsp)->varp()->prettyNameQ());
+        } else if (ForceState::VarForceInfo::isForceableMemberPath(lhsp)) {
+            lhsp->v3warn(E_UNSUPPORTED,
+                         "Unsupported: " << whatp
+                                         << " of a member of a forceable unpacked struct: "
+                                         << ForceState::getOneVarRef(lhsp)->varp()->prettyNameQ());
+        } else {
+            return false;
+        }
+        VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+        return true;
+    }
+
+    // if (__VforceEn != __VforceEnSync) <stmtsp>; __VforceEnSync = __VforceEn;
+    AstNodeStmt* newIfForceEnWrittenOutside(ForceState::VarForceInfo& varInfo,
+                                            AstNodeStmt* stmtsp) {
+        AstVarScope* const syncVscp = m_state.getForceEnSyncVscp(varInfo);
+        UASSERT_OBJ(syncVscp, stmtsp, "No __VforceEnSync for public force releasing paths below");
+        FileLine* const flp = stmtsp->fileline();
+        AstIf* const ifp
+            = new AstIf{flp,
+                        new AstNeq{flp, new AstVarRef{flp, varInfo.m_forceEnVscp, VAccess::READ},
+                                   new AstVarRef{flp, syncVscp, VAccess::READ}},
+                        stmtsp};
+        return AstNode::addNext<AstNodeStmt, AstNodeStmt>(
+            ifp, new AstAssign{flp, new AstVarRef{flp, syncVscp, VAccess::WRITE},
+                               new AstVarRef{flp, varInfo.m_forceEnVscp, VAccess::READ}});
+    }
+
     void visit(AstAssignForce* nodep) override {
         UINFO(2, "Converting force statement: " << nodep << "\n");
+        const char* const whatp
+            = m_state.doingAssign() ? "procedural continuous assignment" : "force";
+        if (removeUnsupportedPath(nodep, nodep->lhsp(), whatp)) return;
 
         AstNodeExpr* const lhsp = nodep->lhsp();
         AstVarRef* const lhsVarRefp = m_state.getOneVarRef(lhsp);
         AstVar* const forcedVarp = lhsVarRefp->varp();
 
         const ForceState::ForceInfo& info = m_state.getForceInfo(nodep);
-        const ForceState::VarForceInfo* const varInfop
-            = m_state.getVarInfo(lhsVarRefp->varScopep());
+        ForceState::VarForceInfo* const varInfop = m_state.getVarInfo(lhsVarRefp->varScopep());
         UASSERT_OBJ(varInfop && varInfop->m_forceVecVscp, nodep, "Force info not set up");
 
         FileLine* const flp = nodep->fileline();
@@ -1128,12 +1642,13 @@ class ForceConvertVisitor final : public VNVisitor {
 
         AstAssign* valAssignp = nullptr;
         AstAssign* enAssignp = nullptr;
+        AstAssign* enSyncAssignp = nullptr;
         const bool bitwiseForcedVar = ForceState::isBitwiseDType(forcedVarp);
         // When an externally forceable signal is also forced in (System)Verilog code
         // keep the public __VforceEn/__VforceVal signals in sync with the procedural force too.
         // Don't do this for array selections; those are represented only in VlForceVec.
         if (!nodep->user2() && varInfop->m_forceEnVscp && varInfop->m_forceValVscp
-            && !info.m_hasArraySel) {
+            && ForceState::getArraySelInfo(lhsp).m_sels.empty()) {
             AstNodeExpr* baseExprp = nodep->rhsp()->cloneTreePure(false);
             baseExprp->foreach(
                 [](AstVarRef* const refp) { ForceState::markNonReplaceable(refp); });
@@ -1169,6 +1684,11 @@ class ForceConvertVisitor final : public VNVisitor {
                     flp, new AstVarRef{flp, varInfop->m_forceValVscp, VAccess::WRITE}, rhsValp};
                 enAssignp = new AstAssign{
                     flp, new AstVarRef{flp, varInfop->m_forceEnVscp, VAccess::WRITE}, oneConstp};
+                if (AstVarScope* const syncVscp = m_state.getForceEnSyncVscp(*varInfop)) {
+                    enSyncAssignp
+                        = new AstAssign{flp, new AstVarRef{flp, syncVscp, VAccess::WRITE},
+                                        oneConstp->cloneTreePure(false)};
+                }
             }
         }
 
@@ -1176,7 +1696,7 @@ class ForceConvertVisitor final : public VNVisitor {
         //   forceVec.addForce(range_lsb, range_msb, &forceRHS[id], rhs_lsb);
         const AstSel* const selLhsp = VN_CAST(lhsp, Sel);
         const bool arrayBitSel
-            = info.m_hasArraySel && selLhsp && ForceState::getArraySelInfo(lhsp).m_hasBitSel
+            = info.m_isArrayElement && selLhsp && ForceState::getArraySelInfo(lhsp).m_hasBitSel
               && ForceState::isBitwiseDType(selLhsp->fromp())
               && (info.m_padMsb - info.m_padLsb + 1) < selLhsp->fromp()->width();
         AstNodeExpr* const rhsDatap = ForceState::buildRhsDataExpr(flp, info);
@@ -1208,7 +1728,20 @@ class ForceConvertVisitor final : public VNVisitor {
             tailp->addNextHere(enAssignp);
             tailp = enAssignp;
         }
+        if (enSyncAssignp) {
+            tailp->addNextHere(enSyncAssignp);
+            tailp = enSyncAssignp;
+        }
         tailp->addNextHere(stmtp);
+        if (!bitwiseForcedVar && !info.m_isArrayElement) {
+            // The force replaces the forces of the paths below it
+            if (AstNodeStmt* belowp = m_state.createReleaseBelow(*varInfop, lhsp, false)) {
+                // The public force only if __VforceEn was written from outside the model, see
+                // getForceEnSyncVscp
+                if (nodep->user2()) belowp = newIfForceEnWrittenOutside(*varInfop, belowp);
+                stmtp->addNextHere(belowp);
+            }
+        }
         if (varInfop->m_forceRdVscp && !info.m_skipRdRefresh) {
             stmtp->addNextHere(m_state.createForceRdUpdateStmt(*varInfop));
         }
@@ -1223,41 +1756,48 @@ class ForceConvertVisitor final : public VNVisitor {
         AstVarRef* const lhsVarRefp = m_state.getOneVarRef(lhsp);
         AstVar* const releasedVarp = lhsVarRefp->varp();
 
-        const ForceState::VarForceInfo* const varInfop
-            = m_state.getVarInfo(lhsVarRefp->varScopep());
+        ForceState::VarForceInfo* const varInfop = m_state.getVarInfo(lhsVarRefp->varScopep());
         if (!varInfop) {
             VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
             return;
         }
+        if (removeUnsupportedPath(nodep, lhsp, m_state.doingAssign() ? "deassign" : "release"))
+            return;
         UASSERT_OBJ(!varInfop->m_forces.empty(), nodep, "Var info for variable with no forces");
 
         FileLine* const flp = nodep->fileline();
 
         const ForceState::ForceRangeInfo rangeInfo
             = m_state.getForceRangeInfo(lhsp, releasedVarp, false);
+        // A path of a struct variable that no force targets has no force of its own to read back
+        // and release, only the forces of the paths below it
+        const bool hasOpaquePath
+            = !ForceState::isBitwiseDType(releasedVarp) && !rangeInfo.m_isArrayElement;
+        const bool hasOwnForce = !hasOpaquePath || varInfop->findForcePathIndex(lhsp) >= 0;
 
-        const AstSel* const selLhsp = VN_CAST(lhsp, Sel);
-        const bool arrayBitSel
-            = rangeInfo.m_hasArraySel && selLhsp && rangeInfo.m_arrayInfo.m_hasBitSel
-              && ForceState::isBitwiseDType(selLhsp->fromp())
-              && (rangeInfo.m_padMsb - rangeInfo.m_padLsb + 1) < selLhsp->fromp()->width();
-        AstCMethodHard* const releaseCallp = new AstCMethodHard{
-            flp, new AstVarRef{flp, varInfop->m_forceVecVscp, VAccess::WRITE},
-            VCMethod::FORCE_RELEASE, ForceState::makeConst32(flp, rangeInfo.m_rangeLsb)};
-        releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_rangeMsb));
-        if (arrayBitSel) {
-            releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_padLsb));
-            releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_padMsb));
+        AstNode* stmtListp = nullptr;
+        if (hasOwnForce) {
+            const AstSel* const selLhsp = VN_CAST(lhsp, Sel);
+            const bool arrayBitSel
+                = rangeInfo.m_isArrayElement && selLhsp && rangeInfo.m_arrayInfo.m_hasBitSel
+                  && ForceState::isBitwiseDType(selLhsp->fromp())
+                  && (rangeInfo.m_padMsb - rangeInfo.m_padLsb + 1) < selLhsp->fromp()->width();
+            AstCMethodHard* const releaseCallp = ForceState::newReleaseCall(
+                *varInfop, flp, rangeInfo.m_rangeLsb, rangeInfo.m_rangeMsb);
+            if (arrayBitSel) {
+                releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_padLsb));
+                releaseCallp->addPinsp(ForceState::makeConst32(flp, rangeInfo.m_padMsb));
+            }
+            // forceVec.release(range_lsb, range_msb [, bit_lsb, bit_msb]);
+            stmtListp = releaseCallp->makeStmt();
         }
-        releaseCallp->dtypeSetVoid();
-        // forceVec.release(range_lsb, range_msb [, bit_lsb, bit_msb]);
-        AstNodeStmt* const releasep = releaseCallp->makeStmt();
 
         AstAssign* clearEnp = nullptr;
         // Releases must also clear the external/public force-enable, but only for
         // directly forceable variables and only for non-array-select cases that use that external
         // force.
-        if (releasedVarp->isForceable() && varInfop->m_forceEnVscp && !rangeInfo.m_hasArraySel) {
+        if (releasedVarp->isForceable() && varInfop->m_forceEnVscp
+            && rangeInfo.m_arrayInfo.m_sels.empty()) {
             AstNodeExpr* const enWritep
                 = new AstVarRef{flp, varInfop->m_forceEnVscp, VAccess::WRITE};
             if (ForceState::isBitwiseDType(releasedVarp)) {
@@ -1277,37 +1817,44 @@ class ForceConvertVisitor final : public VNVisitor {
                 }
             } else {
                 clearEnp = new AstAssign{flp, enWritep, ForceState::makeZeroConst(nodep, 1)};
+                if (AstVarScope* const syncVscp = m_state.getForceEnSyncVscp(*varInfop)) {
+                    clearEnp->addNext(new AstAssign{flp,
+                                                    new AstVarRef{flp, syncVscp, VAccess::WRITE},
+                                                    ForceState::makeZeroConst(nodep, 1)});
+                }
             }
         }
 
         const AstSel* const selp = VN_CAST(lhsp, Sel);
         AstNodeExpr* const basep = selp ? selp->fromp() : lhsp;
 
-        AstNode* stmtListp = releasep;
-        if (clearEnp) {
-            clearEnp->addNextHere(stmtListp);
-            stmtListp = clearEnp;
+        stmtListp = AstNode::addNextNull<AstNode, AstNode>(clearEnp, stmtListp);
+        if (hasOpaquePath) {
+            // Forces of the paths below are released too.  As for the released path, if not
+            // continuously driven the variable first takes their values.
+            stmtListp = AstNode::addNextNull<AstNode, AstNode>(
+                m_state.createReleaseBelow(*varInfop, lhsp, !releasedVarp->isContinuously()),
+                stmtListp);
         }
 
         // IEEE 1800-2023 10.6.2: When released, if the variable is not continuously driven,
         // it maintains its current value until the next procedural assignment.
         const bool fullBitwiseRelease
-            = ForceState::isBitwiseDType(releasedVarp) && !rangeInfo.m_hasArraySel && !selp
+            = ForceState::isBitwiseDType(releasedVarp) && !rangeInfo.m_isArrayElement && !selp
               && rangeInfo.m_rangeLsb == 0 && rangeInfo.m_rangeMsb == releasedVarp->width() - 1;
-        if (!releasedVarp->isContinuously()
+        if (hasOwnForce && !releasedVarp->isContinuously()
             && !(m_state.doingAssign() && m_state.hasClockedWrite(releasedVarp)
                  && fullBitwiseRelease)) {
             // Member/struct paths on non-bitwise types do not lower to a plain VarRef/bit range,
             // so their current forced value is recovered via the same synthetic path index.
+            // The whole variable is path 0, and is not read through the forces of other paths.
             // if (!continuously_driven) lhs = force_read_current(lhs_path);
             // forceVec.release(range);
-            const bool hasOpaquePath = !ForceState::isBitwiseDType(releasedVarp)
-                                       && !rangeInfo.m_hasArraySel && !VN_IS(lhsp, VarRef);
             AstNodeExpr* forceReadp = nullptr;
             if (hasOpaquePath) {
                 forceReadp = m_state.createForceReadIndexExpression(
                     *varInfop, lhsp, ForceState::makeConst32(flp, rangeInfo.m_rangeLsb));
-            } else if (rangeInfo.m_hasArraySel) {
+            } else if (rangeInfo.m_isArrayElement) {
                 forceReadp = m_state.createForceReadIndexExpression(
                     *varInfop, basep,
                     ForceState::buildFlattenIndexExpr(flp, rangeInfo.m_arrayInfo));
@@ -1328,14 +1875,19 @@ class ForceConvertVisitor final : public VNVisitor {
                            : m_state.createForceReadExpression(*varInfop, lhsVarRefp);
             }
             AstAssign* const assignp = new AstAssign{flp, lhsp->cloneTreePure(false), forceReadp};
-            assignp->addNextHere(stmtListp);
-            stmtListp = assignp;
+            stmtListp = AstNode::addNextNull<AstNode, AstNode>(assignp, stmtListp);
         }
 
-        if (varInfop->m_forceRdVscp)
-            stmtListp->addNext(m_state.createForceRdUpdateStmt(*varInfop));
+        if (varInfop->m_forceRdVscp) {
+            stmtListp = AstNode::addNextNull<AstNode, AstNode>(
+                stmtListp, m_state.createForceRdUpdateStmt(*varInfop));
+        }
 
-        nodep->replaceWith(stmtListp);
+        if (stmtListp) {
+            nodep->replaceWith(stmtListp);
+        } else {
+            nodep->unlinkFrBack();
+        }
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
 
@@ -1425,6 +1977,20 @@ class ForceReplaceVisitor final : public VNVisitor {
             }
         }
     }
+    void visit(AstCCall* nodep) override {
+        iterateChildren(nodep);
+        if (!nodep->funcp()->user3()) return;
+        // It writes the variables passed by reference, as an assignment would
+        for (AstNode* argp = nodep->argsp(); argp; argp = argp->nextp()) {
+            // Each argument is a protected reference, see newReleaseBelowCall
+            const AstVarRef* const refp = VN_AS(argp, VarRef);
+            if (!refp->access().isWriteOrRW()) continue;
+            if (AstNode* const updatep
+                = m_state.createRhsUpdatesForWrite(nodep->fileline(), refp->varp())) {
+                m_stmtp->addNextHere(updatep);
+            }
+        }
+    }
     void visit(AstAssignCont* nodep) override {
         VL_RESTORER(m_stmtp);
         m_stmtp = nodep;
@@ -1503,7 +2069,7 @@ class ForceReplaceVisitor final : public VNVisitor {
         if (m_state.isNotReplaceable(baseRefp) || !varInfop
             || !ForceState::isUnpackedArrayDType(varp->dtypep())
             || VN_IS(nodep->dtypep()->skipRefp(), UnpackArrayDType)) {
-            iterateChildren(nodep);
+            visit(static_cast<AstNode*>(nodep));  // May be an opaque path of a struct
             return;
         }
 
@@ -1599,6 +2165,36 @@ class ForceReplaceVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
         }
     }
+
+    // Reading a forced array element of a struct needs its index to be constant.  Return true
+    // if warned
+    static bool warnNonConstArraySel(const ForceState::VarForceInfo& varInfo, AstNodeExpr* exprp) {
+        if (varInfo.m_aboveForcedArrays.empty()) return false;
+        // Members of a union are overlaid, so any forced array element in it may be the one read
+        AstNodeExpr* const unionp = ForceState::firstUnionp(exprp);
+        const bool viaUnion = unionp && varInfo.isAboveForcedArray(unionp);
+        for (const AstArraySel* const selp : ForceState::getArraySelInfo(exprp).m_sels) {
+            if (VN_IS(selp->bitp(), Const)) continue;
+            if (!viaUnion && !varInfo.isForcedArray(selp->fromp())) continue;
+            selp->v3warn(E_UNSUPPORTED, "Unsupported: non-constant array index reading a "
+                                        "struct with a forced array element: "
+                                            << varInfo.m_varp->prettyNameQ());
+            return true;  // Once per read
+        }
+        return false;
+    }
+
+    // Replace a read of a path of a struct variable with its read through the forces of the path
+    // and of the paths above it
+    void replaceWithForcePathRead(const ForceState::VarForceInfo& varInfo, AstNodeExpr* exprp) {
+        // An index is an ordinary read
+        for (AstArraySel* const selp : ForceState::getArraySelInfo(exprp).m_sels) {
+            iterateAndNextNull(selp->bitp());
+        }
+        exprp->replaceWith(m_state.createForcePathRead(varInfo, exprp));
+        VL_DO_DANGLING(pushDeletep(exprp), exprp);
+    }
+
     void visit(AstNode* nodep) override {
         if (ForceState::isOutermostOpaquePathSelector(nodep)) {
             // Handle the whole opaque path at its outermost node so we can assign one stable
@@ -1615,13 +2211,34 @@ class ForceReplaceVisitor final : public VNVisitor {
                     if (!m_state.isNotReplaceable(baseRefp) && varInfop) {
                         const int forcePathIndex = varInfop->findForcePathIndex(exprp);
                         if (forcePathIndex >= 0) {
+                            // A forced path with an array select cannot be read through a
+                            // reference
+                            if (baseRefp->access().isRW()
+                                && !ForceState::getArraySelInfo(exprp).m_sels.empty()) {
+                                nodep->v3warn(E_UNSUPPORTED,
+                                              "Unsupported: reading a forced path through a "
+                                              "read-write reference: "
+                                                  << varInfop->m_varp->prettyNameQ());
+                                return;
+                            }
                             if (!baseRefp->access().isReadOnly()) return;
-                            AstNodeExpr* const readExprp = m_state.createForceReadIndexExpression(
-                                *varInfop, exprp,
-                                ForceState::makeConst32(nodep->fileline(), forcePathIndex));
-                            nodep->replaceWith(readExprp);
-                            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                            replaceWithForcePathRead(*varInfop, exprp);
                             return;
+                        }
+                        if (baseRefp->access().isReadOrRW()
+                            && !warnNonConstArraySel(*varInfop, exprp)
+                            && varInfop->isBelowForcedPath(exprp)) {
+                            if (baseRefp->access().isReadOnly()) {
+                                replaceWithForcePathRead(*varInfop, exprp);
+                                return;
+                            }
+                            if (!ForceState::getArraySelInfo(exprp).m_sels.empty()) {
+                                nodep->v3warn(E_UNSUPPORTED,
+                                              "Unsupported: reading an array element below a "
+                                              "forced path of: "
+                                                  << varInfop->m_varp->prettyNameQ());
+                                return;
+                            }
                         }
                     }
                 }
@@ -1650,11 +2267,15 @@ static void forceAllImpl(AstNetlist* nodep, ForceState::ForceHelperVarsByVar& he
                          ForceState::BuiltVarScopeSet& forceRdUpdateBuilt) {
     UINFO(2, __FUNCTION__ << ":\n");
     if (!v3Global.hasForceableSignals()) return;
-    ForceState state{false, helperVars, permanentlyProtected, forceRdUpdateBuilt};
-    { ForceDiscoveryVisitor{nodep, state}; }
-    state.finalizeRhsVars();
-    { ForceConvertVisitor{nodep, state}; }
-    { ForceReplaceVisitor{nodep, state}; }
+    {
+        ForceState state{false, helperVars, permanentlyProtected, forceRdUpdateBuilt};
+        { ForceDiscoveryVisitor{nodep, state}; }
+        state.numberForcedPaths();
+        state.finalizeRhsVars();
+        { ForceConvertVisitor{nodep, state}; }
+        state.emitReleaseBelows();
+        { ForceReplaceVisitor{nodep, state}; }
+    }  // Destruct before checking
     V3Global::dumpCheckGlobalTree("force", 0, dumpTreeEitherLevel() >= 3);
 }
 
@@ -1689,11 +2310,14 @@ static void assignAllImpl(AstNetlist* nodep, ForceState::ForceHelperVarsByVar& h
             new AstRelease{deassignp->fileline(), deassignp->lhsp()->cloneTreePure(true)});
         VL_DO_DANGLING(deassignp->deleteTree(), deassignp);
     }
-    ForceState state{true, helperVars, permanentlyProtected, forceRdUpdateBuilt};
-    { ForceDiscoveryVisitor{nodep, state}; }
-    state.finalizeRhsVars();
-    { ForceConvertVisitor{nodep, state}; }
-    { ForceReplaceVisitor{nodep, state}; }
+    {
+        ForceState state{true, helperVars, permanentlyProtected, forceRdUpdateBuilt};
+        { ForceDiscoveryVisitor{nodep, state}; }
+        state.numberForcedPaths();
+        state.finalizeRhsVars();
+        { ForceConvertVisitor{nodep, state}; }
+        { ForceReplaceVisitor{nodep, state}; }
+    }  // Destruct before checking
     V3Global::dumpCheckGlobalTree("assign-deassign", 0, dumpTreeEitherLevel() >= 3);
 }
 
