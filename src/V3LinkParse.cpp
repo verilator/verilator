@@ -261,6 +261,436 @@ class LinkParseVisitor final : public VNVisitor {
         }
     }
 
+    static void checkModulePorts(AstNode* nodeListp) {
+        bool hasAnsi = false;
+        bool hasComplexNonAnsi = false;
+        bool mixReported = false;
+        for (AstNode* const nodep : VNList<AstNode>{nodeListp}) {
+            if (AstPort* const portp = VN_CAST(nodep, Port)) {
+                const bool isComplexNonAnsi
+                    = !portp->isAnsi() && (portp->isExplicit() || portp->isUnnamed());
+                if (((portp->isAnsi() && hasComplexNonAnsi) || (isComplexNonAnsi && hasAnsi))
+                    && !mixReported) {
+                    mixReported = true;
+                    portp->v3error("Mixing ANSI and non-ANSI port declarations in module "
+                                   "header (IEEE 1800-2023 23.2.2)");
+                }
+                if (portp->isAnsi()) {
+                    hasAnsi = true;
+                } else if (isComplexNonAnsi) {
+                    hasComplexNonAnsi = true;
+                }
+            } else if (AstVar* const varp = VN_CAST(nodep, Var)) {
+                if (!varp->isIO() || !varp->isAnsi()) continue;
+                for (AstNodeDType* dtp = varp->childDTypep(); dtp;) {
+                    AstNodeDType* const subp = VN_IS(dtp, NodeArrayDType)
+                                                   ? VN_AS(dtp, NodeArrayDType)->childDTypep()
+                                               : VN_IS(dtp, BracketArrayDType)
+                                                   ? VN_AS(dtp, BracketArrayDType)->childDTypep()
+                                                   : nullptr;
+                    if (AstBracketArrayDType* const brp = VN_CAST(dtp, BracketArrayDType)) {
+                        if (VN_IS(brp->elementsp(), SelPlus)
+                            || VN_IS(brp->elementsp(), SelMinus)) {
+                            brp->v3error("Indexed part-select not allowed in ANSI port "
+                                         "declaration (IEEE 1800-2023 23.2.2.2)");
+                            if (subp) brp->replaceWith(subp->unlinkFrBack());
+                            VL_DO_DANGLING(brp->deleteTree(), brp);
+                        }
+                    }
+                    dtp = subp;
+                }
+            }
+        }
+    }
+
+    struct PortLowerCtx final {
+        const std::unordered_map<std::string, AstVar*>& m_vars;  // Module-level vars by name
+        const std::unordered_set<std::string>& m_params;  // Module parameter names
+        std::vector<AstVar*> m_nansiWrappedVars;  // Non-ANSI IO vars wrapped by port proxies
+        std::vector<AstNode*> m_deferredStmts;  // Bridge assigns/aliases appended after scan
+
+        PortLowerCtx(const std::unordered_map<std::string, AstVar*>& vars,
+                     const std::unordered_set<std::string>& params)
+            : m_vars{vars}
+            , m_params{params} {}
+
+        AstVar* findVar(const std::string& name) const {
+            const auto it = m_vars.find(name);
+            return it != m_vars.end() ? it->second : nullptr;
+        }
+        void collectRefs(AstNode* nodep, std::vector<std::pair<AstParseRef*, AstVar*>>& outRefs,
+                         bool checkErrors) const {
+            if (!nodep) return;
+            if (AstParseRef* const refp = VN_CAST(nodep, ParseRef)) {
+                AstVar* const varp = findVar(refp->name());
+                if (checkErrors) {
+                    if (!varp) {
+                        refp->v3error("Input/output/inout declaration not found for port: "
+                                      << refp->prettyNameQ());
+                    } else if (!varp->isIO() && !varp->isIfaceRef()) {
+                        refp->v3error("Non-ANSI port expression references non-port signal"
+                                      " (IEEE 1800-2023 23.2.2.1): "
+                                      << refp->prettyNameQ());
+                    }
+                }
+                outRefs.emplace_back(refp, varp);
+                return;
+            }
+            if (const AstConcat* const concatp = VN_CAST(nodep, Concat)) {
+                collectRefs(concatp->lhsp(), outRefs, checkErrors);
+                collectRefs(concatp->rhsp(), outRefs, checkErrors);
+            } else if (const AstReplicate* const repp = VN_CAST(nodep, Replicate)) {
+                collectRefs(repp->srcp(), outRefs, checkErrors);
+            } else if (const AstNodePreSel* const selp = VN_CAST(nodep, NodePreSel)) {
+                collectRefs(selp->fromp(), outRefs, checkErrors);
+            }
+        }
+        static unsigned varDirMask(const AstVar* varp) {
+            if (!varp || !varp->isIO()) return 0;
+            if (varp->isRef() || varp->isConstRef()) return 8U;
+            if (varp->isInout()) return 4U;
+            if (varp->isWritable()) return 2U;
+            return 1U;
+        }
+        unsigned computeDirMasks(const AstNode* nodep,
+                                 std::unordered_map<const AstNode*, unsigned>& dirMasks) const {
+            if (!nodep) return 0;
+            unsigned mask = 0;
+            if (const AstParseRef* const refp = VN_CAST(nodep, ParseRef)) {
+                mask = varDirMask(findVar(refp->name()));
+            } else if (const AstConcat* const concatp = VN_CAST(nodep, Concat)) {
+                mask = computeDirMasks(concatp->lhsp(), dirMasks)
+                       | computeDirMasks(concatp->rhsp(), dirMasks);
+            } else if (const AstReplicate* const repp = VN_CAST(nodep, Replicate)) {
+                mask = computeDirMasks(repp->srcp(), dirMasks);
+            } else if (const AstNodePreSel* const selp = VN_CAST(nodep, NodePreSel)) {
+                mask = computeDirMasks(selp->fromp(), dirMasks);
+            }
+            dirMasks.emplace(nodep, mask);
+            return mask;
+        }
+        static int countDirBits(unsigned mask) {
+            return ((mask & 1U) ? 1 : 0) + ((mask & 2U) ? 1 : 0) + ((mask & 4U) ? 1 : 0)
+                   + ((mask & 8U) ? 1 : 0);
+        }
+        void emitMixedRec(FileLine* fl, AstVar* proxyVarp, AstNodeExpr* exprp,
+                          const std::unordered_map<const AstNode*, unsigned>& dirMasks) {
+            const auto maskIt = dirMasks.find(exprp);
+            const unsigned mask = maskIt != dirMasks.end() ? maskIt->second : 0;
+            if (countDirBits(mask) > 1) {
+                if (AstReplicate* const repp = VN_CAST(exprp, Replicate)) {
+                    const AstConst* const countp = VN_CAST(repp->countp(), Const);
+                    if (countp && countp->toUInt() == 1) {
+                        AstNodeExpr* const srcp = repp->srcp()->unlinkFrBack();
+                        VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                        emitMixedRec(fl, proxyVarp, srcp, dirMasks);
+                        return;
+                    }
+                }
+                if (AstConcat* const concatp = VN_CAST(exprp, Concat)) {
+                    AstNodeExpr* const lhsp = concatp->lhsp()->unlinkFrBack();
+                    AstNodeExpr* const rhsp = concatp->rhsp()->unlinkFrBack();
+                    VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                    emitMixedRec(fl, proxyVarp, rhsp, dirMasks);
+                    emitMixedRec(fl, proxyVarp, lhsp, dirMasks);
+                    return;
+                }
+                exprp->v3error("Mixed directions require concatenation in non-ANSI port expression"
+                               " (IEEE 1800-2023 23.2.2.1)");
+                VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                return;
+            }
+            // Emit placeholder slice [0+:1]; V3Width computes exact LSB-to-MSB offsets once widths
+            // are known so building the bridge stays O(N).
+            const auto makeSlice = [&](VAccess acc) {
+                return new AstSel{fl, new AstVarRef{fl, proxyVarp, acc}, 0, 1};
+            };
+            AstNode* stmtp = nullptr;
+            if (mask == 2U) {
+                AstAssignW* const ap = new AstAssignW{fl, makeSlice(VAccess::WRITE), exprp};
+                ap->portExprOut(true);
+                stmtp = new AstAlways{ap};
+            } else if (mask == 4U) {
+                AstNodeExpr* const itemsp = makeSlice(VAccess::READWRITE);
+                itemsp->addNext(exprp);
+                AstAlias* const aliasp = new AstAlias{fl, itemsp};
+                aliasp->isInoutPort(true);
+                stmtp = aliasp;
+            } else {
+                AstAssignW* const ap = new AstAssignW{fl, exprp, makeSlice(VAccess::READ)};
+                ap->portExprIn(true);
+                stmtp = new AstAlways{ap};
+            }
+            m_deferredStmts.push_back(stmtp);
+        }
+        bool resolveNonAnsi(AstPort* portp, AstNodeExpr* exprp, VDirection& dir, bool& isMixed,
+                            std::unordered_map<const AstNode*, unsigned>& dirMasks) {
+            std::vector<std::pair<AstParseRef*, AstVar*>> refs;
+            collectRefs(exprp, refs, true);
+            const unsigned mask = computeDirMasks(exprp, dirMasks);
+            const int dirCount = countDirBits(mask);
+            if (dirCount > 1) {
+                if (mask & 8U) {
+                    portp->v3error("Ref port cannot be combined in mixed-direction port expression"
+                                   " (IEEE 1800-2023 23.2.2.1): "
+                                   << (portp->isUnnamed() ? "<unnamed>"s : portp->prettyNameQ()));
+                    return false;
+                }
+                isMixed = true;
+                dir = VDirection::INOUT;
+            } else if (mask & 8U) {
+                for (const auto& pair : refs) {
+                    if (pair.second && (pair.second->isRef() || pair.second->isConstRef())) {
+                        dir = pair.second->direction();
+                        break;
+                    }
+                }
+            } else if (mask == 4U) {
+                dir = VDirection::INOUT;
+            } else if (mask == 2U) {
+                dir = VDirection::OUTPUT;
+            } else if (mask == 1U) {
+                dir = VDirection::INPUT;
+            } else {
+                if (refs.empty()) {
+                    exprp->v3error("Non-ANSI port expression must reference a module port"
+                                   " (IEEE 1800-2023 23.2.2.1)");
+                }
+                return false;
+            }
+            for (const auto& pair : refs) {
+                if (pair.second && pair.second->isIO()) m_nansiWrappedVars.push_back(pair.second);
+            }
+            return true;
+        }
+        bool checkAnsiInoutNets(AstNodeExpr* exprp) const {
+            std::vector<std::pair<AstParseRef*, AstVar*>> refs;
+            collectRefs(exprp, refs, false);
+            bool ok = true;
+            for (const auto& pair : refs) {
+                if (pair.second && !pair.second->isNet()) {
+                    pair.first->v3error("Inout port expression must reference a net"
+                                        " (IEEE 1800-2023 23.2.2.2): "
+                                        << pair.second->prettyNameQ());
+                    ok = false;
+                    break;
+                }
+            }
+            return ok;
+        }
+        void emitBridge(FileLine* fl, AstVar* proxyVarp, AstNodeExpr* exprp, VDirection dir,
+                        bool isMixed,
+                        const std::unordered_map<const AstNode*, unsigned>& dirMasks) {
+            if (isMixed) {
+                emitMixedRec(fl, proxyVarp, exprp, dirMasks);
+            } else if (dir == VDirection::REF || dir == VDirection::CONSTREF) {
+                AstParseRef* const refp = VN_CAST(exprp, ParseRef);
+                if (!refp) {
+                    exprp->v3error("Ref port expression must be a variable reference"
+                                   " (IEEE 1800-2023 23.2.2.2)");
+                    VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                    return;
+                }
+                if (const AstVar* const targetVarp = findVar(refp->name())) {
+                    if (targetVarp->isNet()) {
+                        refp->v3error("Net cannot be connected to ref port"
+                                      " (IEEE 1800-2023 23.2.2.2): "
+                                      << refp->prettyNameQ());
+                        VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                        return;
+                    }
+                }
+                AstNodeExpr* const itemsp = new AstVarRef{fl, proxyVarp, VAccess::READWRITE};
+                itemsp->addNext(exprp);
+                AstAlias* const aliasp = new AstAlias{fl, itemsp};
+                aliasp->isRefPort(true);
+                m_deferredStmts.push_back(aliasp);
+            } else if (dir == VDirection::INOUT) {
+                AstNodeExpr* const itemsp = new AstVarRef{fl, proxyVarp, VAccess::READWRITE};
+                itemsp->addNext(exprp);
+                AstAlias* const aliasp = new AstAlias{fl, itemsp};
+                aliasp->isInoutPort(true);
+                m_deferredStmts.push_back(aliasp);
+            } else if (dir.isWritable()) {
+                AstAssignW* const assignp
+                    = new AstAssignW{fl, new AstVarRef{fl, proxyVarp, VAccess::WRITE}, exprp};
+                assignp->portExprOut(true);
+                m_deferredStmts.push_back(new AstAlways{assignp});
+            } else {
+                AstAssignW* const assignp
+                    = new AstAssignW{fl, exprp, new AstVarRef{fl, proxyVarp, VAccess::READ}};
+                assignp->portExprIn(true);
+                m_deferredStmts.push_back(new AstAlways{assignp});
+            }
+        }
+        static VVarType portProxyVarType(VDirection dir) {
+            if (dir == VDirection::INOUT) return VVarType::WIRE;
+            if (dir == VDirection::REF || dir == VDirection::CONSTREF) return VVarType::VAR;
+            return VVarType::PORT;
+        }
+        bool lowerPort(AstPort* portp) {
+            FileLine* const fl = portp->fileline();
+            AstNodeExpr* exprp = portp->exprp() ? portp->exprp()->unlinkFrBack() : nullptr;
+            if (!exprp && !portp->isExplicit() && !portp->name().empty()) {
+                exprp = new AstParseRef{fl, portp->name()};
+            }
+            if (!portp->isUnnamed() && m_params.count(portp->name())) {
+                portp->v3error("Port name conflicts with parameter (IEEE 1800-2023 23.2.2): "
+                               << portp->prettyNameQ());
+                if (exprp) VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                return false;
+            }
+            // Keep internal names untouched; isolate proxy under a __Vport* name
+            const string proxyName
+                = portp->isUnnamed()
+                      ? ("__Vport" + std::to_string(portp->pinNum()))
+                      : ("__Vport" + std::to_string(portp->pinNum()) + "_" + portp->name());
+            const auto makeProxy
+                = [&](VDirection dir, VVarType vtype, AstNodeDType* dtp) -> AstVar* {
+                AstVar* const proxyVarp = new AstVar{fl, vtype, proxyName, VFlagChildDType{}, dtp};
+                if (!portp->isUnnamed()) proxyVarp->origName(portp->name());
+                portp->name(proxyName);
+                proxyVarp->direction(dir);
+                proxyVarp->declDirection(dir);
+                proxyVarp->ansi(portp->isAnsi());
+                proxyVarp->isPortProxy(true);
+                proxyVarp->pinNum(portp->pinNum());
+                portp->addHereThisAsNext(proxyVarp);
+                return proxyVarp;
+            };
+            if (!exprp) {
+                const VDirection dir = portp->direction() != VDirection::NONE
+                                           ? portp->direction()
+                                           : VDirection{VDirection::INPUT};
+                makeProxy(dir, portProxyVarType(dir),
+                          new AstBasicDType{fl, VBasicDTypeKwd::LOGIC});
+                return true;
+            }
+            VDirection dir = portp->direction();
+            bool isMixed = false;
+            std::unordered_map<const AstNode*, unsigned> dirMasks;
+            if (!portp->isAnsi()) {
+                if (!resolveNonAnsi(portp, exprp, dir, isMixed, dirMasks)) {
+                    VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                    return false;
+                }
+            } else if (dir == VDirection::INOUT) {
+                if (!checkAnsiInoutNets(exprp)) {
+                    VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                    return false;
+                }
+            }
+            AstNodeDType* const dtp
+                = new AstRefDType{fl, AstRefDType::FlagTypeOfExpr{}, exprp->cloneTree(false)};
+            AstVar* const proxyVarp = makeProxy(dir, portProxyVarType(dir), dtp);
+            emitBridge(fl, proxyVarp, exprp, dir, isMixed, dirMasks);
+            return true;
+        }
+    };
+
+    void lowerComplexPorts(AstNodeModule* modp) {
+        bool hasComplex = false;
+        bool hasDupBare = false;
+        std::unordered_set<std::string> bareNames;
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            const AstPort* const portp = VN_CAST(stmtp, Port);
+            if (!portp) continue;
+            if (portp->isExplicit() || portp->isUnnamed()) {
+                hasComplex = true;
+                break;
+            }
+            if (!portp->isAnsi() && !bareNames.emplace(portp->name()).second) hasDupBare = true;
+        }
+        if (!hasComplex && !hasDupBare) return;
+
+        std::unordered_map<std::string, AstVar*> varsByName;
+        std::unordered_set<std::string> portDupNames;
+        std::unordered_set<std::string> paramNames;
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            if (AstVar* const varp = VN_CAST(stmtp, Var)) {
+                if (m_portDups.count(varp)) {
+                    portDupNames.emplace(varp->name());
+                    continue;
+                }
+                varsByName.emplace(varp->name(), varp);
+                if (varp->isGParam()) paramNames.emplace(varp->name());
+            }
+        }
+        PortLowerCtx ctx{varsByName, paramNames};
+        std::unordered_map<AstVar*, int> nansiTargetCounts;
+        std::unordered_map<AstVar*, int> barePortCounts;
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            const AstPort* const portp = VN_CAST(stmtp, Port);
+            if (!portp || portp->isAnsi()) continue;
+            if (portp->isExplicit() || portp->isUnnamed()) {
+                if (portp->exprp()) {
+                    std::vector<std::pair<AstParseRef*, AstVar*>> refs;
+                    ctx.collectRefs(portp->exprp(), refs, false);
+                    for (const auto& pair : refs) {
+                        if (pair.second) ++nansiTargetCounts[pair.second];
+                    }
+                }
+            } else if (AstVar* const varp = ctx.findVar(portp->name())) {
+                ++barePortCounts[varp];
+                ++nansiTargetCounts[varp];
+            }
+        }
+        std::unordered_map<std::string, AstPort*> seenPorts;
+        std::vector<AstPort*> deletePorts;
+        const auto reportDupPort = [&](AstPort* portp, AstPort* origp) {
+            portp->v3error("Duplicate declaration of port: "
+                           << portp->prettyNameQ() << '\n'
+                           << portp->warnContextPrimary() << '\n'
+                           << origp->warnOther() << "... Location of original declaration\n"
+                           << origp->warnContextSecondary());
+            deletePorts.push_back(portp);
+        };
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            AstPort* const portp = VN_CAST(stmtp, Port);
+            if (!portp) continue;
+            if (portp->isExplicit() || portp->isUnnamed()) {
+                AstPort* dupOrigp = nullptr;
+                if (!portp->isUnnamed()) {
+                    const auto emp = seenPorts.emplace(portp->name(), portp);
+                    if (!emp.second) dupOrigp = emp.first->second;
+                }
+                if (dupOrigp) {
+                    reportDupPort(portp, dupOrigp);
+                } else if (!ctx.lowerPort(portp)) {
+                    deletePorts.push_back(portp);
+                }
+                continue;
+            }
+            AstVar* const varp = portp->isAnsi() ? nullptr : ctx.findVar(portp->name());
+            if (varp && varp->isInout() && barePortCounts[varp] > 1) {
+                portp->exprp(new AstParseRef{portp->fileline(), portp->name()});
+                portp->unnamed(true);
+                ctx.lowerPort(portp);
+            } else {
+                const auto emp = seenPorts.emplace(portp->name(), portp);
+                if (emp.second && varp && varp->isIO() && barePortCounts[varp] == 1
+                    && nansiTargetCounts[varp] > 1) {
+                    ctx.lowerPort(portp);
+                } else if (!emp.second && hasComplex
+                           && (!varp || !varp->isIO() || emp.first->second->isExplicit())) {
+                    reportDupPort(portp, emp.first->second);
+                }
+            }
+        }
+        for (AstPort* const portp : deletePorts) {
+            VL_DO_DANGLING(portp->unlinkFrBack()->deleteTree(), portp);
+        }
+        for (AstVar* const varp : ctx.m_nansiWrappedVars) {
+            varp->direction(VDirection::NONE);
+            varp->declDirection(VDirection::NONE);
+            // Keep PORT when a non-ANSI wire/reg redecl follows so V3LinkDot merges them
+            if (varp->varType() == VVarType::PORT && !portDupNames.count(varp->name())) {
+                varp->varType(VVarType::WIRE);
+            }
+        }
+        for (AstNode* const stmtp : ctx.m_deferredStmts) modp->addStmtsp(stmtp);
+    }
+
     AstNodeStmt* getBlockAdds() {
         AstNodeStmt* addsp = nullptr;
         // Add a single AstInitial...Stmt as the statements within may
@@ -944,7 +1374,9 @@ class LinkParseVisitor final : public VNVisitor {
         }
 
         VL_RESTORER_COPY(m_portDups);
+        checkModulePorts(nodep->stmtsp());
         collectPorts(nodep->stmtsp());
+        lowerComplexPorts(nodep);
 
         iterateChildren(nodep);
         if (AstModule* const modp = VN_CAST(nodep, Module)) {

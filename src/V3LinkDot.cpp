@@ -2205,6 +2205,13 @@ class LinkDotFindVisitor final : public VNVisitor {
                     }
                 }
                 m_statep->insertSym(m_curSymp, nodep->name(), nodep, m_classOrPackagep);
+                if (nodep->isPortProxy() && !nodep->origName().empty()
+                    && nodep->origName() != nodep->name()) {
+                    VSymEnt* const symp
+                        = m_statep->insertSym(m_modSymp, "__VportExt_" + nodep->origName(), nodep,
+                                              nullptr /*classOrPackagep*/);
+                    symp->exported(false);
+                }
                 if (m_statep->forPrimary() && nodep->isGParam()) {
                     ++m_paramNum;
                     VSymEnt* const symp
@@ -2847,7 +2854,7 @@ class LinkDotParamVisitor final : public VNVisitor {
         // Deal with implicit definitions
         // We used to nodep->allowImplicit() here, but it turns out
         // normal "assigns" can also make implicit wires.  Yuk.
-        pinImplicitExprRecurse(nodep->lhsp());
+        if (!nodep->isPortExpr()) pinImplicitExprRecurse(nodep->lhsp());
         iterateChildren(nodep);
     }
 
@@ -3555,6 +3562,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
     bool m_replaceWithAlias
         = true;  // Replace VarScope with an alias. Used in the handling of AstAlias
     bool m_isParam = false;  // Specifies whether currently visiting param variable
+    bool m_inPortExpr = false;  // Inside lowered port-expression bridge or proxy dtype
     bool m_resolvingTypedef = false;  // Currently traversing a Typedef tree
 
     struct DotStates final {
@@ -4545,8 +4553,10 @@ class LinkDotResolveVisitor final : public VNVisitor {
         }
         if (!nodep->modVarp()) {
             UASSERT_OBJ(m_pinSymp, nodep, "Pin not under instance?");
-            VSymEnt* const foundp = m_pinSymp->findIdFlat(nodep->name());
             const char* const whatp = nodep->param() ? "parameter" : "pin";
+            VSymEnt* foundp
+                = !nodep->param() ? m_pinSymp->findIdFlat("__VportExt_" + nodep->name()) : nullptr;
+            if (!foundp) foundp = m_pinSymp->findIdFlat(nodep->name());
             if (!foundp) {
                 if (m_cellp && VN_IS(m_cellp->modp(), Primitive)
                     && (nodep->name() == "__paramNumber1" || nodep->name() == "__paramNumber2")) {
@@ -5267,7 +5277,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                             //                << varp->prettyNameQ() << endl);
                         }
                         // A bind's references are written outside the module they resolve in
-                        if (start && !foundp->imported() && !VN_IS(m_modp, Class)
+                        if (start && !foundp->imported() && !VN_IS(m_modp, Class) && !m_inPortExpr
                             && nodep->fileline()->tokenNum() > m_modp->fileline()->tokenNum()
                             && nodep->fileline()->tokenNum() < varp->fileline()->tokenNum()) {
                             nodep->v3warn(
@@ -5940,7 +5950,9 @@ class LinkDotResolveVisitor final : public VNVisitor {
         LINKDOT_VISIT_START();
         checkNoDot(nodep);
         VL_RESTORER(m_isParam);
+        VL_RESTORER(m_inPortExpr);
         m_isParam = nodep->varType().isParam();
+        if (nodep->isPortProxy()) m_inPortExpr = true;
         iterateChildren(nodep);
         if (m_statep->forPrimary() && nodep->isIO() && !m_ftaskp && !nodep->user4()) {
             nodep->v3error(
@@ -7317,11 +7329,21 @@ class LinkDotResolveVisitor final : public VNVisitor {
         if (dotLhs) m_ds.m_dotPos = DP_MEMBER;
     }
 
+    void visit(AstAlias* nodep) override {
+        LINKDOT_VISIT_START();
+        checkNoDot(nodep);
+        VL_RESTORER(m_inPortExpr);
+        if (nodep->isInoutPort() || nodep->isRefPort()) m_inPortExpr = true;
+        iterateChildren(nodep);
+    }
+
     void visit(AstAssignW* nodep) override {
         LINKDOT_VISIT_START();
         checkNoDot(nodep);
         VL_RESTORER(m_replaceWithAlias);
+        VL_RESTORER(m_inPortExpr);
         if (nodep->user2()) m_replaceWithAlias = false;
+        if (nodep->isPortExpr()) m_inPortExpr = true;
         iterateChildren(nodep);
     }
 
