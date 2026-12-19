@@ -243,6 +243,7 @@ private:
             new AstSenTree{flp, new AstSenItem{flp, VEdgeType::ET_EVENT,
                                                new AstVarRef{flp, evtVarp, VAccess::READ}}},
             nullptr};
+        waitp->isCycleDelay(true);
         return new AstIf{flp, new AstNot{flp, isTriggeredp}, waitp};
     }
 
@@ -536,6 +537,7 @@ private:
         }
         AstEventControl* const controlp
             = new AstEventControl{nodep->fileline(), sentreep, nullptr};
+        controlp->isCycleDelay(true);
         // A non-constant delay is counted at runtime. The count is integral of 64 bits, as
         // V3Width makes delays, or real, which is rounded (IEEE 1800-2023 6.12.1)
         AstNodeDType* const cntDTypep = nodep->findBasicDType(VBasicDTypeKwd::UINT32);

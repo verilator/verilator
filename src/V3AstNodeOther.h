@@ -629,6 +629,7 @@ class AstCFunc final : public AstNode {
     bool m_needsVlProcess : 1;  // Needs access to VlProcess of the caller
     bool m_recursive : 1;  // Recursive or part of recursion
     bool m_unlikely : 1;  // Unlikely to get called (though still optimize unlike slow())
+    bool m_optionalVlProcess : 1;  // VlProcess argument may be null (flush-only callee)
     bool m_noLife : 1;  // Disable V3Life on this function - has multiple calls, and reads Syms
                         // state
     bool m_isCovergroupSample : 1;  // Automatic covergroup sample() function
@@ -664,6 +665,7 @@ public:
         m_dpiImportWrapper = false;
         m_recursive = false;
         m_unlikely = false;
+        m_optionalVlProcess = false;
         m_noLife = false;
         m_isCovergroupSample = false;
         m_isProcessKill = false;
@@ -746,6 +748,8 @@ public:
     bool recursive() const { return m_recursive; }
     void unlikely(bool flag) { m_unlikely = flag; }
     bool isUnlikely() const override { return m_unlikely; }  // Note virtual override
+    bool optionalVlProcess() const { return m_optionalVlProcess; }
+    void setOptionalVlProcess() { m_optionalVlProcess = true; }
     void noLife(bool flag) { m_noLife = flag; }
     bool noLife() const { return m_noLife; }
     bool isCovergroupSample() const { return m_isCovergroupSample; }

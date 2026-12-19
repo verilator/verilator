@@ -335,6 +335,7 @@ class VlProcess final {
         = nullptr;  // Optional fork..join counter to decrement on kill
     bool m_forkSyncOnKillDone = false;  // Ensure on-kill callback fires only once
     VlRNG m_rng;  // Per-process RNG (IEEE 1800-2023 18.14)
+    std::function<void()> m_deferredAssertFlush;  // Flush pending deferred asserts
 
     // Thread-local current process pointer for hierarchical object seeding
     static thread_local VlProcess* t_currentp;
@@ -360,7 +361,7 @@ public:
     explicit VlProcess(VlProcessRef parentp)
         : m_state{RUNNING}
         , m_parentp{parentp} {
-        m_parentp->attach(this);
+        if (m_parentp) m_parentp->attach(this);
     }
 
     ~VlProcess() {
@@ -414,6 +415,15 @@ public:
         processp->m_selfp = &*selfRef;
     }
     bool isKilled() const { return state() == KILLED; }
+    void setDeferredAssertFlush(std::function<void()> fn) {
+        m_deferredAssertFlush = std::move(fn);
+    }
+    void inheritDeferredAssertFlush() {
+        if (m_parentp) m_deferredAssertFlush = m_parentp->m_deferredAssertFlush;
+    }
+    void flushDeferredAsserts() const {
+        if (VL_UNLIKELY(m_deferredAssertFlush)) m_deferredAssertFlush();
+    }
 
     // Random state (IEEE 1800-2023 9.7, 18.14)
     void srandom(uint64_t seed) VL_MT_UNSAFE { m_rng.srandom(seed); }

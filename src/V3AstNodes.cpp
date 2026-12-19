@@ -895,6 +895,7 @@ void AstCFunc::dump(std::ostream& str) const {
     if (isProcessKill()) str << " [PROCESSKILL]";
     if (isProgramInitial()) str << " [PROGINIT]";
     if (entryPoint()) str << " [ENTRY]";
+    if (optionalVlProcess()) str << " [OPTPRC]";
     if (noLife()) str << " [NOLIFE]";
     if (voidSelf()) str << " [VOIDSELF]";
     if (isConst().isKnown()) str << (isConst().trueKnown() ? " [CONST]" : " [!CONST]");
@@ -921,6 +922,7 @@ void AstCFunc::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, needsVlProcess);
     dumpJsonBoolFuncIf(str, isProcessKill);
     dumpJsonBoolFuncIf(str, isProgramInitial);
+    dumpJsonBoolFuncIf(str, optionalVlProcess);
     dumpJsonBoolFuncIf(str, noLife);
     dumpJsonBoolFuncIf(str, voidSelf);
     dumpJsonStr(str, "isConst", isConst().ascii());
@@ -1784,6 +1786,14 @@ void AstCvtArrayToPacked::dumpJson(std::ostream& str) const {
     dumpJsonNumFunc(str, packedWidth);
     dumpJsonGen(str);
 }
+void AstDeferredAssertFlush::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (registerResumeFlush()) str << " [REGISTER_RESUME_FLUSH]";
+}
+void AstDeferredAssertFlush::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, registerResumeFlush);
+    dumpJsonGen(str);
+}
 void AstDelay::dump(std::ostream& str) const {
     Super::dump(str);
     if (isCycleDelay()) str << " [CYCLE]";
@@ -1930,6 +1940,14 @@ AstNodeBiop* AstEqWild::newTyped(FileLine* fl, AstNodeExpr* lhsp, AstNodeExpr* r
     } else {
         return new AstEqWild{fl, lhsp, rhsp};
     }
+}
+void AstEventControl::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (isCycleDelay()) str << " [CYCLE]";
+}
+void AstEventControl::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, isCycleDelay);
+    dumpJsonGen(str);
 }
 void AstEventually::dump(std::ostream& str) const {
     Super::dump(str);
