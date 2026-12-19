@@ -1,0 +1,14 @@
+%Error: t/t_constraint_dist_nonstd_bad.v:13:35: Weight of 'dist' item is not an integral expression (IEEE 1800-2023 18.5.3)
+                                              : ... note: In instance 't'
+   13 |   constraint c_real {n dist {2 := 0.5, 3 := 1};}   
+      |                                   ^~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_constraint_dist_nonstd_bad.v:14:37: Weight of 'dist' item is not an integral expression (IEEE 1800-2023 18.5.3)
+                                              : ... note: In instance 't'
+   14 |   constraint c_string {n dist {2 := s};}   
+      |                                     ^
+%Error: t/t_constraint_dist_nonstd_bad.v:15:38: Weight of 'dist' item is not an integral expression (IEEE 1800-2023 18.5.3)
+                                              : ... note: In instance 't'
+   15 |   constraint c_chandle {n dist {2 := h};}   
+      |                                      ^
+%Error: Exiting due to

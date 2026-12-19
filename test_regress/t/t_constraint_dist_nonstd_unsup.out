@@ -1,0 +1,14 @@
+%Error-UNSUPPORTED: t/t_constraint_dist_nonstd_unsup.v:13:19: Unsupported: 'dist' range of real values on an expression without a random variable
+                                                            : ... note: In instance 't'
+   13 |   constraint c {v dist {[0.0 : 1.0] :/ 1};}   
+      |                   ^~~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_constraint_dist_nonstd_unsup.v:14:30: Unsupported: 'dist' range of real values on an expression without a random variable
+                                                            : ... note: In instance 't'
+   14 |   constraint c_impl {en -> v dist {[0.0 : 1.0] :/ 1};}   
+      |                              ^~~~
+%Error-UNSUPPORTED: t/t_constraint_dist_nonstd_unsup.v:15:23: Unsupported: 'dist' inside an expression
+                                                            : ... note: In instance 't'
+   15 |   constraint c_or {st | 1'b0 dist {1'b1 := 1};}   
+      |                       ^
+%Error: Exiting due to

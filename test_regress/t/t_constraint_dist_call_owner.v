@@ -13,12 +13,14 @@ class Outer;
   function Inner get();
     return m;
   endfunction
+  // verilator lint_off NONSTD
   constraint c {
     get().x dist {
       5 := 9,
       10 := 1
     };
   }
+  // verilator lint_on NONSTD
   function new();
     m = new;
   endfunction
@@ -27,8 +29,9 @@ endclass
 module t;
   initial begin
     automatic Outer o = new;
-    automatic int ok = o.randomize();
-    $display("ok=%0d x=%0d", ok, o.m.x);
+    o.m.x = 10;
+    if (o.randomize() != 1) $stop;
+    $write("*-* All Finished *-*\n");
     $finish;
   end
 endmodule

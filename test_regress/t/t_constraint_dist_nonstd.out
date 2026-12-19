@@ -1,0 +1,6 @@
+%Warning-NONSTD: t/t_constraint_dist_nonstd.v:23:10: Non-standard 'dist' on an expression without a random variable, treating as 'inside' (IEEE 1800-2023 18.5.3)
+                                                   : ... note: In instance 't'
+   23 |     m.nf dist {
+      |          ^~~~
+                 ... For warning description see https://verilator.org/warn/NONSTD?v=latest
+                 ... Use "/* verilator lint_off NONSTD */" and lint_on around source to disable this message.
