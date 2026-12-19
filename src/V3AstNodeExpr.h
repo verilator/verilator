@@ -3014,6 +3014,7 @@ class AstTriggered final : public AstNodeExpr {
     const std::vector<uint32_t> m_indices;  // Indices of the triggers tested
 public:
     AstTriggered(FileLine* fl, AstVarScope* trigVscp, const std::vector<uint32_t>& indices);
+    AstTriggered(FileLine* fl, AstVarRef* trigRefp, const std::vector<uint32_t>& indices);
     ASTGEN_MEMBERS_AstTriggered;
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;

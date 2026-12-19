@@ -4402,10 +4402,12 @@ AstVarScope* AstTopScope::createTemp(const string& name, AstNodeDType* dtypep) {
 }
 AstTriggered::AstTriggered(FileLine* fl, AstVarScope* trigVscp,
                            const std::vector<uint32_t>& indices)
+    : AstTriggered{fl, new AstVarRef{fl, trigVscp, VAccess::READ}, indices} {}
+AstTriggered::AstTriggered(FileLine* fl, AstVarRef* refp, const std::vector<uint32_t>& indices)
     : ASTGEN_SUPER_Triggered(fl)
     , m_indices{indices} {
     UASSERT(!m_indices.empty(), "AstTriggered requires at least one trigger index");
-    trigRefp(new AstVarRef{fl, trigVscp, VAccess::READ});
+    trigRefp(refp);
     dtypeSetBit();
 }
 void AstTriggered::dump(std::ostream& str) const {

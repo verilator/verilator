@@ -32,6 +32,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -1234,6 +1235,49 @@ void addTriggerCosts(AstExecGraph* const execGraphp) {
     VL_DO_DANGLING(consp->deleteTree(), consp);
 }
 
+void guardTriggerBlocks(AstExecGraph* const execGraphp) {
+    // Bound the union test while amortizing it over many inner trigger checks.
+    constexpr size_t MAX_BLOCK_CHECKS = 64;
+    uint64_t blocks = 0;
+    for (AstCCall* const callp : execGraphp->callspList()) {
+        AstNode* stmtp = callp->funcp()->stmtsp();
+        while (stmtp) {
+            std::vector<AstIf*> checks;
+            std::set<uint32_t> indices;
+            while (stmtp && checks.size() < MAX_BLOCK_CHECKS) {
+                AstIf* const ifp = VN_CAST(stmtp, If);
+                if (!ifp || ifp->elsesp()) break;
+                const AstTriggered* const trigp = VN_CAST(ifp->condp(), Triggered);
+                if (!trigp) break;
+                UASSERT_OBJ(trigp->trigRefp()->varp() == execGraphp->triggerp()->varp(), trigp,
+                            "MTask tests another trigger vector");
+                checks.push_back(ifp);
+                const std::vector<uint32_t>& triggers = trigp->indices();
+                indices.insert(triggers.begin(), triggers.end());
+                stmtp = stmtp->nextp();
+            }
+            if (checks.size() > 1) {
+                FileLine* const flp = checks.front()->fileline();
+                AstIf* const blockp
+                    = new AstIf{flp, new AstTriggered{flp,
+                                                      execGraphp->triggerp()->cloneTree(false),
+                                                      {indices.begin(), indices.end()}}};
+                // Triggers are stable during graph execution. Keep every inner test and its
+                // position: an inactive union implies that every enclosed body is inactive.
+                checks.front()->replaceWith(blockp);
+                blockp->addThensp(checks.front());
+                for (size_t i = 1; i < checks.size(); ++i) {
+                    blockp->addThensp(checks[i]->unlinkFrBack());
+                }
+                ++blocks;
+            }
+            // A non-trigger statement or else arm ends the consecutive run.
+            if (stmtp && checks.size() < MAX_BLOCK_CHECKS) stmtp = stmtp->nextp();
+        }
+    }
+    V3Stats::addStatSum("Optimizations, MTask trigger blocks", blocks);
+}
+
 // Called by Verilator top stage
 void implement(AstNetlist* netlistp) {
     // Gather all ExecGraphs
@@ -1284,6 +1328,8 @@ void implement(AstNetlist* netlistp) {
 
         addTriggerMasks(execGraphp);
         addTriggerCosts(execGraphp);
+        // Collect costs first: outer guards must not count their inner bodies a second time.
+        guardTriggerBlocks(execGraphp);
     }
 }
 
