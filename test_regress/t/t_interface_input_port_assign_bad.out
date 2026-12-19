@@ -12,7 +12,6 @@
    33 |   out_if oif (.o(i));   
       |                  ^
 %Error-ASSIGNIN: t/t_interface_input_port_assign_bad.v:20:10: Assigning to input/const variable: 'clk'
-                                                            : ... note: In instance 't'
    20 |   assign clk = 1'b0;   
       |          ^~~
 %Error-ASSIGNIN: t/t_interface_input_port_assign_bad.v:62:14: Assigning to input/const variable: 'clk'

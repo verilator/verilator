@@ -1,5 +1,4 @@
 %Error-ENCAPSULATED: t/t_class_inherited_typedef_bad.v:22:21: 'private_t' is hidden as 'local' within this context (IEEE 1800-2023 8.18)
-                                                            : ... note: In instance 't'
    22 |     return Derived::private_t::width();
       |                     ^~~~~~~~~
                      t/t_class_inherited_typedef_bad.v:22:21: ... Location of definition
@@ -7,7 +6,6 @@
       |                             ^~~~~~~~~
                      ... For error description see https://verilator.org/warn/ENCAPSULATED?v=latest
 %Error-ENCAPSULATED: t/t_class_inherited_typedef_bad.v:45:3: 'private_t' is hidden as 'local' within this context (IEEE 1800-2023 8.18)
-                                                           : ... note: In instance 't'
    45 |   private_t::value_t inaccessible;
       |   ^~~~~~~~~
                      t/t_class_inherited_typedef_bad.v:45:3: ... Location of definition
