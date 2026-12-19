@@ -2142,6 +2142,16 @@ class TristateVisitor final : public TristateBaseVisitor {
         }
     }
 
+    void iterateLhs(AstNodeExpr* const lhsp) {
+        // Each operand of a concatenation can drive a different array element.
+        const ArraySelection selection = lhsp->user1p() && VN_IS(m_assignp, AssignW)
+                                             ? fixedArraySelection(lhsp)
+                                             : ArraySelection{};
+        VL_RESTORER(m_arraySelectionp);
+        m_arraySelectionp = selection.m_selectp ? &selection : nullptr;
+        iterateAndNextNull(lhsp);
+    }
+
     void visit(AstNodeStream* nodep) override {
         if (!nodep->lhsp()->dtypep()->skipRefp()->isIntegralOrPacked()) {
             visit(static_cast<AstNode*>(nodep));
@@ -2170,7 +2180,10 @@ class TristateVisitor final : public TristateBaseVisitor {
                 targetp->user1p(enp);
                 m_tgraph.didProcess(nodep);
             }
-            if (m_alhs) iterateChildren(nodep);
+            if (m_alhs) {
+                iterateLhs(nodep->lhsp());
+                iterateAndNextNull(nodep->rhsp());
+            }
         }
     }
 
@@ -2198,7 +2211,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                         new AstSel{nodep->fileline(), enp, 0, nodep->rhsp()->width()});
                     m_tgraph.didProcess(nodep);
                 }
-                iterateChildren(nodep);
+                iterateLhs(nodep->lhsp());
+                iterateLhs(nodep->rhsp());
             } else {
                 iterateChildren(nodep);
                 UINFO(9, dbgState() << nodep);
@@ -2451,12 +2465,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                     }
                 }
             }
-            const ArraySelection selection = assignWp && nodep->lhsp()->user1p()
-                                                 ? fixedArraySelection(nodep->lhsp())
-                                                 : ArraySelection{};
-            VL_RESTORER(m_arraySelectionp);
-            m_arraySelectionp = selection.m_selectp ? &selection : nullptr;
-            iterateAndNextNull(nodep->lhsp());
+            iterateLhs(nodep->lhsp());
         }
     }
     void visit(AstAssignW* nodep) override { visitAssign(nodep); }
