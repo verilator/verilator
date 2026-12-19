@@ -1,0 +1,64 @@
+// -*- mode: C++; c-file-style: "cc-mode" -*-
+//
+// DESCRIPTION: Verilator: DPI-hooks on interface signals
+//
+// This file ONLY is placed under the Creative Commons Public Domain.
+// SPDX-FileCopyrightText: 2026 Wilson Snyder
+// SPDX-License-Identifier: CC0-1.0
+
+#include VM_PREFIX_INCLUDE
+#include "verilated.h"
+
+#include <cstdint>
+#include <string>
+#include <svdpi.h>
+#include <vector>
+
+struct Slot {
+    std::vector<std::string> path;
+    uint64_t mask;
+};
+
+// Slot i binds its path with id i. While 20 <= time < 50 its target reads as value ^ mask.
+static const std::vector<Slot> s_slots = {
+    {{"m", "b", "data"}, 0x5a},
+    {{"s1", "data"}, 0x3c},
+    {{"arr[0]", "data"}, 0x96},
+    {{"mn", "ob", "in", "data"}, 0x0f},
+    {{"mn", "ob", "arr[1]", "data"}, 0xf0},
+    {{"mn", "ob", "sum"}, 0x55},
+};
+
+static uint64_t faulted(int id, uint64_t value) {
+    const bool active = VL_TIME_Q() >= 20 && VL_TIME_Q() < 50;
+    return active ? value ^ s_slots[id].mask : value;
+}
+
+extern "C" char cb8(int id, svBit, const svLogicVecVal* v) {
+    return static_cast<char>(faulted(id, v[0].aval));
+}
+
+int main(int argc, char** argv) {
+    const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};
+    contextp->commandArgs(argc, argv);
+    const std::unique_ptr<VM_PREFIX> topp{new VM_PREFIX{contextp.get()}};
+
+    for (size_t i = 0; i < s_slots.size(); ++i) {
+        topp->__Vdpihook_id[i] = static_cast<int>(i);
+        for (size_t j = 0; j < s_slots[i].path.size(); ++j) {
+            topp->__Vdpihook_path[i][j] = s_slots[i].path[j];
+        }
+    }
+
+    while (!contextp->gotFinish()) {
+        topp->__Vdpihook_trigger = !topp->__Vdpihook_trigger;
+        topp->eval();
+        if (!topp->eventsPending()) break;
+        contextp->timeInc(1);
+    }
+    if (!contextp->gotFinish()) {
+        vl_fatal(__FILE__, __LINE__, "main", "%Error: Timeout; never got a $finish");
+    }
+    topp->final();
+    return 0;
+}
