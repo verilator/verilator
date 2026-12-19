@@ -63,6 +63,8 @@ class BeginVisitor final : public VNVisitor {
     string m_ftaskNamedScope;  // m_namedScope outside of current function/task
     string m_unnamedScope;  // Name of begin blocks, including unnamed blocks
     int m_ifDepth = 0;  // Current if depth
+    bool m_skipBeginInHierName = false;  // Does the begin name have to be skipped in hierarchical
+                                         // names (false if not or if we are not inside begin)
 
     // METHODS
 
@@ -225,10 +227,12 @@ class BeginVisitor final : public VNVisitor {
         if (nodep->user1SetOnce()) return;
         // Begin blocks were only useful in variable creation, change names and delete
         UINFO(8, "  " << nodep);
+        VL_RESTORER(m_skipBeginInHierName);
         VL_RESTORER_COPY(m_displayScope);
         VL_RESTORER_COPY(m_namedScope);
         VL_RESTORER_COPY(m_unnamedScope);
-        dotNames(nodep->name(), nodep->fileline(), "__BEGIN__");
+        m_skipBeginInHierName = nodep->skipInHierName();
+        if (!m_skipBeginInHierName) dotNames(nodep->name(), nodep->fileline(), "__BEGIN__");
         iterateChildren(nodep);
 
         // Cleanup
@@ -291,7 +295,7 @@ class BeginVisitor final : public VNVisitor {
             nodep->name(newName);
             m_ftaskp->addHereThisAsNext(nodep);
             nodep->funcLocal(false);
-        } else if (m_unnamedScope != "") {
+        } else if (m_unnamedScope != "" || m_skipBeginInHierName) {
             // Rename it
             nodep->name(dot(m_unnamedScope, nodep->name()));
             // Move it under enclosing tree
