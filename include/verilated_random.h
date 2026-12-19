@@ -951,7 +951,13 @@ public:
     // clearConstraints(), so they must live that long (the generated code passes literals)
     void hard(std::string constraint, std::initializer_list<const char*> varNames = {},
               const char* filename = "", uint32_t linenum = 0, const char* source = "");
+    // For a constant constraint; out of line, so callers do not each build a std::string
+    void hard(const char* constraint, std::initializer_list<const char*> varNames = {},
+              const char* filename = "", uint32_t linenum = 0, const char* source = "");
     void soft(std::string constraint, const char* filename = "", uint32_t linenum = 0,
+              const char* source = "");
+    // For a constant constraint, as hard(const char*, ...)
+    void soft(const char* constraint, const char* filename = "", uint32_t linenum = 0,
               const char* source = "");
     // name is kept without copying until clearConstraints(), like hard()'s varNames, so it
     // must live that long (the generated code passes literals)
