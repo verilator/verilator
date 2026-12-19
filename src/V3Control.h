@@ -66,6 +66,7 @@ public:
     static void addVarAttr(FileLine* fl, const string& module, const string& ftask,
                            VarSpecKind kind, const string& pattern, VAttrType type,
                            AstSenTree* nodep);
+    static void addVarTracingOff(const string& module, const string& pattern);
 
     static void applyCase(AstCase* nodep);
     static void applyCoverageBlock(AstNodeModule* modulep, AstBegin* nodep);
