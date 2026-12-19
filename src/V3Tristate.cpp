@@ -624,7 +624,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     }
     AstVar* newTristateTemp(FileLine* const fl, AstNodeDType* const dtypep) {
         AstVar* const varp
-            = new AstVar{fl, VVarType::MODULETEMP, "__VtriTemp" + cvtToStr(m_unique++), dtypep};
+            = new AstVar{fl, VVarType::MODULETEMP, "__VtriTemp" + std::to_string(m_unique++), dtypep};
         varp->setDfgTriLowered();
         m_modp->addStmtsp(varp);
         return varp;
@@ -1252,7 +1252,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             UINFO(9, "       newout " << newLhsp);
             nodep->addStmtsp(newLhsp);
             AstVar* const newEnLhsp = new AstVar{varp->fileline(), VVarType::MODULETEMP,
-                                                 varp->name() + "__en" + cvtToStr(m_unique++),
+                                                 varp->name() + "__en" + std::to_string(m_unique++),
                                                  driverDTypep};  // 2-state ok
             newEnLhsp->setDfgTriLowered();
             UINFO(9, "       newenlhsp " << newEnLhsp);
@@ -2756,7 +2756,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             // Create the output enable pin, connect to new signal
             AstVar* const enVarp
                 = new AstVar{nodep->fileline(), VVarType::MODULETEMP,
-                             nodep->name() + "__en" + cvtToStr(m_unique++), enModVarp->dtypep()};
+                             nodep->name() + "__en" + std::to_string(m_unique++), enModVarp->dtypep()};
             if (inDeclProcessing) {  // __en(from-resolver-const) or __en(from-resolver-wire)
                 enModVarp->varType2In();
             } else {
