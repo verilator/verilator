@@ -581,6 +581,7 @@ public:
                              forceVecDtypep};
             forceVecVarp->funcLocal(false);
             forceVecVarp->isInternal(true);
+            if (varp->isWrittenByDpi()) forceVecVarp->setWrittenByDpi();
             varp->addNextHere(forceVecVarp);
             info.m_forceVecVscp = new AstVarScope{flp, scopep, forceVecVarp};
             scopep->addVarsp(info.m_forceVecVscp);
@@ -592,7 +593,7 @@ public:
         ForceInfo& finfo = pair.first->second;
         finfo.m_isExternal = forceStmtp->user2();
         finfo.m_skipRdRefresh = skipRdRefresh;
-        if (doingAssign()) {
+        if (doingAssign() && !hasFuncLocalVarRef(finfo.m_rhsExprp)) {
             std::vector<AstVar*> depVarps;
             finfo.m_rhsExprp->foreach([&](AstVarRef* const refp) {
                 if (!refp->access().isReadOnly()) return;
@@ -684,6 +685,14 @@ public:
         return resultp;
     }
 
+    static bool hasFuncLocalVarRef(const AstNodeExpr* exprp) {
+        bool found = false;
+        exprp->foreach([&](const AstVarRef* const refp) {
+            if (refp->varp() && refp->varp()->isFuncLocal()) found = true;
+        });
+        return found;
+    }
+
     static AstNodeExpr* buildRhsDataExpr(FileLine* flp, const ForceInfo& finfo) {
         UASSERT(finfo.m_rhsVarVscp, "RHS var scope not assigned");
         return new AstVarRef{flp, finfo.m_rhsVarVscp, VAccess::READ};
@@ -713,9 +722,18 @@ public:
                 rhsVarp->noSubst(true);
                 rhsVarp->sigPublic(true);
                 rhsVarp->setForcedByCode();
+                if (varp->isWrittenByDpi()) rhsVarp->setWrittenByDpi();
                 varp->addNextHere(rhsVarp);
                 finfo.m_rhsVarVscp = new AstVarScope{flp, scopep, rhsVarp};
                 scopep->addVarsp(finfo.m_rhsVarVscp);
+
+                // Function-local variables (e.g., DPI-C export arguments) are not in scope
+                // in a module-level force-rhs-update block. The RHS shadow is already
+                // assigned at the procedural force statement site.
+                if (hasFuncLocalVarRef(finfo.m_rhsExprp)) {
+                    VL_DO_DANGLING(finfo.m_rhsExprp->deleteTree(), finfo.m_rhsExprp);
+                    continue;
+                }
 
                 // Array reads use the force vector even when a public read shadow exists.
                 // Keep their consumers ordered after RHS capture through forceVec.touch().
