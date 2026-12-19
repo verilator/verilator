@@ -137,6 +137,31 @@ module t;
     end
   end
 
+  // A followed-by antecedent miss fails even when the consequent is negated, unlike
+  // one inside the negation, which succeeds vacuously, so a cover does not count it
+  wire fb_b = cyc % 4 == 0;
+  wire fb_c = cyc % 2 == 0;
+  wire fb_d = cyc % 4 == 1;
+  wire fb_e = cyc % 3 == 0;
+  wire fb_f = cyc % 4 < 2;
+  int fb_miss_fail = 0, fb_cover = 0, fb_both_pass = 0, fb_both_fail = 0, fb_rep_fail = 0;
+  int fb_not_cover = 0, fb_not_fail = 0, fb_neg_pass = 0, fb_and_cover = 0;
+
+  assert property (@(posedge clk) fb_c #-# not (fb_e #-# fb_b))
+  else fb_miss_fail++;
+  cover property (@(posedge clk) fb_c #-# not (fb_e #-# fb_b)) fb_cover++;
+  cover property (@(posedge clk) not (fb_c #-# fb_b)) fb_not_cover++;
+  assert property (@(posedge clk) not (fb_c #-# fb_b))
+  else fb_not_fail++;
+  assert property (@(posedge clk) fb_c #-# not fb_b) fb_neg_pass++;
+  // A miss of an operand of `and` is not vacuous
+  cover property (@(posedge clk) not ((fb_c #-# fb_b) and (fb_b ##1 fb_d))) fb_and_cover++;
+  // A match of one attempt and an antecedent miss of the next fail on the same tick
+  assert property (@(posedge clk) fb_c #-# not (fb_b ##1 fb_d)) fb_both_pass++;
+  else fb_both_fail++;
+  assert property (@(posedge clk) fb_c #-# not (fb_f[*2]))
+  else fb_rep_fail++;
+
   // Property-case branches of different lengths failing on the same tick
   logic [1:0] selector;
   int case_fail = 0;
@@ -245,6 +270,15 @@ module t;
       `checkd(neg_chain_fail, 2);
       `checkd(neg_chain_cover, 1);
       `checkd(neg_imp_pass, 2);
+      `checkd(fb_miss_fail, 7);
+      `checkd(fb_cover, 1);
+      `checkd(fb_not_cover, 3);
+      `checkd(fb_not_fail, 3);
+      `checkd(fb_neg_pass, 3);
+      `checkd(fb_and_cover, 9);
+      `checkd(fb_both_pass, 3);
+      `checkd(fb_both_fail, 9);
+      `checkd(fb_rep_fail, 9);
       `checkd(vacuous_pass, 12);
       `checkd(negated_vacuous_pass, 12);
       `checkd(case_fail, 2);

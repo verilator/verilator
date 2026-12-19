@@ -152,6 +152,8 @@ public:
     // Reject when source is active and condp is false; set only on
     // outermost required-step Link
     bool m_rejectOnFail = false;
+    // Followed-by antecedent miss of a negated consequent; fails, as `not` does not invert it
+    bool m_antecedentMissFails = false;
     // Optional dynamic condition vertex for m_rejectOnFail. Used when the
     // success condition is another NFA state rather than a static expression.
     SvaStateVertex* m_condVtxp = nullptr;
@@ -352,6 +354,11 @@ class SvaNfaBuilder final {
     bool m_markStrongPending = false;  // Mark new vertices as strong s_always in-window
     // A cover only records matches, so a pending obligation at $finish is not a failure
     bool m_noEosFailure = false;
+    // The top-level followed-by has a negated consequent
+    bool m_antecedentMissFails = false;
+    // Followed-by antecedent whose miss a cover cannot count: on the implication chain from
+    // the root a miss fails, or under `not` succeeds vacuously (IEEE 1800-2023 16.14.8)
+    const AstNodeExpr* m_uncountedMissAntp = nullptr;
     // IEEE 1800-2023 16.14.3 cover sequence: each end-of-match fires the action,
     // not just the first. Builder builds parallel-branch (no first-match-wins)
     // topology when true. Default false preserves cover_property semantics.
@@ -1614,11 +1621,14 @@ public:
     }
 
     SvaNfaBuilder(SvaGraph& graph, AstNodeModule* modp, V3UniqueNames& propTempNames,
-                  bool isCoverSeq = false, bool isSeqEvent = false, bool noEosFailure = false)
+                  bool isCoverSeq = false, bool isSeqEvent = false, bool noEosFailure = false,
+                  bool antecedentMissFails = false, const AstNodeExpr* uncountedMissAntp = nullptr)
         : m_graph{graph}
         , m_modp{modp}
         , m_propTempNames{propTempNames}
         , m_noEosFailure{noEosFailure}
+        , m_antecedentMissFails{antecedentMissFails}
+        , m_uncountedMissAntp{uncountedMissAntp}
         , m_isCoverSeq{isCoverSeq}
         , m_isSeqEvent{isSeqEvent} {}
 
@@ -1757,12 +1767,15 @@ public:
         entryConds.resize(entryCondsNum);
         // Followed-by non-vacuous fail: rejectOnFail fires when the attempt
         // is live (termVtx reachable) and sampled(antecedent) is false.
-        if (isFollowedBy) {
+        const bool missUncounted = antExprp == m_uncountedMissAntp;
+        if (isFollowedBy && !missUncounted) {
             SvaStateVertex* const sinkVtxp = m_graph.createStateVertex();
             sinkVtxp->m_isRejectSink = true;
-            m_graph.addLink(antResult.termVertexp, sinkVtxp, antMatchp->cloneTreePure(false))
-                ->m_rejectOnFail
-                = true;
+            SvaTransEdge* const rejEdgep = m_graph.addLink(antResult.termVertexp, sinkVtxp,
+                                                           antMatchp->cloneTreePure(false));
+            rejEdgep->m_rejectOnFail = true;
+            rejEdgep->m_antecedentMissFails
+                = m_antecedentMissFails && entryVtxp == m_graph.m_startVertexp;
         }
         m_graph.addLink(antResult.termVertexp, trigVtxp, antMatchp);
         resetScope();
@@ -1772,6 +1785,9 @@ public:
             SvaStateVertex* const delayVtxp = m_graph.createStateVertex();
             m_graph.addClockedEdge(trigVtxp, delayVtxp);
             bodyEntryp = delayVtxp;
+        }
+        if (const AstImplication* const bodyImplp = VN_CAST(bodyExprp, Implication)) {
+            if (missUncounted) m_uncountedMissAntp = bodyImplp->lhsp();
         }
         // An empty antecedent match must not start the consequent, but a zero-minimum
         // repetition's empty match is not handled here; keep the merge vertex for those
@@ -1958,6 +1974,7 @@ class SvaNfaLowering final {
         AstNodeExpr* matchCountOverflowp = nullptr;  // Match count overflow this tick
         AstNodeExpr* rejectBasep = nullptr;  // Reject when a terminal match fails
         AstNodeExpr* requiredStepRejectp = nullptr;  // Per-source reject from rejectOnFail Links
+        AstNodeExpr* antecedentMissFailp = nullptr;  // Fail from m_antecedentMissFails Links
         AstNodeExpr* throughoutRejectp = nullptr;  // Reject when a throughout guard drops
         AstNodeExpr* threadFailCountp = nullptr;  // Number of threads rejected on this tick
     };
@@ -2392,7 +2409,9 @@ class SvaNfaLowering final {
                     new AstExtend{c.flp, rawFailp->cloneTreePure(false), m_u32DTypep->width()});
             }
             AstNodeExpr* const failp = gateNotKill(c, rawFailp);
-            sigs.requiredStepRejectp = orExprs(c.flp, sigs.requiredStepRejectp, failp);
+            AstNodeExpr*& rejectp = tedgep->m_antecedentMissFails ? sigs.antecedentMissFailp
+                                                                  : sigs.requiredStepRejectp;
+            rejectp = orExprs(c.flp, rejectp, failp);
         }
 
         computeThroughoutReject(c, sigs, needThroughoutThreadFailCount);
@@ -2599,6 +2618,7 @@ public:
         AstNodeExpr* const rejectBasep = sigs.rejectBasep;
         AstNodeExpr* const throughoutRejectp = sigs.throughoutRejectp;
         AstNodeExpr* const requiredStepRejectp = sigs.requiredStepRejectp;
+        AstNodeExpr* const antecedentMissFailp = sigs.antecedentMissFailp;
         // Property negation (IEEE 1800-2023 16.12.1 `not`): invert match/reject.
         if (negated) {
             if (isCover) {
@@ -2639,6 +2659,7 @@ public:
             if (rejectBasep) VL_DO_DANGLING(rejectBasep->deleteTree(), rejectBasep);
             if (requiredStepRejectp)
                 VL_DO_DANGLING(requiredStepRejectp->deleteTree(), requiredStepRejectp);
+            if (antecedentMissFailp) matchp = new AstLogOr{flp, matchp, antecedentMissFailp};
             AstNodeExpr* const resultExprp = new AstLogNot{flp, matchp};
             return resultExprp;
         }
@@ -3163,9 +3184,9 @@ class AssertNfaVisitor final : public VNVisitor {
 
         if (splitsImplicationPasssp(assertp, parts)) {
             splitImplicationPassActions(assertAssertp, parts, matchp);
-        } else {
-            attachActionHandlers(assertAssertp, matchp, threadFailCountp);
+            matchp = nullptr;
         }
+        attachActionHandlers(assertAssertp, matchp, threadFailCountp);
 
         AstNode* const innerPropp = propp->propp();
         innerPropp->replaceWith(outputExprp);
@@ -3388,9 +3409,19 @@ class AssertNfaVisitor final : public VNVisitor {
 
         FileLine* const flp = assertp->fileline();
 
+        const AstImplication* const rootImplp = VN_CAST(seqBodyp, Implication);
+        const AstNodeExpr* const rootAntp = parts.hasImplication ? parts.triggerExprp
+                                            : rootImplp          ? rootImplp->lhsp()
+                                                                 : nullptr;
         SvaGraph graph;
-        SvaNfaBuilder builder{graph,      m_modp,     m_propTempNames,
-                              isCoverSeq, isSeqEvent, coverp != nullptr};
+        SvaNfaBuilder builder{graph,
+                              m_modp,
+                              m_propTempNames,
+                              isCoverSeq,
+                              isSeqEvent,
+                              coverp != nullptr,
+                              negated && parts.isFollowedBy,
+                              coverp ? rootAntp : nullptr};
 
         const BuildResult result = buildAssertionGraph(builder, graph, seqBodyp, parts, flp);
         if (result.valid()) wireMatchAndMidSources(graph, result, flp);
@@ -3430,12 +3461,22 @@ class AssertNfaVisitor final : public VNVisitor {
         const auto signals
             = m_loweringp->lower(assertp, graph, senTreep, result.finalCondp, disableExprp,
                                  needsThreadFailReplay, needsThreadFailReplay && !negated);
+        AstNodeExpr* threadFailCountp = signals.threadFailCountp;
+        // One attempt's match and another's antecedent miss each fail a negated followed-by
+        if (signals.antecedentMissFailp && assertAssertp && assertAssertp->failsp()) {
+            AstNodeExpr* matchp = signals.terminalActivep->cloneTreePure(false);
+            if (result.finalCondp)
+                matchp = new AstLogAnd{flp, matchp, sampledClone(result.finalCondp)};
+            threadFailCountp = new AstAdd{
+                flp, new AstExtend{flp, matchp, 32},
+                new AstExtend{flp, signals.antecedentMissFailp->cloneTreePure(false), 32}};
+        }
         AstNodeExpr* matchExprp = nullptr;
         AstNodeExpr* const outputExprp = m_loweringp->assembleResult(
             assertp, negated, result.finalCondp, signals, needMatch ? &matchExprp : nullptr);
         if (result.finalCondp && !result.finalCondp->backp()) pushDeletep(result.finalCondp);
         finishDirective(assertp, parts, outputExprp, matchExprp, signals.matchCountp,
-                        signals.threadFailCountp);
+                        threadFailCountp);
         VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
 
         UINFO(4, "NFA converted assertion at " << flp << endl);
