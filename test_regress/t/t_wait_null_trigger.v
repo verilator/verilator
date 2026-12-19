@@ -32,7 +32,7 @@ module t;
   int checks = 0;
 
   task automatic finish_if_done();
-    if (checks == 16) begin
+    if (checks == 18) begin
       $write("*-* All Finished *-*\n");
       $finish;
     end
@@ -331,6 +331,102 @@ module t;
     holder.value.x = 1;
     holder.run();
     `checkd(holder.value == null, 1);
+    checks++;
+    finish_if_done();
+  end
+
+  // A wait on a built-in RNG method stays suspended while the handle is null.
+  class RandStateWaiter;
+    Cls h;
+    Cls h_or;
+    bit dir_done = 1'b0;
+    bit or_done = 1'b0;
+
+    task wait_dir();
+      wait (h.get_randstate() != "");
+      dir_done = 1'b1;
+    endtask
+
+    task wait_or();
+      wait (h_or == null || h_or.get_randstate() != "");
+      or_done = 1'b1;
+    endtask
+  endclass
+
+  initial begin
+    automatic RandStateWaiter rsw = new();
+    fork
+      rsw.wait_dir();
+      rsw.wait_or();
+    join_none
+    #1;
+    `checkd(rsw.dir_done, 1'b0);
+    `checkd(rsw.or_done, 1'b1);
+    rsw.h = new();
+    #1;
+    `checkd(rsw.dir_done, 1'b1);
+    checks++;
+    finish_if_done();
+  end
+
+  // A wait with a ref argument through a null container element must not insert missing entries.
+  Cls lval_map[int];
+  Cls lval_q[$];
+  Cls lval_arr[2];
+  Cls lval_dyn[];
+  bit lval_map_done = 1'b0;
+  bit lval_q_done = 1'b0;
+  bit lval_arr_done = 1'b0;
+  bit lval_dyn_done = 1'b0;
+
+  initial begin
+    lval_dyn = new[1];
+    fork
+      begin
+        wait (mark(lval_map[7].x));
+        lval_map_done = 1'b1;
+      end
+      begin
+        wait (mark(lval_q[0].x));
+        lval_q_done = 1'b1;
+      end
+      begin
+        wait (mark(lval_arr[0].x));
+        lval_arr_done = 1'b1;
+      end
+      begin
+        wait (mark(lval_dyn[0].x));
+        lval_dyn_done = 1'b1;
+      end
+    join_none
+
+    #1;
+    `checkd(lval_map.exists(7), 0);
+    `checkd(lval_q.size(), 0);
+    `checkd(lval_map_done, 1'b0);
+    `checkd(lval_q_done, 1'b0);
+    `checkd(lval_arr_done, 1'b0);
+    `checkd(lval_dyn_done, 1'b0);
+
+    begin
+      automatic Cls m_h = new();
+      automatic Cls q_h = new();
+      automatic Cls a_h = new();
+      automatic Cls d_h = new();
+      lval_map[7] = m_h;
+      lval_q.push_back(q_h);
+      lval_arr[0] = a_h;
+      lval_dyn[0] = d_h;
+    end
+    #1;
+    `checkd(lval_map_done, 1'b1);
+    `checkd(lval_q_done, 1'b1);
+    `checkd(lval_arr_done, 1'b1);
+    `checkd(lval_dyn_done, 1'b1);
+    `checkd(lval_map[7].x, 1);
+    `checkd(lval_q[0].x, 1);
+    `checkd(lval_arr[0].x, 1);
+    `checkd(lval_dyn[0].x, 1);
     checks++;
     finish_if_done();
   end
