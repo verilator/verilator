@@ -1,4 +1,7 @@
-%Warning-USERFATAL: "f_add = 15"
+%Warning-USERFATAL: t/t_func_const_struct_bad.v:46:22: f_add = 15
+                                                     : ... note: In instance 't'
+   46 |     if (f_add == 15) $fatal(2, "f_add = 15");
+      |                      ^~~~~~
                     ... For warning description see https://verilator.org/warn/USERFATAL?v=latest
                     ... Use "/* verilator lint_off USERFATAL */" and lint_on around source to disable this message.
 %Error: t/t_func_const_struct_bad.v:32:20: Expecting expression to be constant, but can't determine constant for FUNCREF 'f_add2'
@@ -13,7 +16,10 @@
    32 |   localparam P24 = f_add2(7, 8, 9);
       |                    ^~~~~~
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
-%Warning-USERFATAL: "f_uadd = 15"
+%Warning-USERFATAL: t/t_func_const_struct_bad.v:59:23: f_uadd = 15
+                                                     : ... note: In instance 't'
+   59 |     if (f_uadd == 15) $fatal(2, "f_uadd = 15");
+      |                       ^~~~~~
 %Error: t/t_func_const_struct_bad.v:33:20: Expecting expression to be constant, but can't determine constant for FUNCREF 'f_uadd'
                                          : ... note: In instance 't'
         t/t_func_const_struct_bad.v:59:23: ... Location of non-constant STOP: $stop executed during function constification; maybe indicates assertion firing
