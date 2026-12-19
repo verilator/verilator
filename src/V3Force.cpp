@@ -59,6 +59,8 @@ public:
         bool m_skipRdRefresh = false;  // finalizeRhsVars's force-rd-update block refreshes forceRd
         AstVarScope* m_rhsVarVscp = nullptr;  // Scope of the var containing RHSID
         AstNodeExpr* m_rhsExprp = nullptr;  // Expression on RHS of this force assignment
+        std::vector<std::pair<AstVarScope*, AstVarScope*>>
+            m_localCaptures;  // {funcLocal, scopeCapture} for func-local RHS operands
 
         ForceInfo() = default;
         ForceInfo(int rangeLsb, int rangeMsb, int padLsb, int padMsb, int forceId,
@@ -593,7 +595,8 @@ public:
         ForceInfo& finfo = pair.first->second;
         finfo.m_isExternal = forceStmtp->user2();
         finfo.m_skipRdRefresh = skipRdRefresh;
-        if (doingAssign() && !hasFuncLocalVarRef(finfo.m_rhsExprp)) {
+        if (!forceStmtp->user2()) captureFuncLocalOperands(varp, scopep, forceId, finfo);
+        if (doingAssign()) {
             std::vector<AstVar*> depVarps;
             finfo.m_rhsExprp->foreach([&](AstVarRef* const refp) {
                 if (!refp->access().isReadOnly()) return;
@@ -685,12 +688,51 @@ public:
         return resultp;
     }
 
-    static bool hasFuncLocalVarRef(const AstNodeExpr* exprp) {
-        bool found = false;
-        exprp->foreach([&](const AstVarRef* const refp) {
-            if (refp->varp() && refp->varp()->isFuncLocal()) found = true;
+    void captureFuncLocalOperands(AstVar* varp, AstScope* scopep, int forceId,
+                                  ForceInfo& finfo) {
+        std::vector<AstVarRef*> localRefs;
+        finfo.m_rhsExprp->foreach([&](AstVarRef* const refp) {
+            if (refp->access().isReadOnly() && refp->varp()->isFuncLocal()) {
+                localRefs.push_back(refp);
+            }
         });
-        return found;
+        if (localRefs.empty()) return;
+
+        std::unordered_map<AstVarScope*, AstVarScope*> localToCapture;
+        int capIdx = 0;
+        for (AstVarRef* const refp : localRefs) {
+            AstVarScope* const localVscp = refp->varScopep();
+            auto it = localToCapture.find(localVscp);
+            AstVarScope* captureVscp = nullptr;
+            if (it == localToCapture.end()) {
+                FileLine* const flp = refp->fileline();
+                AstVar* const capVarp = new AstVar{
+                    flp, VVarType::VAR,
+                    varp->name() + (doingAssign() ? "_VassignLocal" : "__VforceLocal")
+                        + std::to_string(forceId) + "_" + std::to_string(capIdx++) + "__"
+                        + scopep->nameDotless(),
+                    localVscp->dtypep()};
+                capVarp->funcLocal(false);
+                capVarp->noSubst(true);
+                capVarp->setForcedByCode();
+                if (varp->isWrittenByDpi()) capVarp->setWrittenByDpi();
+                varp->addNextHere(capVarp);
+                captureVscp = new AstVarScope{flp, scopep, capVarp};
+                scopep->addVarsp(captureVscp);
+                localToCapture.emplace(localVscp, captureVscp);
+                finfo.m_localCaptures.emplace_back(localVscp, captureVscp);
+            } else {
+                captureVscp = it->second;
+            }
+            AstVarRef* const newRefp
+                = new AstVarRef{refp->fileline(), captureVscp, VAccess::READ};
+            if (refp == finfo.m_rhsExprp) {
+                finfo.m_rhsExprp = newRefp;
+            } else {
+                refp->replaceWith(newRefp);
+            }
+            VL_DO_DANGLING(refp->deleteTree(), refp);
+        }
     }
 
     static AstNodeExpr* buildRhsDataExpr(FileLine* flp, const ForceInfo& finfo) {
@@ -726,14 +768,6 @@ public:
                 varp->addNextHere(rhsVarp);
                 finfo.m_rhsVarVscp = new AstVarScope{flp, scopep, rhsVarp};
                 scopep->addVarsp(finfo.m_rhsVarVscp);
-
-                // Function-local variables (e.g., DPI-C export arguments) are not in scope
-                // in a module-level force-rhs-update block. The RHS shadow is already
-                // assigned at the procedural force statement site.
-                if (hasFuncLocalVarRef(finfo.m_rhsExprp)) {
-                    VL_DO_DANGLING(finfo.m_rhsExprp->deleteTree(), finfo.m_rhsExprp);
-                    continue;
-                }
 
                 // Array reads use the force vector even when a public read shadow exists.
                 // Keep their consumers ordered after RHS capture through forceVec.touch().
@@ -1137,6 +1171,25 @@ class ForceConvertVisitor final : public VNVisitor {
         UASSERT_OBJ(varInfop && varInfop->m_forceVecVscp, nodep, "Force info not set up");
 
         FileLine* const flp = nodep->fileline();
+
+        // Capture any function-local RHS operands into scope-level temporaries so
+        // module-level force-rhs-update / assign dependency updates stay valid.
+        for (const auto& cap : info.m_localCaptures) {
+            AstAssign* const capAssignp
+                = new AstAssign{flp, new AstVarRef{flp, cap.second, VAccess::WRITE},
+                                new AstVarRef{flp, cap.first, VAccess::READ}};
+            nodep->addHereThisAsNext(capAssignp);
+            std::vector<AstVarRef*> toReplace;
+            nodep->rhsp()->foreach([&](AstVarRef* const refp) {
+                if (refp->access().isReadOnly() && refp->varScopep() == cap.first) {
+                    toReplace.push_back(refp);
+                }
+            });
+            for (AstVarRef* const refp : toReplace) {
+                refp->replaceWith(new AstVarRef{refp->fileline(), cap.second, VAccess::READ});
+                VL_DO_DANGLING(refp->deleteTree(), refp);
+            }
+        }
 
         // Assign RHS shadow value immediately so force takes effect in the same timestep.
         UASSERT_OBJ(info.m_rhsVarVscp, nodep, "No RHS var for forced variable");

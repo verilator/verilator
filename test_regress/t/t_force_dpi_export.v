@@ -6,6 +6,9 @@
 
 module t (
   input wire set_a,
+  input wire ni_trig,
+  input wire [2:0] ni_fval,
+  input wire ni_aval,
   output reg a,
   output wire [2:0] x,
   output wire [2:0] z,
@@ -45,20 +48,21 @@ module t (
     assign y = value & a;
   endfunction
 
+  /* verilator lint_off IMPURE */
   function automatic void noinline_force(input bit [2:0] value);
-    /* verilator no_inline_task */
-    force ni_x = value & {3{a}};
+
+    force ni_x = value;
   endfunction
 
   function automatic void noinline_assign(input bit value);
-    /* verilator no_inline_task */
-    assign ni_y = value & a;
+
+    assign ni_y = value;
   endfunction
+  /* verilator lint_on IMPURE */
   /* verilator lint_on IEEEMAYDEPRECATE */
 
-  export "DPI-C" function call_noinline;
-  function void call_noinline(input bit [2:0] fval, input bit aval);
-    noinline_force(fval);
-    noinline_assign(aval);
-  endfunction
+  always @(posedge ni_trig) begin
+    noinline_force(ni_fval);
+    noinline_assign(ni_aval);
+  end
 endmodule

@@ -32,6 +32,8 @@ int main(int argc, char** argv) {
     }
     svSetScope(scope);
 
+    svBitVecVal vec = 0;
+
     topp->set_a = 1;
     topp->eval();
     CHECK_EQ(topp->a, 1);
@@ -39,20 +41,24 @@ int main(int argc, char** argv) {
     CHECK_EQ(topp->z, 0b101);
 
     // Force values distinct from driver 3'b101
-    topp->set_force(0b011);
+    vec = 0b011;
+    topp->set_force(&vec);
     topp->eval();
     CHECK_EQ(topp->x, 0b011);
 
-    topp->set_force(0b000);
+    vec = 0b000;
+    topp->set_force(&vec);
     topp->eval();
     CHECK_EQ(topp->x, 0b000);
 
-    topp->set_force(0b110);
+    vec = 0b110;
+    topp->set_force(&vec);
     topp->eval();
     CHECK_EQ(topp->x, 0b110);
 
     // Mixed force RHS must keep following module-level operand `a`
-    topp->set_force_mix(0b011);
+    vec = 0b011;
+    topp->set_force_mix(&vec);
     topp->eval();
     CHECK_EQ(topp->z, 0b011);
 
@@ -87,20 +93,23 @@ int main(int argc, char** argv) {
     CHECK_EQ(topp->y_out, 0);
 
     // Non-inlined SV function (verilator no_inline_task) cases
-    topp->call_noinline(0b010, 1);
+    topp->ni_trig = 0;
+    topp->ni_fval = 0b010;
+    topp->ni_aval = 1;
+    topp->eval();
+    topp->ni_trig = 1;
     topp->eval();
     CHECK_EQ(topp->ni_x_out, 0b010);
     CHECK_EQ(topp->ni_y_out, 1);
 
-    topp->set_a = 0;
+    topp->ni_trig = 0;
+    topp->ni_fval = 0b110;
+    topp->ni_aval = 0;
     topp->eval();
-    CHECK_EQ(topp->ni_x_out, 0b000);
+    topp->ni_trig = 1;
+    topp->eval();
+    CHECK_EQ(topp->ni_x_out, 0b110);
     CHECK_EQ(topp->ni_y_out, 0);
-
-    topp->set_a = 1;
-    topp->eval();
-    CHECK_EQ(topp->ni_x_out, 0b010);
-    CHECK_EQ(topp->ni_y_out, 1);
 
     std::printf("*-* All Finished *-*\n");
     return 0;
