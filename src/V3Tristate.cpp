@@ -579,6 +579,8 @@ class TristateVisitor final : public TristateBaseVisitor {
     AstDelay* m_currentDelayp = nullptr;  // Delay of assignment currently collecting LHS drivers
     const AstNode* m_logicp = nullptr;  // Current logic being built
     AstNodeAssign* m_assignp = nullptr;  // Current assignment
+    AstNodeStmt* m_rhsSamplesp
+        = nullptr;  // Indices and conditions shared by data and enable expressions
     const ArraySelection* m_arraySelectionp = nullptr;  // Fixed unpacked selection on current LHS
     const AstNodeProcedure* m_procedurep = nullptr;  // Current procedural process
     TristateGraph m_tgraph;  // Logic graph
@@ -810,6 +812,18 @@ class TristateVisitor final : public TristateBaseVisitor {
         numz0.opNot(numz);  // Z->0, else 1
         return new AstConst{fl, numz0};
     }
+    AstAssign* newTristateSample(AstNodeExpr* const exprp) {
+        FileLine* const fl = exprp->fileline();
+        AstVar* const varp = newTristateTemp(fl, exprp->dtypep());
+        exprp->replaceWith(new AstVarRef{fl, varp, VAccess::READ});
+        return newTristateAssign(new AstVarRef{fl, varp, VAccess::WRITE}, exprp);
+    }
+    AstArraySel* newArrayEnable(AstArraySel* const selp, AstNodeExpr* const fromp) {
+        if (!selp->bitp()->isPure()) {
+            m_rhsSamplesp = AstNode::addNext(m_rhsSamplesp, newTristateSample(selp->bitp()));
+        }
+        return new AstArraySel{selp->fileline(), fromp, selp->bitp()->cloneTreePure(false)};
+    }
     AstNodeExpr* getEnExprBasedOnOriginalp(AstNodeExpr* const nodep) {
         if (AstVarRef* const varrefp = VN_CAST(nodep, VarRef)) {
             return newEnVarRefp(varrefp);
@@ -833,8 +847,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             enExtendp->lhsp(new AstNot{enLhsp->fileline(), enLhsp});
             return new AstNot{enExtendp->fileline(), enExtendp};
         } else if (AstArraySel* const selp = VN_CAST(nodep, ArraySel)) {
-            return new AstArraySel{selp->fileline(), getEnExprBasedOnOriginalp(selp->fromp()),
-                                   selp->bitp()->cloneTreePure(false)};
+            return newArrayEnable(selp, getEnExprBasedOnOriginalp(selp->fromp()));
         } else if (AstSliceSel* const selp = VN_CAST(nodep, SliceSel)) {
             return newSliceSelect(selp, getEnExprBasedOnOriginalp(selp->fromp()));
         } else if (AstSel* const selp = VN_CAST(nodep, Sel)) {
@@ -1947,6 +1960,13 @@ class TristateVisitor final : public TristateBaseVisitor {
         }
     }
 
+    AstNodeStmt* iterateWithSamples(AstNodeExpr* const exprp) {
+        VL_RESTORER(m_rhsSamplesp);
+        m_rhsSamplesp = nullptr;
+        iterateAndNextNull(exprp);
+        return m_rhsSamplesp;
+    }
+
     void visit(AstCond* nodep) override {
         if (m_graphing) {
             iterateChildren(nodep);
@@ -1963,7 +1983,9 @@ class TristateVisitor final : public TristateBaseVisitor {
                               "Unsupported LHS tristate construct: " << nodep->prettyTypeNameQ());
                 return;
             }
-            iterateChildren(nodep);
+            iterateAndNextNull(nodep->condp());
+            AstNodeStmt* const thenSamplesp = iterateWithSamples(nodep->thenp());
+            AstNodeStmt* const elseSamplesp = iterateWithSamples(nodep->elsep());
             UINFO(9, dbgState() << nodep);
             // Generate the new output enable signal for this cond if either
             // expression 1 or 2 have an output enable '__en' signal. If the
@@ -1978,12 +2000,23 @@ class TristateVisitor final : public TristateBaseVisitor {
             AstNodeExpr* const elsep = nodep->elsep();
             if (thenp->user1p() || elsep->user1p()) {  // else no tristates
                 m_tgraph.didProcess(nodep);
+                // Data and enable must take the same branch, even if the index changes the
+                // condition.
+                if (thenSamplesp || elseSamplesp || !condp->isPure()) {
+                    m_rhsSamplesp = AstNode::addNext(m_rhsSamplesp, newTristateSample(condp));
+                }
+                if (thenSamplesp || elseSamplesp) {
+                    AstIf* const ifp
+                        = new AstIf{nodep->fileline(), nodep->condp()->cloneTreePure(false),
+                                    thenSamplesp, elseSamplesp};
+                    m_rhsSamplesp = AstNode::addNext(m_rhsSamplesp, ifp);
+                }
                 AstNodeExpr* const en1p = getEnp(thenp);
                 AstNodeExpr* const en2p = getEnp(elsep);
                 // The output enable of a cond is a cond of the output enable of the
                 // two expressions with the same conditional.
-                AstNodeExpr* const enp
-                    = new AstCond{nodep->fileline(), condp->cloneTree(false), en1p, en2p};
+                AstNodeExpr* const enp = new AstCond{
+                    nodep->fileline(), nodep->condp()->cloneTreePure(false), en1p, en2p};
                 UINFO(9, "       newcond " << enp);
                 nodep->user1p(enp);  // propagate up COND(lhsp->enable, rhsp->enable)
                 if (thenp->user1p() && !thenp->user1p()->backp()) pushDeletep(thenp->user1p());
@@ -2029,8 +2062,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             if (m_graphing) {
                 associateLogic(fromp, nodep);
             } else if (fromp->user1p()) {
-                nodep->user1p(new AstArraySel{nodep->fileline(), getEnp(fromp),
-                                              nodep->bitp()->cloneTreePure(false)});
+                nodep->user1p(newArrayEnable(nodep, getEnp(fromp)));
                 m_tgraph.didProcess(nodep);
             }
             return;
@@ -2048,13 +2080,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             const bool procedural = m_assignEnps.count(m_assignp);
             if (procedural && !m_assignp->timingControlp() && !VN_IS(nodep->bitp(), Const)) {
                 // Evaluate the lowered index once before cloning the procedural LHS for enables.
-                AstNodeExpr* const indexp = nodep->bitp()->unlinkFrBack();
-                AstVar* const indexVarp = newTristateTemp(fl, indexp->dtypep());
-                AstAssign* const samplep
-                    = new AstAssign{fl, new AstVarRef{fl, indexVarp, VAccess::WRITE}, indexp};
-                samplep->user2Or(U2_BOTH);
-                m_assignp->addHereThisAsNext(samplep);
-                nodep->bitp(new AstVarRef{fl, indexVarp, VAccess::READ});
+                m_assignp->addHereThisAsNext(newTristateSample(nodep->bitp()));
             }
             AstNodeExpr* const enp = VN_AS(nodep->user1p(), NodeExpr);
             nodep->user1p(nullptr);
@@ -2412,7 +2438,9 @@ class TristateVisitor final : public TristateBaseVisitor {
                 return;  // Iterated here, or created assignment to ignore
             }
             nodep->user2Or(U2_NONGRAPH);
-            iterateAndNextNull(nodep->rhsp());
+            if (AstNodeStmt* const samplesp = iterateWithSamples(nodep->rhsp())) {
+                nodep->addHereThisAsNext(samplesp);
+            }
             UINFO(9, dbgState() << nodep);
             UINFOTREE(9, nodep, "", "assign");
             if (m_procedurep) {
@@ -2505,15 +2533,18 @@ class TristateVisitor final : public TristateBaseVisitor {
             // so at present, we only compare if there is a z in the equation.
             // Otherwise we'd need to attach an enable to every signal, then optimize them
             // away later when we determine the signal has no tristate
+            VL_RESTORER(m_rhsSamplesp);
+            m_rhsSamplesp = nullptr;
             iterateChildren(nodep);
             UINFO(9, dbgState() << nodep);
             // Constification always moves const to LHS
             AstConst* const constp = VN_CAST(nodep->lhsp(), Const);
+            FileLine* const fl = nodep->fileline();
+            AstNodeExpr* newp;
             if (constp && constp->user1p()) {
                 // 3'b1z0 -> ((3'b101 == in__en) && (3'b100 == in))
                 AstNodeExpr* const rhsp = nodep->rhsp();
                 rhsp->unlinkFrBack();
-                FileLine* const fl = nodep->fileline();
                 AstNodeExpr* enRhsp;
                 if (rhsp->user1p()) {
                     enRhsp = VN_AS(rhsp->user1p(), NodeExpr);
@@ -2521,36 +2552,31 @@ class TristateVisitor final : public TristateBaseVisitor {
                 } else {
                     enRhsp = getEnExprBasedOnOriginalp(rhsp);
                 }
-                AstNodeExpr* newp
-                    = new AstLogAnd{fl, new AstEq{fl, VN_AS(constp->user1p(), Const), enRhsp},
-                                    // Keep the caseeq if there are X's present
-                                    new AstEqCase{fl, new AstConst{fl, constp->num()}, rhsp}};
+                newp = new AstLogAnd{fl, new AstEq{fl, VN_AS(constp->user1p(), Const), enRhsp},
+                                     // Keep the caseeq if there are X's present
+                                     new AstEqCase{fl, new AstConst{fl, constp->num()}, rhsp}};
                 constp->user1p(nullptr);
-                if (neq) newp = new AstLogNot{fl, newp};
-                UINFO(9, "       newceq " << newp);
-                UINFOTREE(9, nodep, "", "caseeq-old");
-                UINFOTREE(9, newp, "", "caseeq-new");
-                nodep->replaceWith(newp);
-                VL_DO_DANGLING(pushDeletep(nodep), nodep);
             } else if (constp && nodep->rhsp()->user1p()) {
-                FileLine* const fl = nodep->fileline();
                 constp->unlinkFrBack();
                 AstNodeExpr* const rhsp = nodep->rhsp()->unlinkFrBack();
-                AstNodeExpr* newp = new AstLogAnd{fl,
-                                                  new AstEq{fl, newAllZerosOrOnes(constp, false),
-                                                            VN_AS(rhsp->user1p(), NodeExpr)},
-                                                  // Keep the caseeq if there are X's present
-                                                  new AstEqCase{fl, constp, rhsp}};
-                if (neq) newp = new AstLogNot{fl, newp};
+                newp = new AstLogAnd{fl,
+                                     new AstEq{fl, newAllZerosOrOnes(constp, false),
+                                               VN_AS(rhsp->user1p(), NodeExpr)},
+                                     // Keep the caseeq if there are X's present
+                                     new AstEqCase{fl, constp, rhsp}};
                 rhsp->user1p(nullptr);
-                UINFO(9, "       newceq " << newp);
-                UINFOTREE(9, nodep, "", "caseeq-old");
-                UINFOTREE(9, newp, "", "caseeq-new");
-                nodep->replaceWith(newp);
-                VL_DO_DANGLING(pushDeletep(nodep), nodep);
             } else {
                 checkUnhandled(nodep);
+                return;
             }
+            if (neq) newp = new AstLogNot{fl, newp};
+            // Keep the index evaluation inside any enclosing short-circuit expression.
+            if (m_rhsSamplesp) newp = new AstExprStmt{fl, m_rhsSamplesp, newp};
+            UINFO(9, "       newceq " << newp);
+            UINFOTREE(9, nodep, "", "caseeq-old");
+            UINFOTREE(9, newp, "", "caseeq-new");
+            nodep->replaceWith(newp);
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
         }
     }
     void visitEqNeqWild(AstNodeBiop* nodep) {
