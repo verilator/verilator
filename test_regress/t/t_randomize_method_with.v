@@ -125,6 +125,16 @@ class StaticCaller extends StaticQueueOwner;
   endfunction
 endclass
 
+// Static rand members of the randomized class, named in a with block
+class WithStatic;
+  static rand bit [6:0] ws;
+  rand bit [6:0] wx;
+endclass
+
+class WithStaticOnly;
+  static rand bit [6:0] wo;
+endclass
+
 class NoParen;
   int a = 4;  // Not rand, so constraints only read it
   rand int b;
@@ -225,6 +235,25 @@ module mwith ();
       automatic Cls target = new;
       caller.check(target, 43, 7);
       caller.check(target, -17, 3);
+    end
+
+    // Check a with block that constrains static rand members of the randomized class
+    begin
+      automatic WithStatic st = new;
+      automatic WithStaticOnly so = new;
+      automatic int ok;
+      ok = st.randomize() with {ws == 7'd4;};
+      `checkd(ok, 1);
+      `checkd(WithStatic::ws, 7'd4);
+      st.ws.rand_mode(1);
+      st.wx.rand_mode(0);
+      ok = st.randomize() with {ws == 7'd5;};
+      `checkd(ok, 1);
+      `checkd(WithStatic::ws, 7'd5);
+      so.wo.rand_mode(1);
+      ok = so.randomize() with {wo == 7'd6;};
+      `checkd(ok, 1);
+      `checkd(WithStaticOnly::wo, 7'd6);
     end
 
     $write("*-* All Finished *-*\n");

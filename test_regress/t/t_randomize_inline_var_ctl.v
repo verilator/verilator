@@ -4,6 +4,17 @@
 // SPDX-FileCopyrightText: 2024 Antmicro
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
+typedef class Bar;
+
+class Via;
+  static Bar bar;
+endclass
+
 class Foo;
   rand int zero;
   int two;
@@ -12,6 +23,16 @@ endclass
 class Bar extends Foo;
   rand int one;
   static int three;
+  int masks[$];
+  Bar next;
+
+  function void pre_randomize();
+    masks.push_back(2 * zero.rand_mode() + one.rand_mode());
+  endfunction
+
+  function void post_randomize();
+    if (next != null) Via::bar = next;
+  endfunction
 
   function void test;
     logic [1:0] ok = '0;
@@ -149,6 +170,54 @@ module t;
       if (qux.baz.four != 30000) ok[2] = 1;
     end
     if (ok != 'b111) $stop;
+
+    // Two calls in one expression each change rand_mode only while they run
+    begin
+      automatic Bar b1 = new;
+      automatic int n;
+      n = b1.randomize(zero) + b1.randomize(one);
+      `checkd(n, 2);
+      `checkd(b1.masks.sum(), 3);
+      `checkd(b1.masks.product(), 2);
+      `checkd(b1.zero.rand_mode(), 1);
+      `checkd(b1.one.rand_mode(), 1);
+    end
+
+    // A call in a condition restores rand_mode before the body runs
+    begin
+      automatic Bar b1 = new;
+      if (b1.randomize(zero) != 0) `checkd(b1.one.rand_mode(), 1);
+    end
+
+    // A call in a loop condition restores rand_mode when the loop ends
+    begin
+      automatic Bar b1 = new;
+      automatic int n = 0;
+      while (n < 2 && b1.randomize(one) != 0) ++n;
+      `checkd(b1.zero.rand_mode(), 1);
+    end
+
+    // The object called gets its rand_mode back, even when a hook changes the handle
+    begin
+      automatic Bar b1 = new;
+      automatic Bar b2 = new;
+      automatic int n;
+      b1.next = b2;
+      b2.one.rand_mode(0);
+      Via::bar = b1;
+      n = Via::bar.randomize(zero);
+      `checkd(b1.one.rand_mode(), 1);
+      `checkd(b2.one.rand_mode(), 0);
+      `checkd(b2.zero.rand_mode(), 1);
+    end
+
+    // A null handle returns 0
+    begin
+      automatic Bar b1 = null;
+      automatic int n;
+      n = b1.randomize(one);
+      `checkd(n, 0);
+    end
 
     $write("*-* All Finished *-*\n");
     $finish;
