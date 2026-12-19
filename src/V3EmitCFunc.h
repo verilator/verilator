@@ -214,6 +214,8 @@ protected:
         puts(", ");
         putsQuoted(VIdProtect::protectWordsIf(nodep->comment(), nodep->protect()));
         puts(", ");
+        putsQuoted(nodep->exprResult() >= 0 ? std::to_string(nodep->exprResult()) : "");
+        puts(", ");
         putsQuoted(nodep->linescov());
         puts(", ");
         putsQuoted(VIdProtect::protectWordsIf(nodep->fsmVar(), nodep->protect()));
@@ -223,6 +225,12 @@ protected:
         putsQuoted(VIdProtect::protectWordsIf(nodep->fsmTo(), nodep->protect()));
         puts(", ");
         putsQuoted(VIdProtect::protectWordsIf(nodep->fsmTag(), nodep->protect()));
+        puts(", ");
+        const bool source
+            = nodep->exprSourceId() && !(v3Global.opt.protectIds() && nodep->protect());
+        putsQuoted(source ? v3Global.rootp()->sourceRange(nodep->exprSourceId()).text() : "");
+        puts(", ");
+        putsQuoted(source ? nodep->exprTerms() : "");
         puts(");\n");
     }
     void emitCoverToggleDeclInsert(AstCoverToggleDecl* nodep) {

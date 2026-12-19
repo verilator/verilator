@@ -91,14 +91,34 @@ class CoverageVisitor final : public VNVisitor {
     struct CoverTerm final {
         AstNodeExpr* m_exprp;  // Expression branch term
         bool m_objective;  // Term objective
-        std::string m_emitV;  // V3EmitV string for cover point comment
-        CoverTerm(AstNodeExpr* exprp, bool objective, const string& emitV)
+        std::string m_emitV;  // Lowered expression used to identify equivalent terms
+        std::string m_source;  // Source expression for cover point comment
+        CoverTerm(AstNodeExpr* exprp, bool objective, const string& emitV, const string& source)
             : m_exprp{exprp}
             , m_objective{objective}
-            , m_emitV{emitV} {}
+            , m_emitV{emitV}
+            , m_source{source} {}
     };
     using CoverExpr = std::deque<CoverTerm>;
     using CoverExprs = std::list<CoverExpr>;
+
+    // Each source occurrence is independent of its lowered spelling. A bit of -1
+    // denotes the whole operand; reductions use a bit offset from its LSB.
+    using SourceOperand = std::pair<uint32_t, int>;
+    using SourceOperands = std::set<SourceOperand>;
+    std::unordered_map<const AstVar*, SourceOperands>
+        m_varSources;  // Occurrences of each variable
+    std::unordered_map<string, SourceOperands> m_termSources;  // Occurrences of each lowered term
+    std::unordered_map<const AstNodeExpr*, SourceOperand>
+        m_reductionSources;  // Unrolled bit origins
+    bool m_sourcesComplete = true;  // Every term of the current expression has a source
+
+    SourceOperands& termSources(const CoverTerm& term) {
+        if (const AstVarRef* const refp = VN_CAST(term.m_exprp, VarRef)) {
+            return m_varSources[refp->varp()];
+        }
+        return m_termSources[term.m_emitV];
+    }
 
     struct ToggleEnt final {
         const string m_comment;  // Comment for coverage dump
@@ -878,6 +898,34 @@ class CoverageVisitor final : public VNVisitor {
         return true;
     }
 
+    string exprTerms(const CoverExpr& expr, const VSourceRange& source) {
+        std::map<std::tuple<size_t, size_t, int>, char> requirements;
+        bool complete = true;
+        const auto record = [&](const SourceOperands& operands, char value) {
+            for (const SourceOperand& operand : operands) {
+                const VSourceRange& range = v3Global.rootp()->sourceRange(operand.first);
+                if (!source.contains(range)) {
+                    complete = false;
+                    return;
+                }
+                requirements[{range.begin - source.begin, range.end - source.begin,
+                              operand.second}]
+                    = value;
+            }
+        };
+        for (const auto& entry : m_varSources) record(entry.second, 'u');
+        for (const auto& entry : m_termSources) record(entry.second, 'u');
+        for (const CoverTerm& term : expr) record(termSources(term), term.m_objective ? '1' : '0');
+        if (!complete) return "";
+        string terms = m_objective ? "1 1" : "1 0";
+        for (const auto& entry : requirements) {
+            terms += " " + std::to_string(std::get<0>(entry.first)) + ":"
+                     + std::to_string(std::get<1>(entry.first)) + ":"
+                     + std::to_string(std::get<2>(entry.first)) + ":" + entry.second;
+        }
+        return terms;
+    }
+
     void addExprCoverInc(AstNodeExpr* nodep, int start = 0) {
         FileLine* const fl = nodep->fileline();
         int count = start;
@@ -887,7 +935,7 @@ class CoverageVisitor final : public VNVisitor {
             bool first = true;
             AstNodeExpr* condp = nullptr;
             for (CoverTerm& term : expr) {
-                comment += (first ? "" : " && ") + term.m_emitV
+                comment += (first ? "" : " && ") + term.m_source
                            + "==" + (term.m_objective ? "1" : "0");
                 AstNodeExpr* covExprp = nullptr;
                 if (VN_IS(term.m_exprp, FuncRef) || term.m_exprp->isSystemFunc()) {
@@ -926,10 +974,18 @@ class CoverageVisitor final : public VNVisitor {
                 }
                 first = false;
             }
-            comment += ") => ";
-            comment += (m_objective ? '1' : '0');
+            comment += ')';
             AstCoverOtherDecl* const declp = new AstCoverOtherDecl{
                 nodep->fileline(), "v_expr/" + m_modp->prettyName(), comment, "", 0};
+            declp->exprResult(m_objective);
+            if (nodep->sourceId() && m_sourcesComplete) {
+                const string terms
+                    = exprTerms(expr, v3Global.rootp()->sourceRange(nodep->sourceId()));
+                if (!terms.empty()) {
+                    declp->exprSourceId(nodep->sourceId());
+                    declp->exprTerms(terms);
+                }
+            }
             setCoverageHier(declp);
             m_modp->addStmtsp(declp);
             AstCoverInc* const newp = newCoverInc(fl, declp, traceNameForLine(nodep, name));
@@ -951,6 +1007,10 @@ class CoverageVisitor final : public VNVisitor {
         VL_RESTORER(m_seeking);
         VL_RESTORER(m_objective);
         VL_RESTORER_CLEAR(m_exprs);  // Already asserted above it's empty.
+        VL_RESTORER_CLEAR(m_varSources);
+        VL_RESTORER_CLEAR(m_termSources);
+        VL_RESTORER(m_sourcesComplete);
+        m_sourcesComplete = true;
 
         m_seeking = SEEKING;
         m_objective = false;
@@ -1119,12 +1179,18 @@ class CoverageVisitor final : public VNVisitor {
             if (checkMaxExprs(expected)) return;
             AstNodeExpr* unrolledp = new AstSel{
                 fl, lhsp->cloneTree(false), new AstConst{fl, static_cast<uint32_t>(width - 1)}, 1};
+            std::vector<const AstNodeExpr*> selectors{unrolledp};
+            m_reductionSources.emplace(unrolledp, SourceOperand{lhsp->sourceId(), width - 1});
             for (int bit = width - 2; bit >= 0; bit--) {
                 AstSel* const selp = new AstSel{fl, lhsp->cloneTree(false),
                                                 new AstConst{fl, static_cast<uint32_t>(bit)}, 1};
+                selectors.push_back(selp);
+                m_reductionSources.emplace(selp, SourceOperand{lhsp->sourceId(), bit});
                 unrolledp = new T_Oper{fl, selp, unrolledp};
             }
+            unrolledp->sourceId(nodep->sourceId());
             iterate(unrolledp);
+            for (const AstNodeExpr* const selp : selectors) m_reductionSources.erase(selp);
             VL_DO_DANGLING(pushDeletep(unrolledp), unrolledp);
         } else {
             iterateChildren(nodep);
@@ -1173,9 +1239,35 @@ class CoverageVisitor final : public VNVisitor {
             if (elgibleVisitor.eligible()) {
                 std::stringstream emitV;
                 V3EmitV::verilogForTree(nodep, emitV);
+                const auto reduction = m_reductionSources.find(nodep);
+                const SourceOperand operand = reduction == m_reductionSources.end()
+                                                  ? SourceOperand{nodep->sourceId(), -1}
+                                                  : reduction->second;
+                string source;
+                if (operand.first) {
+                    // The comment is a one-line label, while source may span lines
+                    for (const char c : v3Global.rootp()->sourceRange(operand.first).text()) {
+                        if (!std::isspace(static_cast<unsigned char>(c))) {
+                            source += c;
+                        } else if (!source.empty() && source.back() != ' ') {
+                            source += ' ';
+                        }
+                    }
+                    // Parenthesize all but plain references, so the compared value is clear
+                    if (!std::all_of(source.begin(), source.end(), [](char c) {
+                            return VString::isIdentifierChar(c) || std::strchr("$.:[]", c);
+                        })) {
+                        source = '(' + source + ')';
+                    }
+                    if (operand.second >= 0) source += '[' + std::to_string(operand.second) + ']';
+                } else {
+                    source = emitV.str();
+                    m_sourcesComplete = false;
+                }
                 // Add new expression with a single term
                 CoverExpr expr;
-                expr.emplace_back(nodep, m_objective, emitV.str());
+                expr.emplace_back(nodep, m_objective, emitV.str(), source);
+                if (operand.first) termSources(expr.back()).emplace(operand);
                 m_exprs.push_back(std::move(expr));
                 checkMaxExprs();
             } else {
@@ -1224,5 +1316,7 @@ public:
 void V3Coverage::coverage(AstNetlist* rootp) {
     UINFO(2, __FUNCTION__ << ":");
     { CoverageVisitor{rootp}; }  // Destruct before checking
+    // Coverage declarations refer to the source ranges themselves, so stop tracking expressions
+    rootp->exprSourceIdsClear();
     V3Global::dumpCheckGlobalTree("coverage", 0, dumpTreeEitherLevel() >= 3);
 }
