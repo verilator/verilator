@@ -9,6 +9,7 @@ module t;
   int tim2;
   real rtim1;
   real rtim2;
+  logic [3:0] gap = 4'd2;
 
   // verilator lint_off ZERODLY
   initial begin
@@ -28,6 +29,25 @@ module t;
     rtim2 = 2.6;
     #(rtim1 + rtim2);  // Rounds up
     if ($time != 1 + 2 + 5) $stop;
+
+    // Integral cast as operand of a real operator in a delay
+    #(int'(gap) * 1.5);
+    if ($time != 1 + 2 + 5 + 3) $stop;
+
+    #(unsigned'(gap) * 1.5);
+    if ($time != 1 + 2 + 5 + 3 + 3) $stop;
+
+    #(int'(gap) ** 2.0);
+    if ($time != 1 + 2 + 5 + 3 + 3 + 4) $stop;
+
+    #(2.0 ** int'(gap));
+    if ($time != 1 + 2 + 5 + 3 + 3 + 4 + 4) $stop;
+
+    #(2.0 ** unsigned'(gap));
+    if ($time != 1 + 2 + 5 + 3 + 3 + 4 + 4 + 4) $stop;
+
+    #((int'(gap) - 4) * -1.5);
+    if ($time != 1 + 2 + 5 + 3 + 3 + 4 + 4 + 4 + 3) $stop;
 
     $write("*-* All Finished *-*\n");
     $finish;
