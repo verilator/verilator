@@ -16,7 +16,11 @@ module t (
     output wire [2:0] ni_x_out,
     output wire ni_y_out,
     output wire [2:0] xn,
-    output wire [2:0] xf /*verilator forceable*/
+    output wire [2:0] xf /*verilator forceable*/,
+    output wire [2:0] xs,
+    output wire [2:0] xp,
+    output wire [2:0] xc,
+    output wire [2:0] xk
 );
   reg y;
   reg [2:0] ni_x;
@@ -24,6 +28,10 @@ module t (
   assign x = 3'b101;
   assign xn = 3'b101;
   assign xf = 3'b101;
+  assign xs = 3'b101;
+  assign xp = 3'b101;
+  assign xc = 3'b101;
+  assign xk = 3'b101;
   assign z = 3'b101;
   assign y_out = y;
   assign ni_x_out = ni_x;
@@ -46,6 +54,10 @@ module t (
     release z;
     release xn;
     release xf;
+    release xs;
+    release xp;
+    release xc;
+    release xk;
   endfunction
 
   /* verilator lint_off IEEEMAYDEPRECATE */
@@ -91,5 +103,43 @@ module t (
   export "DPI-C" function set_force_forceable;
   function void set_force_forceable(input bit [2:0] value);
     force xf = value;
+  endfunction
+
+
+    // Static function with a local RHS
+  export "DPI-C" function set_force_static;
+  function static void set_force_static(input bit [2:0] value);
+    force xs = value;
+  endfunction
+
+  // Part-select LHS with a local RHS
+  export "DPI-C" function set_force_part;
+  function void set_force_part(input bit [1:0] value);
+    force xp[2:1] = value;
+  endfunction
+
+  // Export -> callee -> callee, force in the innermost
+  /* verilator lint_off IMPURE */
+  function void chain_h(input bit [2:0] v); /*verilator no_inline_task*/
+    force xc = v;
+  endfunction
+  function void chain_g(input bit [2:0] v); /*verilator no_inline_task*/
+    chain_h(v);
+  endfunction
+  /* verilator lint_on IMPURE */
+  export "DPI-C" function set_force_chain;
+  function void set_force_chain(input bit [2:0] value);
+    chain_g(value);
+  endfunction
+
+  // Constant RHS in a callee (reviewer's second example)
+  /* verilator lint_off IMPURE */
+  function void const_g(); /*verilator no_inline_task*/
+    force xk = 3'd3;
+  endfunction
+  /* verilator lint_on IMPURE */
+  export "DPI-C" function set_force_const;
+  function void set_force_const();
+    const_g();
   endfunction
 endmodule

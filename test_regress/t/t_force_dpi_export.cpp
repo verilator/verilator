@@ -132,11 +132,34 @@ int main(int argc, char** argv) {
      topp->eval();
      CHECK_EQ(topp->xf, 0b010);
 
+     vec = 0b110;
+     topp->set_force_static(&vec);
+     topp->eval();
+     CHECK_EQ(topp->xs, 0b110);
+
+     vec = 0b01;  // forces xp[2:1]; xp[0] keeps its driver value of 1
+     topp->set_force_part(&vec);
+     topp->eval();
+     CHECK_EQ(topp->xp, 0b011);
+
+     vec = 0b001;
+     topp->set_force_chain(&vec);
+     topp->eval();
+     CHECK_EQ(topp->xc, 0b001);
+
+     topp->set_force_const();
+     topp->eval();
+     CHECK_EQ(topp->xk, 0b011);
+
      topp->release_forces();
      topp->eval();
      CHECK_EQ(topp->x, 0b101);
      CHECK_EQ(topp->xn, 0b101);
      CHECK_EQ(topp->xf, 0b101);
+     CHECK_EQ(topp->xs, 0b101);
+     CHECK_EQ(topp->xp, 0b101);
+     CHECK_EQ(topp->xc, 0b101);
+     CHECK_EQ(topp->xk, 0b101);
      std::printf("*-* All Finished *-*\n");
     return 0;
 }
