@@ -3068,6 +3068,8 @@ public:
     void lock(AstNetlist*) {}
     void lockTree(const AstNode*) {}
     void unlock() {}
+    VL_UNCOPYABLE(ParamTemplateLock);
+    ParamTemplateLock() = default;
 };
 #endif
 
