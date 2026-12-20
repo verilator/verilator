@@ -66,8 +66,9 @@ AC_ARG_ENABLE([dev-asan],
                                AddressSanitizer for memory error detection.
                                This disables tcmalloc and jemalloc.  Does not
                                affect Verilated models using ASAN.  With
-                               'writes', check only writes, as required by
-                               --debug-template-protect.])],
+                               'writes', disable read checks throughout the
+                               compiler for --debug-template-protect. Use
+                               plain --enable-dev-asan for full checking.])],
               [case "${enableval}" in
                 yes) CFG_WITH_DEV_ASAN=yes ;;
                 writes) CFG_WITH_DEV_ASAN=yes; CFG_WITH_DEV_ASAN_WRITES=yes ;;

@@ -3018,6 +3018,7 @@ public:
 //######################################################################
 // With --debug-template-protect, trap writes to the original AST node bodies
 // while their clones are elaborated.
+// This does not cover separately allocated member storage or shared types outside the tree.
 
 #ifdef VL_ASAN_WRITES
 class ParamTemplateLock final {
@@ -3061,6 +3062,13 @@ public:
 thread_local ParamTemplateLock* ParamTemplateLock::t_activep = nullptr;
 
 void V3Param::forgetLockedNode(const AstNode* nodep) { ParamTemplateLock::forget(nodep); }
+#else
+class ParamTemplateLock final {
+public:
+    void lock(AstNetlist*) {}
+    void lockTree(const AstNode*) {}
+    void unlock() {}
+};
 #endif
 
 //######################################################################
@@ -4256,10 +4264,8 @@ class ParamTop final : VNDeleter {
 public:
     // CONSTRUCTORS
     explicit ParamTop(AstNetlist* netlistp) {
-#ifdef VL_ASAN_WRITES
         ParamTemplateLock templateLock;
         templateLock.lock(netlistp);
-#endif
         // Generate if/case folding deletes the losing alternatives, so unlink every reference
         // that may point into one before any is deleted. V3LinkDot relinks them after.
         netlistp->foreach([](AstNodeExpr* nodep) {
@@ -4314,9 +4320,7 @@ public:
 
         relinkDots();
 
-#ifdef VL_ASAN_WRITES
         templateLock.unlock();
-#endif
         // Retire every definition; only specializations reach later passes.
         paramVisitor.processor().retireSourceModules(netlistp);
 
@@ -4430,10 +4434,8 @@ void V3Param::selfTest() {
     AstModule* const modp = new AstModule{fl, "__Vlocktest", "__Vlocktest"};
     modp->addStmtsp(new AstBegin{fl, "first", nullptr, false});
     modp->addStmtsp(new AstBegin{fl, "second", nullptr, false});
-#ifdef VL_ASAN_WRITES
     ParamTemplateLock lock;
     if (v3Global.opt.debugTemplateProtect()) lock.lockTree(modp);
-#endif
     AstModule* const clonep = modp->cloneTree(false);
     UASSERT_OBJ(clonep->sameTree(modp), modp, "Clone differs from its original");
     UASSERT_OBJ(clonep->name() == modp->name(), modp, "Clone lost its module name");
@@ -4455,8 +4457,8 @@ void V3Param::selfTest() {
     }
 #endif
     VL_DO_DANGLING(memberp->deleteTree(), memberp);
-#ifdef VL_ASAN_WRITES
     lock.unlock();
+#ifdef VL_ASAN_WRITES
     if (testWrite && !v3Global.opt.debugLeak()) {
         UASSERT_STATIC(__asan_address_is_poisoned(reinterpret_cast<void*>(memberAddr)),
                        "Template unlock unpoisoned freed storage");

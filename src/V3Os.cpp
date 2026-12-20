@@ -593,6 +593,7 @@ VL_ASAN_COPY static void vlAsanCheckWrite(void* destp, size_t n, void* callerp) 
 extern "C" {
 VL_ASAN_COPY void* __vlasan_memcpy(void* destp, const void* srcp, size_t n) {
     vlAsanCheckWrite(destp, n, __builtin_return_address(0));
+    // Do not use std::memcpy: ASan intercepts it and checks the locked source too.
     char* dp = static_cast<char*>(destp);
     const char* sp = static_cast<const char*>(srcp);
     for (size_t i = 0; i < n; ++i) dp[i] = sp[i];
@@ -600,6 +601,7 @@ VL_ASAN_COPY void* __vlasan_memcpy(void* destp, const void* srcp, size_t n) {
 }
 VL_ASAN_COPY void* __vlasan_memmove(void* destp, const void* srcp, size_t n) {
     vlAsanCheckWrite(destp, n, __builtin_return_address(0));
+    // Do not use std::memmove: ASan intercepts it and checks the locked source too.
     char* dp = static_cast<char*>(destp);
     const char* sp = static_cast<const char*>(srcp);
     if (dp < sp) {
@@ -611,6 +613,7 @@ VL_ASAN_COPY void* __vlasan_memmove(void* destp, const void* srcp, size_t n) {
 }
 VL_ASAN_COPY void* __vlasan_memset(void* destp, int value, size_t n) {
     vlAsanCheckWrite(destp, n, __builtin_return_address(0));
+    // Do not use std::memset: ASan would check the destination again during recovery.
     char* dp = static_cast<char*>(destp);
     for (size_t i = 0; i < n; ++i) dp[i] = static_cast<char>(value);
     return destp;
