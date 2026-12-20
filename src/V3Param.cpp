@@ -3039,6 +3039,7 @@ public:
     }
     // Lock 'nodep' and every node below it
     void lockTree(const AstNode* nodep) {
+        if (!v3Global.opt.debugTemplateProtect()) return;
         UASSERT_STATIC(!t_activep || t_activep == this, "Overlapping template locks");
         t_activep = this;
         if (m_nodes.count(nodep)) return;  // Already covered by an enclosing template
@@ -4437,7 +4438,7 @@ void V3Param::selfTest() {
     modp->addStmtsp(new AstBegin{fl, "first", nullptr, false});
     modp->addStmtsp(new AstBegin{fl, "second", nullptr, false});
     ParamTemplateLock lock;
-    if (v3Global.opt.debugTemplateProtect()) lock.lockTree(modp);
+    lock.lockTree(modp);
     AstModule* const clonep = modp->cloneTree(false);
     UASSERT_OBJ(clonep->sameTree(modp), modp, "Clone differs from its original");
     UASSERT_OBJ(clonep->name() == modp->name(), modp, "Clone lost its module name");

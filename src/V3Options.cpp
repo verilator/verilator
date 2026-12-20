@@ -887,7 +887,7 @@ string V3Options::getSupported(const string& var) {
     } else if (var == "DEV_ASAN" && devAsan()) {
         return "1";
     } else if (var == "DEV_ASAN_WRITES" && devAsanWrites()) {
-        return "1";
+        return "1";  // LCOV_EXCL_LINE -- Requires --enable-dev-asan=writes
     } else if (var == "DEV_GCOV" && devGcov()) {
         return "1";
         // cppcheck-suppress knownConditionTrueFalse
