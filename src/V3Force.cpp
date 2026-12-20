@@ -947,6 +947,9 @@ class ForceDiscoveryVisitor final : public VNVisitor {
     std::vector<AstCFunc*> m_dpiExportps;  // DPI export implementation functions
     std::unordered_set<const AstCFunc*> m_dpiReachable;  // Functions callable from a DPI export
     std::unordered_set<const AstCFunc*> m_dpiForceFuncps;  // DPI reachable functions with force
+    // Capture assignments to insert before their force statement, once iteration is done.
+    // Inserting while iterating would make the iterator visit the force statement twice.
+    std::vector<std::pair<AstNode*, AstAssign*>> m_captureAssignps;
 
     // Find all functions that are a DPI export, or are called (transitively) from one.
     // V3Task only marks variables written directly in the export's own function, so a force in
@@ -1029,7 +1032,8 @@ class ForceDiscoveryVisitor final : public VNVisitor {
             if (pair.second) {
                 pair.first->second = m_state.makeLocalCapture(forcedVarp, forcedVscp, localVscp);
                 FileLine* const flp = nodep->fileline();
-                nodep->addHereThisAsNext(
+                m_captureAssignps.emplace_back(
+                    nodep,
                     new AstAssign{flp, new AstVarRef{flp, pair.first->second, VAccess::WRITE},
                                   new AstVarRef{flp, localVscp, VAccess::READ}});
             }
@@ -1230,6 +1234,7 @@ public:
         : m_state{state} {
         findDpiReachable(nodep);
         iterateAndNextNull(nodep->modulesp());
+        for (const auto& pair : m_captureAssignps) pair.first->addHereThisAsNext(pair.second);
         setDpiExportTriggers(nodep);
     }
 };
