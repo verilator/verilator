@@ -1019,7 +1019,8 @@ class ForceDiscoveryVisitor final : public VNVisitor {
                                   AstVarScope* forcedVscp) {
         std::vector<AstVarRef*> localRefps;
         nodep->rhsp()->foreach([&](AstVarRef* refp) {
-            if (refp->access().isReadOnly() && refp->varp()->isFuncLocal()) {
+            if (refp->varp()->isFuncLocal()) {
+                UASSERT_OBJ(refp->access().isReadOnly(), refp, "Force RHS writes a variable");
                 localRefps.push_back(refp);
             }
         });
