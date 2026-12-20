@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
     topp->set_force_nested(&vec);
     topp->eval();
     CHECK_EQ(topp->xn, 0b011);
+    CHECK_EQ(topp->yn, 0b011);
 
     // Forceable variable forced with a function-local RHS
     vec = 0b010;

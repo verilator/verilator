@@ -20,7 +20,8 @@ module t (
     output wire [2:0] xs,
     output wire [2:0] xp,
     output wire [2:0] xc,
-    output wire [2:0] xk
+    output wire [2:0] xk,
+    output wire [2:0] yn
 );
   reg y;
   reg [2:0] ni_x;
@@ -34,6 +35,7 @@ module t (
   assign xk = 3'b101;
   assign z = 3'b101;
   assign y_out = y;
+  assign yn = xn;
   assign ni_x_out = ni_x;
   assign ni_y_out = ni_y;
   always @* a = set_a;
