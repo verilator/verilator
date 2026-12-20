@@ -692,11 +692,11 @@ public:
                                   AstVarScope* localVscp) {
         AstScope* const scopep = forcedVscp->scopep();
         FileLine* const flp = localVscp->fileline();
-        AstVar* const capVarp = new AstVar{
-            flp, VVarType::VAR,
-            forcedVarp->name() + (doingAssign() ? "_VassignLocal" : "__VforceLocal")
-                + std::to_string(m_nextCaptureId++) + "__" + scopep->nameDotless(),
-            localVscp->dtypep()};
+        AstVar* const capVarp
+            = new AstVar{flp, VVarType::VAR,
+                         forcedVarp->name() + (doingAssign() ? "_VassignLocal" : "__VforceLocal")
+                             + std::to_string(m_nextCaptureId++) + "__" + scopep->nameDotless(),
+                         localVscp->dtypep()};
         capVarp->funcLocal(false);
         capVarp->noSubst(true);
         capVarp->setForcedByCode();
@@ -1000,12 +1000,13 @@ class ForceDiscoveryVisitor final : public VNVisitor {
             });
             if (hasTrigger) continue;
             FileLine* const flp = exportp->fileline();
-            AstAssign* const assignp = new AstAssign{flp, new AstVarRef{flp, trigp, VAccess::WRITE},
-                                                     new AstConst{flp, AstConst::BitTrue{}}};
+            AstAssign* const assignp
+                = new AstAssign{flp, new AstVarRef{flp, trigp, VAccess::WRITE},
+                                new AstConst{flp, AstConst::BitTrue{}}};
             exportp->prependStmtsp(assignp);
             if (v3Global.opt.systemC()) {
-                assignp->addNextHere(new AstCStmt{
-                    flp, "vlSymsp->__Vm_wakeEvent.notify(sc_core::SC_ZERO_TIME);\n"});
+                assignp->addNextHere(
+                    new AstCStmt{flp, "vlSymsp->__Vm_wakeEvent.notify(sc_core::SC_ZERO_TIME);\n"});
             }
         }
     }
