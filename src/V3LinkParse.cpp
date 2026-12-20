@@ -373,55 +373,54 @@ class LinkParseVisitor final : public VNVisitor {
             return ((mask & 1U) ? 1 : 0) + ((mask & 2U) ? 1 : 0) + ((mask & 4U) ? 1 : 0)
                    + ((mask & 8U) ? 1 : 0);
         }
+        static AstSel* makeMixedSlice(FileLine* fl, AstVar* proxyVarp, VAccess acc) {
+            return new AstSel{fl, new AstVarRef{fl, proxyVarp, acc}, 0, 1};
+        }
         void emitMixedRec(FileLine* fl, AstVar* proxyVarp, AstNodeExpr* exprp,
                           const std::unordered_map<const AstNode*, unsigned>& dirMasks) {
             const auto maskIt = dirMasks.find(exprp);
             const unsigned mask = maskIt != dirMasks.end() ? maskIt->second : 0;
             if (countDirBits(mask) > 1) {
-                if (AstReplicate* const repp = VN_CAST(exprp, Replicate)) {
-                    const AstConst* const countp = VN_CAST(repp->countp(), Const);
-                    if (countp && countp->toUInt() == 1) {
-                        AstNodeExpr* const srcp = repp->srcp()->unlinkFrBack();
-                        VL_DO_DANGLING(exprp->deleteTree(), exprp);
-                        emitMixedRec(fl, proxyVarp, srcp, dirMasks);
-                        return;
-                    }
-                }
-                if (AstConcat* const concatp = VN_CAST(exprp, Concat)) {
+                AstReplicate* const repp = VN_CAST(exprp, Replicate);
+                const AstConst* const countp = repp ? VN_CAST(repp->countp(), Const) : nullptr;
+                if (countp && countp->toUInt() == 1) {
+                    AstNodeExpr* const srcp = repp->srcp()->unlinkFrBack();
+                    VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                    emitMixedRec(fl, proxyVarp, srcp, dirMasks);
+                } else if (AstConcat* const concatp = VN_CAST(exprp, Concat)) {
                     AstNodeExpr* const lhsp = concatp->lhsp()->unlinkFrBack();
                     AstNodeExpr* const rhsp = concatp->rhsp()->unlinkFrBack();
                     VL_DO_DANGLING(exprp->deleteTree(), exprp);
                     emitMixedRec(fl, proxyVarp, rhsp, dirMasks);
                     emitMixedRec(fl, proxyVarp, lhsp, dirMasks);
-                    return;
+                } else {
+                    exprp->v3error("Mixed directions require concatenation in non-ANSI port"
+                                   " expression (IEEE 1800-2023 23.2.2.1)");
+                    VL_DO_DANGLING(exprp->deleteTree(), exprp);
                 }
-                exprp->v3error("Mixed directions require concatenation in non-ANSI port expression"
-                               " (IEEE 1800-2023 23.2.2.1)");
-                VL_DO_DANGLING(exprp->deleteTree(), exprp);
-                return;
-            }
-            // Emit placeholder slice [0+:1]; V3Width computes exact LSB-to-MSB offsets once widths
-            // are known so building the bridge stays O(N).
-            const auto makeSlice = [&](VAccess acc) {
-                return new AstSel{fl, new AstVarRef{fl, proxyVarp, acc}, 0, 1};
-            };
-            AstNode* stmtp = nullptr;
-            if (mask == 2U) {
-                AstAssignW* const ap = new AstAssignW{fl, makeSlice(VAccess::WRITE), exprp};
-                ap->portExprOut(true);
-                stmtp = new AstAlways{ap};
-            } else if (mask == 4U) {
-                AstNodeExpr* const itemsp = makeSlice(VAccess::READWRITE);
-                itemsp->addNext(exprp);
-                AstAlias* const aliasp = new AstAlias{fl, itemsp};
-                aliasp->isInoutPort(true);
-                stmtp = aliasp;
             } else {
-                AstAssignW* const ap = new AstAssignW{fl, exprp, makeSlice(VAccess::READ)};
-                ap->portExprIn(true);
-                stmtp = new AstAlways{ap};
+                // Emit placeholder slice [0+:1]; V3Width computes exact LSB-to-MSB offsets once
+                // widths are known so building the bridge stays O(N).
+                AstNode* stmtp = nullptr;
+                if (mask == 2U) {
+                    AstAssignW* const ap
+                        = new AstAssignW{fl, makeMixedSlice(fl, proxyVarp, VAccess::WRITE), exprp};
+                    ap->portExprOut(true);
+                    stmtp = new AstAlways{ap};
+                } else if (mask == 4U) {
+                    AstNodeExpr* const itemsp = makeMixedSlice(fl, proxyVarp, VAccess::READWRITE);
+                    itemsp->addNext(exprp);
+                    AstAlias* const aliasp = new AstAlias{fl, itemsp};
+                    aliasp->isInoutPort(true);
+                    stmtp = aliasp;
+                } else {
+                    AstAssignW* const ap
+                        = new AstAssignW{fl, exprp, makeMixedSlice(fl, proxyVarp, VAccess::READ)};
+                    ap->portExprIn(true);
+                    stmtp = new AstAlways{ap};
+                }
+                m_deferredStmts.push_back(stmtp);
             }
-            m_deferredStmts.push_back(stmtp);
         }
         bool resolveNonAnsi(AstPort* portp, AstNodeExpr* exprp, VDirection& dir, bool& isMixed,
                             std::unordered_map<const AstNode*, unsigned>& dirMasks) {
