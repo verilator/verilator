@@ -943,8 +943,8 @@ class ForceDiscoveryVisitor final : public VNVisitor {
     ForceState& m_state;  // Force state shared across passes
     bool m_inClockedActive = false;  // Under a clocked always block
     const AstCFunc* m_cfuncp = nullptr;  // Current function
-    std::unordered_map<const AstCFunc*, std::vector<AstCFunc*>> m_callees;  // Function -> callees
-    std::vector<AstCFunc*> m_dpiExportps;  // DPI export implementation functions
+    std::vector<std::pair<AstCFunc*, std::unordered_set<const AstCFunc*>>>
+        m_dpiExports;  // DPI export implementation functions, with all functions they can reach
     std::unordered_set<const AstCFunc*> m_dpiReachable;  // Functions callable from a DPI export
     std::unordered_set<const AstCFunc*> m_dpiForceFuncps;  // DPI reachable functions with force
     // Capture assignments to insert before their force statement, once iteration is done.
@@ -955,20 +955,22 @@ class ForceDiscoveryVisitor final : public VNVisitor {
     // V3Task only marks variables written directly in the export's own function, so a force in
     // a callee needs this to be treated as written by DPI too.
     void findDpiReachable(AstNetlist* nodep) {
+        std::unordered_map<const AstCFunc*, std::vector<const AstCFunc*>> callees;
         nodep->foreach([&](AstCFunc* funcp) {
-            if (funcp->dpiExportImpl()) m_dpiExportps.push_back(funcp);
-            funcp->foreach([&](AstCCall* callp) { m_callees[funcp].push_back(callp->funcp()); });
+            if (funcp->dpiExportImpl())
+                m_dpiExports.emplace_back(funcp, std::unordered_set<const AstCFunc*>{});
+            funcp->foreach([&](AstCCall* callp) { callees[funcp].push_back(callp->funcp()); });
         });
-        for (AstCFunc* const exportp : m_dpiExportps) {
-            std::vector<const AstCFunc*> workps{exportp};
+        for (auto& pair : m_dpiExports) {
+            std::unordered_set<const AstCFunc*>& reachable = pair.second;
+            std::vector<const AstCFunc*> workps{pair.first};
             while (!workps.empty()) {
                 const AstCFunc* const funcp = workps.back();
                 workps.pop_back();
-                if (!m_dpiReachable.insert(funcp).second) continue;
-                const auto it = m_callees.find(funcp);
-                if (it == m_callees.end()) continue;
-                for (const AstCFunc* const calleep : it->second) workps.push_back(calleep);
+                if (!reachable.insert(funcp).second) continue;  // Reached twice, or recursive
+                for (const AstCFunc* const calleep : callees[funcp]) workps.push_back(calleep);
             }
+            m_dpiReachable.insert(reachable.begin(), reachable.end());
         }
     }
 
@@ -976,20 +978,12 @@ class ForceDiscoveryVisitor final : public VNVisitor {
     // a non-local variable. When the force is in a callee, make the export set it too, so the
     // scheduler re-evaluates logic depending on the forced variable after the export is called.
     void setDpiExportTriggers(AstNetlist* nodep) {
-        if (m_dpiForceFuncps.empty()) return;
-        for (AstCFunc* const exportp : m_dpiExportps) {
-            bool hasForce = false;
-            std::unordered_set<const AstCFunc*> seen;
-            std::vector<const AstCFunc*> workps{exportp};
-            while (!workps.empty() && !hasForce) {
-                const AstCFunc* const funcp = workps.back();
-                workps.pop_back();
-                if (!seen.insert(funcp).second) continue;
-                if (m_dpiForceFuncps.count(funcp)) hasForce = true;
-                const auto it = m_callees.find(funcp);
-                if (it == m_callees.end()) continue;
-                for (const AstCFunc* const calleep : it->second) workps.push_back(calleep);
-            }
+        for (const auto& pair : m_dpiExports) {
+            AstCFunc* const exportp = pair.first;
+            const bool hasForce
+                = std::any_of(pair.second.begin(), pair.second.end(), [&](const AstCFunc* funcp) {
+                      return m_dpiForceFuncps.count(funcp);
+                  });
             if (!hasForce) continue;
 
             AstVarScope* trigp = nodep->dpiExportTriggerp();
@@ -997,9 +991,10 @@ class ForceDiscoveryVisitor final : public VNVisitor {
                 trigp = nodep->topScopep()->createTemp("__Vdpi_export_trigger", 1);
                 nodep->dpiExportTriggerp(trigp);
             }
+            // The export already sets the trigger if it writes the forced variable directly
             bool hasTrigger = false;
             exportp->foreach([&](const AstVarRef* refp) {
-                if (refp->varScopep() == trigp && refp->access().isWriteOrRW()) hasTrigger = true;
+                if (refp->varScopep() == trigp) hasTrigger = true;
             });
             if (hasTrigger) continue;
             FileLine* const flp = exportp->fileline();
@@ -1007,10 +1002,13 @@ class ForceDiscoveryVisitor final : public VNVisitor {
                 = new AstAssign{flp, new AstVarRef{flp, trigp, VAccess::WRITE},
                                 new AstConst{flp, AstConst::BitTrue{}}};
             exportp->prependStmtsp(assignp);
+            // Same wake up as V3Task does, only reachable when building for SystemC
+            // LCOV_EXCL_START
             if (v3Global.opt.systemC()) {
                 assignp->addNextHere(
                     new AstCStmt{flp, "vlSymsp->__Vm_wakeEvent.notify(sc_core::SC_ZERO_TIME);\n"});
             }
+            // LCOV_EXCL_STOP
         }
     }
 
@@ -1110,7 +1108,7 @@ class ForceDiscoveryVisitor final : public VNVisitor {
         UASSERT(forcedVarp, "VarRef missing Varp");
 
         // A force reached from a DPI export (even through callees) is written by DPI
-        if (m_cfuncp && m_dpiReachable.count(m_cfuncp)) {
+        if (m_dpiReachable.count(m_cfuncp)) {
             forcedVarp->setWrittenByDpi();
             m_dpiForceFuncps.insert(m_cfuncp);
         }
