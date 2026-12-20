@@ -120,10 +120,23 @@ int main(int argc, char** argv) {
      topp->set_force_repeat(&repeat_value);
      topp->eval();
      CHECK_EQ(topp->x, 0b011);
+     // Force in a callee of a DPI export
+     vec = 0b011;
+     topp->set_force_nested(&vec);
+     topp->eval();
+     CHECK_EQ(topp->xn, 0b011);
+
+     // Forceable variable forced with a function-local RHS
+     vec = 0b010;
+     topp->set_force_forceable(&vec);
+     topp->eval();
+     CHECK_EQ(topp->xf, 0b010);
 
      topp->release_forces();
      topp->eval();
      CHECK_EQ(topp->x, 0b101);
+     CHECK_EQ(topp->xn, 0b101);
+     CHECK_EQ(topp->xf, 0b101);
      std::printf("*-* All Finished *-*\n");
     return 0;
 }

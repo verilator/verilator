@@ -14,12 +14,16 @@ module t (
     output wire [2:0] z,
     output wire y_out,
     output wire [2:0] ni_x_out,
-    output wire ni_y_out
+    output wire ni_y_out,
+    output wire [2:0] xn,
+    output wire [2:0] xf /*verilator forceable*/
 );
   reg y;
   reg [2:0] ni_x;
   reg ni_y;
   assign x = 3'b101;
+  assign xn = 3'b101;
+  assign xf = 3'b101;
   assign z = 3'b101;
   assign y_out = y;
   assign ni_x_out = ni_x;
@@ -40,6 +44,8 @@ module t (
   function void release_forces();
     release x;
     release z;
+    release xn;
+    release xf;
   endfunction
 
   /* verilator lint_off IEEEMAYDEPRECATE */
@@ -70,5 +76,20 @@ module t (
 
   function void set_force_repeat(input bit [2:0] value);
     force x = value ^ (value >> 1);
+  endfunction
+
+  export "DPI-C" function set_force_nested;
+  /* verilator lint_off IMPURE */
+  function void nested_g(input bit [2:0] v); /*verilator no_inline_task*/
+    force xn = v;
+  endfunction
+  /* verilator lint_on IMPURE */
+  function void set_force_nested(input bit [2:0] value);
+    nested_g(value);
+  endfunction
+
+  export "DPI-C" function set_force_forceable;
+  function void set_force_forceable(input bit [2:0] value);
+    force xf = value;
   endfunction
 endmodule
