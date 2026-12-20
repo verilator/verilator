@@ -88,4 +88,17 @@ module t;
     data <= {data[479:0], ~rng};
   end
 
+  //--------------------------------------------------------------------
+  // Wide inversion of a zero-extended comparison, concatenated at an unaligned offset
+
+  wire [127:0] xnorWide = 128'h1_0000_0000 ~^ 128'(rng[7:0] >= rng[15:8]);
+  wire [142:0] xnorShifted = {xnorWide, 15'h0};
+  logic [127:0] xnorExpected;
+
+  always @(posedge clk) begin
+    xnorExpected = (rng[7:0] >= rng[15:8]) ? 128'hffffffff_ffffffff_fffffffe_fffffffe
+                                           : 128'hffffffff_ffffffff_fffffffe_ffffffff;
+    `checkh(xnorShifted, {xnorExpected, 15'h0});
+  end
+
 endmodule

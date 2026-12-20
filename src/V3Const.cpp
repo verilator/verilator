@@ -2312,9 +2312,9 @@ class ConstVisitor final : public VNVisitor {
     void replacePowShift(AstNodeBiop* nodep) {  // Pow or PowS
         UINFO(5, "POW(2,b)->SHIFTL(1,b) " << nodep);
         AstNodeExpr* const rhsp = nodep->rhsp()->unlinkFrBack();
-        AstShiftL* const newp
-            = new AstShiftL{nodep->fileline(), new AstConst{nodep->fileline(), 1}, rhsp};
-        newp->lhsp()->dtypeFrom(nodep);
+        AstConst* const onep
+            = new AstConst{nodep->fileline(), AstConst::WidthedValue{}, nodep->width(), 1};
+        AstShiftL* const newp = new AstShiftL{nodep->fileline(), onep, rhsp};
         nodep->replaceWithKeepDType(newp);
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
