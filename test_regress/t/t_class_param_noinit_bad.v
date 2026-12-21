@@ -12,7 +12,7 @@ class Cls #(
 );
 endclass
 
-// Don't revisit dead class templates during error recovery.
+// Legal; must not error after the error on 'Cls'
 class Base #(
     type T
 );
@@ -30,10 +30,12 @@ class Derived #(
 endclass
 
 module t;
-  Derived d;
+  initial begin
+    Derived d;
+    d = new();
+  end
   initial begin
     Cls #(1) c;  // Bad: missing B
-    d = new();
     $write("*-* All Finished *-*\n");
     $finish;
   end
