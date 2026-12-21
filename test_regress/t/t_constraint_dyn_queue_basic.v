@@ -97,7 +97,28 @@ class ConstrainedDynamicQueueArray;
   endfunction
 endclass
 
+// Element 10 of u and element 0 of u1 must not share a key
+class QueueDigitNameTest;
+  rand bit [7:0] u[$];
+  rand bit [7:0] u1[2];
+  constraint c {
+    unique {u};
+    unique {u1};
+    foreach (u1[i]) u1[i] > 200;
+  }
+  function new();
+    for (int i = 0; i < 11; i++) u.push_back(0);
+  endfunction
+  function void check();
+    `checkh(u1[0] > 200, 1)
+    `checkh(u1[1] > 200, 1)
+    `checkh(u1[0] != u1[1], 1)
+    foreach (u[i]) for (int j = i + 1; j < u.size(); j++) `checkh(u[i] != u[j], 1)
+  endfunction
+endclass
+
 module t_constraint_dyn_queue_basic;
+  QueueDigitNameTest digit_test;
   ConstrainedDynamicQueueArray array_test;
   int success;
   initial begin
@@ -108,6 +129,11 @@ module t_constraint_dyn_queue_basic;
       `checkh(success, 1)
       array_test.check();
     end
+
+    digit_test = new();
+    success = digit_test.randomize();
+    `checkh(success, 1)
+    digit_test.check();
 
     $write("*-* All Finished *-*\n");
     $finish;
