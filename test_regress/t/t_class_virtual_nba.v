@@ -117,7 +117,25 @@ module t;
     o_rec <= get_rec(cyc % 3);
   end
 
-  // Non-pure DPI import calling a DPI export that reads an NBA target
+  // Mutually recursive functions
+  bit [14:0] r_mrec_a = 15'h0456;
+  bit [14:0] r_mrec_b = 15'h0789;
+  function automatic bit [14:0] get_mrec_b(int n);
+    return n == 0 ? r_mrec_b : (r_mrec_b ^ get_mrec_a(n - 1));
+  endfunction
+  function automatic bit [14:0] get_mrec_a(int n);
+    return n == 0 ? r_mrec_a : (r_mrec_a ^ get_mrec_b(n - 1));
+  endfunction
+  bit [14:0] o_mrec_a = 0;
+  bit [14:0] o_mrec_b = 0;
+  always @(posedge clk) begin
+    r_mrec_a <= r_mrec_a + 15'h0011;
+    r_mrec_b <= r_mrec_b + 15'h0022;
+    o_mrec_a <= get_mrec_a(1);
+    o_mrec_b <= get_mrec_b(1);
+  end
+
+  // Context DPI import calling a DPI export that reads an NBA target
   int q_dpi = 32'h0000_0020;
   function int get_q_dpi();
     return q_dpi;
@@ -138,6 +156,8 @@ module t;
       `checkh(o_super, q_super - 7'h19 + 7'h1);
       `checkh(o_dag, q_dag - 7'h1b);
       `checkh(o_rec, r_rec - 15'h0123);
+      `checkh(o_mrec_a, (r_mrec_a - 15'h0011) ^ (r_mrec_b - 15'h0022));
+      `checkh(o_mrec_b, (r_mrec_b - 15'h0022) ^ (r_mrec_a - 15'h0011));
       `checkh(o_dpi, q_dpi - 32'h7);
       `checkh(o_pure, cyc - 1);
     end

@@ -152,8 +152,67 @@ class LifePostDlyVisitor final : public VNVisitorConst {
     // The functions a call may run, also through a virtual call
     const std::unique_ptr<V3CallTargets> m_callTargetsp = V3CallTargets::build();
     std::vector<AstCFunc*> m_dpiExportImplps;  // DPI export implementations
-    std::unordered_set<const AstCFunc*> m_visitedCalleeps;  // Visited callees under an NBA call
-    bool m_inEntryCallee = false;  // Traversing under an entry-point or DPI call from NBA
+
+    // Cached summary of optimizeLifePost() VarScopes read/written transitively by a callee
+    struct CalleeAccess final {
+        std::vector<AstVarRef*> readRefps;  // One ref per VarScope read
+        std::vector<AstVarRef*> writeRefps;  // One ref per VarScope written
+    };
+    struct PendingDirect final {
+        std::vector<AstVarRef*> readRefps;
+        std::vector<AstVarRef*> writeRefps;
+        std::vector<std::shared_ptr<CalleeAccess>> doneSummaries;
+    };
+    std::unordered_map<AstCFunc*, std::shared_ptr<CalleeAccess>> m_calleeCache;
+    std::unordered_map<AstCFunc*, uint32_t> m_tarjanIndex;
+    std::unordered_map<AstCFunc*, uint32_t> m_tarjanLow;
+    std::unordered_map<AstCFunc*, PendingDirect> m_pendingDirect;
+    std::vector<AstCFunc*> m_tarjanStack;
+    std::unordered_set<AstCFunc*> m_onTarjanStack;
+    uint32_t m_nextTarjanIndex = 1;
+    std::shared_ptr<CalleeAccess> m_dpiExportsSummaryp;
+
+    // Collect direct optimizeLifePost() variable accesses and direct callees of one function
+    class DirectCalleeVisitor final : public VNVisitorConst {
+        const V3CallTargets& m_callTargets;
+        const std::vector<AstCFunc*>& m_dpiExportImplps;
+        std::vector<AstVarRef*>& m_readRefps;
+        std::vector<AstVarRef*>& m_writeRefps;
+        std::vector<AstCFunc*>& m_calleeps;
+
+        void visit(AstVarRef* nodep) override {
+            if (!nodep->varScopep()->optimizeLifePost()) return;
+            if (nodep->access().isReadOrRW()) m_readRefps.push_back(nodep);
+            if (nodep->access().isWriteOrRW()) m_writeRefps.push_back(nodep);
+        }
+        void visit(AstNodeCCall* nodep) override {
+            iterateChildrenConst(nodep);
+            AstCFunc* const funcp = nodep->funcp();
+            if (funcp->dpiImportWrapper()) {
+                if (funcp->dpiContext()) {
+                    m_calleeps.insert(m_calleeps.end(), m_dpiExportImplps.begin(),
+                                      m_dpiExportImplps.end());
+                }
+                return;
+            }
+            const std::vector<AstCFunc*>& targetps = m_callTargets.getTargets(nodep);
+            m_calleeps.insert(m_calleeps.end(), targetps.begin(), targetps.end());
+        }
+        void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+
+    public:
+        DirectCalleeVisitor(AstCFunc* funcp, const V3CallTargets& callTargets,
+                            const std::vector<AstCFunc*>& dpiExportImplps,
+                            std::vector<AstVarRef*>& readRefps,
+                            std::vector<AstVarRef*>& writeRefps, std::vector<AstCFunc*>& calleeps)
+            : m_callTargets{callTargets}
+            , m_dpiExportImplps{dpiExportImplps}
+            , m_readRefps{readRefps}
+            , m_writeRefps{writeRefps}
+            , m_calleeps{calleeps} {
+            iterateChildrenConst(funcp);
+        }
+    };
 
     // METHODS
     void narrowCopies(AstNodeAssign* postp, AstVarScope* dVscp,
@@ -250,23 +309,186 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         iterateChildrenConst(nodep);
     }
 
-    // Trace callees reached from an entry-point or DPI call in the NBA region,
-    // visiting each reachable function at most once per outermost NBA call.
-    void traceNbaCallees(const std::vector<AstCFunc*>& funcps) {
-        const bool outermost = !m_inEntryCallee;
-        VL_RESTORER(m_inEntryCallee);
-        m_inEntryCallee = true;
-        for (AstCFunc* const funcp : funcps) {
-            if (m_visitedCalleeps.insert(funcp).second) trace(funcp);
+    // Compute and cache transitive optimizeLifePost() reads/writes per callee using Tarjan SCCs
+    // so mutual recursion gets exact unions and each callee AST is walked at most once.
+    void computeCalleeScc(AstCFunc* funcp) {
+        const uint32_t myIdx = m_nextTarjanIndex++;
+        m_tarjanIndex[funcp] = myIdx;
+        m_tarjanLow[funcp] = myIdx;
+        m_tarjanStack.push_back(funcp);
+        m_onTarjanStack.insert(funcp);
+
+        PendingDirect local;
+        std::vector<AstCFunc*> directCalleeps;
+        DirectCalleeVisitor{funcp,           *m_callTargetsp,  m_dpiExportImplps,
+                            local.readRefps, local.writeRefps, directCalleeps};
+
+        for (AstCFunc* const calleep : directCalleeps) {
+            const auto cacheIt = m_calleeCache.find(calleep);
+            if (cacheIt != m_calleeCache.end()) {
+                local.doneSummaries.push_back(cacheIt->second);
+                continue;
+            }
+            if (!m_tarjanIndex.count(calleep)) {
+                computeCalleeScc(calleep);
+                m_tarjanLow[funcp] = std::min(m_tarjanLow[funcp], m_tarjanLow[calleep]);
+                const auto doneIt = m_calleeCache.find(calleep);
+                if (doneIt != m_calleeCache.end()) local.doneSummaries.push_back(doneIt->second);
+            } else if (m_onTarjanStack.count(calleep)) {
+                m_tarjanLow[funcp] = std::min(m_tarjanLow[funcp], m_tarjanIndex[calleep]);
+            }
         }
-        if (outermost) m_visitedCalleeps.clear();
+
+        if (m_tarjanLow[funcp] != myIdx) {
+            m_pendingDirect.emplace(funcp, std::move(local));
+            return;
+        }
+
+        // Pop the completed SCC and build one shared deduplicated summary for all its members
+        std::vector<AstCFunc*> sccMembers;
+        while (true) {
+            AstCFunc* const memberp = m_tarjanStack.back();
+            m_tarjanStack.pop_back();
+            m_onTarjanStack.erase(memberp);
+            sccMembers.push_back(memberp);
+            if (memberp == funcp) break;
+        }
+
+        const std::shared_ptr<CalleeAccess> summaryp = std::make_shared<CalleeAccess>();
+        std::unordered_set<const AstVarScope*> seenReads;
+        std::unordered_set<const AstVarScope*> seenWrites;
+        const auto addPending = [&](const PendingDirect& p) {
+            for (AstVarRef* const refp : p.readRefps) {
+                if (seenReads.insert(refp->varScopep()).second)
+                    summaryp->readRefps.push_back(refp);
+            }
+            for (AstVarRef* const refp : p.writeRefps) {
+                if (seenWrites.insert(refp->varScopep()).second) {
+                    summaryp->writeRefps.push_back(refp);
+                }
+            }
+            for (const std::shared_ptr<CalleeAccess>& subp : p.doneSummaries) {
+                for (AstVarRef* const refp : subp->readRefps) {
+                    if (seenReads.insert(refp->varScopep()).second) {
+                        summaryp->readRefps.push_back(refp);
+                    }
+                }
+                for (AstVarRef* const refp : subp->writeRefps) {
+                    if (seenWrites.insert(refp->varScopep()).second) {
+                        summaryp->writeRefps.push_back(refp);
+                    }
+                }
+            }
+        };
+
+        addPending(local);
+        for (AstCFunc* const memberp : sccMembers) {
+            if (memberp != funcp) {
+                const auto pendIt = m_pendingDirect.find(memberp);
+                if (pendIt != m_pendingDirect.end()) {
+                    addPending(pendIt->second);
+                    m_pendingDirect.erase(pendIt);
+                }
+            }
+            m_calleeCache[memberp] = summaryp;
+        }
+    }
+
+    const CalleeAccess& getCalleeSummary(AstCFunc* funcp) {
+        const auto it = m_calleeCache.find(funcp);
+        if (it != m_calleeCache.end()) return *it->second;
+        computeCalleeScc(funcp);
+        return *m_calleeCache.at(funcp);
+    }
+
+    const CalleeAccess& getDpiExportsSummary() {
+        if (!m_dpiExportsSummaryp) {
+            m_dpiExportsSummaryp = std::make_shared<CalleeAccess>();
+            std::unordered_set<const AstVarScope*> seenReads;
+            std::unordered_set<const AstVarScope*> seenWrites;
+            for (AstCFunc* const exportp : m_dpiExportImplps) {
+                const CalleeAccess& sub = getCalleeSummary(exportp);
+                for (AstVarRef* const refp : sub.readRefps) {
+                    if (seenReads.insert(refp->varScopep()).second) {
+                        m_dpiExportsSummaryp->readRefps.push_back(refp);
+                    }
+                }
+                for (AstVarRef* const refp : sub.writeRefps) {
+                    if (seenWrites.insert(refp->varScopep()).second) {
+                        m_dpiExportsSummaryp->writeRefps.push_back(refp);
+                    }
+                }
+            }
+        }
+        return *m_dpiExportsSummaryp;
+    }
+
+    void recordCalleeAccess(const CalleeAccess& access) {
+        if (access.readRefps.empty() && access.writeRefps.empty()) return;
+        ++m_sequence;
+        for (AstVarRef* const refp : access.readRefps) {
+            m_reads[refp->varScopep()].emplace_back(refp, m_execGraphp, m_execMTaskp, m_sequence,
+                                                    m_loopId);
+        }
+        for (AstVarRef* const refp : access.writeRefps) {
+            m_writes[refp->varScopep()].emplace_back(refp, m_execGraphp, m_execMTaskp, m_sequence,
+                                                     m_loopId);
+        }
+    }
+
+    void recordCalleesAccess(const std::vector<AstCFunc*>& funcps) {
+        if (funcps.empty()) return;
+        if (funcps.size() == 1) {
+            recordCalleeAccess(getCalleeSummary(funcps[0]));
+            return;
+        }
+        std::unordered_set<const AstVarScope*> seenReads;
+        std::unordered_set<const AstVarScope*> seenWrites;
+        bool bumped = false;
+        const auto bumpSeq = [&]() {
+            if (!bumped) {
+                ++m_sequence;
+                bumped = true;
+            }
+        };
+        for (AstCFunc* const funcp : funcps) {
+            const CalleeAccess& access = getCalleeSummary(funcp);
+            for (AstVarRef* const refp : access.readRefps) {
+                if (seenReads.insert(refp->varScopep()).second) {
+                    bumpSeq();
+                    m_reads[refp->varScopep()].emplace_back(refp, m_execGraphp, m_execMTaskp,
+                                                            m_sequence, m_loopId);
+                }
+            }
+            for (AstVarRef* const refp : access.writeRefps) {
+                if (seenWrites.insert(refp->varScopep()).second) {
+                    bumpSeq();
+                    m_writes[refp->varScopep()].emplace_back(refp, m_execGraphp, m_execMTaskp,
+                                                             m_sequence, m_loopId);
+                }
+            }
+        }
     }
 
     // VISITORS
     void visit(AstNetlist* nodep) override {
-        nodep->foreach([this](AstCFunc* funcp) {
-            if (funcp->dpiExportImpl()) m_dpiExportImplps.push_back(funcp);
-        });
+        // Collect DPI export implementations from all scopes without scanning all expressions
+        const auto collectExports = [this](const AstScope* scopep) {
+            if (!scopep) return;
+            for (AstNode* blockp = scopep->blocksp(); blockp; blockp = blockp->nextp()) {
+                AstCFunc* const funcp = VN_CAST(blockp, CFunc);
+                if (funcp && funcp->dpiExportImpl()) m_dpiExportImplps.push_back(funcp);
+            }
+        };
+        if (const AstTopScope* const topScopep = nodep->topScopep()) {
+            collectExports(topScopep->scopep());
+        }
+        for (AstNodeModule* modp = nodep->modulesp(); modp;
+             modp = VN_AS(modp->nextp(), NodeModule)) {
+            for (AstNode* stmtp = modp->stmtsp(); stmtp; stmtp = stmtp->nextp()) {
+                collectExports(VN_CAST(stmtp, Scope));
+            }
+        }
         // First, build maps of every location (mtask and sequence
         // within the mtask) where each varscope is read, and written.
         iterateChildrenConst(nodep);
@@ -355,14 +577,14 @@ class LifePostDlyVisitor final : public VNVisitorConst {
             return;
         }
         if (funcp->dpiImportWrapper()) {
-            if (!funcp->dpiPure()) traceNbaCallees(m_dpiExportImplps);
+            if (funcp->dpiContext()) recordCalleeAccess(getDpiExportsSummary());
             return;
         }
-        if (!m_inEntryCallee && !funcp->entryPoint()) {
+        if (!funcp->entryPoint()) {
             trace(funcp);
             return;
         }
-        traceNbaCallees(m_callTargetsp->getTargets(nodep));
+        recordCalleesAccess(m_callTargetsp->getTargets(nodep));
     }
     void visit(AstExecGraph* nodep) override {
         UASSERT_OBJ(!m_execGraphp, nodep, "Nested AstExecGraph");
