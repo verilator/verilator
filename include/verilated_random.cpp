@@ -1059,15 +1059,9 @@ void VlRandomizer::emitDeclares(std::ostream& os, bool pinCurrent) const {
         os << "(declare-fun " << var.first << " () ";
         var.second->emitType(os);
         os << ")\n";
-        // Pin each var to its current value. Constraints have the current values of frozen
-        // variables instead of their names, except for arrays in 'unique'. The registered
-        // elements of a dynamically sized array may be stale, so must not be read.
-        if (var.second->fixedSize()
-            && (pinCurrent
-                || (var.second->dimension() > 0 && isFrozenVar(var.first, *var.second)))) {
-            const int elements = var.second->dimension() > 0
-                                     ? var.second->countMatchingElements(m_arr_vars, var.first)
-                                     : 1;
+        if (var.first.compare(0, 9, "__Vstate.") == 0) {
+            // Fixed-size array in a 'unique' that is not random, so constant. Named by V3SolverSmt
+            const int elements = var.second->countMatchingElements(m_arr_vars, var.first);
             for (int i = 0; i < elements; ++i) {
                 os << "(assert (=";
                 var.second->emitElement(os, i);
@@ -1075,6 +1069,12 @@ void VlRandomizer::emitDeclares(std::ostream& os, bool pinCurrent) const {
                 var.second->emitConcreteValue(os, i);
                 os << "))\n";
             }
+        } else if (pinCurrent) {
+            // Pin each var to its current value
+            assert(var.second->dimension() == 0);
+            os << "(assert (= " << var.first << ' ';
+            var.second->emitConcreteValue(os);
+            os << "))\n";
         }
     }
 }

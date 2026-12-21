@@ -97,10 +97,8 @@ public:
     // to query/re-assert one whole element's value, not a single bit.
     virtual void emitElement(std::ostream& s, int j) const;
     // Emit the current runtime value of element j as an SMT bit-vector literal (#b...).
-    // Used by randomize(null) to pin a var to its existing value.
+    // Used to pin a var to its existing value.
     virtual void emitConcreteValue(std::ostream& s, int j = 0) const;
-    // True if the elements cannot move or be deleted after write_var()
-    virtual bool fixedSize() const { return true; }
     virtual int totalWidth() const;
     mutable std::shared_ptr<const ArrayInfoMap> m_arrVarsRefp;
     void setArrayInfo(const std::shared_ptr<const ArrayInfoMap>& arrVarsRefp) const {
@@ -152,8 +150,6 @@ public:
         VL_FATAL_MT(__FILE__, __LINE__, "randomize", "indexed_name not found in m_arr_vars");
         return nullptr;  // LCOV_EXCL_BR_LINE
     }
-    // Elements of a fixed-size array may themselves be dynamically sized
-    bool fixedSize() const override { return IsVlUnpacked<T>::value && dimension() == 1; }
     void emitHexs(std::ostream& s, const std::vector<IData>& indices, const size_t bit_width,
                   size_t idx) const {
         for (int j = bit_width - 4; j >= 0; j -= 4) {
