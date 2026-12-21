@@ -137,6 +137,61 @@ class HidesBase extends HiddenBase;
   constraint c {foreach (arr[i]) arr[i] > 9;}
 endclass
 
+// Arrays whose elements move or are deleted after new()
+class FrozenResized;
+  rand bit [3:0] q[$];
+  rand bit [3:0] d[];
+  constraint c {
+    unique {q};
+    unique {d};
+  }
+  function new();
+    q = '{1, 2, 1};
+    d = '{1, 2, 1, 2};
+  endfunction
+endclass
+
+class NonRandResized;
+  bit [3:0] q[$];
+  rand int x;
+  constraint c {
+    unique {q};
+    x == 8;
+  }
+  function new();
+    q = '{1, 2, 1};
+  endfunction
+endclass
+
+// Static random array of another class, reached through a random handle
+class StaticRand;
+  static rand bit [3:0] arr[3];
+endclass
+
+class HandleStatic1;
+  rand StaticRand o = new;
+  constraint c {unique {o.arr};}
+endclass
+
+class HandleStatic2;
+  rand bit [3:0] w[3];  // Has the rand_mode index of the static array in its class
+  rand StaticRand o = new;
+  constraint c {
+    unique {w};
+    unique {o.arr};
+  }
+endclass
+
+// Static and non-static arrays have separate rand_modes
+class OwnStatic;
+  static rand bit [3:0] v[3];
+  rand bit [3:0] w[3];
+  constraint c {
+    unique {v};
+    unique {w};
+  }
+endclass
+
 module t;
   initial begin
     automatic C c = new;
@@ -151,6 +206,11 @@ module t;
     automatic SameNameOther so = new;
     automatic SameNamePackage sp = new;
     automatic HidesBase hb = new;
+    automatic FrozenResized fr = new;
+    automatic NonRandResized nr = new;
+    automatic HandleStatic1 h1 = new;
+    automatic HandleStatic2 h2 = new;
+    automatic OwnStatic os = new;
     int ok;
 
     // Four distinct 2-bit values are a permutation of 0..3
@@ -271,6 +331,75 @@ module t;
       `check_range(hb.arr[1], 10, 15);
       `checkd(hb.base_unchanged(), 1'b1);
     end
+
+    // Elements as of new() are not used
+    void'(fr.q.pop_back());
+    fr.d = '{1, 2};
+    fr.q.rand_mode(0);
+    fr.d.rand_mode(0);
+    ok = fr.randomize();
+    `checkd(ok, 1);
+    `checkd(fr.q.size(), 2);
+    `checkd(fr.q[0], 4'd1);
+    `checkd(fr.q[1], 4'd2);
+    `checkd(fr.d.size(), 2);
+    `checkd(fr.d[0], 4'd1);
+    `checkd(fr.d[1], 4'd2);
+    void'(nr.q.pop_back());
+    ok = nr.randomize();
+    `checkd(ok, 1);
+    `checkd(nr.x, 8);
+
+    // rand_mode of a static array of another class
+    StaticRand::arr = '{1, 2, 3};
+    h2.o.arr.rand_mode(0);
+    repeat (5) begin
+      ok = h1.randomize();
+      `checkd(ok, 1);
+      ok = h2.randomize();
+      `checkd(ok, 1);
+      ok = h2.randomize() with {w[0] == 5;};
+      `checkd(ok, 1);
+      `checkd(h2.w[0], 4'd5);
+      for (int i = 0; i < 3; ++i) `checkd(StaticRand::arr[i], 4'(i + 1));
+    end
+    StaticRand::arr[1] = 1;
+    ok = h1.randomize();
+    `checkd(ok, 0);
+    ok = h2.randomize();
+    `checkd(ok, 0);
+    h2.o.arr.rand_mode(1);
+    h2.w = '{1, 2, 3};
+    h2.w.rand_mode(0);
+    ok = h1.randomize();
+    `checkd(ok, 1);
+    StaticRand::arr = '{1, 1, 1};
+    ok = h2.randomize();
+    `checkd(ok, 1);
+    `checkh(StaticRand::arr[0] == StaticRand::arr[1], 1'b0);
+    for (int i = 0; i < 3; ++i) `checkd(h2.w[i], 4'(i + 1));
+
+    // rand_mode of a static array of this class
+    OwnStatic::v = '{1, 1, 1};
+    os.w = '{1, 2, 3};
+    os.w.rand_mode(0);
+    ok = os.randomize();
+    `checkd(ok, 1);
+    `checkh(OwnStatic::v[0] == OwnStatic::v[1], 1'b0);
+    for (int i = 0; i < 3; ++i) `checkd(os.w[i], 4'(i + 1));
+    os.w.rand_mode(1);
+    os.v.rand_mode(0);
+    OwnStatic::v = '{1, 2, 3};
+    repeat (5) begin
+      ok = os.randomize();
+      `checkd(ok, 1);
+      ok = os.randomize() with {w[0] == 5;};
+      `checkd(ok, 1);
+      for (int i = 0; i < 3; ++i) `checkd(OwnStatic::v[i], 4'(i + 1));
+    end
+    OwnStatic::v[1] = 1;
+    ok = os.randomize();
+    `checkd(ok, 0);
 
     $write("*-* All Finished *-*\n");
     $finish;

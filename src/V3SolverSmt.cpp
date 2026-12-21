@@ -1086,6 +1086,21 @@ class ConstraintExprVisitor final : public VNVisitor {
         initp->addStmtsp(stmtsp);
     }
 
+    // Have the solver use the class's static rand_mode array for the variable
+    void markVarStatic(AstVar* const varp, const std::string& smtName, AstBegin* const initp) {
+        AstCMethodHard* const markp = new AstCMethodHard{
+            varp->fileline(),
+            new AstVarRef{varp->fileline(), VN_AS(m_genp->user2p(), NodeModule), m_genp,
+                          VAccess::READWRITE},
+            VCMethod::RANDOMIZER_MARK_VAR_STATIC};
+        AstNodeExpr* const namep = new AstCExpr{varp->fileline(), AstCExpr::Pure{},
+                                                "\"" + smtName + "\"", varp->width()};
+        namep->dtypep(varp->dtypep());
+        markp->addPinsp(namep);
+        markp->dtypeSetVoid();
+        initp->addStmtsp(markp->makeStmt());
+    }
+
     void createSolverVarHandle(AstVar* const varp, const bool structSelOrCMeth,
                                const bool isGlobalConstrained, const bool foreignStatic,
                                const RandomizeMode randMode, AstMemberRef* const memberRefp,
@@ -1134,17 +1149,7 @@ class ConstraintExprVisitor final : public VNVisitor {
         // solver skips write-back when rand_mode is off.
         initp->addStmtsp(methodp->makeStmt());
         if (varp->lifetime().isStatic() && randMode.usesMode) {
-            AstCMethodHard* const markp = new AstCMethodHard{
-                varp->fileline(),
-                new AstVarRef{varp->fileline(), VN_AS(m_genp->user2p(), NodeModule), m_genp,
-                              VAccess::READWRITE},
-                VCMethod::RANDOMIZER_MARK_VAR_STATIC};
-            AstNodeExpr* const namep = new AstCExpr{varp->fileline(), AstCExpr::Pure{},
-                                                    "\"" + smtName + "\"", varp->width()};
-            namep->dtypep(varp->dtypep());
-            markp->addPinsp(namep);
-            markp->dtypeSetVoid();
-            initp->addStmtsp(markp->makeStmt());
+            markVarStatic(varp, smtName, initp);
         }
         if (foreignMode && randMode.usesMode) {
             setRandMode(varp, memberRefp, smtName, randMode, initp);
@@ -2391,12 +2396,19 @@ class ConstraintExprVisitor final : public VNVisitor {
                 AstVar* const varp = varRefp->varp();
                 AstNodeModule* const varModp = VN_AS(varp->user2p(), NodeModule);
                 UASSERT_OBJ(varModp, nodep, "varp has no NodeModule set");
+                AstNodeDType* const dtypep = varp->dtypep()->skipRefp();
+                // Only the elements of a fixed-size array stay where they were registered, so
+                // only those can be kept constant
+                const bool fixedSize = VN_IS(dtypep, UnpackArrayDType);
+                const bool isState = fixedSize && !varRefp->user1();
                 const std::string smtName
-                    = varRefp->user1() ? varp->name() : statePrefix(varModp) + varp->name();
+                    = isState ? statePrefix(varModp) + varp->name() : varp->name();
                 // Registered by each class with the constraint if not of a class it extends
                 const bool perClass
-                    = !AstClass::isClassExtendedFrom(m_classp, VN_CAST(varModp, Class));
-                AstNodeDType* const dtypep = varp->dtypep()->skipRefp();
+                    = fixedSize
+                      && !AstClass::isClassExtendedFrom(m_classp, VN_CAST(varModp, Class));
+                // As for other constraints, applies the rand_mode held by the other class
+                const bool foreignStatic = perClass && !isState && isForeignStatic(varp);
 
                 const static auto dynDTypeSupported
                     = [](const AstNodeDType* const dtypep) -> bool {
@@ -2462,7 +2474,7 @@ class ConstraintExprVisitor final : public VNVisitor {
                                             : perClass ? m_writtenVars.count(smtName) > 0
                                                        : varp->user3();
                 if (!alreadyWritten) {
-                    AstBegin* const initp = getInitp(varp, false, m_classp);
+                    AstBegin* const initp = getInitp(varp, foreignStatic, m_classp);
                     // Solver owns it; __VBasicRand must not overwrite
                     if (!perClass) varp->user3(true);
                     if (m_inlineInitBlockp) {
@@ -2483,13 +2495,21 @@ class ConstraintExprVisitor final : public VNVisitor {
                     writeVarCallp->addPinsp(varnamep);
                     writeVarCallp->addPinsp(new AstConst{fl, 1});  // Dimension
                     const RandomizeMode randMode = {.asUQuad = varp->user1()};
-                    if (randMode.usesMode) {
+                    // The index is into the rand_mode arrays of this class
+                    const bool ownMode = randMode.usesMode && !isState && !foreignStatic;
+                    if (ownMode) {
                         writeVarCallp->addPinsp(
                             new AstConst{fl, AstConst::Unsized64{}, randMode.index});
                     }
                     writeVarCallp->dtypeSetVoid();
                     initp->addStmtsp(new AstStmtExpr{fl, writeVarCallp});
-                    if (!varRefp->user1()) {
+                    if (ownMode && varp->lifetime().isStatic()) {
+                        markVarStatic(varp, smtName, initp);
+                    }
+                    if (foreignStatic && randMode.usesMode) {
+                        setRandMode(varp, nullptr, smtName, randMode, initp);
+                    }
+                    if (isState) {
                         // Not random, so the solver must not change it
                         AstCMethodHard* const disablep = new AstCMethodHard{
                             fl, genVarRefp(VAccess::READWRITE),

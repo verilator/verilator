@@ -1060,8 +1060,11 @@ void VlRandomizer::emitDeclares(std::ostream& os, bool pinCurrent) const {
         var.second->emitType(os);
         os << ")\n";
         // Pin each var to its current value. Constraints have the current values of frozen
-        // variables instead of their names, except for arrays in 'unique'.
-        if (pinCurrent || (var.second->dimension() > 0 && isFrozenVar(var.first, *var.second))) {
+        // variables instead of their names, except for arrays in 'unique'. The registered
+        // elements of a dynamically sized array may be stale, so must not be read.
+        if (var.second->fixedSize()
+            && (pinCurrent
+                || (var.second->dimension() > 0 && isFrozenVar(var.first, *var.second)))) {
             const int elements = var.second->dimension() > 0
                                      ? var.second->countMatchingElements(m_arr_vars, var.first)
                                      : 1;
