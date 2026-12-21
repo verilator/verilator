@@ -202,11 +202,118 @@ struct FuncOptStats final {
     // STATE - Statistic tracking
     VDouble0 m_balancedConcats;  // Number of concatenations balanced
     VDouble0 m_concatSplits;  // Number of splits in assignments with Concat on RHS
+    VDouble0 m_assertCtlEliminated;  // Number of redundant assertCtlGet/assertOn calls eliminated
 
     FuncOptStats() = default;
     ~FuncOptStats() {
         V3Stats::addStat("Optimizations, FuncOpt concat trees balanced", m_balancedConcats);
         V3Stats::addStat("Optimizations, FuncOpt concat splits", m_concatSplits);
+        V3Stats::addStat("Optimizations, FuncOpt assertCtlGet eliminated", m_assertCtlEliminated);
+    }
+};
+
+// Hoist invariant VerilatedContext::assertCtlGet(..., ASSERT_CTL_ON) and assertOn()
+// queries to function-local variables when a function cannot mutate assertion control.
+class HoistAssertCtlVisitor final : public VNVisitorConst {
+    struct ExprGroup final {
+        std::string text;
+        std::vector<AstCExpr*> exprps;
+    };
+
+    std::vector<ExprGroup> m_groups;
+    std::unordered_map<std::string, size_t> m_groupIndex;
+    bool m_canHoist = true;
+
+    static bool isHoistableAssertCtl(AstCExpr* nodep, std::string& textOut) {
+        if (!nodep->isPure()) return false;
+        const AstText* const textp = VN_CAST(nodep->nodesp(), Text);
+        if (!textp || textp->nextp()) return false;
+        const std::string& text = textp->text();
+        static const std::string ASSERT_ON_STR = "vlSymsp->_vm_contextp__->assertOn()";
+        static const std::string CTL_PREFIX = "(vlSymsp->_vm_contextp__->assertCtlGet<";
+        static const std::string CTL_MID = ">(VerilatedAssertCtlQuery::";
+        static const std::string CTL_SUFFIX = "))";
+        if (text == ASSERT_ON_STR) {
+            textOut = text;
+            return true;
+        }
+        if (text.size() > CTL_PREFIX.size() + CTL_MID.size() + CTL_SUFFIX.size()
+            && text.compare(0, CTL_PREFIX.size(), CTL_PREFIX) == 0
+            && text.find(CTL_MID, CTL_PREFIX.size()) != std::string::npos
+            && text.compare(text.size() - CTL_SUFFIX.size(), CTL_SUFFIX.size(), CTL_SUFFIX) == 0) {
+            textOut = text;
+            return true;
+        }
+        return false;
+    }
+
+    // Any call, raw C statement, inline user C, suspend point, or impure CExpr could
+    // mutate VerilatedContext assertion control state or cross a simulation boundary.
+    void visit(AstNodeCCall*) override { m_canHoist = false; }
+    void visit(AstCStmt*) override { m_canHoist = false; }
+    void visit(AstCStmtUser*) override { m_canHoist = false; }
+    void visit(AstCExprUser*) override { m_canHoist = false; }
+    void visit(AstCAwait*) override { m_canHoist = false; }
+    void visit(AstFork*) override { m_canHoist = false; }
+    void visit(AstCFunc*) override { m_canHoist = false; }
+    void visit(AstCExpr* nodep) override {
+        if (!m_canHoist) return;
+        if (!nodep->isPure()) {
+            m_canHoist = false;
+            return;
+        }
+        std::string text;
+        if (isHoistableAssertCtl(nodep, text)) {
+            const auto it = m_groupIndex.find(text);
+            if (it == m_groupIndex.end()) {
+                m_groupIndex.emplace(text, m_groups.size());
+                m_groups.push_back(ExprGroup{std::move(text), {nodep}});
+            } else {
+                m_groups[it->second].exprps.push_back(nodep);
+            }
+        }
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstNode* nodep) override {
+        if (!m_canHoist) return;
+        iterateChildrenConst(nodep);
+    }
+
+    HoistAssertCtlVisitor() = default;
+
+public:
+    static void apply(FuncOptStats& stats, AstCFunc* funcp) {
+        if (funcp->isCoroutine() || !funcp->stmtsp()) return;
+        HoistAssertCtlVisitor visitor;
+        visitor.iterateAndNextConstNull(funcp->stmtsp());
+        if (!visitor.m_canHoist) return;
+
+        size_t hoistIdx = 0;
+        AstAssign* initsp = nullptr;
+        for (const ExprGroup& group : visitor.m_groups) {
+            if (group.exprps.size() < 2) continue;
+            AstCExpr* const firstp = group.exprps.front();
+            FileLine* const flp = firstp->fileline();
+            AstVar* const varp = new AstVar{flp, VVarType::BLOCKTEMP,
+                                            "__VassertOn_" + std::to_string(hoistIdx++),
+                                            firstp->dtypep()};
+            varp->funcLocal(true);
+            varp->noReset(true);
+            varp->noSubst(true);
+            funcp->addVarsp(varp);
+
+            AstCExpr* const initExprp = firstp->cloneTreePure(false);
+            AstAssign* const assignp
+                = new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, initExprp};
+            initsp = AstNode::addNext(initsp, assignp);
+
+            for (AstCExpr* const exprp : group.exprps) {
+                exprp->replaceWith(new AstVarRef{exprp->fileline(), varp, VAccess::READ});
+                VL_DO_DANGLING(exprp->deleteTree(), exprp);
+            }
+            stats.m_assertCtlEliminated += group.exprps.size() - 1;
+        }
+        if (initsp) funcp->prependStmtsp(initsp);
     }
 };
 
@@ -369,6 +476,7 @@ class FuncOptVisitor final : public VNVisitor {
     explicit FuncOptVisitor(FuncOptStats& stats, AstCFunc* funcp)
         : m_stats{stats} {
         iterateChildren(funcp);
+        HoistAssertCtlVisitor::apply(stats, funcp);
     }
 
 public:
