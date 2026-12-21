@@ -1861,6 +1861,9 @@ class ConstVisitor final : public VNVisitor {
         if (!thensp || thensp->nextp()) return false;  // Must be SINGLE statement
         if (!elsesp || elsesp->nextp()) return false;
         if (thensp->type() != elsesp->type()) return false;  // Can't mix an assigndly with assign
+        // An 'if' tests its condition only when it executes, but an assign/force RHS is
+        // reevaluated whenever its operands change (IEEE 1800-2023 10.6)
+        if (VN_IS(thensp, AssignForce) || VN_IS(thensp, AssignCont)) return false;
         // The merged assignment would keep only the 'then' intra-assignment timing control
         if (!AstNode::sameGateTree(thensp->timingControlp(), elsesp->timingControlp()))
             return false;
