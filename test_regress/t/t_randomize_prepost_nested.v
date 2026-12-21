@@ -197,6 +197,72 @@ class CycDerivedA;
   rand CycDerived b;
 endclass
 
+// --- Cycles through rand containers and unpacked structs (#9123) ---
+
+class CycNodeDyn;
+  rand bit [7:0] x;
+  rand CycNodeDyn kids[];
+endclass
+
+class CycNodeFix;
+  rand bit [7:0] x;
+  rand CycNodeFix kids[2];
+endclass
+
+class CycNodeQ;
+  rand bit [7:0] x;
+  rand CycNodeQ kids[$];
+endclass
+
+class CycNodeAssoc;
+  rand bit [7:0] x;
+  rand CycNodeAssoc kids[int];
+endclass
+
+typedef class CycNodeTd;
+typedef CycNodeTd cyc_node_td_arr_t[];
+
+class CycNodeTd;
+  rand bit [7:0] x;
+  rand cyc_node_td_arr_t kids;
+endclass
+
+class CycNode2D;
+  rand bit [7:0] x;
+  rand CycNode2D kids[1][1];
+endclass
+
+typedef class CycArrB;
+
+class CycArrA;
+  rand bit [7:0] x;
+  rand CycArrB b[];
+endclass
+
+class CycArrB;
+  rand bit [7:0] y;
+  rand CycArrA a;
+endclass
+
+typedef class CycStructNode;
+
+typedef struct packed {
+  bit [3:0] hi;
+  bit [3:0] lo;
+} cyc_packed_s;
+
+typedef struct {
+  int ignored_tag;
+  rand bit [7:0] s_val;
+  rand CycStructNode child;
+} cyc_link_s;
+
+class CycStructNode;
+  rand bit [7:0] x;
+  rand cyc_packed_s ps;
+  rand cyc_link_s link;
+endclass
+
 // --- No post_randomize when randomize() fails (#8881) ---
 
 class FailInner;
@@ -319,6 +385,71 @@ module t;
     begin
       automatic CycDerivedA a = new;
       r = a.randomize();
+      `checkd(r, 1);
+    end
+
+    // Test: Self-referencing rand dynamic array of class handles
+    begin
+      automatic CycNodeDyn n = new;
+      automatic CycNodeDyn child = new;
+      automatic bit [7:0] first_x;
+      automatic bit changed = 0;
+      r = n.randomize();
+      `checkd(r, 1);
+      n.kids = new[1];
+      n.kids[0] = child;
+      r = n.randomize();
+      `checkd(r, 1);
+      first_x = child.x;
+      repeat (20) begin
+        r = n.randomize();
+        `checkd(r, 1);
+        if (child.x != first_x) changed = 1;
+      end
+      `checkd(changed, 1);
+    end
+
+    // Test: Self-referencing fixed-size, queue, assoc, typedef, and 2D arrays
+    begin
+      automatic CycNodeFix nf = new;
+      automatic CycNodeQ nq = new;
+      automatic CycNodeQ nq_child = new;
+      automatic CycNodeAssoc na = new;
+      automatic CycNodeTd nt = new;
+      automatic CycNode2D n2 = new;
+      nf.kids[0] = new;
+      nq.kids.push_back(nq_child);
+      na.kids[3] = new;
+      nt.kids = new[1];
+      nt.kids[0] = new;
+      n2.kids[0][0] = new;
+      r = nf.randomize();
+      `checkd(r, 1);
+      r = nq.randomize();
+      `checkd(r, 1);
+      r = na.randomize();
+      `checkd(r, 1);
+      r = nt.randomize();
+      `checkd(r, 1);
+      r = n2.randomize();
+      `checkd(r, 1);
+    end
+
+    // Test: Two-class cycle with a rand array of handles
+    begin
+      automatic CycArrA a = new;
+      automatic CycArrB b = new;
+      a.b = new[1];
+      a.b[0] = b;
+      r = a.randomize();
+      `checkd(r, 1);
+    end
+
+    // Test: Cycle through an unpacked struct with a rand class handle
+    begin
+      automatic CycStructNode n = new;
+      n.link.child = new;
+      r = n.randomize();
       `checkd(r, 1);
     end
 

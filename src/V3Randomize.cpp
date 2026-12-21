@@ -206,25 +206,47 @@ static const AstClass* foreignStaticClassp(const AstClass* classp, const AstVar*
     return declClassp && !AstClass::isClassRelated(classp, declClassp) ? declClassp : nullptr;
 }
 
-// Class of a class handle, or of an array/assoc/queue of class handles, else nullptr
-static const AstClass* handleClassp(const AstVar* varp) {
-    const AstNodeDType* dtypep = varp->dtypep()->skipRefp();
-    while (const AstNodeDType* const subp = dtypep->subDTypep()) dtypep = subp->skipRefp();
-    const AstClassRefDType* const classRefp = VN_CAST(dtypep, ClassRefDType);
-    return classRefp ? classRefp->classp() : nullptr;
+// Call fn(classp) for each class handle reachable under dtypep through
+// containers and randomizable unpacked struct members; stops early if fn returns true.
+template <typename T_Func>
+static bool existsRandDTypeClass(const AstNodeDType* dtypep, const T_Func& fn) {
+    dtypep = dtypep->skipRefp();
+    if (const AstNodeDType* const subp = dtypep->subDTypep()) {
+        return existsRandDTypeClass(subp, fn);
+    }
+    if (const AstClassRefDType* const classRefp = VN_CAST(dtypep, ClassRefDType)) {
+        return fn(classRefp->classp());
+    }
+    if (const AstStructDType* const structDtp = VN_CAST(dtypep, StructDType)) {
+        if (structDtp->packed()) return false;
+        for (const AstMemberDType* const memberp : structDtp->memberspList()) {
+            if (memberp->rand().isRandomizable()
+                && existsRandDTypeClass(memberp->subDTypep(), fn)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
-// True if classp reaches declClassp's members through rand class handles
-static bool reachesThroughRandHandle(const AstClass* classp, const AstClass* declClassp,
+// True if classp reaches a class derived from targetClassp through rand class handles
+static bool reachesThroughRandHandle(const AstClass* classp, const AstClass* targetClassp,
                                      ActiveSet& visited) {
     return classp->existsMember([&](const AstClass*, const AstVar* varp) {
         if (!varp->rand().isRandomizable()) return false;
-        const AstClass* const memberClassp = handleClassp(varp);
-        if (!memberClassp) return false;
-        if (AstClass::isClassExtendedFrom(memberClassp, declClassp)) return true;
-        return visited.insert(memberClassp).second
-               && reachesThroughRandHandle(memberClassp, declClassp, visited);
+        return existsRandDTypeClass(varp->dtypep(), [&](const AstClass* const memberClassp) {
+            if (AstClass::isClassExtendedFrom(memberClassp, targetClassp)) return true;
+            return visited.insert(memberClassp).second
+                   && reachesThroughRandHandle(memberClassp, targetClassp, visited);
+        });
     });
+}
+
+// True if fromClassp reaches toClassp (directly or transitively) through rand class members
+static bool classReachesClass(const AstClass* fromClassp, const AstClass* toClassp) {
+    if (fromClassp == toClassp) return true;
+    ActiveSet visited{fromClassp};
+    return reachesThroughRandHandle(fromClassp, toClassp, visited);
 }
 
 //######################################################################
@@ -328,24 +350,17 @@ class RandomizeMarkVisitor final : public VNVisitor {
             for (AstNode* const memberp : classp->memberspList()) {
                 AstVar* const varp = VN_CAST(memberp, Var);
                 if (!varp) continue;
-                // If member is randomizable and of class type, mark its class
+                // If member is randomizable and contains class handles, mark those classes
                 if (varp->rand().isRandomizable()) {
-                    const AstNodeDType* const varDtypep = varp->dtypep()->skipRefp();
-                    const AstClassRefDType* classRefp = VN_CAST(varDtypep, ClassRefDType);
-                    if (!classRefp) {
-                        const AstNodeDType* subDTypep = varDtypep->subDTypep();
-                        if (subDTypep) subDTypep = subDTypep->skipRefp();
-                        classRefp = VN_CAST(subDTypep, ClassRefDType);
-                    }
-                    if (classRefp) {
-                        AstClass* const rclassp = classRefp->classp();
+                    existsRandDTypeClass(varp->dtypep(), [&](AstClass* const rclassp) {
                         if (!rclassp->user1()) {
                             rclassp->user1(IS_RANDOMIZED_GLOBAL);
                             markGlobalConstrainedVars(rclassp);
                             markMembers(rclassp);
                             markDerived(rclassp);
                         }
-                    }
+                        return false;
+                    });
                     // If the class is randomized inline, all members use rand mode
                     if (nodep->user1() == IS_RANDOMIZED_INLINE) {
                         RandomizeMode randMode = {};
@@ -1242,7 +1257,6 @@ class RandomizeVisitor final : public VNVisitor {
     AstConstraint* m_constraintp = nullptr;  // Current constraint
     // Per-handle-type pre/post virtual wrapper presence
     std::map<AstClass*, std::pair<bool, bool>> m_prePostWrap;
-    ActiveSet m_activeClasses;  // Classes currently building randomize()
     RandModeVars m_modeVars;  // Static rand_mode/constraint_mode state vars per class
     const std::unique_ptr<V3SolverLowering> m_solverp;  // Constraint solver lowering
 
@@ -1767,8 +1781,11 @@ class RandomizeVisitor final : public VNVisitor {
             AstMemberDType* const firstMemberp = unionDtp->membersp();
             return newRandStmtsp(fl, exprp, nullptr, outputVarp, offset, firstMemberp);
         } else if (const AstClassRefDType* const classRefDtp = VN_CAST(memberDtp, ClassRefDType)) {
-            AstFunc* const memberFuncp
-                = V3Randomize::newRandomizeFunc(m_memberMap, classRefDtp->classp());
+            AstClass* const memberClassp = classRefDtp->classp();
+            AstFunc* const memberFuncp = V3Randomize::newRandomizeFunc(m_memberMap, memberClassp);
+            if (classReachesClass(memberClassp, VN_AS(m_modp, Class))) {
+                memberFuncp->recursive(true);
+            }
             AstMethodCall* const callp = new AstMethodCall{fl, exprp, "randomize"};
             callp->taskp(memberFuncp);
             callp->dtypeFrom(memberFuncp);
@@ -1947,7 +1964,11 @@ class RandomizeVisitor final : public VNVisitor {
                     // Owns a sub-object constraint if the root is a class handle, or
                     // an array/assoc/queue/unpacked array of class handles.
                     const AstVarRef* const refp = VN_CAST(rootp, VarRef);
-                    if (refp && handleClassp(refp->varp())) owns = true;
+                    if (refp && existsRandDTypeClass(refp->varp()->dtypep(), [](const AstClass*) {
+                            return true;
+                        })) {
+                        owns = true;
+                    }
                 }
             });
             return owns;
@@ -1998,7 +2019,7 @@ class RandomizeVisitor final : public VNVisitor {
                 const string suffix = (cbName == "pre_randomize") ? "pre" : "post";
                 AstTask* const nestedTaskp = getCreateNestedCallbackTask(memberClassp, suffix);
                 // A cycle of rand class handles makes the callbacks recursive
-                if (m_activeClasses.count(memberClassp)) nestedTaskp->recursive(true);
+                if (classReachesClass(memberClassp, classp)) nestedTaskp->recursive(true);
                 AstMethodCall* const recurseCallp = new AstMethodCall{
                     fl, new AstVarRef{fl, ownerClassp, memberVarp, VAccess::WRITE},
                     nestedTaskp->name()};
@@ -2158,7 +2179,7 @@ class RandomizeVisitor final : public VNVisitor {
                                                           BASIC_RANDOMIZE_FUNC_NAME)
                           : V3Randomize::newRandomizeFunc(m_memberMap, classRefp->classp());
                 // A cycle of rand class handles makes the randomize functions recursive
-                if (m_activeClasses.count(classRefp->classp())) memberFuncp->recursive(true);
+                if (classReachesClass(classRefp->classp(), nodep)) memberFuncp->recursive(true);
                 AstMethodCall* const callp
                     = memberVarp->globalConstrained()
                           ? new AstMethodCall{fl,
@@ -2441,7 +2462,6 @@ class RandomizeVisitor final : public VNVisitor {
         if (!nodep->user1()) return;  // Doesn't need randomize, or already processed
         // Clear now so a cycle of rand class handles does not revisit this class
         nodep->user1(false);
-        m_activeClasses.insert(nodep);
         UINFO(9, "Define randomize() for " << nodep);
         nodep->baseMostClassp()->needRNG(true);
 
@@ -2500,7 +2520,6 @@ class RandomizeVisitor final : public VNVisitor {
         }
         postp = AstNode::addNextNull(postp, newPrePostCall(nodep, "post_randomize"));
         addPostRandomizeStmts(randomizep, postp);
-        m_activeClasses.erase(nodep);
     }
     void visit(AstRandCase* nodep) override {
         // RANDCASE
