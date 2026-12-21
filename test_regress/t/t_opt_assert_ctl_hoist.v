@@ -194,6 +194,23 @@ module sub_hoist_kill (
   else fail_cnt = fail_cnt + 10;
 endmodule
 
+// An antecedent that folds to true leaves only the assertion-enable check, with a
+// four-state type, next to ordinary properties; all must still be checked
+module sub_hoist_fold (
+  input logic clk,
+  input logic a,
+  input logic b,
+  input logic c,
+  output int fail_cnt
+);
+  initial fail_cnt = 0;
+
+  assert property (@(posedge clk) (a || 1'b1) |-> ##2 c)
+  else fail_cnt = fail_cnt + 1;
+  assert property (@(posedge clk) a |-> ##2 b)
+  else fail_cnt = fail_cnt + 10;
+endmodule
+
 // Each KIND places a construct between two failing assertions; both must fail. KIND 0
 // holds constructs that cannot change assertion control. Every other KIND holds a
 // construct that might run other code (user code, other processes or runtime callbacks),
@@ -325,6 +342,7 @@ module t (
   int fail_construct[20];
   int fail_construct_past;
   int fail_kill;
+  int fail_fold;
 
   always_comb begin
     en1 = (cyc >= 1 && cyc <= 5);
@@ -430,6 +448,15 @@ module t (
     .fail_cnt(fail_kill)
   );
 
+  // Only the cyc 1 attempt of the second property fails (at cyc 3)
+  sub_hoist_fold u_hoist_fold (
+    .clk(clk),
+    .a(cyc == 1),
+    .b(1'b0),
+    .c(cyc < 100),
+    .fail_cnt(fail_fold)
+  );
+
   // Separate process toggles assertion control between clock edges so cyc 4
   // runs with assertions disabled and cyc 5 runs with assertions re-enabled.
   // Between cyc 6 and 7 it kills in-progress attempts, leaving assertions enabled.
@@ -462,6 +489,7 @@ module t (
       end
       `checkd(fail_construct_past, 11);
       `checkd(fail_kill, 1);
+      `checkd(fail_fold, 10);
       $write("*-* All Finished *-*\n");
       $finish;
     end

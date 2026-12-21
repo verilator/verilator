@@ -145,16 +145,11 @@ module sub_cb_display (
       int tmp;
       tmp = fail_cnt;
       assert (a != 8'hff)
-      else begin
-        $write("");
-        tmp = tmp + 1;
-      end
-      $display("cb_disp");
+      else tmp = tmp + 1;
+      // Depending on tmp keeps the $display between the assertions
+      if (tmp >= 0) $display("cb_disp");
       assert (b != 8'hff)
-      else begin
-        $write("");
-        tmp = tmp + 10;
-      end
+      else tmp = tmp + 10;
       fail_cnt <= tmp;
     end
   end

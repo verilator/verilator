@@ -29,6 +29,6 @@ test.execute()
 
 # Same counts as t_opt_assert_ctl_hoist_cb
 test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl queries eliminated\s+(\d+)', 10)
-test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl query reloads\s+(\d+)', 14)
+test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl query reloads\s+(\d+)', 10)
 
 test.passes()

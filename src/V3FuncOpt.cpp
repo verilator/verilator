@@ -274,7 +274,9 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     };
 
     std::vector<ExprGroup> m_groups;  // Groups of identical assertion control queries
-    std::unordered_map<std::string, size_t> m_groupIndex;  // Query text -> index in m_groups
+    // Query text and dtype -> index in m_groups. The dtype is part of the key, as V3Const may
+    // fold an expression to a query while keeping the expression's dtype.
+    std::map<std::pair<std::string, const AstNodeDType*>, size_t> m_groupIndex;
     std::vector<Scope> m_scopes;  // All scopes seen
     size_t m_curScope = 0;  // Current scope
     // Cold AstStop/AstDisplay sites and their scopes, after which hoisted temps are reloaded
@@ -319,14 +321,13 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
         const AstText* const textp = VN_CAST(nodep->nodesp(), Text);
         UASSERT_OBJ(textp, nodep, "assertCtl query should be a single AstText");
         UASSERT_OBJ(!textp->nextp(), nodep, "assertCtl query should be a single AstText");
-        const auto pair = m_groupIndex.emplace(textp->text(), m_groups.size());
+        const auto pair = m_groupIndex.emplace(std::make_pair(textp->text(), nodep->dtypep()),
+                                               m_groups.size());
         if (pair.second) {
             m_groups.push_back(ExprGroup{{nodep}, m_curScope, false});
             return;
         }
         ExprGroup& group = m_groups[pair.first->second];
-        UASSERT_OBJ(nodep->dtypep() == group.exprps.front()->dtypep(), nodep,
-                    "Identical assertCtl query has mismatched dtype");
         group.exprps.push_back(nodep);
         const size_t lca = lowestCommonAncestor(group.lca, m_curScope);
         // Hoisting lifts out of a cold branch strictly below the new LCA on either side
@@ -524,7 +525,6 @@ public:
                              "__VassertCtl_" + std::to_string(hoistIdx++), firstp->dtypep()};
             varp->funcLocal(true);
             varp->noReset(true);
-            varp->noSubst(true);
             funcp->addVarsp(varp);
 
             firstp->replaceWith(new AstVarRef{flp, varp, VAccess::READ});
