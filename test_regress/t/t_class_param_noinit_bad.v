@@ -12,11 +12,31 @@ class Cls #(
 );
 endclass
 
+// Legal; must not error after the error on 'Cls'
+class Base #(
+    type T
+);
+  function new();
+    $write("Base::new()");
+  endfunction
+endclass
+
+class Derived #(
+    type K = int
+) extends Base #(K);
+  function new();
+    super.new();
+  endfunction
+endclass
+
 module t;
+  initial begin
+    Derived d;
+    d = new();
+  end
   initial begin
     Cls #(1) c;  // Bad: missing B
     $write("*-* All Finished *-*\n");
     $finish;
   end
-
 endmodule
