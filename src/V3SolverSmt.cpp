@@ -165,6 +165,8 @@ class ConstraintExprVisitor final : public VNVisitor {
     std::set<std::string>& m_writtenVars;  // Track which variable paths have write_var generated
                                            // (shared across all constraints)
     std::set<std::string> m_inlineWrittenVars;  // Per-instance tracking for inline constraints
+    // Solver name prefix of arrays that are not random, per module declaring them
+    std::unordered_map<const AstNodeModule*, std::string> m_statePrefixes;
     VInsertionSet<AstVar*>* m_sizeConstrainedArraysp = nullptr;  // Arrays with size constraints
     AstNodeExpr* m_conditionp = nullptr;  // Condition under which current expression is defined
                                           // (nullptr == always defined)
@@ -924,6 +926,20 @@ class ConstraintExprVisitor final : public VNVisitor {
         const AstClass* const declClassp = VN_CAST(varp->user2p(), Class);
         return m_classp && varp->lifetime().isStatic() && declClassp
                && !AstClass::isClassRelated(m_classp, declClassp);
+    }
+
+    // An array that is not random, e.g. of another class, may have the name of a random one,
+    // or of one in another module, so its solver name is qualified by the modules declaring it
+    const std::string& statePrefix(const AstNodeModule* const modp) {
+        auto it = m_statePrefixes.find(modp);
+        if (it == m_statePrefixes.end()) {
+            std::string prefix;
+            for (const AstNode* np = modp; np; np = np->aboveLoopp()) {
+                if (VN_IS(np, NodeModule)) prefix = np->name() + "." + prefix;
+            }
+            it = m_statePrefixes.emplace(modp, "__Vstate." + prefix).first;
+        }
+        return it->second;
     }
 
     AstBegin* getInitp(AstVar* const varp, const bool memberrefOrStructSel,
@@ -2336,7 +2352,6 @@ class ConstraintExprVisitor final : public VNVisitor {
     void visit(AstConstraintUnique* nodep) override {
         FileLine* const fl = nodep->fileline();
 
-        AstBegin* initp;
         AstVar* genVarp;
         AstNodeModule* genModp = nullptr;
         if (m_inlineInitBlockp) {
@@ -2348,10 +2363,8 @@ class ConstraintExprVisitor final : public VNVisitor {
             // (possibly just-resolved-this-call) size, rather than freezing it at
             // construction time. Its generator is a function-local var referenced
             // directly, with no module qualifier (genModp stays null).
-            initp = m_inlineInitBlockp;
             genVarp = m_genp;
         } else {
-            initp = newInitBlockp(VN_AS(m_memberMap.findMember(m_classp, "new"), NodeFTask));
             genVarp = SmtUtil::getRandomGenerator(m_classp);
             UASSERT_OBJ(genVarp, nodep, "No generator variable");
             genModp = VN_AS(genVarp->user2p(), NodeModule);
@@ -2378,6 +2391,11 @@ class ConstraintExprVisitor final : public VNVisitor {
                 AstVar* const varp = varRefp->varp();
                 AstNodeModule* const varModp = VN_AS(varp->user2p(), NodeModule);
                 UASSERT_OBJ(varModp, nodep, "varp has no NodeModule set");
+                const std::string smtName
+                    = varRefp->user1() ? varp->name() : statePrefix(varModp) + varp->name();
+                // Registered by each class with the constraint if not of a class it extends
+                const bool perClass
+                    = !AstClass::isClassExtendedFrom(m_classp, VN_CAST(varModp, Class));
                 AstNodeDType* const dtypep = varp->dtypep()->skipRefp();
 
                 const static auto dynDTypeSupported
@@ -2440,14 +2458,21 @@ class ConstraintExprVisitor final : public VNVisitor {
                 // (non-unique) write_var dedup a few hundred lines up, which already
                 // makes exactly this distinction.
                 const bool alreadyWritten = m_inlineInitBlockp
-                                                ? m_inlineWrittenVars.count(varp->name()) > 0
-                                                : varp->user3();
+                                                ? m_inlineWrittenVars.count(smtName) > 0
+                                            : perClass ? m_writtenVars.count(smtName) > 0
+                                                       : varp->user3();
                 if (!alreadyWritten) {
-                    varp->user3(true);  // Solver owns it; __VBasicRand must not overwrite
-                    if (m_inlineInitBlockp) m_inlineWrittenVars.insert(varp->name());
+                    AstBegin* const initp = getInitp(varp, false, m_classp);
+                    // Solver owns it; __VBasicRand must not overwrite
+                    if (!perClass) varp->user3(true);
+                    if (m_inlineInitBlockp) {
+                        m_inlineWrittenVars.insert(smtName);
+                    } else if (perClass) {
+                        m_writtenVars.insert(smtName);
+                    }
                     // Convert to C string
-                    AstNodeExpr* const varnamep = new AstCExpr{
-                        fl, AstCExpr::Pure{}, "\"" + varp->name() + "\"", varp->width()};
+                    AstNodeExpr* const varnamep
+                        = new AstCExpr{fl, AstCExpr::Pure{}, "\"" + smtName + "\"", varp->width()};
 
                     AstCMethodHard* const writeVarCallp = new AstCMethodHard{
                         fl, genVarRefp(VAccess::READ), VCMethod::RANDOMIZER_WRITE_VAR};
@@ -2464,6 +2489,14 @@ class ConstraintExprVisitor final : public VNVisitor {
                     }
                     writeVarCallp->dtypeSetVoid();
                     initp->addStmtsp(new AstStmtExpr{fl, writeVarCallp});
+                    if (!varRefp->user1()) {
+                        // Not random, so the solver must not change it
+                        AstCMethodHard* const disablep = new AstCMethodHard{
+                            fl, genVarRefp(VAccess::READWRITE),
+                            VCMethod::RANDOMIZER_SET_VAR_DISABLED, varnamep->cloneTree(false)};
+                        disablep->dtypeSetVoid();
+                        initp->addStmtsp(disablep->makeStmt());
+                    }
                 }
 
                 // A solver-sized container is resized between solve passes; joining the
@@ -2478,10 +2511,10 @@ class ConstraintExprVisitor final : public VNVisitor {
                     // Named in the text below, so the folded constraint must record it too.
                     // Visited from the if's fold, outside any constraint expression, so
                     // m_constraintVarsp is not set: add to the fold's names directly
-                    m_constraintVars.insert(varp->name());
+                    m_constraintVars.insert(smtName);
                     std::string exprStr = "(__Vbv (distinct";
                     for (uint32_t i = 0; i < staticSize; ++i) {
-                        exprStr += " (select " + varp->name() + " #x";
+                        exprStr += " (select " + smtName + " #x";
                         for (int shift = 28; shift >= 0; shift -= 4) {
                             exprStr += "0123456789abcdef"[(i >> shift) & 0xf];
                         }
@@ -2491,7 +2524,7 @@ class ConstraintExprVisitor final : public VNVisitor {
                     continue;
                 }
 
-                AstNodeExpr* const namep = new AstConst{fl, AstConst::String{}, varp->name()};
+                AstNodeExpr* const namep = new AstConst{fl, AstConst::String{}, smtName};
                 AstCMethodHard* const randUniqueCallp = new AstCMethodHard{
                     fl, genVarRefp(VAccess::READ), VCMethod::RANDOMIZER_UNIQUE, namep};
                 randUniqueCallp->dtypep(nodep->findVoidDType());
