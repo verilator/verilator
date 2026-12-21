@@ -259,8 +259,8 @@ class SubstVisitor final : public VNVisitor {
         const size_t nSubstBefore = m_nSubst;
         const size_t nExprStmtBefore = m_nExprStmt;
         exprp = VN_AS(iterateSubtreeReturnEdits(exprp), NodeExpr);
-        // Do not fold expressions containing AstExprStmt, as folding could delete
-        // tracked assignments inside them
+        // Do not fold expressions containing AstExprStmt until a later V3Const pass,
+        // as folding could delete tracked assignments inside them
         if (nSubstBefore != m_nSubst && nExprStmtBefore == m_nExprStmt) {
             V3Const::constifyEditCpp(exprp);
         }
