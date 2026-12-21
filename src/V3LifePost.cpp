@@ -68,6 +68,7 @@
 
 #include "V3LifePost.h"
 
+#include "V3CallTargets.h"
 #include "V3ExecGraph.h"
 #include "V3GraphPathChecker.h"
 #include "V3Stats.h"
@@ -75,6 +76,7 @@
 #include <algorithm>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
@@ -147,6 +149,11 @@ class LifePostDlyVisitor final : public VNVisitorConst {
     std::vector<std::unique_ptr<GraphPathChecker>> m_checkers;  // Storage for exec graph checkers
     const AstCFunc* const m_nbaFuncp;  // The 'nba' region entry point
     bool m_inEvalNba = false;  // Traversing under the 'nba' region entry point
+    // The functions a call may run, also through a virtual call
+    const std::unique_ptr<V3CallTargets> m_callTargetsp = V3CallTargets::build();
+    std::vector<AstCFunc*> m_dpiExportImplps;  // DPI export implementations
+    std::unordered_set<const AstCFunc*> m_visitedCalleeps;  // Visited callees under an NBA call
+    bool m_inEntryCallee = false;  // Traversing under an entry-point or DPI call from NBA
 
     // METHODS
     void narrowCopies(AstNodeAssign* postp, AstVarScope* dVscp,
@@ -243,8 +250,23 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         iterateChildrenConst(nodep);
     }
 
+    // Trace callees reached from an entry-point or DPI call in the NBA region,
+    // visiting each reachable function at most once per outermost NBA call.
+    void traceNbaCallees(const std::vector<AstCFunc*>& funcps) {
+        const bool outermost = !m_inEntryCallee;
+        VL_RESTORER(m_inEntryCallee);
+        m_inEntryCallee = true;
+        for (AstCFunc* const funcp : funcps) {
+            if (m_visitedCalleeps.insert(funcp).second) trace(funcp);
+        }
+        if (outermost) m_visitedCalleeps.clear();
+    }
+
     // VISITORS
     void visit(AstNetlist* nodep) override {
+        nodep->foreach([this](AstCFunc* funcp) {
+            if (funcp->dpiExportImpl()) m_dpiExportImplps.push_back(funcp);
+        });
         // First, build maps of every location (mtask and sequence
         // within the mtask) where each varscope is read, and written.
         iterateChildrenConst(nodep);
@@ -325,10 +347,22 @@ class LifePostDlyVisitor final : public VNVisitorConst {
     }
     void visit(AstNodeCCall* nodep) override {
         iterateChildrenConst(nodep);
-        // Entry points are roots of the trace, no need to do it here
-        if (nodep->funcp()->entryPoint()) return;
-        // Trace cellee
-        trace(nodep->funcp());
+        AstCFunc* const funcp = nodep->funcp();
+        if (!m_inEvalNba) {
+            // Entry points are roots of the trace, no need to do it here
+            if (funcp->entryPoint()) return;
+            trace(funcp);
+            return;
+        }
+        if (funcp->dpiImportWrapper()) {
+            if (!funcp->dpiPure()) traceNbaCallees(m_dpiExportImplps);
+            return;
+        }
+        if (!m_inEntryCallee && !funcp->entryPoint()) {
+            trace(funcp);
+            return;
+        }
+        traceNbaCallees(m_callTargetsp->getTargets(nodep));
     }
     void visit(AstExecGraph* nodep) override {
         UASSERT_OBJ(!m_execGraphp, nodep, "Nested AstExecGraph");
