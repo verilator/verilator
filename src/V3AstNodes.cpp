@@ -851,9 +851,11 @@ void AstCCast::dumpJson(std::ostream& str) const {
 void AstCExpr::dump(std::ostream& str) const {
     Super::dump(str);
     if (m_pure) str << " [PURE]";
+    if (m_isAssertCtl) str << " [ASSERTCTL]";
 }
 void AstCExpr::dumpJson(std::ostream& str) const {
     dumpJsonBoolIf(str, "pure", m_pure);
+    dumpJsonBoolIf(str, "isAssertCtl", m_isAssertCtl);
     dumpJsonGen(str);
 }
 void AstCExprUser::dump(std::ostream& str) const {
@@ -2426,7 +2428,9 @@ void AstNetlist::addEvalStats(const std::string& phase) {
         AstCFunc* const funcp = m_evalFuncps[i];
         if (!funcp) continue;
         const uint32_t nodes = funcp->nodeCount();
-        const uint64_t instr = V3InstrCount::count(funcp, false);
+        // Do not set branch predictions, so --stats does not change the output
+        V3InstrCount::Predictions predictions;
+        const uint64_t instr = V3InstrCount::count(funcp, predictions);
         V3Stats::addStat("Size of eval, nodes - '" + eval.tag() + "', " + phase, nodes);
         V3Stats::addStat("Size of eval, instr - '" + eval.tag() + "', " + phase, instr);
     }

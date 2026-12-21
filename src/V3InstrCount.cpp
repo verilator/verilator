@@ -38,6 +38,13 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 ///         The branch with more is unlikely.
 ///     A branch predicted not taken has zero cost.
 
+// Prediction from the unlikely counts of each branch
+static VBranchPred predictBranch(int thenUnlikely, int elseUnlikely) {
+    if (elseUnlikely > thenUnlikely) return VBranchPred::BP_LIKELY;
+    if (elseUnlikely < thenUnlikely) return VBranchPred::BP_UNLIKELY;
+    return VBranchPred::BP_UNKNOWN;
+}
+
 class InstrCountVisitor final : public VNVisitorConst {
     // NODE STATE
     //  AstNode::user1()        -> bool. Processed if assertNoDups
@@ -56,6 +63,8 @@ class InstrCountVisitor final : public VNVisitorConst {
     size_t m_statUnlikely = 0;  // Statistic tracking
     const bool m_assertNoDups;  // Check for duplicates
     const std::ostream* const m_osp;  // Dump file
+    // If non-null, record AstIf predictions here instead of setting them
+    V3InstrCount::Predictions* const m_predictionsp;
     std::unordered_map<const AstCFunc*, uint64_t> m_funcCosts;  // Cost of each function
 
     // TYPES
@@ -81,13 +90,16 @@ class InstrCountVisitor final : public VNVisitorConst {
 
 public:
     // CONSTRUCTORS
-    InstrCountVisitor(AstNode* nodep, bool assertNoDups, std::ostream* osp)
+    InstrCountVisitor(AstNode* nodep, bool assertNoDups, std::ostream* osp,
+                      V3InstrCount::Predictions* predictionsp = nullptr)
         : m_startNodep{nodep}
         , m_assertNoDups{assertNoDups}
-        , m_osp{osp} {
+        , m_osp{osp}
+        , m_predictionsp{predictionsp} {
         iterateConstNull(nodep);
     }
     ~InstrCountVisitor() override {
+        if (m_predictionsp) return;  // Predictions not applied
         V3Stats::addStatSum("Optimizations, Branch prediction likely", m_statLikely);
         V3Stats::addStatSum("Optimizations, Branch prediction unlikely", m_statUnlikely);
     }
@@ -201,17 +213,21 @@ private:
         uint64_t elseCount = m_instrCount;
         const int elseUnlikely = m_unlikely;
 
-        if (nodep->branchPred().unknown()) {
-            if (elseUnlikely > thenUnlikely) {
-                nodep->branchPred(VBranchPred::BP_LIKELY);
+        VBranchPred pred = nodep->branchPred();
+        if (pred.unknown()) {
+            pred = predictBranch(thenUnlikely, elseUnlikely);
+            if (m_predictionsp) {
+                if (!pred.unknown()) (*m_predictionsp)[nodep] = pred;
+            } else if (pred.likely()) {
+                nodep->branchPred(pred);
                 ++m_statLikely;
-            } else if (elseUnlikely < thenUnlikely) {
-                nodep->branchPred(VBranchPred::BP_UNLIKELY);
+            } else if (pred.unlikely()) {
+                nodep->branchPred(pred);
                 ++m_statUnlikely;
             }  // else leave unknown
         }
-        if (nodep->branchPred().unlikely()) ifCount = 0;
-        if (nodep->branchPred().likely()) elseCount = 0;
+        if (pred.unlikely()) ifCount = 0;
+        if (pred.likely()) elseCount = 0;
 
         reset();
         if (ifCount >= elseCount) {
@@ -407,4 +423,8 @@ uint64_t V3InstrCount::count(AstNode* nodep, bool assertNoDups, std::ostream* os
     const InstrCountVisitor visitor{nodep, assertNoDups, osp};
     if (osp) const InstrCountDumpVisitor dumper{nodep, osp};
     return visitor.instrCount();
+}
+
+uint64_t V3InstrCount::count(AstNode* nodep, Predictions& predictions) {
+    return InstrCountVisitor{nodep, false, nullptr, &predictions}.instrCount();
 }

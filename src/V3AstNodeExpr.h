@@ -770,6 +770,7 @@ class AstCExpr final : public AstNodeExpr {
     // C expression emitted into output, with some arbitrary nodes interspersed
     // @astgen op1 := nodesp : List[AstNode<AstNodeExpr|AstText>]
     const bool m_pure;  // Pure optimizable
+    bool m_isAssertCtl = false;  // Compiler-generated assertion control query
 
     void init(const string& text, int setwidth) {
         if (!text.empty()) add(text);
@@ -803,7 +804,11 @@ public:
     bool isOutputter() override { return true; }
     bool isPredictOptimizable() const override { return m_pure; }
     bool isPure() override { return m_pure; }
-    bool sameNode(const AstNode* /*samep*/) const override { return true; }
+    bool isAssertCtl() const { return m_isAssertCtl; }
+    void isAssertCtl(bool flag) { m_isAssertCtl = flag; }
+    bool sameNode(const AstNode* samep) const override {
+        return m_isAssertCtl == VN_DBG_AS(samep, CExpr)->m_isAssertCtl;
+    }
     // Add some text, or a node to this expression
     void add(const std::string& text) { addNodesp(new AstText{fileline(), text}); }
     void add(AstNode* nodep) { addNodesp(nodep); }

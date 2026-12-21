@@ -469,6 +469,7 @@ private:
     bool m_fDecomposePacked;  // main switch: -fno-decompose-packed: packed decomposition
     bool m_fDecomposeUnpacked;  // main switch: -fno-decompose-unpacked: unpacked decomposition
     bool m_fExpand;      // main switch: -fno-expand: expansion of C macros
+    bool m_fFuncAssertCtl = true;  // main switch: -fno-func-opt-assert-ctl: hoist assertCtl calls
     bool m_fFuncBalanceCat = true;  // main switch: -fno-func-balance-cat: expansion of C macros
     bool m_fFuncSplitCat = true;  // main switch: -fno-func-split-cat: expansion of C macros
     bool m_fGate;        // main switch: -fno-gate: gate wire elimination
@@ -832,9 +833,10 @@ public:
     bool fDecomposePacked() const { return m_fDecomposePacked; }
     bool fDecomposeUnpacked() const { return m_fDecomposeUnpacked; }
     bool fExpand() const { return m_fExpand; }
+    bool fFuncAssertCtl() const { return m_fFuncAssertCtl; }
     bool fFuncBalanceCat() const { return m_fFuncBalanceCat; }
     bool fFuncSplitCat() const { return m_fFuncSplitCat; }
-    bool fFunc() const { return fFuncSplitCat() || fFuncBalanceCat(); }
+    bool fFunc() const { return fFuncAssertCtl() || fFuncBalanceCat() || fFuncSplitCat(); }
     bool fGate() const { return m_fGate; }
     VOptionBool fIcoChangeDetect() const { return m_fIcoChangeDetect; }
     bool fInline() const { return m_fInline; }

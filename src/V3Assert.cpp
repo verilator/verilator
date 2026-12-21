@@ -123,6 +123,12 @@ string V3AssertCommon::assertCtlGetCall(const char* query, VAssertType type,
            + std::to_string(directiveType) + ">(VerilatedAssertCtlQuery::"s + query + "))"s;
 }
 
+AstCExpr* V3AssertCommon::newAssertCtlExpr(FileLine* flp, const string& text, int setwidth) {
+    AstCExpr* const exprp = new AstCExpr{flp, AstCExpr::Pure{}, text, setwidth};
+    exprp->isAssertCtl(true);
+    return exprp;
+}
+
 bool V3AssertCommon::checkSvaValueLimit(AstNode* nodep, const AstConst* constp, const char* what) {
     // Temporal values can materialize as O(N) AST or state in later passes.
     // Leave headroom for a range ring's extra slot and V3Number's signed
@@ -515,15 +521,14 @@ class AssertVisitor final : public VNVisitor {
     }
     static AstNodeExpr* assertCtlOnCond(FileLine* fl, VAssertType type,
                                         VAssertDirectiveType directiveType) {
-        return new AstCExpr{fl, AstCExpr::Pure{},
-                            V3AssertCommon::assertCtlGetCall("ASSERT_CTL_ON", type, directiveType),
-                            1};
+        return V3AssertCommon::newAssertCtlExpr(
+            fl, V3AssertCommon::assertCtlGetCall("ASSERT_CTL_ON", type, directiveType), 1);
     }
     static AstNodeExpr* violationOnCond(FileLine* fl, VAssertType type) {
         // Violation reports are enabled per assertion_type, sharing the ASSERT directive bit
         // (IEEE 1800-2023 20.11). The INTERNAL type is only turned off globally.
         if (type == VAssertType::INTERNAL) {
-            return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()", 1};
+            return V3AssertCommon::newAssertCtlExpr(fl, "vlSymsp->_vm_contextp__->assertOn()", 1);
         }
         return assertCtlOnCond(fl, type, VAssertDirectiveType::ASSERT);
     }
@@ -551,8 +556,8 @@ class AssertVisitor final : public VNVisitor {
         case VAssertDirectiveType::INTERNAL:
         case VAssertDirectiveType::RESTRICT: {
             if (v3Global.opt.assertOn()) {
-                return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()",
-                                    1};
+                return V3AssertCommon::newAssertCtlExpr(fl, "vlSymsp->_vm_contextp__->assertOn()",
+                                                        1);
             }
             return new AstConst{fl, AstConst::BitFalse{}};
         }
@@ -570,17 +575,16 @@ class AssertVisitor final : public VNVisitor {
                                          VAssertDirectiveType directiveType, bool vacuous) {
         if (!isControlled(directiveType)) return new AstConst{fl, AstConst::BitTrue{}};
         if (!v3Global.opt.assertOn()) return new AstConst{fl, AstConst::BitFalse{}};
-        return new AstCExpr{
-            fl, AstCExpr::Pure{},
-            V3AssertCommon::assertCtlGetCall(assertPassOnQuery(vacuous), type, directiveType), 1};
+        return V3AssertCommon::newAssertCtlExpr(
+            fl, V3AssertCommon::assertCtlGetCall(assertPassOnQuery(vacuous), type, directiveType),
+            1);
     }
     static AstNodeExpr* assertFailOnCond(FileLine* fl, VAssertType type,
                                          VAssertDirectiveType directiveType) {
         if (!isControlled(directiveType)) return new AstConst{fl, AstConst::BitTrue{}};
         if (!v3Global.opt.assertOn()) return new AstConst{fl, AstConst::BitFalse{}};
-        return new AstCExpr{
-            fl, AstCExpr::Pure{},
-            V3AssertCommon::assertCtlGetCall("ASSERT_CTL_FAIL_ON", type, directiveType), 1};
+        return V3AssertCommon::newAssertCtlExpr(
+            fl, V3AssertCommon::assertCtlGetCall("ASSERT_CTL_FAIL_ON", type, directiveType), 1);
     }
     string assertDisplayMessage(const AstNode* nodep, const string& prefix, const string& message,
                                 VDisplayType severity) {

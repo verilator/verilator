@@ -4,37 +4,24 @@
 # This program is free software; you can redistribute it and/or modify it
 # under the terms of either the GNU Lesser General Public License Version 3
 # or the Perl Artistic License Version 2.0.
-# SPDX-FileCopyrightText: 2026 Andy Tomlin
+# SPDX-FileCopyrightText: 2026 Wilson Snyder
 # SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
 import vltest_bootstrap
 
 test.scenarios('vlt')
 
-test.compile(verilator_flags2=["--assert", "--stats", "--debug-check", "-fno-inline"])
+# --coverage-user enables $coverage_control
+test.compile(
+    verilator_flags2=["--assert", "--stats", "--debug-check", "-fno-inline", "--coverage-user"])
 
 test.execute()
 
-# sub_hoist has 3 assertions each querying ASSERT_CTL_ON and ASSERT_CTL_FAIL_ON
-# -> 2 redundant calls of each eliminated = 4 total.
-test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtlGet eliminated\s+(\d+)', 4)
-
-# Verify sub_hoist contains only 1 ASSERT_CTL_ON and 1 ASSERT_CTL_FAIL_ON call.
-hoist_cpp = test.obj_dir + "/" + test.vm_prefix + "_sub_hoist__0.cpp"
-with open(hoist_cpp, 'r', encoding='utf-8') as f:
-    src = f.read()
-
-if src.count("ASSERT_CTL_ON") != 1:
-    test.error(f"Expected 1 ASSERT_CTL_ON in sub_hoist, found {src.count('ASSERT_CTL_ON')}")
-if src.count("ASSERT_CTL_FAIL_ON") != 1:
-    test.error(f"Expected 1 ASSERT_CTL_FAIL_ON in sub_hoist, found {src.count('ASSERT_CTL_FAIL_ON')}")
-
-# Verify sub_no_hoist_ctl and sub_no_hoist_call did NOT hoist.
-for sub in ("sub_no_hoist_ctl", "sub_no_hoist_call"):
-    sub_cpp = test.obj_dir + "/" + test.vm_prefix + "_" + sub + "__0.cpp"
-    with open(sub_cpp, 'r', encoding='utf-8') as f:
-        sub_src = f.read()
-    if "__VassertOn_" in sub_src:
-        test.error(f"Should not hoist assertCtlGet in {sub}")
+# Repeated assertion-control queries shared per block:
+# sub_hoist 7 (5 assertion-enable, 2 pass-action), sub_hoist_nested 2,
+# sub_hoist_kill 15 (assertion-enable, failure-enable and kill, across both properties),
+# sub_construct KIND 0 2; every other module 0.
+test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl queries eliminated\s+(\d+)', 26)
+test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl query reloads\s+(\d+)', 0)
 
 test.passes()
