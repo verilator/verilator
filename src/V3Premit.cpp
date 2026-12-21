@@ -18,6 +18,9 @@
 // Each module:
 //      For each wide OP, make a a temporary variable with the wide value
 //      For each deep expression, assign expression to temporary.
+//      Sink (move into an AstCLocalScope) scalar std::string temporaries
+//      created inside conditional branches or jump blocks (not loops/with
+//      lambdas) so construction/destruction only runs on taken paths.
 //
 // Each display (independent transformation; here as Premit is a good point)
 //      If autoflush, insert a flush
@@ -37,211 +40,6 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 constexpr int STATIC_CONST_MIN_WIDTH = 256;  // Minimum size to extract to static constant
 
 //######################################################################
-// Sink std::string locals into the deepest enclosing conditional block
-
-class SinkLocalStringsVisitor final : public VNVisitorConst {
-    // NODE STATE
-    //  AstVar::user2()         -> unsigned: 1-based index into m_candidates (0 = not candidate)
-    const VNUser2InUse m_inuser2;
-
-    static constexpr size_t UNSET_SCOPE = std::numeric_limits<size_t>::max();
-
-    struct SinkScope final {
-        AstNode* nodep = nullptr;  // AstCFunc (root), AstIf, AstCLocalScope, or AstJumpBlock
-        bool isElse = false;  // When nodep is AstIf: false = thensp, true = elsesp
-        size_t parent = 0;  // Parent index in m_scopes
-        size_t depth = 0;  // Depth from root (0 for AstCFunc)
-        AstCLocalScope* lscopep = nullptr;  // Existing or lazily created AstCLocalScope
-    };
-
-    std::vector<AstVar*> m_candidates;
-    std::vector<size_t> m_lca;
-    std::vector<SinkScope> m_scopes;
-    size_t m_curScope = 0;
-    bool m_allowSink = true;
-    bool m_hasUserC = false;
-
-    size_t pushScope(AstNode* nodep, bool isElse, AstCLocalScope* lscopep = nullptr) {
-        const size_t idx = m_scopes.size();
-        m_scopes.push_back(
-            SinkScope{nodep, isElse, m_curScope, m_scopes[m_curScope].depth + 1, lscopep});
-        return idx;
-    }
-
-    size_t computeLca(size_t a, size_t b) const {
-        while (m_scopes[a].depth > m_scopes[b].depth) a = m_scopes[a].parent;
-        while (m_scopes[b].depth > m_scopes[a].depth) b = m_scopes[b].parent;
-        while (a != b) {
-            a = m_scopes[a].parent;
-            b = m_scopes[b].parent;
-        }
-        return a;
-    }
-
-    AstCLocalScope* getOrCreateLocalScope(SinkScope& target) {
-        if (target.lscopep) return target.lscopep;
-        if (AstIf* const ifp = VN_CAST(target.nodep, If)) {
-            AstNodeStmt* const firstp = target.isElse ? ifp->elsesp() : ifp->thensp();
-            UASSERT_OBJ(firstp, ifp, "Empty AstIf branch cannot hold sunk variable");
-            if (!firstp->nextp() && VN_IS(firstp, CLocalScope)) {
-                target.lscopep = VN_AS(firstp, CLocalScope);
-            } else {
-                AstNodeStmt* const stmtsp = firstp->unlinkFrBackWithNext();
-                target.lscopep = new AstCLocalScope{ifp->fileline(), stmtsp};
-                if (target.isElse) {
-                    ifp->addElsesp(target.lscopep);
-                } else {
-                    ifp->addThensp(target.lscopep);
-                }
-            }
-            return target.lscopep;
-        }
-        if (AstJumpBlock* const jbp = VN_CAST(target.nodep, JumpBlock)) {
-            AstNodeStmt* const firstp = jbp->stmtsp();
-            UASSERT_OBJ(firstp, jbp, "Empty AstJumpBlock cannot hold sunk variable");
-            if (!firstp->nextp() && VN_IS(firstp, CLocalScope)) {
-                target.lscopep = VN_AS(firstp, CLocalScope);
-            } else {
-                AstNodeStmt* const stmtsp = firstp->unlinkFrBackWithNext();
-                target.lscopep = new AstCLocalScope{jbp->fileline(), stmtsp};
-                jbp->addStmtsp(target.lscopep);
-            }
-            return target.lscopep;
-        }
-        target.nodep->v3fatalSrc("Unexpected sink target node");
-        return nullptr;
-    }
-
-    // VISITORS
-    void visit(AstIf* nodep) override {
-        iterateAndNextConstNull(nodep->condp());
-        if (nodep->thensp()) {
-            if (m_allowSink) {
-                VL_RESTORER(m_curScope);
-                m_curScope = pushScope(nodep, false);
-                iterateAndNextConstNull(nodep->thensp());
-            } else {
-                iterateAndNextConstNull(nodep->thensp());
-            }
-        }
-        if (nodep->elsesp()) {
-            if (m_allowSink) {
-                VL_RESTORER(m_curScope);
-                m_curScope = pushScope(nodep, true);
-                iterateAndNextConstNull(nodep->elsesp());
-            } else {
-                iterateAndNextConstNull(nodep->elsesp());
-            }
-        }
-    }
-    void visit(AstCLocalScope* nodep) override {
-        iterateAndNextConstNull(nodep->varsp());
-        if (nodep->stmtsp()) {
-            if (m_allowSink) {
-                VL_RESTORER(m_curScope);
-                m_curScope = pushScope(nodep, false, nodep);
-                iterateAndNextConstNull(nodep->stmtsp());
-            } else {
-                iterateAndNextConstNull(nodep->stmtsp());
-            }
-        }
-    }
-    void visit(AstJumpBlock* nodep) override {
-        if (nodep->stmtsp()) {
-            if (m_allowSink) {
-                VL_RESTORER(m_curScope);
-                m_curScope = pushScope(nodep, false);
-                iterateAndNextConstNull(nodep->stmtsp());
-            } else {
-                iterateAndNextConstNull(nodep->stmtsp());
-            }
-        }
-    }
-    // Never sink std::string locals into loops (avoids per-iteration ctor/dtor and
-    // preserves loop-carried values), expression statements, forks, or nested funcs.
-    void visit(AstLoop* nodep) override {
-        VL_RESTORER(m_allowSink);
-        m_allowSink = false;
-        iterateChildrenConst(nodep);
-    }
-    void visit(AstExprStmt* nodep) override {
-        VL_RESTORER(m_allowSink);
-        m_allowSink = false;
-        iterateChildrenConst(nodep);
-    }
-    void visit(AstFork* nodep) override {
-        VL_RESTORER(m_allowSink);
-        m_allowSink = false;
-        iterateChildrenConst(nodep);
-    }
-    void visit(AstCFunc* nodep) override {
-        VL_RESTORER(m_allowSink);
-        m_allowSink = false;
-        iterateChildrenConst(nodep);
-    }
-    void visit(AstCStmtUser* nodep) override {
-        m_hasUserC = true;
-        iterateChildrenConst(nodep);
-    }
-    void visit(AstCExprUser* nodep) override {
-        m_hasUserC = true;
-        iterateChildrenConst(nodep);
-    }
-    void visit(AstNodeVarRef* nodep) override {
-        const int idx1 = nodep->varp()->user2();
-        if (idx1) {
-            const size_t idx = static_cast<size_t>(idx1 - 1);
-            m_lca[idx] = (m_lca[idx] == UNSET_SCOPE) ? m_curScope
-                                                     : computeLca(m_lca[idx], m_curScope);
-        }
-        iterateChildrenConst(nodep);
-    }
-    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
-
-    SinkLocalStringsVisitor() = default;
-
-public:
-    static size_t sink(AstCFunc* funcp) {
-        if (!funcp->varsp() || !funcp->stmtsp()) return 0;
-        std::vector<AstVar*> candidates;
-        for (AstVar* const varp : funcp->varspList()) {
-            if (varp->isFuncLocal() && varp->dtypep()->isString() && !varp->valuep()
-                && !varp->lifetime().isStatic() && !varp->isSigPublic() && !varp->isParam()
-                && !varp->isTrace() && !varp->isWrittenByDpi() && !varp->isReadByDpi()) {
-                candidates.push_back(varp);
-            }
-        }
-        if (candidates.empty()) return 0;
-
-        SinkLocalStringsVisitor visitor;
-        visitor.m_candidates = std::move(candidates);
-        visitor.m_lca.assign(visitor.m_candidates.size(), UNSET_SCOPE);
-        for (size_t i = 0; i < visitor.m_candidates.size(); ++i) {
-            visitor.m_candidates[i]->user2(static_cast<int>(i + 1));
-        }
-        visitor.m_scopes.push_back(SinkScope{funcp, false, 0, 0, nullptr});
-
-        // References from other function-level local initializers pin LCA to root (0).
-        visitor.iterateAndNextConstNull(funcp->varsp());
-        visitor.iterateAndNextConstNull(funcp->stmtsp());
-
-        size_t sunk = 0;
-        for (size_t i = 0; i < visitor.m_candidates.size(); ++i) {
-            AstVar* const varp = visitor.m_candidates[i];
-            if (visitor.m_hasUserC && !varp->isTemp()) continue;
-            const size_t targetIdx = visitor.m_lca[i];
-            if (targetIdx == UNSET_SCOPE || targetIdx == 0) continue;
-            AstCLocalScope* const lscopep
-                = visitor.getOrCreateLocalScope(visitor.m_scopes[targetIdx]);
-            varp->unlinkFrBack();
-            lscopep->addVarsp(varp);
-            ++sunk;
-        }
-        return sunk;
-    }
-};
-
-//######################################################################
 // Premit state, as a visitor of each AstNode
 
 class PremitVisitor final : public VNVisitor {
@@ -249,6 +47,11 @@ class PremitVisitor final : public VNVisitor {
     //  AstNodeExpr::user()     -> bool.  True if iterated already
     //  *::user3()              -> bool.  Used when visiting AstNodeAssign
     const VNUser1InUse m_inuser1;
+
+    struct SinkTarget final {
+        AstNode* nodep = nullptr;  // Enclosing AstIf or AstJumpBlock
+        bool isElse = false;  // When nodep is AstIf: false = thensp, true = elsesp
+    };
 
     // STATE - across all visitors
     VDouble0 m_extractedToConstPool;  // Statistic tracking
@@ -261,6 +64,10 @@ class PremitVisitor final : public VNVisitor {
     AstNode* m_stmtp = nullptr;  // Current statement
     bool m_assignLhs = false;  // Inside assignment lhs, don't breakup extracts
     bool m_inCons = false;  // Inside a NodeCons, so not the root of a value
+    bool m_allowSink = true;  // False inside loops or AstWith lambdas
+    SinkTarget m_sinkTarget;  // Innermost eligible sink target for new string temps
+    std::vector<std::pair<AstVar*, SinkTarget>>
+        m_sunkTemps;  // String temps to sink at end of function
 
     // METHODS
     bool needsTemp(AstNodeExpr* nodep) {
@@ -323,6 +130,55 @@ class PremitVisitor final : public VNVisitor {
         return lRefp;
     }
 
+    static bool isScalarString(const AstNodeDType* dtypep) {
+        const AstBasicDType* const basicp = VN_CAST(dtypep->skipRefp(), BasicDType);
+        return basicp && basicp->isString();
+    }
+
+    static AstCLocalScope* getOrCreateLocalScope(const SinkTarget& target) {
+        if (AstIf* const ifp = VN_CAST(target.nodep, If)) {
+            AstNodeStmt* const firstp = target.isElse ? ifp->elsesp() : ifp->thensp();
+            UASSERT_OBJ(firstp, ifp, "Empty AstIf branch cannot hold sunk variable");
+            if (!firstp->nextp()) {
+                if (AstCLocalScope* const lscopep = VN_CAST(firstp, CLocalScope)) return lscopep;
+            }
+            AstNodeStmt* const stmtsp = firstp->unlinkFrBackWithNext();
+            AstCLocalScope* const lscopep = new AstCLocalScope{ifp->fileline(), stmtsp};
+            if (target.isElse) {
+                ifp->addElsesp(lscopep);
+            } else {
+                ifp->addThensp(lscopep);
+            }
+            return lscopep;
+        }
+        AstJumpBlock* const jbp = VN_AS(target.nodep, JumpBlock);
+        AstNodeStmt* const firstp = jbp->stmtsp();
+        UASSERT_OBJ(firstp, jbp, "Empty AstJumpBlock cannot hold sunk variable");
+        if (!firstp->nextp()) {
+            if (AstCLocalScope* const lscopep = VN_CAST(firstp, CLocalScope)) return lscopep;
+        }
+        AstNodeStmt* const stmtsp = firstp->unlinkFrBackWithNext();
+        AstCLocalScope* const lscopep = new AstCLocalScope{jbp->fileline(), stmtsp};
+        jbp->addStmtsp(lscopep);
+        return lscopep;
+    }
+
+    void iterateSinkBranch(AstNode* targetp, bool isElse, AstNodeStmt* stmtsp) {
+        if (!stmtsp) return;
+        VL_RESTORER(m_sinkTarget);
+        if (m_allowSink) m_sinkTarget = SinkTarget{targetp, isElse};
+        iterateAndNextNull(stmtsp);
+    }
+
+    void sinkStringTemps() {
+        for (const auto& entry : m_sunkTemps) {
+            AstCLocalScope* const lscopep = getOrCreateLocalScope(entry.second);
+            entry.first->unlinkFrBack();
+            lscopep->addVarsp(entry.first);
+            ++m_sunkStringVars;
+        }
+    }
+
     // Create a new temporary that can hold the value of the given expression
     AstVar* newTmpFor(AstNodeExpr* nodep) {
         FileLine* const flp = nodep->fileline();
@@ -332,6 +188,9 @@ class PremitVisitor final : public VNVisitor {
         varp->noReset(true);
         m_cfuncp->addVarsp(varp);
         ++m_temporaryVarsCreated;
+        if (m_sinkTarget.nodep && isScalarString(nodep->dtypep())) {
+            m_sunkTemps.emplace_back(varp, m_sinkTarget);
+        }
         return varp;
     }
 
@@ -450,10 +309,15 @@ class PremitVisitor final : public VNVisitor {
         UASSERT_OBJ(!m_cfuncp, nodep, "Should not nest");
         VL_RESTORER(m_cfuncp);
         VL_RESTORER(m_tmpVarCnt);
+        VL_RESTORER(m_allowSink);
+        VL_RESTORER(m_sinkTarget);
+        VL_RESTORER_CLEAR(m_sunkTemps);
         m_cfuncp = nodep;
         m_tmpVarCnt = 0;
+        m_allowSink = true;
+        m_sinkTarget = SinkTarget{};
         iterateChildren(nodep);
-        m_sunkStringVars += SinkLocalStringsVisitor::sink(nodep);
+        sinkStringTemps();
     }
 
     // VISITORS - Statements
@@ -543,6 +407,30 @@ class PremitVisitor final : public VNVisitor {
         } else {
             createTemp(nodep->memp())->noSubst(true);
         }
+    }
+    void visit(AstIf* nodep) override {
+        START_STATEMENT_OR_RETURN(nodep);
+        // Condition executes before the branch; temps created for it stay in the enclosing scope.
+        iterateAndNextNull(nodep->condp());
+        iterateSinkBranch(nodep, false, nodep->thensp());
+        iterateSinkBranch(nodep, true, nodep->elsesp());
+    }
+    void visit(AstJumpBlock* nodep) override {
+        START_STATEMENT_OR_RETURN(nodep);
+        iterateSinkBranch(nodep, false, nodep->stmtsp());
+    }
+    void visit(AstLoop* nodep) override {
+        START_STATEMENT_OR_RETURN(nodep);
+        // Never sink string temporaries into loop bodies (avoids per-iteration ctor/dtor).
+        VL_RESTORER(m_allowSink);
+        m_allowSink = false;
+        iterateChildren(nodep);
+    }
+    void visit(AstWith* nodep) override {
+        // AstWith emits a per-element lambda; treat it as a repeated-execution boundary.
+        VL_RESTORER(m_allowSink);
+        m_allowSink = false;
+        iterateChildren(nodep);
     }
     void visit(AstNodeStmt* nodep) override {
         START_STATEMENT_OR_RETURN(nodep);
