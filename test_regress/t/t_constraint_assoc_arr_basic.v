@@ -230,7 +230,7 @@ class StructWide95KeyTest;
   endfunction
 endclass
 
-// Element 10 of m and element 0 of m1 must not share a key
+// Randomize an array whose name is another array's name plus digits, with 10 or more elements
 class AssocDigitNameTest;
   rand bit [7:0] m[int];
   rand bit [7:0] m1[4];

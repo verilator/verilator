@@ -97,7 +97,7 @@ class ConstrainedDynamicQueueArray;
   endfunction
 endclass
 
-// Element 10 of u and element 0 of u1 must not share a key
+// Randomize an array whose name is another array's name plus digits, with 10 or more elements
 class QueueDigitNameTest;
   rand bit [7:0] u[$];
   rand bit [7:0] u1[2];
@@ -118,7 +118,6 @@ class QueueDigitNameTest;
 endclass
 
 module t_constraint_dyn_queue_basic;
-  QueueDigitNameTest digit_test;
   ConstrainedDynamicQueueArray array_test;
   int success;
   initial begin
@@ -130,10 +129,13 @@ module t_constraint_dyn_queue_basic;
       array_test.check();
     end
 
-    digit_test = new();
-    success = digit_test.randomize();
-    `checkh(success, 1)
-    digit_test.check();
+    begin
+      QueueDigitNameTest digit_test;
+      digit_test = new();
+      success = digit_test.randomize();
+      `checkh(success, 1)
+      digit_test.check();
+    end
 
     $write("*-* All Finished *-*\n");
     $finish;
