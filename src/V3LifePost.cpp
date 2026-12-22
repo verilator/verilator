@@ -336,15 +336,15 @@ class LifePostDlyVisitor final : public VNVisitorConst {
                 local.doneSummaries.push_back(cacheIt->second);
                 continue;
             }
-            if (!m_tarjanIndex.count(calleep)) {
-                computeCalleeScc(calleep);
-                m_tarjanLow[funcp] = std::min(m_tarjanLow[funcp], m_tarjanLow[calleep]);
-                const auto doneIt = m_calleeCache.find(calleep);
-                if (doneIt != m_calleeCache.end()) local.doneSummaries.push_back(doneIt->second);
-            } else {
+            if (m_tarjanIndex.count(calleep)) {
                 // Not in m_calleeCache yet, so calleep is still on m_tarjanStack
                 m_tarjanLow[funcp] = std::min(m_tarjanLow[funcp], m_tarjanIndex[calleep]);
+                continue;
             }
+            computeCalleeScc(calleep);
+            m_tarjanLow[funcp] = std::min(m_tarjanLow[funcp], m_tarjanLow[calleep]);
+            const auto doneIt = m_calleeCache.find(calleep);
+            if (doneIt != m_calleeCache.end()) local.doneSummaries.push_back(doneIt->second);
         }
 
         if (m_tarjanLow[funcp] != myIdx) {
