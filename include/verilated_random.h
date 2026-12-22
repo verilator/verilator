@@ -289,7 +289,6 @@ class VlRandomizer VL_NOT_FINAL {
     std::vector<const VlRandomVar*> m_randomConstraintVars;
     std::set<std::string> m_disabledVars;  // Variables with rand_mode off (skip write-back)
                                            // variables
-    std::set<std::string> m_structMembers;  // Struct members; a queue may have freed the struct
     ArrayInfoMap m_arr_vars;  // Tracks each element in array structures for iteration
     // Arrays whose elements must be distinct grouped by unique constraint
     std::map<uint32_t, std::unordered_set<std::string>> m_uniqueArrays;
@@ -859,8 +858,7 @@ public:
                        std::uint32_t randmodeIdx) {
         // Use the indices to access each member via std::get
         (void)std::initializer_list<int>{
-            (m_structMembers.insert(baseName + "." + obj.memberNames()[I]),
-             write_var(std::get<I>(obj.getMembers(obj)), obj.memberWidth()[I],
+            (write_var(std::get<I>(obj.getMembers(obj)), obj.memberWidth()[I],
                        (baseName + "." + obj.memberNames()[I]).c_str(), obj.memberDimension()[I],
                        randmodeIdx),
              0)...};

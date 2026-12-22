@@ -1060,9 +1060,9 @@ void VlRandomizer::emitDeclares(std::ostream& os, bool pinCurrent) const {
         var.second->emitType(os);
         os << ")\n";
         if (var.second->dimension() > 0 && var.second->isFixedSize()
-            && !m_structMembers.count(var.first) && isFrozenVar(var.first, *var.second)) {
-            // Keep a frozen array constant. Other arrays, and arrays in structs, may have moved
-            // or been freed after registration.
+            && m_disabledVars.count(var.first)) {
+            // Keep a disabled array constant. Elements of other arrays may have moved after
+            // registration.
             const int elements = var.second->countMatchingElements(m_arr_vars, var.first);
             for (int i = 0; i < elements; ++i) {
                 os << "(assert (=";
