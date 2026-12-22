@@ -164,6 +164,7 @@ class ConstraintExprVisitor final : public VNVisitor {
     bool m_deferRandModeHoist = false;  // Wait for the complete struct member path
     std::set<std::string>& m_writtenVars;  // Track which variable paths have write_var generated
                                            // (shared across all constraints)
+    std::unordered_map<const AstVar*, size_t>& m_stateNums;  // Numbers naming non-random arrays
     std::set<std::string> m_inlineWrittenVars;  // Per-instance tracking for inline constraints
     VInsertionSet<AstVar*>* m_sizeConstrainedArraysp = nullptr;  // Arrays with size constraints
     AstNodeExpr* m_conditionp = nullptr;  // Condition under which current expression is defined
@@ -924,16 +925,6 @@ class ConstraintExprVisitor final : public VNVisitor {
         const AstClass* const declClassp = VN_CAST(varp->user2p(), Class);
         return m_classp && varp->lifetime().isStatic() && declClassp
                && !AstClass::isClassRelated(m_classp, declClassp);
-    }
-
-    // Solver name prefix of an array that is not random. Such an array may share its name with
-    // a random one, one in another module, or a local of a method of the same class.
-    static std::string statePrefix(const AstNodeModule* const modp, const AstVar* const varp) {
-        std::string prefix;
-        for (const AstNode* np = modp; np; np = np->aboveLoopp()) {
-            if (VN_IS(np, NodeModule)) prefix = np->name() + "." + prefix;
-        }
-        return (varp->isFuncLocal() ? "__Vlocal." : "__Vstate.") + prefix;
     }
 
     AstBegin* getInitp(AstVar* const varp, const bool memberrefOrStructSel,
@@ -2392,8 +2383,13 @@ class ConstraintExprVisitor final : public VNVisitor {
                 // Not randomized by this class: kept constant. Only fixed-size arrays are
                 // supported. Elements of other arrays may move after registration.
                 const bool isState = VN_IS(dtypep, UnpackArrayDType) && !varRefp->user1();
+                // Such an array may share its name with another array, so it is numbered
                 const std::string smtName
-                    = isState ? statePrefix(varModp, varp) + varp->name() : varp->name();
+                    = isState
+                          ? "__Vstate"
+                                + std::to_string(
+                                    m_stateNums.emplace(varp, m_stateNums.size()).first->second)
+                          : varp->name();
 
                 const static auto dynDTypeSupported
                     = [](const AstNodeDType* const dtypep) -> bool {
@@ -3101,6 +3097,7 @@ public:
     explicit ConstraintExprVisitor(AstClass* classp, VMemberMap& memberMap, AstNode* nodep,
                                    AstBegin* inlineInitp, AstVar* genp, AstVar* randModeVarp,
                                    std::set<std::string>& writtenVars,
+                                   std::unordered_map<const AstVar*, size_t>& stateNums,
                                    uint32_t* uniqueConstraintIdp, V3UniqueNames& uniqueNames,
                                    AstNodeFTask* memberrefInitTaskp = nullptr,
                                    VInsertionSet<AstVar*>* sizeConstrainedArraysp = nullptr,
@@ -3112,6 +3109,7 @@ public:
         , m_randModeVarp{randModeVarp}
         , m_memberMap{memberMap}
         , m_writtenVars{writtenVars}
+        , m_stateNums{stateNums}
         , m_sizeConstrainedArraysp{sizeConstrainedArraysp}
         , m_prepareConstrainedArraysp{prepareConstrainedArraysp}
         , m_uniqueConstraintIdp{uniqueConstraintIdp}
@@ -3135,6 +3133,8 @@ class SolverSmtLowering final : public V3SolverLowering {
     // STATE
     int m_distNum = 0;  // Dist bucket variable counter within a class for var naming
     std::set<std::string> m_writtenVars;  // Track write_var calls per class to avoid duplicates
+    // Numbers naming non-random arrays. Shared by all classes, so each array has one name.
+    std::unordered_map<const AstVar*, size_t> m_stateNums;
     std::map<AstClass*, VInsertionSet<AstVar*>> m_sizeConstrainedArrays;  // Per-class arrays
     uint32_t m_uniqueConstraintId = 0;  // current ID of unique call
 
@@ -4178,10 +4178,19 @@ public:
                     AstBegin* const holderp = SmtUtil::newItemsHolderp(
                         constrp->fileline(), constrp->itemsp()->unlinkFrBackWithNext());
                     taskp->addStmtsp(wrapIfConstraintMode(nodep, constrp, holderp));
-                    ConstraintExprVisitor{
-                        classp,        m_memberMap,  holderp->declsp(), nullptr,
-                        genp,          randModeVarp, m_writtenVars,     &m_uniqueConstraintId,
-                        m_uniqueNames, randomizep,   &sizeArrays,       prepareArraysTaskp};
+                    ConstraintExprVisitor{classp,
+                                          m_memberMap,
+                                          holderp->declsp(),
+                                          nullptr,
+                                          genp,
+                                          randModeVarp,
+                                          m_writtenVars,
+                                          m_stateNums,
+                                          &m_uniqueConstraintId,
+                                          m_uniqueNames,
+                                          randomizep,
+                                          &sizeArrays,
+                                          prepareArraysTaskp};
                     SmtUtil::replaceWithLowered(holderp);
                 }
             });
@@ -4438,10 +4447,10 @@ public:
         // class-level size-constrained arrays.
         VInsertionSet<AstVar*> allSizeArrays;
         expandUniqueElementList(holderp->declsp());
-        ConstraintExprVisitor{
-            classp,        m_memberMap,  holderp->declsp(), setupBlockp,
-            localGenp,     randModeVarp, m_writtenVars,     &m_uniqueConstraintId,
-            m_uniqueNames, nullptr,      &allSizeArrays};
+        ConstraintExprVisitor{classp,        m_memberMap, holderp->declsp(),
+                              setupBlockp,   localGenp,   randModeVarp,
+                              m_writtenVars, m_stateNums, &m_uniqueConstraintId,
+                              m_uniqueNames, nullptr,     &allSizeArrays};
         SmtUtil::replaceWithLowered(holderp);
 
         // A with-block touching a size-constrained array (class-level, or made so by
@@ -4582,6 +4591,7 @@ public:
                                   localGenp,
                                   randModeVarp,
                                   m_writtenVars,
+                                  m_stateNums,
                                   &m_uniqueConstraintId,
                                   m_uniqueNames,
                                   nullptr};
@@ -4629,9 +4639,10 @@ public:
         randomizeFuncp->addStmtsp(setupBlockp);
         {
             expandUniqueElementList(holderp->declsp());
-            ConstraintExprVisitor{
-                nullptr, m_memberMap,   holderp->declsp(),     setupBlockp,   stdrandp,
-                nullptr, m_writtenVars, &m_uniqueConstraintId, m_uniqueNames, nullptr};
+            ConstraintExprVisitor{nullptr,       m_memberMap, holderp->declsp(),
+                                  setupBlockp,   stdrandp,    nullptr,
+                                  m_writtenVars, m_stateNums, &m_uniqueConstraintId,
+                                  m_uniqueNames, nullptr};
             SmtUtil::replaceWithLowered(holderp);
         }
         AstCExpr* const solverCallp = new AstCExpr{fl};
