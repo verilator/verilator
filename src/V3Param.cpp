@@ -844,7 +844,10 @@ private:
                         params.emplace(varp->name(), constp);
                     }
                 } else if (AstParamTypeDType* const p = VN_CAST(stmtp, ParamTypeDType)) {
-                    AstNode* const dtypep = static_cast<AstNode*>(p->skipRefp());
+                    // An instance cannot set a localparam type, it follows from the parameters
+                    if (!p->isGParam()) continue;
+                    // nullptr if the default type is not linked yet, it is named as a default
+                    AstNode* const dtypep = p->skipRefOrNullp();
                     params.emplace(p->name(), dtypep);
                 }
             }
@@ -1287,6 +1290,7 @@ private:
                     if (modptp->childDTypep()) modptp->childDTypep()->unlinkFrBack()->deleteTree();
                     // Set this parameter to value requested by cell
                     modptp->childDTypep(dtypep->cloneTree(false));
+                    modptp->overriddenParam(true);
                     // Later V3LinkDot will convert the ParamDType to a Typedef
                     // Not done here as may be localparams, etc, that also need conversion
                 }

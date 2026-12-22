@@ -1269,6 +1269,7 @@ class AstParamTypeDType final : public AstNodeDType {
     const VVarType m_varType;  // Type of variable (for localparam vs. param)
     const VFwdType m_fwdType;  // Forward type for lint check
     string m_name;  // Name of variable
+    bool m_overriddenParam = false;  // Overridden parameter by #(...)
 public:
     AstParamTypeDType(FileLine* fl, VVarType type, VFwdType fwdType, const string& name,
                       VFlagChildDType, AstNodeDType* dtp)
@@ -1303,6 +1304,8 @@ public:
     VFwdType fwdType() const { return m_fwdType; }
     bool isParam() const { return true; }
     bool isGParam() const { return (varType() == VVarType::GPARAM); }
+    bool overriddenParam() const { return m_overriddenParam; }
+    void overriddenParam(bool flag) { m_overriddenParam = flag; }
     bool isCompound() const override {
         v3fatalSrc("call isCompound on subdata type, not reference");
         return false;
