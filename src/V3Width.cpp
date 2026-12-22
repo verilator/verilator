@@ -1403,12 +1403,19 @@ class WidthVisitor final : public VNVisitor {
         checkConstantOrReplace(nodep->rightp(), true,
                                "right side of bit range isn't a two-state constant"
                                " (IEEE 1800-2023 6.9.1)");
+        for (AstNodeExpr* const boundp : {nodep->leftp(), nodep->rightp()}) {
+            AstConst* const constp = VN_AS(boundp, Const);
+            if (!constp->num().fitsInUInt()) {
+                constp->v3error("Bit range bound value too wide for 32-bits: "
+                                << constp->prettyNameQ());
+                constp->replaceWith(new AstConst{constp->fileline(), AstConst::Unsized32{}, 1});
+                VL_DO_DANGLING(pushDeletep(constp), constp);
+            }
+        }
         if (m_vup->prelim()) {
             // Don't need to iterate because V3Const already constified
             const int width = nodep->elementsConst();
-            const int left = nodep->leftConst();
-            const int right = nodep->rightConst();
-            if (nodep->fromBracket() && left > right) {
+            if (nodep->fromBracket() && nodep->leftConst() > nodep->rightConst()) {
                 // From a C-Style '[size]' declaration, due to range handling a '[-1]'
                 // will get transformed to look like a '[0:1]', instead report as error
                 // now we know the datatype is used
@@ -1429,14 +1436,15 @@ class WidthVisitor final : public VNVisitor {
             const bool inTypeTable = !m_modep;
             const AstNode* basep = nodep->backp();
             while (VN_IS(basep, Range)) basep = basep->backp();
-            if (left < right && !VN_IS(basep, UnpackArrayDType)
+            if (nodep->ascending() && !VN_IS(basep, UnpackArrayDType)
                 && !VN_IS(basep, Cell)  // For cells we warn when connecting pins
                 // A packed C-style '[size]' has no written direction, and warns as NONSTD
                 && !(nodep->fromBracket() && VN_IS(basep, NodeDType))
                 && !m_paramsOnly  // Skip during parameter evaluation
                 && !inDeadModule && !inParameterizedTemplate && !inTypeTable) {
                 nodep->v3warn(ASCRANGE, "Ascending bit range vector: left < right of bit range: ["
-                                            << left << ":" << right << "]");
+                                            << nodep->leftConst() << ":" << nodep->rightConst()
+                                            << "]");
             }
         }
     }
@@ -1467,21 +1475,19 @@ class WidthVisitor final : public VNVisitor {
             const bool inParameterizedTemplate
                 = m_modep && (m_modep->dead() || m_modep->parameterizedTemplate());
 
-            if (VN_IS(nodep->lsbp(), Const)) {
-                const int msb = nodep->msbConst();
-                const int lsb = nodep->lsbConst();
-                if (msb < lsb) {
-                    // Likely impossible given above width check
-                    nodep->v3warn(E_UNSUPPORTED,
-                                  "Unsupported: left < right of bit extract: "  // LCOV_EXCL_LINE
-                                      << msb << "<" << lsb);
-                    width = (lsb - msb + 1);
-                    nodep->dtypeSetBitOrLogicSized(width, VSigning::UNSIGNED,
-                                                   nodep->fromp()->isFourstateOrNoDtype());
-                    nodep->widthConst(width);
-                    pushDeletep(nodep->lsbp());
-                    nodep->lsbp()->replaceWith(new AstConst{nodep->lsbp()->fileline(), 0});
-                }
+            const AstConst* lsbConstp = VN_CAST(nodep->lsbp(), Const);
+            if (lsbConstp && (lsbConstp->num().fitsInUInt() || lsbConstp->num().isFourState())
+                && nodep->msbConst() < nodep->lsbConst()) {
+                // Likely impossible given above width check
+                nodep->v3warn(E_UNSUPPORTED,
+                              "Unsupported: left < right of bit extract: "  // LCOV_EXCL_LINE
+                                  << nodep->msbConst() << "<" << nodep->lsbConst());
+                width = (nodep->lsbConst() - nodep->msbConst() + 1);
+                nodep->dtypeSetBitOrLogicSized(width, VSigning::UNSIGNED,
+                                               nodep->fromp()->isFourstateOrNoDtype());
+                nodep->widthConst(width);
+                pushDeletep(nodep->lsbp());
+                nodep->lsbp()->replaceWith(new AstConst{nodep->lsbp()->fileline(), 0});
             }
             // We're extracting, so just make sure the expression is at least wide enough.
             if (nodep->fromp()->width() < width && !inParameterizedTemplate) {
@@ -1539,47 +1545,49 @@ class WidthVisitor final : public VNVisitor {
             }
             if (VN_IS(nodep->fromp()->dtypep()->skipRefp(), PackArrayDType))
                 V3Const::constifyEdit(nodep->lsbp());
-            if (VN_IS(nodep->lsbp(), Const)) {
-                const int msb = nodep->msbConst();
-                if (msb > frommsb) {
-                    const int lsb = nodep->lsbConst();
-                    // See also warning in V3Const
-                    // We need to check here, because the widthCheckSized may silently
-                    // add another SEL which will lose the out-of-range check
-                    //
-                    // We don't want to trigger an error here if we are just
-                    // evaluating type sizes for a generate block condition. We
-                    // should only trigger the error if the out-of-range access is
-                    // actually generated.
-                    if (m_doGenerate) {
-                        UINFO(5, "Selection index out of range inside generate");
-                    } else if (!inParameterizedTemplate) {
-                        const int indexDiv = nodep->widthConst() == elw ? elw : 1;
-                        if (nodep->declRange().ranged()) {
-                            nodep->v3warn(SELRANGE, "Selection index out of range: "
-                                                        << (msb / indexDiv) << ":"
-                                                        << (lsb / indexDiv) << " outside "
-                                                        << (frommsb / indexDiv) << ":"
-                                                        << (fromlsb / indexDiv));
-                        } else {
-                            nodep->v3warn(SELRANGE,
-                                          "Selection "
-                                              << msb << ":" << lsb
-                                              << " performed on an object without declared range");
-                        }
-                        UINFO(1, "    Related node: " << nodep);
+            lsbConstp = VN_CAST(nodep->lsbp(), Const);
+            const bool lsbWideConst
+                = lsbConstp && !lsbConstp->num().isFourState() && !lsbConstp->num().fitsInUInt();
+            if (lsbWideConst || (lsbConstp && nodep->msbConst() > frommsb)) {
+                // See also warning in V3Const
+                // We need to check here, because the widthCheckSized may silently
+                // add another SEL which will lose the out-of-range check
+                //
+                // We don't want to trigger an error here if we are just
+                // evaluating type sizes for a generate block condition. We
+                // should only trigger the error if the out-of-range access is
+                // actually generated.
+                if (m_doGenerate) {
+                    UINFO(5, "Selection index out of range inside generate");
+                } else if (!inParameterizedTemplate) {
+                    const int indexDiv = nodep->widthConst() == elw ? elw : 1;
+                    const string idxStr
+                        = lsbWideConst ? lsbConstp->prettyNameQ()
+                                       : std::to_string(nodep->msbConst() / indexDiv) + ":"
+                                             + std::to_string(nodep->lsbConst() / indexDiv);
+                    if (nodep->declRange().ranged()) {
+                        nodep->v3warn(SELRANGE, "Selection index out of range: "
+                                                    << idxStr << " outside "
+                                                    << (frommsb / indexDiv) << ":"
+                                                    << (fromlsb / indexDiv));
+                    } else {
+                        nodep->v3warn(SELRANGE,
+                                      "Selection "
+                                          << idxStr
+                                          << " performed on an object without declared range");
                     }
-                    // Extend unless it's a lvalue,
-                    // because extending lvalue would lose write access.
-                    if (!isWriteSelect) {
-                        // Extend it
-                        const int extendTo = msb + 1;
-                        AstNodeDType* const subDTypep = nodep->findBitOrLogicDType(
-                            extendTo, extendTo, nodep->fromp()->dtypep()->numeric(),
-                            nodep->fromp()->dtypep()->isFourstate());
-                        widthCheckSized(nodep, "errorless...", nodep->fromp(), subDTypep,
-                                        EXTEND_EXP, false /*noerror*/);
-                    }
+                    UINFO(1, "    Related node: " << nodep);
+                }
+                // Extend unless it's a lvalue,
+                // because extending lvalue would lose write access.
+                if (!isWriteSelect && !lsbWideConst) {
+                    // Extend it
+                    const int extendTo = nodep->msbConst() + 1;
+                    AstNodeDType* const subDTypep = nodep->findBitOrLogicDType(
+                        extendTo, extendTo, nodep->fromp()->dtypep()->numeric(),
+                        nodep->fromp()->dtypep()->isFourstate());
+                    widthCheckSized(nodep, "errorless...", nodep->fromp(), subDTypep, EXTEND_EXP,
+                                    false /*noerror*/);
                 }
             }
             // iterate FINAL is two blocks above
@@ -1617,11 +1625,9 @@ class WidthVisitor final : public VNVisitor {
                         // No such instance, so an error, unlike other out of range selects
                         const AstUnpackArrayDType* const arrp
                             = VN_AS(nodep->fromp()->dtypep()->skipRefp(), UnpackArrayDType);
-                        const int arrHi = arrp->hi();
-                        const int arrLo = arrp->lo();
                         nodep->v3error("Selection index out of range of interface array: "
-                                       << bit + arrLo << " outside " << arrHi << ":" << arrLo
-                                       << " (IEEE 1800-2023 23.6)");
+                                       << bit + arrp->lo() << " outside " << arrp->hi() << ":"
+                                       << arrp->lo() << " (IEEE 1800-2023 23.6)");
                         newp = newIfaceArrayElement(nodep->fromp(), 0);
                     }
                     nodep->replaceWith(newp);
@@ -1847,17 +1853,17 @@ class WidthVisitor final : public VNVisitor {
             if (!m_doGenerate) {
                 // Must check bounds before adding a select that truncates the bound
                 // Note we've already subtracted off LSB
-                const VNumRange adtypeRange = adtypep->declRange();
-                const int subtracted = adtypeRange.lo();
+                const int subtracted = adtypep->declRange().lo();
                 // Add subtracted value to get the original range
                 const VNumRange declRange{nodep->declRange().hi() + subtracted,
                                           nodep->declRange().lo() + subtracted,
                                           nodep->declRange().ascending()};
-                if ((declRange.hi() > adtypeRange.hi()) || declRange.lo() < adtypeRange.lo()) {
+                if ((declRange.hi() > adtypep->declRange().hi())
+                    || declRange.lo() < adtypep->declRange().lo()) {
                     // Other simulators warn too
                     nodep->v3error("Slice selection index '" << declRange << "'"
                                                              << " outside data type's '"
-                                                             << adtypeRange << "'");
+                                                             << adtypep->declRange() << "'");
                     // Replaced by a placeholder value, so no element is out of range later, which
                     // is erroring as its default, so it is not cast
                     AstConst* const defaultp
@@ -1865,12 +1871,12 @@ class WidthVisitor final : public VNVisitor {
                     nodep->replaceWith(new AstConsArray{defaultp->fileline(), newDtp, defaultp});
                     VL_DO_DANGLING(pushDeletep(nodep), nodep);
                     return;
-                } else if ((declRange.ascending() != adtypeRange.ascending())
+                } else if ((declRange.ascending() != adtypep->declRange().ascending())
                            && declRange.hi() != declRange.lo()) {
                     nodep->v3error("Slice selection '"
                                    << declRange << "'"
                                    << " has reversed range order versus data type's '"
-                                   << adtypeRange << "'");
+                                   << adtypep->declRange() << "'");
                 }
             }
             // A slice of a whole array of interfaces is the array of the selected elements
@@ -8633,11 +8639,10 @@ class WidthVisitor final : public VNVisitor {
         // leftmost element to the leftmost (most significant) slice
         if (conwidth == modwidth * elements * subElems) {
             if (rangep->ascending()) {
-                const int left = rangep->leftConst();
-                const int right = rangep->rightConst();
                 nodep->exprp()->v3warn(ASCRANGE, "Ascending instance range connecting to "
                                                  "vector: left < right of instance range: ["
-                                                     << left << ":" << right << "]");
+                                                     << rangep->leftConst() << ":"
+                                                     << rangep->rightConst() << "]");
             }
             const int selwidth = modwidth * subElems;
             // Connection is self-determined

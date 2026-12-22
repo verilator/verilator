@@ -84,12 +84,11 @@ class SliceVisitor final : public VNVisitor {
             // Likely will cause downstream errors
             return nodep->cloneTree(false, needPure);
         }
-        const uint64_t arrayElems = static_cast<uint64_t>(arrayp->rangep()->elementsConst());
-        if (arrayElems != elements) {
+        if (static_cast<uint64_t>(arrayp->rangep()->elementsConst()) != elements) {
             if (!m_assignError) {
                 nodep->v3error(
                     "Slices of arrays in assignments have different unpacked dimensions, "
-                    << elements << " versus " << arrayElems);
+                    << elements << " versus " << arrayp->rangep()->elementsConst());
             }
             m_assignError = true;
             elements = 1;
