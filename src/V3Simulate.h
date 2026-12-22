@@ -1266,7 +1266,97 @@ private:
         UINFOTREE(9, rootp, "", "aggregate");
         assignOutValue(nodep, vscp, rootp);
     }
+    void handleAssignAggregateSel(AstNodeAssign* const nodep, AstSel* const selp,
+                                  AstNodeExpr* const valueFromp) {
+        // Write a packed select whose base is an unpacked array element or struct member.
+        checkNodeInfo(selp);
+        iterateAndNextConstNull(selp->lsbp());  // Bit index
+        V3Number lsb{fetchConst(selp->lsbp())->num()};
+        AstNodeExpr* fromp = selp->fromp();
+        while (AstSel* const subselp = VN_CAST(fromp, Sel)) {
+            checkNodeInfo(subselp);
+            iterateAndNextConstNull(subselp->lsbp());  // Bit index
+            const V3Number& sublsb = fetchConst(subselp->lsbp())->num();
+            V3Number sum{nodep, std::max(lsb.width(), sublsb.width())};
+            sum.opAdd(lsb, sublsb);
+            lsb = sum;
+            fromp = subselp->fromp();
+        }
+        // Selects, from the element inwards:
+        std::vector<AstNodeExpr*> selps;
+        while (true) {
+            if (AstArraySel* const aselp = VN_CAST(fromp, ArraySel)) {
+                checkNodeInfo(aselp);
+                iterateAndNextConstNull(aselp->bitp());  // Element index
+                selps.push_back(aselp);
+                fromp = aselp->fromp();
+            } else if (AstStructSel* const stselp = VN_CAST(fromp, StructSel)) {
+                checkNodeInfo(stselp);
+                selps.push_back(stselp);
+                fromp = stselp->fromp();
+            } else {
+                break;
+            }
+        }
+        AstVarRef* const varrefp = VN_CAST(fromp, VarRef);
+        if (!varrefp) {
+            clearOptimizable(fromp, "Select LHS isn't simple variable or aggregate");
+            return;
+        }
+        AstNode* const vscp = varOrScope(varrefp);
+        AstNodeExpr* rootp = fetchOutValueNull(vscp);
+        if (!rootp) rootp = fetchValueNull(vscp);
+        if (!rootp) {  // As initVar couldn't make an initial value of its type
+            clearOptimizable(varrefp, "Assigned variable has unsupported data type");
+            return;
+        }
+        // Find the value of the selected element, making a defaulted array element explicit
+        AstNodeExpr* itemp = rootp;
+        for (AstNodeExpr* const sp : vlstd::reverse_view(selps)) {
+            if (const AstArraySel* const aselp = VN_CAST(sp, ArraySel)) {
+                AstConsArray* const consp = VN_AS(itemp, ConsArray);
+                const AstConst* const indexp = fetchConst(aselp->bitp());
+                if (!indexp->num().fitsInUInt()) return;  // X/Z, or out of bounds
+                const uint32_t index = indexp->toUInt();
+                const int elements
+                    = VN_AS(consp->dtypep()->skipRefp(), UnpackArrayDType)->elementsConst();
+                if (index >= static_cast<uint32_t>(elements)) {
+                    return;  // Ignore a write out of bounds (IEEE 1800-2023 7.4.6)
+                }
+                itemp = consp->valuep(index);
+                if (itemp == consp->defaultp()) {  // Make a defaulted element explicit
+                    itemp = itemp->cloneTree(false);
+                    consp->valuep(index, itemp);
+                }
+                continue;
+            }
+            const AstMemberDType* const memberp = VN_AS(sp, StructSel)->memberp();
+            itemp = VN_AS(itemp, ConsStruct)->memberValuep(memberp);
+        }
+        AstConst* const oldp = VN_CAST(itemp, Const);
+        if (!oldp) {
+            clearOptimizable(itemp, "Packed select of non-basic aggregate element");
+            return;
+        }
+        // Clone first, as the value assigned may be the old value of the element
+        AstNodeExpr* const newp = newTrackedClone(oldp);
+        V3Number value{fetchConst(valueFromp)->num()};
+        // As in handleAssignSel, clean only the inserted value. Cleaning the whole element
+        // would also alter unselected bits, unlike a packed select assignment.
+        value.opCleanTwoStateNumber(selp->dtypep());
+        VN_AS(newp, Const)->num().opSelInto(value, lsb, selp->widthConst());
+        itemp->replaceWith(newp);
+        m_reclaimValuesp.push_back(itemp);
+        UINFOTREE(9, rootp, "", "aggregate");
+        assignOutValue(nodep, vscp, rootp);
+    }
     void handleAssignSel(AstNodeAssign* nodep, AstSel* selp, AstNodeExpr* valueFromp) {
+        AstNodeExpr* basep = selp->fromp();
+        while (AstSel* const subselp = VN_CAST(basep, Sel)) basep = subselp->fromp();
+        if (VN_IS(basep, ArraySel) || VN_IS(basep, StructSel)) {
+            handleAssignAggregateSel(nodep, selp, valueFromp);
+            return;
+        }
         AstVarRef* varrefp = nullptr;
         V3Number lsb{nodep};
         handleAssignSelRecurse(nodep, selp, varrefp /*ref*/, lsb /*ref*/, 0);

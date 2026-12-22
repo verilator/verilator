@@ -33,6 +33,7 @@ module t;
   localparam U15 = f_uadd('{a: 7, b: 8});
   localparam Q1 = f_queue(1);
   localparam N1 = f_union(1);
+  localparam US1 = f_union_sel(1);
   localparam S1 = f_slice(1);
 
   initial begin
@@ -71,6 +72,13 @@ module t;
     union_t u;
     u.a = a;
     f_union = u.b;
+  endfunction
+
+  // A packed select of a member whose union type cannot hold a constant value
+  function integer f_union_sel(input int a);
+    union_t u;
+    u.a[0] = a[0];
+    return u.a;
   endfunction
 
   // Element of a slice
