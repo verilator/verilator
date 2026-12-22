@@ -19,4 +19,42 @@ module t;
     p.m_unp_arr[0].rand_mode(0);
     p.m_struct.y.rand_mode(0);
   end
+
+  GatedArrayMemberTest test ();
+endmodule
+
+typedef struct {rand bit [6:0] field;} nested_t;
+typedef struct {
+  rand bit [6:0] a[3];
+  rand bit [6:0] b[3];
+  rand nested_t entries[3];
+  rand bit [6:0] dyn[];
+  rand bit [6:0] queue[$];
+  rand bit [6:0] assoc[int];
+} arr_field_t;
+
+class GatedArrayMember;
+  rand arr_field_t s;
+  rand bit [1:0] idx;
+  rand bit [6:0] value;
+  constraint c_index {
+    idx < 3;
+    value == s.a[idx];
+  }
+  constraint c_nested {value == s.entries[idx].field;}
+  constraint c_dyn {value == s.dyn[idx];}
+  constraint c_queue {value == s.queue[idx];}
+  constraint c_assoc {value == s.assoc[int'(idx)];}
+  constraint c_whole {s.a == s.b;}
+  static rand nested_t st;
+  constraint c_static {value == st.field;}
+endclass
+
+module GatedArrayMemberTest;
+  initial begin
+    automatic GatedArrayMember g = new;
+    g.s.rand_mode(0);
+    g.st.rand_mode(0);
+    void'(g.randomize());
+  end
 endmodule
