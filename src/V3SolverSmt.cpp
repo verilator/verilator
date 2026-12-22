@@ -927,13 +927,13 @@ class ConstraintExprVisitor final : public VNVisitor {
     }
 
     // Solver name prefix of an array that is not random. Such an array may share its name with
-    // a random one, or with one in another module. The declaring modules keep them distinct.
-    static std::string statePrefix(const AstNodeModule* const modp) {
+    // a random one, one in another module, or a local of a method of the same class.
+    static std::string statePrefix(const AstNodeModule* const modp, const AstVar* const varp) {
         std::string prefix;
         for (const AstNode* np = modp; np; np = np->aboveLoopp()) {
             if (VN_IS(np, NodeModule)) prefix = np->name() + "." + prefix;
         }
-        return "__Vstate." + prefix;
+        return (varp->isFuncLocal() ? "__Vlocal." : "__Vstate.") + prefix;
     }
 
     AstBegin* getInitp(AstVar* const varp, const bool memberrefOrStructSel,
@@ -2393,7 +2393,7 @@ class ConstraintExprVisitor final : public VNVisitor {
                 // supported. Elements of other arrays may move after registration.
                 const bool isState = VN_IS(dtypep, UnpackArrayDType) && !varRefp->user1();
                 const std::string smtName
-                    = isState ? statePrefix(varModp) + varp->name() : varp->name();
+                    = isState ? statePrefix(varModp, varp) + varp->name() : varp->name();
 
                 const static auto dynDTypeSupported
                     = [](const AstNodeDType* const dtypep) -> bool {
@@ -2438,7 +2438,7 @@ class ConstraintExprVisitor final : public VNVisitor {
                     continue;
                 }
 
-                // Registering an unpacked struct would randomize its members
+                // Only integral elements can be kept constant
                 if (isState && !subp->isIntegralOrPacked()) {
                     nodep->v3warn(CONSTRAINTIGN, "Unsupported: Unique constraint on "
                                                      << dtypep->prettyDTypeName(false));

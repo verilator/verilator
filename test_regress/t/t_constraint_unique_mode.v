@@ -167,6 +167,49 @@ class NonRandPacked;
   }
 endclass
 
+// Local arrays with the name of an array of the class
+class LocalSameName;
+  bit [3:0] arr[2];
+  rand bit [3:0] x;
+  constraint c {unique {arr};}
+  function int wider(bit [7:0] a, bit [7:0] b);
+    bit [7:0] arr[2];
+    arr = '{a, b};
+    return this.randomize() with {
+      unique {local::arr};
+      x == 3;
+    };
+  endfunction
+  function int same_width(bit [3:0] a, bit [3:0] b);
+    bit [3:0] arr[2];
+    arr = '{a, b};
+    return this.randomize() with {
+      unique {local::arr};
+      x == 4;
+    };
+  endfunction
+endclass
+
+// A local array and an array of a nested class with a keyword as its name
+class LocalEscapedName;
+  class \local ;
+    static bit [3:0] arr[2];
+  endclass
+  rand bit [3:0] x;
+  constraint c {unique {\local ::arr};}
+  function void set_nested(bit [3:0] a, bit [3:0] b);
+    \local ::arr = '{a, b};
+  endfunction
+  function int wider(bit [7:0] a, bit [7:0] b);
+    bit [7:0] arr[2];
+    arr = '{a, b};
+    return this.randomize() with {
+      unique {local::arr};
+      x == 5;
+    };
+  endfunction
+endclass
+
 module t;
   initial begin
     int ok;
@@ -336,6 +379,42 @@ module t;
       `checkh(np.arr[1], 8'h34);
       np.arr[1] = 8'h12;
       ok = np.randomize();
+      `checkd(ok, 0);
+    end
+
+    // The local array and the array of the class must each be unique
+    begin
+      automatic LocalSameName l = new;
+      l.arr = '{1, 2};
+      repeat (5) begin
+        ok = l.wider(8'h11, 8'h21);
+        `checkd(ok, 1);
+        `checkd(l.x, 4'd3);
+        ok = l.same_width(5, 6);
+        `checkd(ok, 1);
+        `checkd(l.x, 4'd4);
+        `checkd(l.arr[0], 4'd1);
+        `checkd(l.arr[1], 4'd2);
+      end
+      ok = l.wider(8'h11, 8'h11);
+      `checkd(ok, 0);
+      ok = l.same_width(5, 5);
+      `checkd(ok, 0);
+      l.arr = '{1, 1};
+      ok = l.wider(8'h11, 8'h21);
+      `checkd(ok, 0);
+      ok = l.same_width(5, 6);
+      `checkd(ok, 0);
+    end
+
+    begin
+      automatic LocalEscapedName e = new;
+      e.set_nested(1, 2);
+      ok = e.wider(8'h11, 8'h21);
+      `checkd(ok, 1);
+      `checkd(e.x, 4'd5);
+      e.set_nested(1, 1);
+      ok = e.wider(8'h11, 8'h21);
       `checkd(ok, 0);
     end
 
