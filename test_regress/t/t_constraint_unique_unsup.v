@@ -9,6 +9,7 @@ class C;
   rand bit [3:0] arr[4];
   rand bit [3:0] x;
   rand bit sel;
+  string s[2];
 
   constraint sz {q.size() == 3;}
   // A container sized at run time has no element count to guard on
@@ -19,6 +20,8 @@ class C;
   }
   // A scalar cannot be made distinct from the elements of an array
   constraint scalar_vs_array {unique {x, arr};}
+  // Only integral elements are supported in an array that is not random
+  constraint nonrand_string {unique {s};}
 endclass
 
 module t;

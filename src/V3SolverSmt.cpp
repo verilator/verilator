@@ -2439,7 +2439,11 @@ class ConstraintExprVisitor final : public VNVisitor {
                 }
 
                 // Registering an unpacked struct would randomize its members
-                if (isState && !subp->isIntegralOrPacked()) continue;
+                if (isState && !subp->isIntegralOrPacked()) {
+                    nodep->v3warn(CONSTRAINTIGN, "Unsupported: Unique constraint on "
+                                                     << dtypep->prettyDTypeName(false));
+                    continue;
+                }
 
                 if (m_wantSingle && !staticSize) {
                     nodep->v3warn(CONSTRAINTIGN,
@@ -2482,12 +2486,26 @@ class ConstraintExprVisitor final : public VNVisitor {
                     writeVarCallp->addPinsp(varnamep);
                     writeVarCallp->addPinsp(new AstConst{fl, 1});  // Dimension
                     const RandomizeMode randMode = {.asUQuad = varp->user1()};
-                    if (randMode.usesMode) {
+                    // A foreign static's rand_mode is not in this generator's rand_mode arrays
+                    const bool ownMode = randMode.usesMode && !isForeignStatic(varp);
+                    if (ownMode) {
                         writeVarCallp->addPinsp(
                             new AstConst{fl, AstConst::Unsized64{}, randMode.index});
                     }
                     writeVarCallp->dtypeSetVoid();
                     initp->addStmtsp(new AstStmtExpr{fl, writeVarCallp});
+                    if (ownMode && varp->lifetime().isStatic()) {
+                        AstCMethodHard* const markp = new AstCMethodHard{
+                            fl, genVarRefp(VAccess::READWRITE),
+                            VCMethod::RANDOMIZER_MARK_VAR_STATIC, varnamep->cloneTree(false)};
+                        markp->dtypeSetVoid();
+                        initp->addStmtsp(markp->makeStmt());
+                    }
+                    if (randMode.usesMode && !ownMode && !isState) {
+                        // Held by the other class, so applied on each randomize()
+                        setRandMode(varp, nullptr, smtName, randMode,
+                                    getInitp(varp, true, m_classp));
+                    }
                     if (isState) {
                         AstCMethodHard* const disablep = new AstCMethodHard{
                             fl, genVarRefp(VAccess::READWRITE),
