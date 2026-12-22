@@ -285,6 +285,11 @@ public:
         uint32_t m_count;  // Number of members
     };
 
+    // Its members are the rows following it
+    struct UnpackedUnion final {
+        uint32_t m_count;  // Number of members
+    };
+
     // The last row of the table
     struct End final {};
 
@@ -301,6 +306,7 @@ private:
         PACKED_UNION,
         UNPACKED_ARRAY,
         UNPACKED_STRUCT,
+        UNPACKED_UNION,
         // Not types, but part of preceding types
         ENUM_ITEM,  // Enum item
         MEMBER,  // Struct or union member
@@ -319,6 +325,7 @@ private:
         PackedUnion m_packedUnion;
         UnpackedArray m_unpackedArray;
         UnpackedStruct m_unpackedStruct;
+        UnpackedUnion m_unpackedUnion;
         End m_end;
     };
 
@@ -361,6 +368,10 @@ public:
         : m_tag{Tag::UNPACKED_STRUCT}
         , m_unpackedStruct{d} {}
     // cppcheck-suppress noExplicitConstructor
+    /* implicit */ constexpr VlRtmdDataTypeRow(const UnpackedUnion& d)
+        : m_tag{Tag::UNPACKED_UNION}
+        , m_unpackedUnion{d} {}
+    // cppcheck-suppress noExplicitConstructor
     /* implicit */ constexpr VlRtmdDataTypeRow(const End& d)
         : m_tag{Tag::END}
         , m_end{d} {}
@@ -402,6 +413,10 @@ public:
         if (m_tag != Tag::UNPACKED_STRUCT) return nullptr;
         return &m_unpackedStruct;
     }
+    const UnpackedUnion* unpackedUnionp() const {
+        if (m_tag != Tag::UNPACKED_UNION) return nullptr;
+        return &m_unpackedUnion;
+    }
 
     bool isEnd() const { return m_tag == Tag::END; }
 
@@ -413,7 +428,8 @@ public:
         case Tag::PACKED_STRUCT:
         case Tag::PACKED_UNION:
         case Tag::UNPACKED_ARRAY:
-        case Tag::UNPACKED_STRUCT: return true;
+        case Tag::UNPACKED_STRUCT:
+        case Tag::UNPACKED_UNION: return true;
         default: return false;
         }
     }
@@ -495,6 +511,8 @@ public:
     bool isUnpackedArray() const { return row().unpackedArrayp(); }
     // Whether an unpacked struct
     bool isUnpackedStruct() const { return row().unpackedStructp(); }
+    // Whether an unpacked union
+    bool isUnpackedUnion() const { return row().unpackedUnionp(); }
     // Whether a packed array
     bool isPackedArray() const { return row().packedArrayp(); }
     // Whether a packed struct
@@ -966,6 +984,8 @@ protected:
     virtual void exitUnpackedArray(const char* namep, const VlRtmdDataType& dtype) = 0;
     virtual void enterUnpackedStruct(const char* namep, const VlRtmdDataType& dtype) = 0;
     virtual void exitUnpackedStruct(const char* namep, const VlRtmdDataType& dtype) = 0;
+    virtual void enterUnpackedUnion(const char* namep, const VlRtmdDataType& dtype) = 0;
+    virtual void exitUnpackedUnion(const char* namep, const VlRtmdDataType& dtype) = 0;
     virtual void enterPackedArray(const char* namep, const VlRtmdDataType& dtype) = 0;
     virtual void exitPackedArray(const char* namep, const VlRtmdDataType& dtype) = 0;
     virtual void enterPackedStruct(const char* namep, const VlRtmdDataType& dtype) = 0;

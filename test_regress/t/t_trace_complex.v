@@ -60,6 +60,24 @@ module t (
   } stru_str_t;
   stru_str_t v_stru_str;
 
+  // Unpacked unions are not traced, nor is anything containing one
+  typedef union {
+    logic [7:0] b;
+    int i;
+  } unu_t;
+  typedef struct {
+    unu_t u;
+    int i;
+  } stru_unu_t;
+  typedef union {
+    unu_t u;
+    int i;
+  } unu_unu_t;
+  unu_t v_unu;
+  stru_unu_t v_stru_unu;
+  unu_t v_arr_unu[2];
+  unu_unu_t v_unu_unu;
+
   string v_assoc[string];
   initial v_assoc["key"] = "value";
 
@@ -124,6 +142,12 @@ module t (
     v_real <= v_real + 0.1;
     v_string <= cyc[0] ? "foo" : "bar";
     v_stru_str.s <= cyc[0] ? "foo" : "bar";
+    v_unu.i <= ~v_unu.i;
+    v_stru_unu.u.i <= ~v_stru_unu.u.i;
+    v_stru_unu.i <= ~v_stru_unu.i;
+    v_arr_unu[0].i <= ~v_arr_unu[0].i;
+    v_arr_unu[1].i <= ~v_arr_unu[1].i;
+    v_unu_unu.u.i <= ~v_unu_unu.u.i;
     v_arr_real[0] <= v_arr_real[0] + 0.2;
     v_arr_real[1] <= v_arr_real[1] + 0.3;
     v_enumed <= enumed_t'(v_enumed + 1);

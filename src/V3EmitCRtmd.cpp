@@ -313,22 +313,29 @@ class EmitCRtmdDataTypes final : public EmitCRtmdTableBase {
         endRow("[" + lStr + ":" + rStr + "] of #" + elemIdx);
     }
 
-    void visit(AstRtmdDTUnpackedStruct* nodep) override {
-        beginRow("UnpackedStruct");
+    template <typename T_Node>
+    void putUnpacked(const T_Node* nodep, const std::string& kind, const std::string& comment) {
+        beginRow(kind);
         putArg(std::to_string(nodep->memberspList().size()));
-        endRow("struct");
-        const std::string structType = EmitCUtil::prefixNameProtect(nodep->dtypep());
-        const AstMemberDType* dtMemberp = VN_AS(nodep->dtypep(), StructDType)->membersp();
+        endRow(comment);
+        const std::string cType = EmitCUtil::prefixNameProtect(nodep->dtypep());
+        const AstMemberDType* dtMemberp = VN_AS(nodep->dtypep(), NodeUOrStructDType)->membersp();
         for (const AstRtmdMember* const mp : nodep->memberspList()) {
             UASSERT_OBJ(dtMemberp, mp, "Member without a data type");
             const std::string memberIdx = std::to_string(mp->rtmddtp()->user2());
             beginRow("Member");
             putArg(nameLiteral(mp));
             putArg(memberIdx);
-            putArg("offsetof(" + structType + ", " + dtMemberp->nameProtect() + ")");
+            putArg("offsetof(" + cType + ", " + dtMemberp->nameProtect() + ")");
             endRow("member " + mp->name() + " of #" + memberIdx);
             dtMemberp = VN_AS(dtMemberp->nextp(), MemberDType);
         }
+    }
+    void visit(AstRtmdDTUnpackedStruct* nodep) override {
+        putUnpacked(nodep, "UnpackedStruct", "struct");
+    }
+    void visit(AstRtmdDTUnpackedUnion* nodep) override {
+        putUnpacked(nodep, "UnpackedUnion", "union");
     }
 
     // CONSTRUCTORS

@@ -123,6 +123,9 @@ TOP : $root
         var part_q : logic [7:0] (no address)
       endmodule : u_part
     endgenerate : gen[1]
+    var uni : union (no address)
+    var uinfo : struct (no address)
+    var unis : union _ [0:1] (no address)
     tick : task
       var ticks : int (no address)
     endtask : tick

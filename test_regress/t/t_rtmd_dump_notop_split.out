@@ -291,6 +291,33 @@
         var part_q : logic [7:0] (no address)
       endmodule : u_part
     endgenerate : gen[1]
+    var uni : union (no address)
+    enterUnpackedUnion, 2 members
+      lo : logic [7:0] (no address)
+      hi : logic [7:0] (no address)
+    exitUnpackedUnion
+    var uinfo : struct (no address)
+    enterUnpackedStruct, 2 members
+      u : union (no address)
+      enterUnpackedUnion, 2 members
+        lo : logic [7:0] (no address)
+        hi : logic [7:0] (no address)
+      exitUnpackedUnion
+      flag : logic (no address)
+    exitUnpackedStruct
+    var unis : union _ [0:1] (no address)
+    enterUnpackedArray [0:1]
+      [0] : union (no address)
+      enterUnpackedUnion, 2 members
+        lo : logic [7:0] (no address)
+        hi : logic [7:0] (no address)
+      exitUnpackedUnion
+      [1] : union (no address)
+      enterUnpackedUnion, 2 members
+        lo : logic [7:0] (no address)
+        hi : logic [7:0] (no address)
+      exitUnpackedUnion
+    exitUnpackedArray
     tick : task
       var ticks : int (no address)
     endtask : tick
