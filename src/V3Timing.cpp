@@ -1163,10 +1163,7 @@ class TimingControlVisitor final : public VNVisitor {
         iterateChildren(nodep);
         if (hasFlags(nodep, T_HAS_PROC)) {
             nodep->setNeedsVlProcess();
-            if (!hasFlags(nodep, T_FORCES_PROC) && !nodep->isConstructor()) {
-                nodep->setOptionalVlProcess();
-            }
-        }
+                    }
         if (!hasFlags(nodep, T_SUSPENDEE)) return;
 
         nodep->rtnType("VlCoroutine");
@@ -1355,6 +1352,7 @@ class TimingControlVisitor final : public VNVisitor {
         // IEEE 1800-2023 16.4.2: Cycle delays and built-in std:: synchronization methods
         // (mailbox, semaphore, process::await) are not deferred assertion flush points.
         const bool flushDeferred = m_hasProcess && !nodep->isCycleDelay() && !m_inStdPackage
+                                   && hasFlags(m_procp, T_FLUSHES_ASSERTS)
                                    && hasFlags(m_procp, T_OBS_FLUSH_CALLER);
         if (needDynamicTrigger(nodep->sentreep())) {
             // Create the trigger variable and init it with 0

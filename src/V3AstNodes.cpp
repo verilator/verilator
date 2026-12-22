@@ -895,7 +895,6 @@ void AstCFunc::dump(std::ostream& str) const {
     if (isProcessKill()) str << " [PROCESSKILL]";
     if (isProgramInitial()) str << " [PROGINIT]";
     if (entryPoint()) str << " [ENTRY]";
-    if (optionalVlProcess()) str << " [OPTPRC]";
     if (noLife()) str << " [NOLIFE]";
     if (voidSelf()) str << " [VOIDSELF]";
     if (isConst().isKnown()) str << (isConst().trueKnown() ? " [CONST]" : " [!CONST]");
@@ -922,7 +921,6 @@ void AstCFunc::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, needsVlProcess);
     dumpJsonBoolFuncIf(str, isProcessKill);
     dumpJsonBoolFuncIf(str, isProgramInitial);
-    dumpJsonBoolFuncIf(str, optionalVlProcess);
     dumpJsonBoolFuncIf(str, noLife);
     dumpJsonBoolFuncIf(str, voidSelf);
     dumpJsonStr(str, "isConst", isConst().ascii());
