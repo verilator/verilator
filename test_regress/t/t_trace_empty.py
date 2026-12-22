@@ -15,6 +15,6 @@ test.compile(verilator_flags2=['--trace-vcd'])
 
 test.execute()
 
-test.file_grep_not(test.trace_filename, r'var')
+test.file_grep_not(test.trace_vcd_filename, r'var')
 
 test.passes()

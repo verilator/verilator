@@ -1438,9 +1438,9 @@ class AstToDfgSynthesize final {
         // Synthesize each statement one after the other
         std::vector<std::pair<AstVarScope*, DfgVertexVar*>> updates;
         for (AstNodeStmt* const stmtp : stmtps) {
-            // Regular statements
+            // Regular statements, assignments with a timing control are not synthesizable
             AstNodeAssign* const ap = VN_CAST(stmtp, NodeAssign);
-            if (ap && (VN_IS(ap, Assign) || VN_IS(ap, AssignW))) {
+            if (ap && (VN_IS(ap, Assign) || VN_IS(ap, AssignW)) && !ap->timingControlp()) {
                 // Convert this assignment
                 if (!m_converter.convert(updates, *m_logicp, ap)) {
                     ++m_ctx.m_synt.nonSynConv;

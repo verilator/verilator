@@ -5,7 +5,7 @@
 #include VM_PREFIX_INCLUDE
 
 void oneTest(int argc, char** argv, int seed) {
-    uint64_t sim_time = 1000;
+    const uint64_t sim_time = 1000;
 
 #ifdef TEST_VERBOSE
     VL_PRINTF("== Seed=%d\n", seed);

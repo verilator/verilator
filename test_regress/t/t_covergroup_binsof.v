@@ -10,8 +10,14 @@
 // verilog_format: on
 
 module t (
-    input clk
+`ifndef VERILATOR_TIMING
+  input clk
+`endif
 );
+`ifdef VERILATOR_TIMING
+  bit clk;
+  always #5 clk = ~clk;
+`endif
   int cyc = 0;
 
   covergroup cg_binsof with function sample (bit [6:0] a, bit b, bit enabled);

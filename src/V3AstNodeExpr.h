@@ -135,7 +135,7 @@ public:
     // Signed flavor of nodes with both flavors?
     virtual bool signedFlavor() const { return false; }
     virtual bool stringFlavor() const { return false; }  // N flavor of nodes with both flavors?
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     bool isPure() override;
     const char* broken() const override;
@@ -175,7 +175,7 @@ public:
     bool sizeMattersRhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
     bool isPure() override { return false; }  // Writes the seed
-    int instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
     void numberOperate(V3Number&, const V3Number&, const V3Number&) override { V3ERROR_NA; }
 };
 class AstNodeSel VL_NOT_FINAL : public AstNodeBiop {
@@ -217,7 +217,7 @@ public:
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
     bool doubleFlavor() const override { return true; }
 };
 class AstNodeCCall VL_NOT_FINAL : public AstNodeExpr {
@@ -241,7 +241,7 @@ public:
     ASTGEN_MEMBERS_AstNodeCCall;
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
-    int instrCount() const override { return INSTR_COUNT_CALL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_CALL; }
     bool sameNode(const AstNode* samep) const override {
         const AstNodeCCall* const asamep = VN_DBG_AS(samep, NodeCCall);
         return funcp() == asamep->funcp() && argTypes() == asamep->argTypes()
@@ -280,7 +280,7 @@ public:
     std::string emitVerilog() final override { V3ERROR_NA_RETURN(""); }
     std::string emitC() final override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const final override { return true; }
-    int instrCount() const final override { return widthInstrs(); }
+    uint64_t instrCount() const final override { return widthInstrs(); }
 };
 class AstNodeFTaskRef VL_NOT_FINAL : public AstNodeExpr {
     // A reference to a task (or function)
@@ -413,7 +413,7 @@ public:
     virtual bool sizeMattersRhs() const = 0;  // True if output result depends on rhs size
     virtual bool sizeMattersThs() const = 0;  // True if output result depends on ths size
     virtual bool sizeMattersFhs() const = 0;  // True if output result depends on ths size
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     bool isPure() override;
     const char* broken() const override;
@@ -463,7 +463,7 @@ public:
     virtual bool sizeMattersLhs() const = 0;  // True if output result depends on lhs size
     virtual bool sizeMattersRhs() const = 0;  // True if output result depends on rhs size
     virtual bool sizeMattersThs() const = 0;  // True if output result depends on ths size
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     bool isPure() override;
     const char* broken() const override;
@@ -490,7 +490,7 @@ public:
     bool sizeMattersThs() const override { return false; }
     bool isSystemFunc() const override { return true; }
     bool isPure() override { return false; }  // Writes the seed
-    int instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
     void numberOperate(V3Number& out, const V3Number& lhs, const V3Number& rhs,
                        const V3Number& ths) override {
         V3ERROR_NA;
@@ -521,7 +521,7 @@ public:
     // Signed flavor of nodes with both flavors?
     virtual bool signedFlavor() const { return false; }
     virtual bool stringFlavor() const { return false; }  // N flavor of nodes with both flavors?
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     bool isPure() override;
     const char* broken() const override;
@@ -537,7 +537,7 @@ public:
     bool cleanLhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
     bool doubleFlavor() const override { return true; }
 };
 class AstNodeVarRef VL_NOT_FINAL : public AstNodeExpr {
@@ -562,7 +562,7 @@ protected:
 public:
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     VAccess access() const { return m_access; }
     void access(const VAccess& flag) { m_access = flag; }  // Avoid using this; Set in constructor
     AstVar* varp() const VL_MT_STABLE { return m_varp; }  // [After Link] Pointer to variable
@@ -903,7 +903,7 @@ public:
         if (!m_purity.isCached()) m_purity.set(getPurity());
         return m_purity.get();
     }
-    int instrCount() const override;
+    uint64_t instrCount() const override;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return m_method.isClean(); }
@@ -928,7 +928,7 @@ public:
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     bool isPure() override { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
@@ -1235,7 +1235,7 @@ public:
         BROKEN_RTN(m_num.nodep() && m_num.nodep() != this);
         return nullptr;
     }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool isEqAllOnes() const { return num().isEqAllOnes(width()); }
     bool isEqAllOnesV() const { return num().isEqAllOnes(widthMinV()); }
     // Whether a parameter declared without a data type takes the same type from this value
@@ -1533,7 +1533,7 @@ public:
     void dumpJson(std::ostream& str) const override;
     const char* broken() const override;
     string name() const override VL_MT_STABLE { return itemp() ? itemp()->name() : m_name; }
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
     bool sameNode(const AstNode* samep) const override {
         const AstEnumItemRef* const sp = VN_DBG_AS(samep, EnumItemRef);
         return itemp() == sp->itemp() && dotted() == sp->dotted()
@@ -1613,7 +1613,7 @@ public:
     string emitVerilog() override { return "%f$ferror(%l, %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
-    int instrCount() const override { return widthInstrs() * 64; }
+    uint64_t instrCount() const override { return widthInstrs() * 64; }
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
     bool isSystemFunc() const override { return true; }
@@ -1808,7 +1808,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -1827,7 +1827,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -1846,7 +1846,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -1880,7 +1880,7 @@ public:
     bool isPredictOptimizable() const override { return true; }
     bool isPure() override { return true; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstImplication final : public AstNodeExpr {
@@ -1912,7 +1912,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool isMultiCycleSva() const override { return m_isFollowedBy || !m_isOverlapped; }
     bool isOverlapped() const { return m_isOverlapped; }
     bool isFollowedBy() const { return m_isFollowedBy; }
@@ -1970,7 +1970,7 @@ public:
     string emitVerilog() override { return name(); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     string name() const override VL_MT_STABLE { return m_name; }  // * = Var name
     void name(const string& name) override { m_name = name; }
     bool index() const { return m_index; }
@@ -2035,7 +2035,7 @@ public:
     bool cleanOut() const override { return true; }
     bool isPure() override { return fromp()->isPure(); }
     bool sameNode(const AstNode* samep) const override;
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     AstVar* varp() const { return m_varp; }
     void varp(AstVar* nodep) { m_varp = nodep; }
 };
@@ -2053,7 +2053,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
 };
 class AstNewDynamic final : public AstNodeExpr {
     // New for dynamic array
@@ -2071,7 +2071,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
 };
 class AstPExpr final : public AstNodeExpr {
     // Property expression
@@ -2094,7 +2094,7 @@ public:
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
 };
 class AstParseHolder final : public AstNodeExpr {
     // A reference to something soon to replace, used in a select at parse time
@@ -2163,7 +2163,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* samep) const override {
         return m_propertyTiming == VN_DBG_AS(samep, Past)->m_propertyTiming;
     }
@@ -2186,7 +2186,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     AstNodeDType* getChildDTypep() const override { return childDTypep(); }
     AstNodeDType* subDTypep() const VL_MT_STABLE { return dtypep() ? dtypep() : childDTypep(); }
 };
@@ -2239,7 +2239,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { V3ERROR_NA_RETURN(0); }
+    uint64_t instrCount() const override { V3ERROR_NA_RETURN(0); }
     bool isStrong() const { return m_isStrong; }
     bool isMultiCycleSva() const override { return true; }
 };
@@ -2286,7 +2286,7 @@ public:
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return !seedp(); }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool combinable(const AstRand* samep) const {
         return !seedp() && !samep->seedp() && urandom() == samep->urandom();
@@ -2311,7 +2311,7 @@ public:
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstRising final : public AstNodeExpr {
@@ -2327,7 +2327,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -2346,7 +2346,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -2413,7 +2413,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { V3ERROR_NA_RETURN(0); }
+    uint64_t instrCount() const override { V3ERROR_NA_RETURN(0); }
     bool sameNode(const AstNode* samep) const override {  // LCOV_EXCL_LINE
         return m_unbounded == VN_DBG_AS(samep, SConsRep)->m_unbounded;  // LCOV_EXCL_LINE
     }
@@ -2444,7 +2444,7 @@ public:
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool isMultiCycleSva() const override { return true; }
 };
 class AstSFormatArg final : public AstNodeExpr {
@@ -2465,7 +2465,7 @@ public:
     ASTGEN_MEMBERS_AstSFormatArg;
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
     bool sameNode(const AstNode* samep) const override {
         return formatAttr() == VN_DBG_AS(samep, SFormatArg)->formatAttr();
     }
@@ -2522,7 +2522,7 @@ public:
     void dumpJson(std::ostream& str = std::cout) const override;
     string name() const override VL_MT_STABLE { return m_text; }
     void name(const string& name) override { m_text = name; }
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
     bool sameNode(const AstNode* samep) const override {
         const AstSFormatF* const sp = VN_DBG_AS(samep, SFormatF);
         return text() == sp->text() && hidden() == sp->hidden() && exprFormat() == sp->exprFormat()
@@ -2680,7 +2680,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
     bool sameNode(const AstNode* samep) const override {
         return m_internal == VN_DBG_AS(samep, Sampled)->m_internal;
     }
@@ -2779,7 +2779,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -2815,7 +2815,7 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -2850,7 +2850,7 @@ public:
         const AstStructSel* const sp = VN_DBG_AS(samep, StructSel);
         return m_memberp == sp->m_memberp;
     }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
 };
 class AstSysIgnore final : public AstNodeExpr {
     // @astgen op1 := exprsp : List[AstNodeExpr] // Expressions to output (???)
@@ -2865,7 +2865,7 @@ public:
     bool isPredictOptimizable() const override { return false; }  // Though deleted before opt
     bool isPure() override { return false; }  // Though deleted before opt
     bool isOutputter() override { return true; }  // Though deleted before opt
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
 
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
@@ -2985,7 +2985,7 @@ public:
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstTimeUnit final : public AstNodeExpr {
@@ -3002,7 +3002,7 @@ public:
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     VTimescale timeunit() const { return m_timeunit; }
     void timeunit(const VTimescale& flag) { m_timeunit = flag; }
@@ -3083,7 +3083,7 @@ public:
         return (isStrong() ? "s_" : string()) + "until" + (isOverlapping() ? "_with" : "");
     }
     bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isMultiCycleSva() const override { return true; }
     bool isStrong() const { return m_strong; }
@@ -3194,7 +3194,7 @@ public:
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return widthInstrs() * 20; }
+    uint64_t instrCount() const override { return widthInstrs() * 20; }
     bool isPure() override { return false; }
 };
 class AstCompareNN final : public AstNodeBiop {
@@ -3253,7 +3253,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 2; }
+    uint64_t instrCount() const override { return widthInstrs() * 2; }
 };
 class AstConcatN final : public AstNodeBiop {
     // String concatenate
@@ -3273,7 +3273,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_STR; }
+    uint64_t instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
 class AstDiv final : public AstNodeBiop {
@@ -3296,7 +3296,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return true; }
-    int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
+    uint64_t instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
 };
 class AstDivD final : public AstNodeBiop {
 public:
@@ -3316,7 +3316,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL_DIV; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL_DIV; }
     bool doubleFlavor() const override { return true; }
 };
 class AstDivS final : public AstNodeBiop {
@@ -3339,7 +3339,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return true; }
-    int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
+    uint64_t instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
     bool signedFlavor() const override { return true; }
 };
 class AstEqWild final : public AstNodeBiop {
@@ -3400,7 +3400,7 @@ public:
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return widthInstrs() * 64; }
+    uint64_t instrCount() const override { return widthInstrs() * 64; }
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
 };
 class AstFUngetC final : public AstNodeBiop {
@@ -3424,7 +3424,7 @@ public:
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return widthInstrs() * 64; }
+    uint64_t instrCount() const override { return widthInstrs() * 64; }
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
     AstNode* filep() const { return lhsp(); }
@@ -3509,7 +3509,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
 class AstGtN final : public AstNodeBiop {
@@ -3530,7 +3530,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_STR; }
+    uint64_t instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
 class AstGtS final : public AstNodeBiop {
@@ -3594,7 +3594,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
 class AstGteN final : public AstNodeBiop {
@@ -3615,7 +3615,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_STR; }
+    uint64_t instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
 class AstGteS final : public AstNodeBiop {
@@ -3660,7 +3660,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
 };
 class AstLogIf final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3682,7 +3682,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
 };
 class AstLogOr final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3704,7 +3704,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
 };
 class AstLt final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3745,7 +3745,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
 class AstLtN final : public AstNodeBiop {
@@ -3766,7 +3766,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_STR; }
+    uint64_t instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
 class AstLtS final : public AstNodeBiop {
@@ -3830,7 +3830,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
 class AstLteN final : public AstNodeBiop {
@@ -3851,7 +3851,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_STR; }
+    uint64_t instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
 class AstLteS final : public AstNodeBiop {
@@ -3896,7 +3896,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return true; }
-    int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
+    uint64_t instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
 };
 class AstModDivS final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3918,7 +3918,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return true; }
-    int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
+    uint64_t instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
     bool signedFlavor() const override { return true; }
 };
 class AstNeqWild final : public AstNodeBiop {
@@ -3973,7 +3973,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
+    uint64_t instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
 };
 class AstPowD final : public AstNodeBiop {
 public:
@@ -3992,7 +3992,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL_DIV * 5; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL_DIV * 5; }
     bool doubleFlavor() const override { return true; }
 };
 class AstPowSS final : public AstNodeBiop {
@@ -4014,7 +4014,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
+    uint64_t instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
     bool signedFlavor() const override { return true; }
 };
 class AstPowSU final : public AstNodeBiop {
@@ -4036,7 +4036,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
+    uint64_t instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
     bool signedFlavor() const override { return true; }
 };
 class AstPowUS final : public AstNodeBiop {
@@ -4058,7 +4058,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
+    uint64_t instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
     bool signedFlavor() const override { return true; }
 };
 class AstReplicate final : public AstNodeBiop {
@@ -4098,7 +4098,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 2; }
+    uint64_t instrCount() const override { return widthInstrs() * 2; }
 };
 class AstReplicateN final : public AstNodeBiop {
     // String replicate
@@ -4118,7 +4118,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 2; }
+    uint64_t instrCount() const override { return widthInstrs() * 2; }
     bool stringFlavor() const override { return true; }
 };
 class AstSAnd final : public AstNodeBiop {
@@ -4145,7 +4145,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
     bool isMultiCycleSva() const override { return true; }
     bool sameNode(const AstNode* samep) const override {  // LCOV_EXCL_LINE
         return m_propertyControl == VN_DBG_AS(samep, SAnd)->m_propertyControl;  // LCOV_EXCL_LINE
@@ -4173,7 +4173,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
     // LCOV_EXCL_STOP
     bool isMultiCycleSva() const override { return true; }
 };
@@ -4197,7 +4197,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
     bool isMultiCycleSva() const override { return true; }
 };
 class AstSThroughout final : public AstNodeBiop {
@@ -4295,7 +4295,7 @@ public:
     bool sameNode(const AstNode* otherp) const override {
         return widthConst() == VN_DBG_AS(otherp, Sel)->widthConst();
     }
-    int instrCount() const override {
+    uint64_t instrCount() const override {
         return widthInstrs() * (VN_CAST(lsbp(), Const) ? 3 : 10) + 1;
     }
     int widthConst() const { return m_widthConst; }
@@ -4535,7 +4535,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
 class AstURandomRange final : public AstNodeBiop {
@@ -4558,7 +4558,7 @@ public:
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
 };
 
 // === AstNodeBiCom ===
@@ -4624,7 +4624,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
 class AstEqN final : public AstNodeBiCom {
@@ -4645,7 +4645,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_STR; }
+    uint64_t instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
 class AstEqT final : public AstNodeBiCom {
@@ -4665,7 +4665,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_STR; }
+    uint64_t instrCount() const override { return INSTR_COUNT_STR; }
 };
 class AstLogEq final : public AstNodeBiCom {
     // @astgen makeDfgVertex
@@ -4687,7 +4687,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
 };
 class AstNeq final : public AstNodeBiCom {
     // @astgen makeDfgVertex
@@ -4750,7 +4750,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
 class AstNeqN final : public AstNodeBiCom {
@@ -4771,7 +4771,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_STR; }
+    uint64_t instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
 class AstNeqT final : public AstNodeBiCom {
@@ -4791,7 +4791,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_STR; }
+    uint64_t instrCount() const override { return INSTR_COUNT_STR; }
 };
 
 // === AstNodeBiComAsv ===
@@ -4834,7 +4834,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
 class AstAnd final : public AstNodeBiComAsv {
@@ -4879,7 +4879,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return true; }
-    int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL; }
+    uint64_t instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL; }
 };
 class AstMulD final : public AstNodeBiComAsv {
 public:
@@ -4899,7 +4899,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return true; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
 class AstMulS final : public AstNodeBiComAsv {
@@ -4923,7 +4923,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return true; }
     bool sizeMattersRhs() const override { return true; }
-    int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL; }
+    uint64_t instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL; }
     bool signedFlavor() const override { return true; }
 };
 class AstOr final : public AstNodeBiComAsv {
@@ -5029,7 +5029,7 @@ public:
     bool isGateOptimizable() const override { return true; }
     bool isPredictOptimizable() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
 };
 class AstAssocSel final : public AstNodeSel {
 public:
@@ -5053,7 +5053,7 @@ public:
     // Writing a missing element creates it
     bool isPure() override { return AstNodeSel::isPure() && !isLValue(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
 };
 class AstDynArraySel final : public AstNodeSel {
     // Element of a dynamic array
@@ -5074,7 +5074,7 @@ public:
     bool sizeMattersRhs() const override { return false; }
     bool isGateOptimizable() const override { return true; }
     bool isPredictOptimizable() const override { return false; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
 };
 class AstQueueSel final : public AstNodeSel {
     // Element of a queue
@@ -5105,7 +5105,7 @@ public:
     bool sameNode(const AstNode* samep) const override {
         return m_fromBack == VN_DBG_AS(samep, QueueSel)->m_fromBack;
     }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool fromBack() const { return m_fromBack; }
 };
 class AstWildcardSel final : public AstNodeSel {
@@ -5130,7 +5130,7 @@ public:
     // Writing a missing element creates it
     bool isPure() override { return AstNodeSel::isPure() && !isLValue(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
 };
 class AstWordSel final : public AstNodeSel {
     // Select a single word from a multi-word wide value
@@ -5169,7 +5169,7 @@ public:
     bool cleanRhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 2; }
+    uint64_t instrCount() const override { return widthInstrs() * 2; }
 };
 class AstStreamR final : public AstNodeStream {
     // Verilog {rhs{lhs}} - Note rhsp() is the slice size, not the lhsp()
@@ -5188,7 +5188,7 @@ public:
     bool cleanRhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 2; }
+    uint64_t instrCount() const override { return widthInstrs() * 2; }
 };
 
 // === AstNodeSystemBiopD ===
@@ -5392,7 +5392,7 @@ public:
     ASTGEN_MEMBERS_AstNew;
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool isImplicit() const { return m_isImplicit; }
     void isImplicit(bool flag) { m_isImplicit = flag; }
     bool isScoped() const { return m_isScoped; }
@@ -5494,7 +5494,7 @@ public:
     bool sizeMattersThs() const override { return false; }
     bool sizeMattersFhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return widthInstrs() * 16; }
+    uint64_t instrCount() const override { return widthInstrs() * 16; }
 };
 
 // === AstNodeTermop ===
@@ -5526,7 +5526,7 @@ public:
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return INSTR_COUNT_TIME; }
+    uint64_t instrCount() const override { return INSTR_COUNT_TIME; }
     bool sameNode(const AstNode* samep) const override {
         return timeunit() == VN_DBG_AS(samep, Time)->timeunit();
     }
@@ -5550,7 +5550,7 @@ public:
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
     bool isSystemFunc() const override { return true; }
-    int instrCount() const override { return INSTR_COUNT_TIME; }
+    uint64_t instrCount() const override { return INSTR_COUNT_TIME; }
     bool sameNode(const AstNode* samep) const override {
         return timeunit() == VN_DBG_AS(samep, TimeD)->timeunit();
     }
@@ -5584,7 +5584,7 @@ public:
     bool sizeMattersLhs() const override { return false; }
     bool sizeMattersRhs() const override { return false; }
     bool sizeMattersThs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
 };
 class AstPutcN final : public AstNodeTriop {
     // Verilog string.putc()
@@ -5637,7 +5637,7 @@ public:
     bool sizeMattersRhs() const override { return false; }
     bool sizeMattersThs() const override { return false; }
     bool sameNode(const AstNode*) const override { return true; }
-    int instrCount() const override { return 10; }  // Removed before matters
+    uint64_t instrCount() const override { return 10; }  // Removed before matters
     // For widthConst()/loConst etc, see declRange().elements() and other VNumRange methods
     VNumRange& declRange() VL_MT_STABLE { return m_declRange; }
     const VNumRange& declRange() const VL_MT_STABLE { return m_declRange; }
@@ -5752,7 +5752,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return false; }  // Eliminated before matters
     bool sizeMattersLhs() const override { return false; }  // Eliminated before matters
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
 class AstCCast final : public AstNodeUniop {
@@ -5803,7 +5803,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 16; }
+    uint64_t instrCount() const override { return widthInstrs() * 16; }
     bool isSystemFunc() const override { return true; }
 };
 class AstCastWrap final : public AstNodeUniop {
@@ -5822,7 +5822,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
 };
 class AstCountOnes final : public AstNodeUniop {
     // Number of bits set in vector
@@ -5839,7 +5839,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 16; }
+    uint64_t instrCount() const override { return widthInstrs() * 16; }
     bool isSystemFunc() const override { return true; }
 };
 class AstCvtPackString final : public AstNodeUniop {
@@ -5881,7 +5881,7 @@ public:
     bool sizeMattersLhs() const override {
         return false;  // Because the EXTEND operator self-casts
     }
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
 };
 class AstExtendS final : public AstNodeUniop {
     // Expand a value into a wider entity by sign extension.  Width is implied from nodep->width()
@@ -5908,7 +5908,7 @@ public:
     bool sizeMattersLhs() const override {
         return false;  // Because the EXTEND operator self-casts
     }
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
     bool signedFlavor() const override { return true; }
 };
 class AstFEof final : public AstNodeUniop {
@@ -5926,7 +5926,7 @@ public:
     bool cleanOut() const override { return true; }
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 16; }
+    uint64_t instrCount() const override { return widthInstrs() * 16; }
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
     bool isSystemFunc() const override { return true; }
@@ -5948,7 +5948,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 64; }
+    uint64_t instrCount() const override { return widthInstrs() * 64; }
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
     AstNode* filep() const { return lhsp(); }
@@ -5969,7 +5969,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
 class AstIToRD final : public AstNodeUniop {
@@ -5986,7 +5986,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
 class AstIsUnbounded final : public AstNodeUniop {
@@ -6077,7 +6077,7 @@ public:
     bool cleanOut() const override { return true; }
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 16; }
+    uint64_t instrCount() const override { return widthInstrs() * 16; }
 };
 class AstNToI final : public AstNodeUniop {
     // String to any-size integral
@@ -6125,7 +6125,7 @@ public:
     bool cleanOut() const override { return true; }
     bool cleanLhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
 class AstNot final : public AstNodeUniop {
@@ -6155,7 +6155,7 @@ public:
     }
     ASTGEN_MEMBERS_AstNullCheck;
     void numberOperate(V3Number& out, const V3Number& lhs) override { V3ERROR_NA; }
-    int instrCount() const override { return 1; }  // Rarely executes
+    uint64_t instrCount() const override { return 1; }  // Rarely executes
     string emitVerilog() override { return "%l"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
@@ -6179,7 +6179,7 @@ public:
     bool cleanOut() const override { return true; }
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 4; }
+    uint64_t instrCount() const override { return widthInstrs() * 4; }
     bool isSystemFunc() const override { return true; }
 };
 class AstOneHot0 final : public AstNodeUniop {
@@ -6197,7 +6197,7 @@ public:
     bool cleanOut() const override { return true; }
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return widthInstrs() * 3; }
+    uint64_t instrCount() const override { return widthInstrs() * 3; }
     bool isSystemFunc() const override { return true; }
 };
 class AstPostDec final : public AstNodeUniop {
@@ -6284,7 +6284,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return false; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
 class AstRToIS final : public AstNodeUniop {
@@ -6301,7 +6301,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return false; }  // Eliminated before matters
     bool sizeMattersLhs() const override { return false; }  // Eliminated before matters
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
 class AstRealToBits final : public AstNodeUniop {
@@ -6317,7 +6317,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return false; }  // Eliminated before matters
     bool sizeMattersLhs() const override { return false; }  // Eliminated before matters
-    int instrCount() const override { return INSTR_COUNT_DBL; }
+    uint64_t instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
 class AstRedAnd final : public AstNodeUniop {
@@ -6367,7 +6367,7 @@ public:
         return (w != 1 && w != 2 && w != 4 && w != 8 && w != 16);
     }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return 1 + V3Number::log2b(width()); }
+    uint64_t instrCount() const override { return 1 + V3Number::log2b(width()); }
 };
 class AstResizeLValue final : public AstNodeUniop {
     // Resize a LValue into a wider/narrower entity at function argument boundry
@@ -6382,7 +6382,7 @@ public:
     bool cleanOut() const override { return true; }
     bool cleanLhs() const override { return true; }
     bool sizeMattersLhs() const override { return false; }
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
 };
 class AstSigned final : public AstNodeUniop {
     // $signed(lhs)
@@ -6402,7 +6402,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return false; }  // Eliminated before matters
     bool sizeMattersLhs() const override { return true; }  // Eliminated before matters
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
     bool isSystemFunc() const override { return true; }
 };
 class AstTimeImport final : public AstNodeUniop {
@@ -6487,7 +6487,7 @@ public:
     bool cleanOut() const override { return false; }
     bool cleanLhs() const override { return false; }  // Eliminated before matters
     bool sizeMattersLhs() const override { return true; }  // Eliminated before matters
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
     bool isSystemFunc() const override { return true; }
 };
 
@@ -6714,7 +6714,7 @@ public:
     bool sameNode(const AstNode* samep) const override;
     inline bool sameNode(const AstVarRef* samep) const;
     inline bool sameNoLvalue(const AstVarRef* samep) const;
-    int instrCount() const override;
+    uint64_t instrCount() const override;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
@@ -6752,7 +6752,7 @@ public:
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* samep) const override {
         const AstVarXRef* asamep = VN_DBG_AS(samep, VarXRef);
         return (selfPointer() == asamep->selfPointer() && varp() == asamep->varp()

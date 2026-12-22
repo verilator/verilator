@@ -56,6 +56,7 @@ class VlDpiCall final {
     // This orders the copies despite their changes outside the lock.
     Verilated::ThreadLocal m_verilatedTls;  // State passed to the side that runs
     VlProcess* m_currentProcessp = nullptr;  // Current process passed at handoff
+    VlDelayScheduler* m_reactivep = nullptr;  // Current program thread's scheduler at handoff
     VlRNG m_rng{0};  // Explicit seed: the default constructor draws from the current RNG
 
     bool m_done = false;  // Set once m_fn returns

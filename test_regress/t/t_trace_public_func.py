@@ -19,6 +19,6 @@ test.compile(make_top_shell=False,
 
 test.execute()
 
-test.vcd_identical(test.trace_filename, test.golden_filename)
+test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
 
 test.passes()

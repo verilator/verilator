@@ -89,6 +89,22 @@ module t;
   always @(a) o_rotl = rotl(a);  // Converted
   always @(posedge clk) if (cyc != 0) `checkh(o_rotl, {crc[2:0], crc[3]});
 
+  // Does not read all of its sensitivity list. Changes of 'b' run it, but do not change its
+  // result.
+  logic [3:0] o_unread;
+  always @(a or b) o_unread = ~a;  // Converted
+  always @(posedge clk) if (cyc != 0) `checkh(o_unread, ~crc[3:0]);
+
+  // Reads elements of an array that nothing writes, so they never change
+  bit [3:0] tree[4];
+  bit [3:0] o_tree;
+  always @(a or b) begin  // Converted
+    tree[0] = a;
+    tree[1] = b;
+    o_tree = tree[0] ^ tree[1] ^ tree[2] ^ tree[3];
+  end
+  always @(posedge clk) if (cyc != 0) `checkh(o_tree, crc[3:0] ^ crc[7:4]);
+
   // Combinational already, so not counted as made combinational
   logic [3:0] o_comb;
   always_comb o_comb = 4'h5;
@@ -120,10 +136,39 @@ module t;
     `checkh(o_inc_func, 1'b1);
   end
 
-  // Waits for an event to be triggered, which is not a value change
+  // Reads an element of an array that another process writes. Only changes of the list run
+  // it, so changes of 'part[1]' alone leave its output unchanged.
+  bit part_a;
+  bit part[2];
+  bit o_part;
+  always @(part_a) begin  // Not converted
+    part[0] = part_a;
+    o_part = part[0] ^ part[1];
+  end
+  initial begin
+    #1 part_a = 1'b1;
+    #1 `checkh(o_part, 1'b1);
+    #1 part[1] = 1'b1;
+    #1 `checkh(o_part, 1'b1);
+    #1 part_a = 1'b0;
+    #1 `checkh(o_part, 1'b1);
+  end
+
+  // Does not read its sensitivity list, and its result depends on when it runs
+  bit rst;
+  time t_rst;
+  always @(rst) t_rst = $time;  // Not converted
+  initial begin
+    #1 rst = 1'b1;
+    #1 `checkh(t_rst, 1);
+    #1 rst = 1'b0;
+    #1 `checkh(t_rst, 3);
+  end
+
+  // Waits on an event, which is not a value change
   event ev;
   time t_ev;
-  always @(ev) t_ev = $time;  // Not converted
+  always @(ev) if (ev.triggered) t_ev = $time;  // Not converted
   initial begin
     #1 ->ev;
     #1 `checkh(t_ev, 1);
@@ -216,5 +261,47 @@ module t;
     o_display = i;
   end
   always @(posedge clk) `checkh(o_display, i);
+
+  // Reads a variable that only the user writes
+  bit pub  /*verilator public_flat_rw*/;
+  bit o_pub;
+  always @(i) o_pub = i ^ pub;  // Not converted
+  always @(posedge clk) `checkh(o_pub, i);
+
+  // Reads a variable not in the list, that it might not have written
+  bit acc_clr;
+  int acc_inc;
+  int acc;
+  always @(acc_clr or acc_inc) begin  // Not converted
+    if (acc_clr) acc = 0;
+    acc = acc + acc_inc;
+  end
+  int acc_exp;
+  always @(posedge clk) begin
+    `checkh(acc, acc_exp);
+    acc_clr <= crc[8];
+    acc_inc <= int'(crc[15:12]);
+    if (crc[8] != acc_clr || int'(crc[15:12]) != acc_inc) begin
+      acc_exp <= (crc[8] ? 0 : acc_exp) + int'(crc[15:12]);
+    end
+  end
+
+  // A latch, reading the value it holds
+  bit lat_en;
+  bit [7:0] lat_d;
+  bit [7:0] lat_q;
+  bit [7:0] lat_qn = 8'hff;  // The block first runs on the first change of its list
+  always @(lat_en or lat_d) begin  // Not converted
+    if (lat_en) lat_q = lat_d;
+    lat_qn = ~lat_q;
+  end
+  bit [7:0] lat_q_exp;
+  always @(posedge clk) begin
+    `checkh(lat_q, lat_q_exp);
+    `checkh(lat_qn, ~lat_q_exp);
+    lat_en <= crc[16];
+    lat_d <= crc[31:24];
+    if (crc[16]) lat_q_exp <= crc[31:24];
+  end
 
 endmodule

@@ -109,7 +109,7 @@ void VerilatedVcd::open(const char* filename) VL_MT_SAFE_EXCLUDES(m_mutex) {
     if (isOpen()) return;
 
     // Set member variables
-    m_filename = filename;  // "" is ok, as someone may overload open
+    m_filename = expandFilename(filename, "vcd");  // "" is ok, as someone may overload open
 
     openNextImp(m_rolloverSize != 0);
     if (!isOpen()) return;
@@ -618,5 +618,14 @@ void VerilatedVcdBuffer::emitDouble(uint32_t code, double newval) {
     // Buffer can't overflow before VL_SNPRINTF; we sized during declaration
     (void)VL_SNPRINTF(wp, m_maxSignalBytes, "r%.16g", newval);
     wp += std::strlen(wp);
+    finishLine(code, wp);
+}
+
+VL_ATTR_ALWINLINE
+void VerilatedVcdBuffer::emitX(uint32_t code, int bits) {
+    char* wp = m_writep;
+    // Single bits are scalars, which have no 'b'
+    if (bits > 1) *wp++ = 'b';
+    *wp++ = 'x';
     finishLine(code, wp);
 }

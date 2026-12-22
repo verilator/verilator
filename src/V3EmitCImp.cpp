@@ -49,10 +49,25 @@ class EmitCImp final : public EmitCFunc {
     // MEMBERS
     const std::vector<AstNodeModule*>& m_modps;  // Modules emitted into the same output files
     const bool m_slow;  // Creating __Slow file
+    // Class includes of every output file
+    const std::set<std::string> m_impIncludes{impIncludes(m_modps)};
     V3UniqueNames m_uniqueNames;  // Generates unique file names
     const std::string m_fileBaseName;  // Base name of the output files
 
     // METHODS
+    // Collects implementation includes of all classes used by the modules
+    static std::set<std::string> impIncludes(const std::vector<AstNodeModule*>& modps) {
+        std::set<std::string> includeLines;
+        for (const AstNodeModule* const modp : modps) {
+            if (VN_IS(modp, Class)) {
+                includeLines.insert("#include \"" + EmitCUtil::prefixNameProtect(modp) + ".h\"\n");
+            }
+            forModCUse(modp, VUseType::IMP_INCLUDE, [&](const std::string& classInclude) {
+                includeLines.insert(classInclude);
+            });
+        }
+        return includeLines;
+    }
     void openNextOutputFile(const std::string& fileName) {
         openNewOutputSourceFile(fileName, m_slow, false, "Design implementation internals");
         emitFileHeader();
@@ -61,6 +76,7 @@ class EmitCImp final : public EmitCFunc {
         puts("// See " + EmitCUtil::topClassName() + ".h for the primary calling header\n");
         puts("\n");
         puts("#include \"" + EmitCUtil::pchClassName() + ".h\"\n");
+        for (const std::string& line : m_impIncludes) puts(line);
         for (const AstNodeModule* const modp : m_modps) {
             emitSystemCSection(modp, VSystemCSectionType::IMP_HDR);
         }
@@ -377,6 +393,8 @@ class EmitCImp final : public EmitCFunc {
                             // System C top I/O doesn't need loading, as the
                             // lower level subinst code does it.
                         } else if (varp->isParam()) {
+                        } else if (varp->isIndirect()) {
+                            // Set at construction
                         } else if (VN_IS(varp->dtypep(), ClosurePoolDType)) {
                             // Closure pools are not saved, they are simply memory pools
                         } else if (varp->basicp() && varp->basicp()->isNbaGenericQueue()) {

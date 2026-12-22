@@ -30,4 +30,28 @@
                                        : ... note: In instance 't'
    19 |     if ($past(d, 32'h7ffffffc)) $stop;
       |         ^~~~~
+%Error: t/t_past_bad.v:24:9: Operator PAST expects a numeric Ticks operand, but it has data type 'int$[0:0]' (IEEE 1800-2023 11.3)
+                           : ... note: In instance 't'
+   24 |     if ($past(d, TICKS)) $stop;
+      |         ^~~~~
+%Error: t/t_past_bad.v:24:9: $past tick value must be constant (IEEE 1800-2023 16.9.3)
+                           : ... note: In instance 't'
+   24 |     if ($past(d, TICKS)) $stop;
+      |         ^~~~~
+%Error: t/t_past_bad.v:33:9: Operator STABLE expects a numeric LHS operand, but it has data type 'real' (IEEE 1800-2023 11.3)
+                           : ... note: In instance 't'
+   33 |     if ($stable(reals)) $stop;
+      |         ^~~~~~~
+%Error: t/t_past_bad.v:34:9: Operator STABLE expects a numeric LHS operand, but it has data type 'string' (IEEE 1800-2023 11.3)
+                           : ... note: In instance 't'
+   34 |     if ($changed(strings)) $stop;
+      |         ^~~~~~~~
+%Error: t/t_past_bad.v:35:9: Operator STABLE expects a numeric LHS operand, but it has data type 'struct t.unpacked_t' (IEEE 1800-2023 11.3)
+                           : ... note: In instance 't'
+   35 |     if ($stable(structs)) $stop;
+      |         ^~~~~~~
+%Error: t/t_past_bad.v:37:35: Operator STABLE expects a numeric LHS operand, but it has data type 'chandle' (IEEE 1800-2023 11.3)
+                            : ... note: In instance 't'
+   37 |   assert property (@(posedge clk) $stable(handle));
+      |                                   ^~~~~~~
 %Error: Exiting due to

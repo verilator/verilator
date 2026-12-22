@@ -22,7 +22,7 @@ module t (
   // verilator tracing_on
 
   initial begin
-    filename = {`STRINGIFY(`TEST_OBJ_DIR), "/simx.", `STRINGIFY(`TRACE_FMT)};
+    filename = {`STRINGIFY(`TEST_OBJ_DIR), "/simx.$VERILATOR_FORMAT"};
 
 `ifdef TEST_DUMP
     $dumpfile(filename);

@@ -75,6 +75,31 @@ module top (
     `checkh(n7_100, 7'h00);
     `checkh(n72_100, 72'h0);
     `checkh(n72_200, 72'h0);
+    // Truncated result with a shift amount wider than 32 bits, #9510
+    begin
+      logic signed [31:0] d32;
+      logic signed [62:0] d63;
+      logic [63:0] sh64;
+      logic [95:0] sh96;
+      d32 = 32'sh9abcdef0;
+      d63 = 63'sh5abcdef0_12345678;
+      for (int i = 0; i < 9; ++i) begin
+        sh64 = 64'(i * 8);
+        sh96 = 96'(i * 8);
+        `checkh(8'(d32 >>> sh64), 8'(d32 >>> i * 8));
+        `checkh(8'(d32 >>> sh96), 8'(d32 >>> i * 8));
+        `checkh(40'(d63 >>> sh64), 40'(d63 >>> i * 8));
+        `checkh(40'(d63 >>> sh96), 40'(d63 >>> i * 8));
+        #1;
+      end
+      // Shift amount above 32 bits shifts out every bit
+      sh64 = 64'h1_0000_0008;
+      sh96 = 96'h1_0000_0000_0000_0008;
+      `checkh(8'(d32 >>> sh64), 8'hff);
+      `checkh(8'(d32 >>> sh96), 8'hff);
+      `checkh(40'(d63 >>> sh64), 40'hff_ffff_ffff);
+      `checkh(40'(d63 >>> sh96), 40'hff_ffff_ffff);
+    end
     $write("*-* All Finished *-*\n");
     $finish;
   end

@@ -87,6 +87,13 @@ associated programs.
    binary. May be used for debugging and selecting between multiple
    operating system builds.
 
+.. option:: VERILATOR_FORMAT
+
+   Not an environment variable, but used in a context that might appear as
+   if it was one. When ``$VERILATOR_FORMAT`` is used within a trace
+   filename, it is replaced with the trace format filename extension; see
+   :option:`$VERILATOR_FORMAT`.
+
 .. option:: VERILATOR_GDB
 
    If set, the command to run when using the :vlopt:`--gdb` option, such as

@@ -17,8 +17,8 @@ cov_flags = [
 
 
 def run_and_check(golden):
-    test.execute(all_run_flags=[" +verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
-    test.files_identical(test.obj_dir + "/coverage.dat", golden)
+    test.execute(all_run_flags=[" +verilator+coverage+file+" + test.coverage_filename])
+    test.files_identical(test.coverage_filename, golden)
 
 
 # Default (no --coverage-per-instance): the hierarchy stays the enclosing

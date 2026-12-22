@@ -94,6 +94,22 @@ public:
 
 }  // namespace
 
+void V3AssertCommon::checkSampledDType(AstNode* nodep, const AstNodeDType* dtypep,
+                                       bool allowUnpacked) {
+    dtypep = allowUnpacked ? sampledElementDTypep(dtypep) : dtypep->skipRefp();
+    if (dtypep->isIntegralOrPacked()) return;
+    nodep->v3error("Expected numeric type, but got a " << dtypep->prettyDTypeNameQ()
+                                                       << " data type");
+}
+
+const AstNodeDType* V3AssertCommon::sampledElementDTypep(const AstNodeDType* dtypep) {
+    dtypep = dtypep->skipRefp();
+    while (const AstUnpackArrayDType* const arrayp = VN_CAST(dtypep, UnpackArrayDType)) {
+        dtypep = arrayp->subDTypep()->skipRefp();
+    }
+    return dtypep;
+}
+
 void V3AssertCommon::collectDefaultDisable(AstNetlist* nodep) {
     { DefaultDisableLocalVisitor{nodep}; }
     { DefaultDisablePropagateVisitor{nodep}; }
@@ -177,6 +193,24 @@ bool V3AssertCommon::refsSvaFormal(const AstNode* nodep) {
     });
 }
 
+// Key equality for the delayed value maps. AstNode::sameTree is not enough, as
+// AstVar::sameNode compares only names, and before V3Begin distinct variables in
+// different scopes (e.g. generate blocks) can have the same name.
+struct SameTreeAndVars final {
+    static std::vector<const AstVar*> varps(const AstNode& node) {
+        std::vector<const AstVar*> varps;
+        node.foreach([&](const AstVarRef* refp) { varps.push_back(refp->varp()); });
+        return varps;
+    }
+    template <typename T_Node>
+    bool operator()(VNRef<T_Node> ar, VNRef<T_Node> br) const {
+        return ar.get().sameTree(&br.get()) && varps(ar.get()) == varps(br.get());
+    }
+};
+template <typename T_Node, typename T_Value>
+using SameTreeAndVarsMap
+    = std::unordered_map<VNRef<T_Node>, T_Value, std::hash<VNRef<T_Node>>, SameTreeAndVars>;
+
 //######################################################################
 // AssertDeFutureVisitor
 // If any AstFuture, then move all non-future varrefs to be one cycle behind,
@@ -187,7 +221,8 @@ class AssertDeFutureVisitor final : public VNVisitor {
     AstNodeModule* const m_modp;  // Module future is underneath
     const AstFuture* m_futurep;  // First AstFuture found
     const unsigned m_pastNum;  // Prefix unique number for this module
-    std::map<AstVar*, AstVar*> m_delayedVars;  // Old to delayed variable mapping
+    // Reference to delayed variable mapping. Instances of one module reference the same AstVar
+    SameTreeAndVarsMap<AstNodeVarRef, AstVar*> m_delayedVars;
     // STATE - for current visit position (use VL_RESTORER)
     bool m_inFuture = false;  // Inside a future
     bool m_unsupported = false;  // Printed unsupported
@@ -217,7 +252,7 @@ class AssertDeFutureVisitor final : public VNVisitor {
             unsupported(nodep);
             return;
         }
-        auto it = m_delayedVars.find(nodep->varp());
+        auto it = m_delayedVars.find(*nodep);
         AstVar* outvarp;
         if (it == m_delayedVars.end()) {
             AstSenTree* const sentreep = m_futurep->sentreep();
@@ -225,9 +260,16 @@ class AssertDeFutureVisitor final : public VNVisitor {
                                                      sentreep->cloneTree(false), nullptr};
             m_modp->addStmtsp(alwaysp);
             outvarp = new AstVar{nodep->fileline(), VVarType::MODULETEMP,
-                                 "__Vnotfuture" + cvtToStr(m_pastNum) + "_" + nodep->name(),
+                                 "__Vnotfuture" + cvtToStr(m_pastNum) + "_"
+                                     + std::to_string(m_delayedVars.size()) + "_" + nodep->name(),
                                  nodep->dtypep()};
             m_modp->addStmtsp(outvarp);
+            // Until the first tick writes it, the delayed copy holds the variable's initial value
+            m_modp->addStmtsp(new AstInitialStatic{
+                nodep->fileline(),
+                new AstAssign{nodep->fileline(),
+                              new AstVarRef{nodep->fileline(), outvarp, VAccess::WRITE},
+                              nodep->cloneTree(false)}});
             AstVarRef* varRefAWritep = new AstVarRef{nodep->fileline(), outvarp, VAccess::WRITE};
             varRefAWritep->user1(true);
             AstNodeVarRef* varRefAReadp = nodep->cloneTree(false);
@@ -235,7 +277,7 @@ class AssertDeFutureVisitor final : public VNVisitor {
             AstNodeStmt* const assp
                 = new AstAssignDly{nodep->fileline(), varRefAWritep, varRefAReadp};
             alwaysp->addStmtsp(assp);
-            m_delayedVars.emplace(nodep->varp(), outvarp);
+            m_delayedVars.emplace(*nodep, outvarp);
         } else {
             outvarp = it->second;
         }
@@ -273,33 +315,88 @@ public:
 // Prepare one default sampled expression.
 class DefaultSampledValueVisitor final : public VNVisitor {
     // STATE
+    AstNodeModule* const m_modp;  // Module of the expression
+    // Variable holding the default value of each data type, in this module
+    std::unordered_map<const AstNodeDType*, AstVar*>& m_dtype2Defaultpr;
+    V3UniqueNames& m_handleNames;  // Shared name generator for sampled handle temporaries
     bool m_defaulted = false;  // A reference below was replaced by its default
 
     // METHODS
-    AstConst* newTypeDefault(AstNodeExpr* nodep) {
+    AstNodeExpr* newTypeDefault(AstNodeExpr* nodep) {
         m_defaulted = true;
-        AstConst* const constp
-            = new AstConst{nodep->fileline(), AstConst::DTyped{}, nodep->dtypep()};
-        if (nodep->dtypep()->isFourstate()) constp->num().setAllBitsX();
-        constp->dtypeFrom(nodep);
-        return constp;
+        FileLine* const flp = nodep->fileline();
+        AstNodeDType* const dtypep = nodep->dtypep()->skipRefp();
+        if (dtypep->isIntegralOrPacked()) {
+            // A constant keeps the X bits of a 4-state default
+            AstConst* const constp = new AstConst{flp, AstConst::DTyped{}, dtypep};
+            if (dtypep->isFourstate()) constp->num().setAllBitsX();
+            constp->dtypeFrom(nodep);
+            return constp;
+        }
+        AstVar*& varpr = m_dtype2Defaultpr[dtypep];
+        if (!varpr) {
+            // Never written, so it keeps the value its constructor AstCReset gives
+            const string name = "__VpastDefault" + std::to_string(m_dtype2Defaultpr.size());
+            varpr = new AstVar{flp, VVarType::XTEMP, name, dtypep};
+            varpr->lifetime(VLifetime::STATIC_EXPLICIT);
+            m_modp->addStmtsp(varpr);
+        }
+        return new AstVarRef{flp, varpr, VAccess::READ};
     }
 
-    void visitSelect(AstNodeExpr* nodep) {
-        // A select of a replaced value or index is itself the default of its type
-        bool setDefaulted;
+    void visitSelect(AstNodeBiop* nodep) {
+        // A select at a replaced index is itself the default of its type. A select of a replaced
+        // value is computed from that value, which is already the right default.
+        iterateAndNextNull(nodep->lhsp());  // Selected value
+        bool indexDefaulted;
         {
             VL_RESTORER(m_defaulted);
             m_defaulted = false;
-            iterateChildren(nodep);
-            setDefaulted = m_defaulted;
+            iterateAndNextNull(nodep->rhsp());  // Index
+            indexDefaulted = m_defaulted;
         }
-        if (setDefaulted) {
-            m_defaulted = true;  // Propagate up that replacement was made
+        if (indexDefaulted) {
             nodep->replaceWith(newTypeDefault(nodep));
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
-            return;
         }
+    }
+    void guardHandle(AstNodeExpr* nodep, AstNodeExpr* fromp) {
+        // Evaluate once: the function may already return a valid handle at static initialization.
+        FileLine* const flp = fromp->fileline();
+        AstVar* const varp
+            = new AstVar{flp, VVarType::XTEMP, m_handleNames.get(fromp), fromp->dtypep()};
+        varp->lifetime(VLifetime::STATIC_EXPLICIT);
+        m_modp->addStmtsp(varp);
+        fromp->replaceWith(new AstVarRef{flp, varp, VAccess::READ});
+        AstAssign* const assignp
+            = new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, fromp};
+        AstNeq* const validp = new AstNeq{flp, new AstVarRef{flp, varp, VAccess::READ},
+                                          new AstConst{flp, AstConst::Null{}}};
+        VNRelinker relinker;
+        nodep->unlinkFrBack(&relinker);
+        relinker.relink(
+            new AstExprStmt{flp, assignp, new AstCond{flp, validp, nodep, newTypeDefault(nodep)}});
+    }
+    template <typename T>
+    bool visitHandleDefaulted(T* nodep) {
+        // A replaced handle is null. A function result needs a runtime check instead.
+        bool handleDefaulted;
+        {
+            VL_RESTORER(m_defaulted);
+            m_defaulted = false;
+            AstNodeExpr* const fromp = nodep->fromp();
+            const bool returnsHandle = VN_IS(fromp, NodeFTaskRef)
+                                       && (fromp->isClassHandleValue()
+                                           || VN_IS(fromp->dtypep()->skipRefp(), IfaceRefDType));
+            iterateAndNextNull(fromp);
+            handleDefaulted = m_defaulted;
+            if (returnsHandle && !handleDefaulted) guardHandle(nodep, nodep->fromp());
+        }
+        if (handleDefaulted) {
+            nodep->replaceWith(newTypeDefault(nodep));
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+        }
+        return handleDefaulted;
     }
 
     // VISITORS
@@ -307,12 +404,18 @@ class DefaultSampledValueVisitor final : public VNVisitor {
         if (nodep->method() == VCMethod::EVENT_IS_TRIGGERED) {
             nodep->replaceWith(new AstConst{nodep->fileline(), AstConst::BitFalse{}});
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
+        } else if (VN_IS(nodep->fromp()->dtypep()->skipRefp(), ClassRefDType)) {
+            // Built-in method of a class handle, e.g. get_randstate()
+            if (visitHandleDefaulted(nodep)) return;
+            iterateAndNextNull(nodep->pinsp());
         } else {
             iterateChildren(nodep);
         }
     }
     void visit(AstNodeVarRef* nodep) override {
         AstVar* const varp = nodep->varp();
+        // Assigned within the expression, or already a default, so not a sampled variable
+        if (varp->isXTemp()) return;
         if (varp->isParam()
             || (!varp->isNet() && varp->lifetime().isStatic() && varp->hasUserInit())) {
             return;
@@ -322,10 +425,21 @@ class DefaultSampledValueVisitor final : public VNVisitor {
     }
     void visit(AstArraySel* nodep) override { visitSelect(nodep); }
     void visit(AstSel* nodep) override { visitSelect(nodep); }
+    void visit(AstMemberRef* nodep) override { visitHandleDefaulted(nodep); }
+    void visit(AstMethodCall* nodep) override {
+        if (visitHandleDefaulted(nodep)) return;
+        iterateAndNextNull(nodep->argsp());
+    }
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
 public:
-    explicit DefaultSampledValueVisitor(AstNode* nodep) { iterate(nodep); }
+    DefaultSampledValueVisitor(AstNode* nodep, AstNodeModule* modp, V3UniqueNames& handleNames,
+                               std::unordered_map<const AstNodeDType*, AstVar*>& dtype2Defaultpr)
+        : m_modp{modp}
+        , m_dtype2Defaultpr{dtype2Defaultpr}
+        , m_handleNames{handleNames} {
+        iterate(nodep);
+    }
 };
 
 //######################################################################
@@ -379,25 +493,9 @@ class AssertVisitor final : public VNVisitor {
     VDouble0 m_statLiftedCaseExprs;  // Count of purified case expressions
     AstNodeFTask* m_ftaskp = nullptr;  // Current function/task
     V3UniqueNames m_caseTempNames{"__VCase"};  // Unique names for case temporaries
+    V3UniqueNames m_handleNames{"__VpastHandle"};  // Unique names for $past handle temporaries
     V3UniqueNames m_matchCountNames{"__VnfaRemainingMatchCount"};  // Match replay counter names
     V3UniqueNames m_obsNames{"__VassertObs"};  // Observed deferred assertion temp names
-    // Key equality for the delayed value maps. AstNode::sameTree is not enough, as
-    // AstVar::sameNode compares only names, and before V3Begin distinct variables in
-    // different scopes (e.g. generate blocks) can have the same name.
-    struct SameTreeAndVars final {
-        static std::vector<const AstVar*> varps(const AstNode& node) {
-            std::vector<const AstVar*> varps;
-            node.foreach([&](const AstVarRef* refp) { varps.push_back(refp->varp()); });
-            return varps;
-        }
-        template <typename T_Node>
-        bool operator()(VNRef<T_Node> ar, VNRef<T_Node> br) const {
-            return ar.get().sameTree(&br.get()) && varps(ar.get()) == varps(br.get());
-        }
-    };
-    template <typename T_Node, typename T_Value>
-    using SameTreeAndVarsMap
-        = std::unordered_map<VNRef<T_Node>, T_Value, std::hash<VNRef<T_Node>>, SameTreeAndVars>;
     // Maps from (expression, senTree) to the AstAlways that computes its delayed values.
     SameTreeAndVarsMap<AstNodeExpr, SameTreeAndVarsMap<AstSenTree, AstAlways*>>
         m_modExpr2Sen2DelayedAlwaysp;
@@ -406,6 +504,8 @@ class AssertVisitor final : public VNVisitor {
         m_modExpr2Sen2DefaultDelayedAlwaysp;
     // Map from delayed-value AstAlways to its last-sampling-tick time variable
     std::unordered_map<const AstAlways*, AstVar*> m_delayedAlways2TickTimep;
+    // Map from data type to the variable holding its default value
+    std::unordered_map<const AstNodeDType*, AstVar*> m_modDType2Defaultp;
 
     // METHODS
     static const char* assertPassOnQuery(bool vacuous) {
@@ -413,16 +513,27 @@ class AssertVisitor final : public VNVisitor {
             = {"ASSERT_CTL_PASS_ON_NONVACUOUS", "ASSERT_CTL_PASS_ON_VACUOUS"};
         return queries[vacuous];
     }
+    static AstNodeExpr* assertCtlOnCond(FileLine* fl, VAssertType type,
+                                        VAssertDirectiveType directiveType) {
+        return new AstCExpr{fl, AstCExpr::Pure{},
+                            V3AssertCommon::assertCtlGetCall("ASSERT_CTL_ON", type, directiveType),
+                            1};
+    }
+    static AstNodeExpr* violationOnCond(FileLine* fl, VAssertType type) {
+        // Violation reports are enabled per assertion_type, sharing the ASSERT directive bit
+        // (IEEE 1800-2023 20.11). The INTERNAL type is only turned off globally.
+        if (type == VAssertType::INTERNAL) {
+            return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()", 1};
+        }
+        return assertCtlOnCond(fl, type, VAssertDirectiveType::ASSERT);
+    }
     static AstNodeExpr* assertOnCond(FileLine* fl, VAssertType type,
                                      VAssertDirectiveType directiveType) {
         // cppcheck-suppress missingReturn
         switch (directiveType) {
         case VAssertDirectiveType::INTRINSIC: return new AstConst{fl, AstConst::BitTrue{}};
         case VAssertDirectiveType::VIOLATION_CASE: {
-            if (v3Global.opt.assertCase()) {
-                return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()",
-                                    1};
-            }
+            if (v3Global.opt.assertCase()) return violationOnCond(fl, type);
             // If assertions are off, have constant propagation rip them out later
             // This allows syntax errors and such to be detected normally.
             return new AstConst{fl, AstConst::BitFalse{}};
@@ -430,15 +541,14 @@ class AssertVisitor final : public VNVisitor {
         case VAssertDirectiveType::ASSERT:
         case VAssertDirectiveType::COVER:
         case VAssertDirectiveType::ASSUME: {
-            if (v3Global.opt.assertOn()) {
-                return new AstCExpr{
-                    fl, AstCExpr::Pure{},
-                    V3AssertCommon::assertCtlGetCall("ASSERT_CTL_ON", type, directiveType), 1};
-            }
+            if (v3Global.opt.assertOn()) return assertCtlOnCond(fl, type, directiveType);
+            return new AstConst{fl, AstConst::BitFalse{}};
+        }
+        case VAssertDirectiveType::VIOLATION_IF: {
+            if (v3Global.opt.assertOn()) return violationOnCond(fl, type);
             return new AstConst{fl, AstConst::BitFalse{}};
         }
         case VAssertDirectiveType::INTERNAL:
-        case VAssertDirectiveType::VIOLATION_IF:
         case VAssertDirectiveType::RESTRICT: {
             if (v3Global.opt.assertOn()) {
                 return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()",
@@ -719,8 +829,16 @@ class AssertVisitor final : public VNVisitor {
         m_modp->addStmtsp(varp);
         // Before enough clock ticks, $past returns the expression's default sampled value.
         if (initp) {
-            m_modp->addStmtsp(new AstInitialStatic{
-                flp, new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, initp}});
+            AstAssign* const assignp
+                = new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, initp};
+            m_modp->addStmtsp(new AstInitialStatic{flp, assignp});
+            // Introduce handle temporaries only after cloning the pure source expression.
+            { DefaultSampledValueVisitor{initp, m_modp, m_handleNames, m_modDType2Defaultp}; }
+            // Zero the X bits of a constant default, else V3Unknown would randomize them
+            if (!v3Global.opt.serializeOnly() && !v3Global.opt.fourstate()) {
+                AstConst* const constp = VN_CAST(V3Const::constifyEdit(assignp->rhsp()), Const);
+                if (constp && constp->num().isAnyXZ()) constp->num().opBitsOne(constp->num());
+            }
         }
         ++m_statPastVars;
         // Actually set the delayed value
@@ -1262,6 +1380,7 @@ class AssertVisitor final : public VNVisitor {
                 varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
                 m_ftaskp->prependDeclsp(varp);
             } else {
+                varp->lifetime(VLifetime::STATIC_EXPLICIT);
                 m_modp->prependStmtsp(varp);
             }
             VIsCached::clearCacheTree();
@@ -1386,10 +1505,7 @@ class AssertVisitor final : public VNVisitor {
 
     //========== Past
     void visit(AstPast* nodep) override {
-        if (!nodep->propertyTiming()) {
-            nodep->initp(nodep->exprp()->cloneTreePure(false));
-            { DefaultSampledValueVisitor{nodep->initp()}; }
-        }
+        if (!nodep->propertyTiming()) { nodep->initp(nodep->exprp()->cloneTreePure(false)); }
         AstNodeExpr* const initp = nodep->initp() ? nodep->initp()->unlinkFrBack() : nullptr;
         iterateChildren(nodep);
         uint32_t ticks = 1;
@@ -1671,13 +1787,25 @@ class AssertVisitor final : public VNVisitor {
     void visit(AstAssertCtl* nodep) override {
         iterateChildren(nodep);
 
-        bool assertTypeConst = true;
+        AstNodeExpr* const levelp
+            = nodep->levelp() ? V3Const::constifyEdit(nodep->levelp()) : nullptr;
+        if (levelp && !levelp->isZero()) {
+            if (!VN_IS(levelp, Const)) {
+                levelp->v3warn(E_UNSUPPORTED,
+                               "Unsupported: assertion control level did not fold to a constant");
+            } else {
+                levelp->v3warn(E_UNSUPPORTED,
+                               "Unsupported: assertion control level other than zero");
+            }
+        }
+        if (nodep->scoped()) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: scoped assertion control");
+        }
+
         if (!nodep->assertTypesp()) {
             nodep->assertTypes(VAssertType{ALL_ASSERT_TYPES});
         } else if (const AstConst* const assertTypesp = VN_CAST(nodep->assertTypesp(), Const)) {
             nodep->assertTypes(VAssertType{assertTypesp->toSInt()});
-        } else {
-            assertTypeConst = false;
         }
 
         bool controlTypeConst = false;
@@ -1695,14 +1823,6 @@ class AssertVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
             return;
         }
-        if (assertTypeConst && nodep->assertTypes() != ALL_ASSERT_TYPES
-            && nodep->assertTypes().containsAny(VAssertType::UNIQUE | VAssertType::UNIQUE0
-                                                | VAssertType::PRIORITY)) {
-            nodep->v3warn(E_UNSUPPORTED, "Unsupported: assert control assertion_type");
-            VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
-            return;
-        }
-
         bool directiveTypeConst = true;
         if (!nodep->directiveTypesp()) {
             nodep->directiveTypes(VAssertDirectiveType::ASSERT | VAssertDirectiveType::ASSUME
@@ -1761,6 +1881,7 @@ class AssertVisitor final : public VNVisitor {
         VL_RESTORER_CLEAR(m_modExpr2Sen2DelayedAlwaysp);
         VL_RESTORER_CLEAR(m_modExpr2Sen2DefaultDelayedAlwaysp);
         VL_RESTORER_CLEAR(m_delayedAlways2TickTimep);
+        VL_RESTORER_CLEAR(m_modDType2Defaultp);
         m_modp = nodep;
         m_modPastNum = 0;
         m_obsNames.reset();

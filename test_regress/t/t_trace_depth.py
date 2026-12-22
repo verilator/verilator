@@ -15,7 +15,7 @@ test.compile(v_flags2=["--trace-vcd --trace-depth 1"])
 
 test.execute()
 
-test.file_grep(test.trace_filename, r'value_at_top')
-test.file_grep_not(test.trace_filename, r' value_in_sub')
+test.file_grep(test.trace_vcd_filename, r'value_at_top')
+test.file_grep_not(test.trace_vcd_filename, r' value_in_sub')
 
 test.passes()

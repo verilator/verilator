@@ -57,32 +57,29 @@ def _check_not_aliased(test, codes, sig_a, sig_b):
 
 
 def run(test):
-    (fmt, ) = test.parse_name(r"t_trace_struct_alias_([a-z]+)")
-
     test.top_filename = "t/t_trace_struct_alias.v"
-    test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
+    test.golden_filename = test.py_filename.rpartition('.')[0] + ".$VERILATOR_FORMAT.out"
 
-    flags = ["--cc", f"--trace-{fmt}", "--trace-structs"]
+    flags = ["--cc", "--trace-vcd", "--trace-structs"]
 
     test.compile(verilator_flags2=flags)
 
     test.execute()
 
-    if fmt == "vcd":
-        codes = _vcd_extract_codes(test.trace_filename)
+    codes = _vcd_extract_codes(test.trace_vcd_filename)
 
-        _check_not_aliased(test, codes, "top.t.s1.a", "top.t.s2.a")
+    _check_not_aliased(test, codes, "top.t.s1.a", "top.t.s2.a")
 
-        # TODO: A signal assigned from a member of a struct is not yet aliased
-        # to the member in traces. Will come back in a later patch.
-        # _check_aliased(test, codes, "top.t.s3.a", "top.t.alias_of_s3a")
+    # TODO: A signal assigned from a member of a struct is not yet aliased
+    # to the member in traces. Will come back in a later patch.
+    # _check_aliased(test, codes, "top.t.s3.a", "top.t.alias_of_s3a")
 
-        _check_aliased(test, codes, "top.t.s4.a", "top.t.s5.a")
-        _check_aliased(test, codes, "top.t.s4.b", "top.t.s5.b")
+    _check_aliased(test, codes, "top.t.s4.a", "top.t.s5.a")
+    _check_aliased(test, codes, "top.t.s4.b", "top.t.s5.b")
 
-        # TODO: Likewise, a struct member assigned from a signal is not yet aliased to it in
-        # traces. Will come back in a later patch.
-        # _check_aliased(test, codes, "top.t.s6.a", "top.t.source_val")
+    # TODO: Likewise, a struct member assigned from a signal is not yet aliased to it in
+    # traces. Will come back in a later patch.
+    # _check_aliased(test, codes, "top.t.s6.a", "top.t.source_val")
 
     test.trace_identical(test.trace_filename, test.golden_filename)
 

@@ -64,4 +64,38 @@ module t (
       r <= 68'd0;
     end
   end
+
+  // Reductions over a 1-bit flop combined with a wide constant
+  logic red1_a;
+  logic red1_d;
+  logic red1_xor;
+  logic red1_xnor;
+  logic red1_and;
+  logic red1_and0;
+  logic red1_nand;
+  logic red1_or;
+  logic red1_or1;
+  logic red1_nor;
+  always_ff @(posedge clk) begin
+    red1_a <= cyc[0];
+    red1_d <= red1_a;
+    red1_xor <= ^(96'(red1_a) | 96'h8000_0000_0000_0000_0000_0000);
+    red1_xnor <= ~^(96'(red1_a) | 96'h8000_0000_0000_0000_0000_0000);
+    red1_and <= &(96'(red1_a) | 96'hffff_ffff_ffff_ffff_ffff_fffe);
+    red1_and0 <= &(96'(red1_a) | 96'h8000_0000_0000_0000_0000_0000);
+    red1_nand <= ~&(96'(red1_a) | 96'hffff_ffff_ffff_ffff_ffff_fffe);
+    red1_or <= |(96'(red1_a) & 96'h8000_0000_0000_0000_0000_0001);
+    red1_or1 <= |(96'(red1_a) | 96'h8000_0000_0000_0000_0000_0000);
+    red1_nor <= ~|(96'(red1_a) & 96'h8000_0000_0000_0000_0000_0001);
+    if (cyc > 3) begin
+      `checkh(red1_xor, ~red1_d);
+      `checkh(red1_xnor, red1_d);
+      `checkh(red1_and, red1_d);
+      `checkh(red1_and0, 1'b0);
+      `checkh(red1_nand, ~red1_d);
+      `checkh(red1_or, red1_d);
+      `checkh(red1_or1, 1'b1);
+      `checkh(red1_nor, ~red1_d);
+    end
+  end
 endmodule

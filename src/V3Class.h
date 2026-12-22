@@ -20,12 +20,16 @@
 #include "config_build.h"
 #include "verilatedos.h"
 
+class AstClass;
 class AstNetlist;
+class AstNode;
 
 //============================================================================
 
 class V3Class final {
 public:
+    static void checkMemberAccess(AstNode* nodep, AstNode* defp, const AstClass* defClassp,
+                                  const AstClass* refClassp) VL_MT_DISABLED;
     static void classAll(AstNetlist* nodep) VL_MT_DISABLED;
 };
 

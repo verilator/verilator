@@ -4,9 +4,11 @@
 // SPDX-FileCopyrightText: 2026 Antmicro
 // SPDX-License-Identifier: CC0-1.0
 
-module t (
-    input clk
-);
+module t;
+
+  bit clk;
+  assign #5 clk = ~clk;
+
   int cyc = 0;
 
   always @(negedge clk) begin  // negedge so there is nothing after $finish
@@ -23,10 +25,10 @@ module t (
   default clocking cb;
   initial begin
     ##2;
-    if ($time != 20) $stop;
+    if ($time != 15) $stop;
     ##5;
-    if ($time != 70) $stop;
+    if ($time != 65) $stop;
     ##3;
-    if ($time != 100) $stop;
+    if ($time != 95) $stop;
   end
 endmodule

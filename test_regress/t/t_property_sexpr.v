@@ -7,9 +7,10 @@
 `define STRINGIFY(x) `"x`"
 `define TRIGGER(e) ->e; $display("[%0t] triggered %s", $time, `STRINGIFY(e))
 
-module t (
-    input clk
-);
+module t;
+
+  bit clk;
+  always #5 clk = ~clk;
 
   bit [1:0] val = 0;
   event e1;
@@ -142,9 +143,9 @@ module t (
   else $display("[%0t] single delay with nested not else, fileline:%0d", $time, `__LINE__);
 
   assert property (@(e12) not (not ##2 val[0] && val[0]))
-    $display("[%0t] stmt, fileline:%d", $time, `__LINE__);
+    $display("[%0t] stmt, fileline:%0d", $time, `__LINE__);
   else
-    $display("[%0t] else, fileline:%d", $time, `__LINE__);
+    $display("[%0t] else, fileline:%0d", $time, `__LINE__);
 `ifdef VERILATOR
   restrict property (@(e12) ##1 val[0]);
 
@@ -158,12 +159,12 @@ module t (
   else $display("[%0t] property, fileline:%0d", $time, `__LINE__);
 
   assert property (@(e14) val[0] ##2 val[1])
-    $display("[%0t] stmt, fileline:%d", $time, `__LINE__);
+    $display("[%0t] stmt, fileline:%0d", $time, `__LINE__);
   else
-    $display("[%0t] else, fileline:%d", $time, `__LINE__);
+    $display("[%0t] else, fileline:%0d", $time, `__LINE__);
 
   assert property (@(e15) val[0] ##1 val[1] ##1 val[0])
-    $display("[%0t] stmt, fileline:%d", $time, `__LINE__);
+    $display("[%0t] stmt, fileline:%0d", $time, `__LINE__);
   else
-    $display("[%0t] else, fileline:%d", $time, `__LINE__);
+    $display("[%0t] else, fileline:%0d", $time, `__LINE__);
 endmodule

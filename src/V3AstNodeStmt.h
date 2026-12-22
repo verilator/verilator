@@ -63,7 +63,7 @@ public:
     virtual AstNodeAssign* cloneType(AstNodeExpr* lhsp, AstNodeExpr* rhsp) = 0;
     bool hasDType() const override VL_MT_SAFE { return true; }
     virtual bool cleanRhs() const { return true; }
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     string verilogKwd() const override { return "="; }
     bool isTimingControl() const override { return timingControlp(); }
@@ -178,7 +178,7 @@ public:
         addStmtsp(stmtsp);
     }
     ASTGEN_MEMBERS_AstCaseItem;
-    int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
     bool isDefault() const { return condsp() == nullptr; }
 };
 
@@ -228,11 +228,13 @@ class AstAssertCtl final : public AstNodeStmt {
     // @astgen op1 := controlTypep : AstNodeExpr
     // @astgen op2 := assertTypesp : Optional[AstNodeExpr]
     // @astgen op3 := directiveTypesp : Optional[AstNodeExpr]
+    // @astgen op4 := levelp : Optional[AstNodeExpr]
     // Type of assertcontrol task; either known from parser or from evaluated
     // controlTypep expression.
     VAssertCtlType m_ctlType;  // $assert keyword type (control_type)
     VAssertType m_assertTypes;  // Types of assertions affected
     VAssertDirectiveType m_directiveTypes;  // Types of directives affected
+    const bool m_scoped;  // An unsupported scope list was supplied
 
 public:
     AstAssertCtl(FileLine* fl, VAssertCtlType ctlType, uint32_t assertType, uint32_t directiveType,
@@ -241,11 +243,6 @@ public:
                  AstNodeExpr* directiveTypep = nullptr, AstNodeExpr* levelp = nullptr,
                  AstNodeExpr* itemsp = nullptr);
     ASTGEN_MEMBERS_AstAssertCtl;
-    bool sameNode(const AstNode* samep) const override {
-        const AstAssertCtl* const sp = VN_DBG_AS(samep, AssertCtl);
-        return ctlType() == sp->ctlType() && assertTypes() == sp->assertTypes()
-               && directiveTypes() == sp->directiveTypes();
-    }
     string verilogKwd() const override { return m_ctlType.ascii(); }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
@@ -259,6 +256,7 @@ public:
     void directiveTypes(VAssertDirectiveType types) { m_directiveTypes = types; }
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
+    bool scoped() const { return m_scoped; }
 };
 class AstBreak final : public AstNodeStmt {
 public:
@@ -308,7 +306,7 @@ public:
         this->lhsp(lhsp);
     }
     ASTGEN_MEMBERS_AstCReturn;
-    int instrCount() const override { return widthInstrs(); }
+    uint64_t instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstCStmt final : public AstNodeStmt {
@@ -418,7 +416,7 @@ public:
     ASTGEN_MEMBERS_AstCase;
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
-    int instrCount() const override { return INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
     string verilogKwd() const override { return casez() ? "casez" : casex() ? "casex" : "case"; }
     bool sameNode(const AstNode* samep) const override {
         return m_caseType == VN_DBG_AS(samep, Case)->m_caseType;
@@ -484,7 +482,7 @@ public:
     ASTGEN_MEMBERS_AstCoverInc;
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
-    int instrCount() const override { return 1 + 2 * INSTR_COUNT_LD; }
+    uint64_t instrCount() const override { return 1 + 2 * INSTR_COUNT_LD; }
     bool sameNode(const AstNode* samep) const override {
         const AstCoverInc* const otherp = VN_DBG_AS(samep, CoverInc);
         return declp() == otherp->declp() && isDuplicate() == otherp->isDuplicate();
@@ -530,7 +528,7 @@ public:
         this->changep(changep);
     }
     ASTGEN_MEMBERS_AstCoverToggle;
-    int instrCount() const override { return 3 + INSTR_COUNT_BRANCH + INSTR_COUNT_LD; }
+    uint64_t instrCount() const override { return 3 + INSTR_COUNT_BRANCH + INSTR_COUNT_LD; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return true; }
@@ -664,7 +662,7 @@ public:
     bool sameNode(const AstNode* samep) const override {
         return displayType() == VN_DBG_AS(samep, Display)->displayType();
     }
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
     VDisplayType displayType() const { return m_displayType; }
     void displayType(VDisplayType type) { m_displayType = type; }
     // * = Add a newline for $display
@@ -709,7 +707,7 @@ public:
     ASTGEN_MEMBERS_AstEventControl;
     string verilogKwd() const override { return "@(%l) %r"; }
     bool isTimingControl() const override { return true; }
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
 };
 class AstExecGraph final : public AstNodeStmt {
     // For parallel execution, this node contains a dependency graph. Each
@@ -790,7 +788,7 @@ public:
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
     bool isOutputter() override { return true; }  // SPECIAL: $display makes output
     bool isUnlikely() const override { return true; }
-    int instrCount() const override { return 0; }  // Rarely executes
+    uint64_t instrCount() const override { return 0; }  // Rarely executes
     bool sameNode(const AstNode* samep) const override { return fileline() == samep->fileline(); }
 };
 class AstFinishFork final : public AstNodeStmt {
@@ -804,7 +802,7 @@ public:
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
     bool isOutputter() override { return true; }  // SPECIAL: $display makes output
     bool isUnlikely() const override { return true; }
-    int instrCount() const override { return 0; }  // Rarely executes
+    uint64_t instrCount() const override { return 0; }  // Rarely executes
     bool sameNode(const AstNode* samep) const override { return fileline() == samep->fileline(); }
 };
 class AstFireEvent final : public AstNodeStmt {
@@ -840,7 +838,7 @@ public:
     }
     ASTGEN_MEMBERS_AstForeach;
     bool isGateOptimizable() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstIf final : public AstNodeStmt {
@@ -865,7 +863,7 @@ public:
     void dumpJson(std::ostream& str) const override;
     bool isGateOptimizable() const override { return false; }
     bool isGateDedupable() const override { return true; }
-    int instrCount() const override { return INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     void branchPred(VBranchPred flag) { m_branchPred = flag; }
     VBranchPred branchPred() const { return m_branchPred; }
@@ -899,7 +897,7 @@ public:
         addStmtsp(stmtsp);
     }
     ASTGEN_MEMBERS_AstInitialAutomaticStmt;
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
     bool isPure() override { return true; }
 };
 class AstInitialStaticStmt final : public AstNodeStmt {
@@ -915,7 +913,7 @@ public:
         addStmtsp(stmtsp);
     }
     ASTGEN_MEMBERS_AstInitialStaticStmt;
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
     bool isPure() override { return true; }
 };
 class AstJumpBlock final : public AstNodeStmt {
@@ -934,7 +932,7 @@ public:
         addStmtsp(stmtsp);
     }
     ASTGEN_MEMBERS_AstJumpBlock;
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
     bool maybePointedTo() const override VL_MT_SAFE { return true; }
     bool isPure() override;
 
@@ -955,7 +953,7 @@ public:
     const char* broken() const override;
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
-    int instrCount() const override { return INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
     bool sameNode(const AstNode* samep) const override {
         return blockp() == VN_DBG_AS(samep, JumpGo)->blockp();
     }
@@ -977,6 +975,7 @@ class AstLoop final : public AstNodeStmt {
     // @astgen op1 := stmtsp : List[AstNodeStmt]
     // @astgen op2 := contsp : List[AstNodeStmt] // Empty after LinkJump
     VOptionBool m_unroll;  // Full, none, or default unrolling
+    uint64_t m_iterationsEst = 1;  // Estimated iterations (a minimum if known to be large), else 1
 public:
     explicit AstLoop(FileLine* fl, AstNodeStmt* stmtsp = nullptr)
         : ASTGEN_SUPER_Loop(fl) {
@@ -987,13 +986,16 @@ public:
     void dumpJson(std::ostream& str) const override;
     bool sameNode(const AstNode* thatp) const override {
         return m_unroll == VN_DBG_AS(thatp, Loop)->m_unroll;
+        // Intentionally ignoring m_iterationsEst; no correctness impact
     }
     bool isGateOptimizable() const override { return false; }
-    int instrCount() const override { return INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
     bool maybePointedTo() const override VL_MT_SAFE { return true; }
     // ACCESSORS
     VOptionBool unroll() const { return m_unroll; }
     void unroll(const VOptionBool flag) { m_unroll = flag; }
+    uint64_t iterationsEst() const { return m_iterationsEst; }
+    void iterationsEst(uint64_t iterations) { m_iterationsEst = iterations; }
 };
 class AstLoopTest final : public AstNodeStmt {
     // The condition test inside an AstLoop. If the condition is true,
@@ -1015,7 +1017,7 @@ public:
     bool sameNode(const AstNode*) const override { return true; }
     bool isGateOptimizable() const override { return false; }
     bool isBrancher() const override { return true; }
-    int instrCount() const override { return 0; }
+    uint64_t instrCount() const override { return 0; }
     // ACCESSORS
     AstLoop* loopp() const { return m_loopp; }
 };
@@ -1034,7 +1036,7 @@ public:
     bool isPredictOptimizable() const override { return false; }  // Though deleted before opt
     bool isPure() override { return false; }  // Though deleted before opt
     bool isOutputter() override { return true; }  // Though deleted before opt
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
     bool sameNode(const AstNode* samep) const override {
         return m_off == VN_DBG_AS(samep, MonitorOff)->m_off;
     }
@@ -1113,7 +1115,7 @@ public:
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }
     bool isOutputter() override { return true; }
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
     void timeunit(const VTimescale& flag) { m_timeunit = flag; }
     VTimescale timeunit() const { return m_timeunit; }
 };
@@ -1139,7 +1141,7 @@ public:
     }
     ASTGEN_MEMBERS_AstRSProdItem;
     string name() const override VL_MT_STABLE { return m_name; }
-    int instrCount() const override { return INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
     AstRSProd* prodp() const { return m_prodp; }
     void prodp(AstRSProd* nodep) { m_prodp = nodep; }
 };
@@ -1161,7 +1163,7 @@ public:
         v3Global.useRandomizeMethods(true);
     }
     ASTGEN_MEMBERS_AstRandCase;
-    int instrCount() const override { return INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
 };
 class AstRandSequence final : public AstNodeStmt {
     // @astgen op2 := prodsp : List[AstRSProd]
@@ -1180,7 +1182,7 @@ public:
     string name() const override VL_MT_STABLE { return m_name; }  // * = Block name
     void name(const string& name) override { m_name = name; }
     string start() const VL_MT_STABLE { return m_start; }
-    int instrCount() const override { return INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
     AstRSProd* prodp() const { return m_prodp; }
     void prodp(AstRSProd* nodep) { m_prodp = nodep; }
 };
@@ -1205,7 +1207,7 @@ public:
     }
     ASTGEN_MEMBERS_AstRepeat;
     bool isGateOptimizable() const override { return false; }  // Not relevant - converted to FOR
-    int instrCount() const override { return INSTR_COUNT_BRANCH; }
+    uint64_t instrCount() const override { return INSTR_COUNT_BRANCH; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstReturn final : public AstNodeStmt {
@@ -1250,7 +1252,7 @@ public:
     bool isPure() override { return true; }
     bool isOutputter() override { return false; }
     virtual bool cleanOut() const { return false; }
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstStackTraceT final : public AstNodeStmt {
@@ -1303,7 +1305,7 @@ public:
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
     bool isOutputter() override { return true; }  // SPECIAL: $display makes output
     bool isUnlikely() const override { return true; }
-    int instrCount() const override { return 0; }  // Rarely executes
+    uint64_t instrCount() const override { return 0; }  // Rarely executes
     bool sameNode(const AstNode* samep) const override { return fileline() == samep->fileline(); }
     string emitVerilog() const { return m_isFatal ? "$fatal" : "$stop"; }
     bool isFatal() const { return m_isFatal; }
@@ -1346,7 +1348,7 @@ public:
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }
     bool isOutputter() override { return true; }
-    int instrCount() const override { return INSTR_COUNT_PLI; }
+    uint64_t instrCount() const override { return INSTR_COUNT_PLI; }
 };
 class AstWait final : public AstNodeStmt {
     // @astgen op1 := condp : AstNodeExpr

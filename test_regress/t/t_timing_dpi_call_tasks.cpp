@@ -12,8 +12,7 @@
 #include <svdpi.h>
 
 #ifdef VERILATOR
-#include "verilated.h"
-#include "verilated_dpi_call.h"
+#include "verilated_dpi.h"
 
 static VlProcess* callerp = nullptr;
 #endif
@@ -46,13 +45,6 @@ int dpi_import2(unsigned int* o) {
 #endif
     static unsigned int n = 0;
     export_suspendable_task(2, &n);
-    *o = n;
-    return 0;
-}
-
-int dpi_import3(unsigned int* o) {
-    static unsigned int n = 0;
-    export_nonsuspendable_task(3, &n);
     *o = n;
     return 0;
 }

@@ -12,4 +12,16 @@
                     t/t_var_bad_hide.v:13:11: ... Location of original declaration
    13 |   integer top;
       |           ^~~
+%Warning-VARHIDDEN: t/t_var_bad_hide.v:28:15: Declaration of signal hides declaration in upper scope: 'X'
+   28 |   for (genvar X = 0; X < 2; X++) begin : gen_param
+      |               ^
+                    t/t_var_bad_hide.v:27:13: ... Location of original declaration
+   27 |   parameter X = 1;
+      |             ^
+%Warning-VARHIDDEN: t/t_var_bad_hide.v:34:18: Declaration of signal hides declaration in upper scope: 'g'
+   34 |       localparam g = 3;
+      |                  ^
+                    t/t_var_bad_hide.v:32:8: ... Location of original declaration
+   32 |   for (g = 0; g < 2; g = g + 1) begin : gen_index
+      |        ^
 %Error: Exiting due to

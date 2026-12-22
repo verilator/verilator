@@ -10,24 +10,15 @@ import os
 
 
 def run(test, *, verilator_flags2=()):
-    variant, fmt = test.parse_name(r"t_trace_cat_(opennext|reopen|renew)_([a-z]+)")
+    variant = test.parse_name(r"t_trace_cat_(opennext|reopen|renew)")[0]
 
     # All test use the same SV file
     test.top_filename = "t/t_trace_cat.v"
     # Any variations after the format name must yield the exact same trace
-    test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
+    test.golden_filename = test.py_filename.rpartition(
+        variant)[0] + variant + ".$VERILATOR_FORMAT.out"
 
-    flags = [
-        "--exe",
-        f"--trace-{fmt}",
-        "t/t_trace_cat.cpp",
-        "-CFLAGS",
-        f"-DTRACE_FMT={fmt}",
-        "-CFLAGS",
-        f"-DTRACE_HEADER_C=verilated_{fmt}_c.h",
-        "-CFLAGS",
-        f"-DVERILATED_TRACE_C=Verilated{fmt.capitalize()}C",
-    ]
+    flags = ["--exe", "--trace-fst", "--trace-saif", "--trace-vcd", "t/t_trace_cat.cpp"]
     match variant:
         case "opennext":
             flags.extend(["-CFLAGS", "-DTRACE_OPENNEXT"])
@@ -44,14 +35,17 @@ def run(test, *, verilator_flags2=()):
 
     if variant == "opennext":
         os.system("cat" +  \
-                  " " + test.obj_dir + "/simx_part_0000.vcd" + \
-                  " " + test.obj_dir + "/simx_part_0000_cat*.vcd" + \
+                  " " + test.obj_dir + "/simx.part_0000.vcd" + \
+                  " " + test.obj_dir + "/simx.part_0000_cat*.vcd" + \
                   " > " + test.obj_dir + "/simall.vcd")
         test.vcd_identical(test.obj_dir + "/simall.vcd", test.golden_filename)
     else:
-        test.trace_identical(test.trace_filename.replace(f".{fmt}", f"_part_0000.{fmt}"),
-                             test.golden_filename.replace(".out", "_part_0000.out"))
-        test.trace_identical(test.trace_filename.replace(f".{fmt}", f"_part_0100.{fmt}"),
-                             test.golden_filename.replace(".out", "_part_0100.out"))
+        for fmt in test.trace_formats:
+            test.trace_identical(
+                test.trace_filename.replace(".$VERILATOR_FORMAT", f".part_0000.{fmt}"),
+                test.golden_filename.replace(".$VERILATOR_FORMAT.out", f".part_0000.{fmt}.out"))
+            test.trace_identical(
+                test.trace_filename.replace(".$VERILATOR_FORMAT", f".part_0100.{fmt}"),
+                test.golden_filename.replace(".$VERILATOR_FORMAT.out", f".part_0100.{fmt}.out"))
 
     test.passes()

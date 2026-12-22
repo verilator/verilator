@@ -16,4 +16,12 @@
                           t/t_lint_multidriven_proc_bad.v:67:26: ... Location of other write
    67 |   always @(posedge clka) q <= d;
       |                          ^
+%Warning-MULTIDRIVENPROC: t/t_lint_multidriven_proc_bad.v:120:25: Variable written to in always block also written by another always block: 'same'
+                                                                : ... note: In instance 't.u3.u4'
+                          t/t_lint_multidriven_proc_bad.v:120:25: 
+  120 |   always @(posedge clk) same.val1 <= ~d;
+      |                         ^~~~
+                          t/t_lint_multidriven_proc_bad.v:119:25: ... Location of other write
+  119 |   always @(posedge clk) same.val1 <= d;
+      |                         ^~~~
 %Error: Exiting due to

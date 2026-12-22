@@ -339,6 +339,7 @@ RAW_OBJS_PCH_ASTNOMT = \
   V3Reloop.o \
   V3Reorder.o \
   V3Rtmd.o \
+  V3RtmdOnDemand.o \
   V3RtmdScoped.o \
   V3Sampled.o \
   V3Sched.o \
@@ -352,6 +353,7 @@ RAW_OBJS_PCH_ASTNOMT = \
   V3SchedUtil.o \
   V3SchedVirtIface.o \
   V3Scope.o \
+  V3SenExprBuilder.o \
   V3Slice.o \
   V3SolverBackend.o \
   V3SolverSmt.o \

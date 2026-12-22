@@ -199,6 +199,7 @@ static void process() {
         // Fix any remaining cross-interface refs created during V3Width::widthParamsEdit
         // that weren't captured earlier. Must run before V3Dead deletes template modules.
         V3LinkDotIfaceCapture::finalizeIfaceCapture();
+        V3Param::checkTemplateIsolation(v3Global.rootp());
 
         // Remove any modules that were parameterized and are no longer referenced.
         V3Dead::deadifyModules(v3Global.rootp());
@@ -488,6 +489,11 @@ static void process() {
             // Remove SAMPLED
             if (v3Global.hasSampled()) V3Sampled::sampledAll(v3Global.rootp());
 
+            // Run the logic only computing values read by the run time model descriptors on demand
+            if (v3Global.opt.rtmd() && v3Global.opt.fRtmdOnDemand()) {
+                V3Rtmd::onDemandAll(v3Global.rootp());
+            }
+
             if (v3Global.opt.stats()) V3Stats::statsStageAll(v3Global.rootp(), "PreOrder");
 
             // Schedule the logic
@@ -681,7 +687,10 @@ static void process() {
 
     // Output DPI protected library files
     if (!v3Global.opt.libCreate().empty()) {
-        if (v3Global.rootp()->delaySchedulerp()) {
+        if (v3Global.usesReactiveTiming()) {
+            // Program threads are held by the delay scheduler
+            v3warn(E_UNSUPPORTED, "Unsupported: --lib-create with --timing and program blocks");
+        } else if (v3Global.rootp()->delaySchedulerp()) {
             v3warn(E_UNSUPPORTED, "Unsupported: --lib-create with --timing and delays");
         }
         V3ProtectLib::protect();

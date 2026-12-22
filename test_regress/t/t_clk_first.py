@@ -11,7 +11,7 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.compile(verilator_flags2=["+define+ATTRIBUTES=1"])
+test.compile(verilator_flags2=["--exe", test.pli_filename], make_main=False)
 
 test.execute()
 

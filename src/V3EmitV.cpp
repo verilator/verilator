@@ -825,7 +825,7 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
             puts(", ");
             iterateAndNextConstNull(nodep->ticksp());
             if (nodep->sentreep()) {
-                puts(", ");
+                puts(", , ");
                 iterateAndNextConstNull(nodep->sentreep());
             }
         }
@@ -886,6 +886,11 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
         puts(")");
     }
     void visit(AstReturn* nodep) override {
+        putfs(nodep, "return ");
+        iterateAndNextConstNull(nodep->lhsp());
+        puts(";\n");
+    }
+    void visit(AstCReturn* nodep) override {
         putfs(nodep, "return ");
         iterateAndNextConstNull(nodep->lhsp());
         puts(";\n");
@@ -1380,8 +1385,8 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
     }
     void visit(AstClassRefDType* nodep) override {
         if (m_arrayPost) return;
-        UASSERT_OBJ(nodep->classp(), nodep, "AstClassRefDType not linked");
-        puts(nodep->classp()->verilogIdent());
+        // A retired template may refer to a removed class template
+        puts(nodep->classp() ? nodep->classp()->verilogIdent() : nodep->name());
         if (nodep->paramsp()) {
             puts(" #(");
             iterateAndCommaConstNull(nodep->paramsp());

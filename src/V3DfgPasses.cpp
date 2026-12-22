@@ -72,11 +72,6 @@ void V3DfgPasses::removeUnobservable(DfgGraph& dfg, V3DfgContext& dfgCtx) {
         if (vVtxp->hasSinks()) continue;
         if (vVtxp->isObserved()) continue;
         DfgVertex* const srcp = vVtxp->srcp();  // Must be a DfgUnresolved or nullptr
-        AstVarScope* const vscp = vVtxp->vscp();
-        // Can delete the Ast variable too if it has no other references
-        const bool delAst = (!srcp || !srcp->nInputs())  //
-                            && !vVtxp->hasExtWrRefs()  //
-                            && !vVtxp->hasModWrRefs();
         VL_DO_DANGLING(vVtxp->unlinkDelete(dfg), vVtxp);
         if (srcp) {
             srcp->foreachSource([&](DfgVertex& src) {
@@ -85,12 +80,7 @@ void V3DfgPasses::removeUnobservable(DfgGraph& dfg, V3DfgContext& dfgCtx) {
             });
             VL_DO_DANGLING(srcp->unlinkDelete(dfg), srcp);
         }
-        if (delAst) {
-            VL_DO_DANGLING(vscp->unlinkFrBack()->deleteTree(), vscp);
-            ++ctx.m_varsDeleted;
-        } else {
-            ++ctx.m_varsRemoved;
-        }
+        ++ctx.m_varsRemoved;
     }
 
     // Finally remove logic from the Dfg if it drives no variables in the graph.
@@ -180,6 +170,187 @@ void V3DfgPasses::inlineVars(DfgGraph& dfg) {
         // Okie dokie, here we go ...
         vtx.replaceWith(srcp);
     }
+}
+
+// Implements V3DfgPasses::copyRtmdOnly
+class CopyRtmdOnly final {
+    // STATE
+    const DfgGraph& m_dfg;  // The graph to copy from
+    DfgGraph& m_rtmdDfg;  // The graph to copy into
+    // The vertex in 'm_rtmdDfg' standing for a vertex of 'm_dfg'
+    DfgUserMap<DfgVertex*> m_copyps = m_dfg.makeUserMap<DfgVertex*>();
+
+    // METHODS
+
+    // The value of 'vtx' is held in a variable however 'm_dfg' is optimized,
+    // so the copy can read that variable instead of computing the value.
+    static bool isAvailable(const DfgVertex& vtx) {
+        // The variable of a DfgPrev is kept, as it has a DfgPrev
+        if (vtx.is<DfgPrev>()) return true;
+        const DfgVertexVar* const varp = vtx.cast<DfgVertexVar>();
+        if (!varp) return false;
+        // Not computed in 'm_dfg'
+        if (!varp->srcp()) return true;
+        // Kept, as it has a DfgPrev
+        if (varp->hasPrev()) return true;
+        // Kept if read externally, other than by descriptors
+        return varp->hasExtRdRefs() && !varp->hasOnlyRtmdExtRdRefs();
+    }
+
+    // New vertex in 'm_rtmdDfg' for variable 'vscp'
+    DfgVertexVar* newVar(AstVarScope* vscp, const DfgDataType& dtype) {
+        if (dtype.isArray()) return new DfgVarArray{m_rtmdDfg, vscp};
+        return new DfgVarPacked{m_rtmdDfg, vscp};
+    }
+
+    // New vertex in 'm_rtmdDfg' standing for 'vtx'
+    DfgVertex* newVtx(const DfgVertex& vtx) {
+        if (const DfgPrev* const prevp = vtx.cast<DfgPrev>()) {
+            return newVar(prevp->vscp(), prevp->dtype());
+        }
+
+        if (const DfgVertexVar* const varp = vtx.cast<DfgVertexVar>()) {
+            DfgVertexVar* const newp = newVar(varp->vscp(), varp->dtype());
+            newp->driverFileLine(varp->driverFileLine());
+            newp->tmpForp(varp->tmpForp());
+            return newp;
+        }
+
+        FileLine* const flp = vtx.fileline();
+        switch (vtx.type()) {
+        case VDfgType::Const: return new DfgConst{m_rtmdDfg, flp, vtx.as<DfgConst>()->num()};
+        case VDfgType::Sel: {
+            DfgSel* const selp = new DfgSel{m_rtmdDfg, flp, vtx.dtype()};
+            selp->lsb(vtx.as<DfgSel>()->lsb());
+            return selp;
+        }
+
+        // LCOV_EXCL_START
+        case VDfgType::Add: return new DfgAdd{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::And: return new DfgAnd{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::ArraySel: return new DfgArraySel{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Concat: return new DfgConcat{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Cond: return new DfgCond{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::CountOnes: return new DfgCountOnes{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::CReset: return new DfgCReset{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Div: return new DfgDiv{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::DivS: return new DfgDivS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Eq: return new DfgEq{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::EqCase: return new DfgEqCase{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::EqWild: return new DfgEqWild{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Extend: return new DfgExtend{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::ExtendS: return new DfgExtendS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Gt: return new DfgGt{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Gte: return new DfgGte{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::GteS: return new DfgGteS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::GtS: return new DfgGtS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::LogAnd: return new DfgLogAnd{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::LogEq: return new DfgLogEq{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::LogIf: return new DfgLogIf{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::LogNot: return new DfgLogNot{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::LogOr: return new DfgLogOr{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Lt: return new DfgLt{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Lte: return new DfgLte{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::LteS: return new DfgLteS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::LtS: return new DfgLtS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::MatchMasked: return new DfgMatchMasked{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::ModDiv: return new DfgModDiv{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::ModDivS: return new DfgModDivS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Mul: return new DfgMul{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::MulS: return new DfgMulS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Mux: return new DfgMux{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Negate: return new DfgNegate{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Neq: return new DfgNeq{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::NeqCase: return new DfgNeqCase{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::NeqWild: return new DfgNeqWild{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Not: return new DfgNot{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::OneHot: return new DfgOneHot{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::OneHot0: return new DfgOneHot0{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Or: return new DfgOr{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Pow: return new DfgPow{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::PowSS: return new DfgPowSS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::PowSU: return new DfgPowSU{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::PowUS: return new DfgPowUS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::RedAnd: return new DfgRedAnd{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::RedOr: return new DfgRedOr{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::RedXor: return new DfgRedXor{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Rep: return new DfgRep{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::ShiftL: return new DfgShiftL{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::ShiftR: return new DfgShiftR{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::ShiftRS: return new DfgShiftRS{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::SpliceArray: return new DfgSpliceArray{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::SplicePacked: return new DfgSplicePacked{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::StreamL: return new DfgStreamL{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::StreamR: return new DfgStreamR{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Sub: return new DfgSub{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::UnitArray: return new DfgUnitArray{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Xor: return new DfgXor{m_rtmdDfg, flp, vtx.dtype()};
+
+        case VDfgType::AstRd:
+        case VDfgType::Logic:
+        case VDfgType::Prev:
+        case VDfgType::Unresolved:
+        case VDfgType::VarArray:
+        case VDfgType::VarPacked: vtx.v3fatalSrc("Not an operation vertex");
+        }
+        VL_UNREACHABLE;
+        // LCOV_EXCL_STOP
+    }
+
+    CopyRtmdOnly(const DfgGraph& dfg, DfgGraph& rtmdDfg, V3DfgRtmdSeparateContext& ctx)
+        : m_dfg{dfg}
+        , m_rtmdDfg{rtmdDfg} {
+        // Copy the variables only read externally via the RTMD, and the logic computing them
+        std::vector<const DfgVertex*> stack;
+        for (const DfgVertexVar& vtx : m_dfg.varVertices()) {
+            if (!vtx.hasOnlyRtmdExtRdRefs()) continue;
+            if (isAvailable(vtx)) continue;
+            ++ctx.m_varsCopied;
+            stack.push_back(&vtx);
+        }
+        std::vector<const DfgVertex*> computedps;  // Vertices whose copy computes the value
+        while (!stack.empty()) {
+            const DfgVertex& vtx = *stack.back();
+            stack.pop_back();
+            DfgVertex*& copypr = m_copyps[vtx];
+            if (copypr) continue;
+            copypr = newVtx(vtx);
+            if (isAvailable(vtx)) continue;
+            computedps.push_back(&vtx);
+            vtx.foreachSource([&](const DfgVertex& src) {
+                stack.push_back(&src);
+                return false;
+            });
+        }
+        // Connect the copies computing their value to the copies of their inputs
+        for (const DfgVertex* const vtxp : computedps) {
+            DfgVertex* const copyp = m_copyps.at(*vtxp);
+            if (const DfgVertexSplice* const splicep = vtxp->cast<DfgVertexSplice>()) {
+                splicep->foreachDriver([&](const DfgVertex& src, uint32_t lo, FileLine* flp) {
+                    copyp->as<DfgVertexSplice>()->addDriver(m_copyps.at(src), lo, flp);
+                    return false;
+                });
+                continue;
+            }
+            for (size_t i = 0; i < vtxp->nInputs(); ++i) {
+                if (const DfgVertex* const srcp = vtxp->inputp(i)) {
+                    copyp->inputp(i, m_copyps.at(*srcp));
+                }
+            }
+        }
+    }
+
+public:
+    static std::unique_ptr<DfgGraph> apply(const DfgGraph& dfg, V3DfgRtmdSeparateContext& ctx) {
+        std::unique_ptr<DfgGraph> rtmdDfgp{new DfgGraph{dfg.ctx(), dfg.name() + "-rtmdOnly"}};
+        CopyRtmdOnly{dfg, *rtmdDfgp, ctx};
+        return rtmdDfgp;
+    }
+};
+
+std::unique_ptr<DfgGraph> V3DfgPasses::copyRtmdOnly(const DfgGraph& dfg,
+                                                    V3DfgRtmdSeparateContext& ctx) {
+    return CopyRtmdOnly::apply(dfg, ctx);
 }
 
 void V3DfgPasses::removeUnused(DfgGraph& dfg) {

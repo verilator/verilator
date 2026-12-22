@@ -39,6 +39,7 @@ module t_extend_c_class_v (
     out = $c("this->m_myobjp->my_math(", in, ")");
   end
 
+ // verilator lint_off DEPRECATED
  `systemc_header
 #include "t_extend_c_class_c.h"  // Header for contained object
  `systemc_interface
@@ -48,5 +49,6 @@ module t_extend_c_class_v (
  `systemc_dtor
   delete m_myobjp;    // Destruct contained object
  `verilog
+ // verilator lint_on DEPRECATED
 
 endmodule

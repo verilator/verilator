@@ -21,6 +21,6 @@ test.compile(
 test.execute(use_libvpi=True, expect_filename=test.golden_filename)
 
 for name in ['keep', 'cmb', 'alias1', 'cmb_net', 'cmb_ali']:
-    test.file_grep(test.trace_filename, r'\$var .* ' + name + ' ')
+    test.file_grep(test.trace_vcd_filename, r'\$var .* ' + name + ' ')
 
 test.passes()

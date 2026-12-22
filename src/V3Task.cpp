@@ -23,6 +23,10 @@
 //      Look for TASKs
 //          Remove them, they're inlined
 //
+// Calls to functions that may execute $finish, directly or through a call or a
+// virtual method override, are followed by a check that exits the calling
+// function or process once $finish has executed.
+//
 //*************************************************************************
 
 #include "V3PchAstNoMT.h"  // VL_MT_DISABLED_CODE_UNIT
@@ -35,6 +39,7 @@
 #include "V3EmitCBase.h"
 #include "V3Graph.h"
 #include "V3LanguageWords.h"
+#include "V3MemberMap.h"
 #include "V3SharedTmps.h"
 #include "V3Stats.h"
 
@@ -67,6 +72,7 @@ class TaskFTaskVertex final : public TaskBaseVertex {
     AstNodeFTask* const m_nodep;
     AstCFunc* m_cFuncp = nullptr;  // Function created for this task
     bool m_needsNonInlineCFunc = false;  // Needs CFunc for selected non-inlined call sites
+    bool m_mightFinish = false;  // May execute $finish, directly or by what it calls
 
 public:
     TaskFTaskVertex(V3Graph* graphp, AstNodeFTask* nodep)
@@ -80,6 +86,8 @@ public:
     void cFuncp(AstCFunc* nodep) { m_cFuncp = nodep; }
     bool needsNonInlineCFunc() const { return m_needsNonInlineCFunc; }
     void needsNonInlineCFunc(bool flag) { m_needsNonInlineCFunc = flag; }
+    bool mightFinish() const { return m_mightFinish; }
+    void mightFinish(bool flag) { m_mightFinish = flag; }
 };
 
 class TaskCodeVertex final : public TaskBaseVertex {
@@ -122,7 +130,9 @@ class TaskStateVisitor final : public VNVisitor {
     AstNodeFTask* m_ctorp = nullptr;  // Class constructor
     AstStmtExpr* m_superNewp = nullptr;  // super.new statement in the class constructor
     AstClass* m_classp = nullptr;  // Current class
+    TaskBaseVertex* m_initVxp = nullptr;  // Vertex of calls by initial statements of current class
     V3Graph m_callGraph;  // Task call graph
+    VMemberMap m_memberMap;  // Class member names cached for fast lookup
     TaskBaseVertex* m_curVxp;  // Current vertex we're adding to
     std::vector<AstInitialAutomatic*> m_initialps;  // Initial blocks to move
     bool m_underPortVar = false;  // Visiting under a port AstVar; any expression there
@@ -178,6 +188,7 @@ public:
     bool ftaskNeedsNonInlineCFunc(AstNodeFTask* nodep) {
         return getFTaskVertex(nodep)->needsNonInlineCFunc();
     }
+    bool ftaskMightFinish(AstNodeFTask* nodep) { return getFTaskVertex(nodep)->mightFinish(); }
     AstCFunc* ftaskCFuncp(AstNodeFTask* nodep) { return getFTaskVertex(nodep)->cFuncp(); }
     void ftaskCFuncp(AstNodeFTask* nodep, AstCFunc* cfuncp) {
         getFTaskVertex(nodep)->cFuncp(cfuncp);
@@ -210,6 +221,44 @@ private:
                     callerp->impure(calleep->impureNode());
                     workList.emplace_back(callerp);
                 }
+            }
+        }
+    }
+
+    void propagateMightFinish() {
+        std::vector<TaskFTaskVertex*> workList;
+        // Gather all FTask vertices that execute $finish
+        for (V3GraphVertex& vtx : m_callGraph.vertices()) {
+            if (TaskFTaskVertex* const ftVtxp = vtx.cast<TaskFTaskVertex>()) {
+                if (ftVtxp->mightFinish()) workList.emplace_back(ftVtxp);
+            }
+        }
+        // Mark every caller and enqueue it - this propagates up the call graph
+        while (!workList.empty()) {
+            TaskFTaskVertex* const calleep = workList.back();
+            workList.pop_back();
+            for (V3GraphEdge& edge : calleep->inEdges()) {
+                if (TaskFTaskVertex* const callerp = edge.fromp()->cast<TaskFTaskVertex>()) {
+                    if (callerp->mightFinish()) continue;  // Already processed or on workList
+                    callerp->mightFinish(true);
+                    workList.emplace_back(callerp);
+                }
+            }
+        }
+    }
+
+    // A call of a virtual method may run any method overriding it, so the method
+    // is treated as calling its overrides
+    void addOverrideEdges(AstNodeFTask* nodep, const AstClass* classp) {
+        for (const AstClassExtends* cextp : classp->extendspList()) {
+            const AstClass* const basep = cextp->classp();
+            if (AstNodeFTask* const overriddenp
+                = VN_CAST(m_memberMap.findMember(basep, nodep->name()), NodeFTask)) {
+                if (overriddenp->isVirtual()) {
+                    new TaskEdge{&m_callGraph, getFTaskVertex(overriddenp), getFTaskVertex(nodep)};
+                }
+            } else {
+                addOverrideEdges(nodep, basep);
             }
         }
     }
@@ -304,7 +353,18 @@ private:
             UASSERT_OBJ(m_classp, nodep, "Ctor not under class");
             m_funcToClassMap[nodep] = m_classp;
         }
+        if (nodep->classMethod()) {
+            // Static methods are under the class package, and cannot be overridden
+            const AstClass* const classp
+                = m_classp ? m_classp : VN_CAST(getScope(nodep)->modp(), Class);
+            if (classp) addOverrideEdges(nodep, classp);
+        }
         iterateChildren(nodep);
+    }
+    void visit(AstFinish* nodep) override {
+        if (TaskFTaskVertex* const ftVtxp = m_curVxp->cast<TaskFTaskVertex>()) {
+            ftVtxp->mightFinish(true);
+        }
     }
     void visit(AstPragma* nodep) override {
         if (nodep->pragType() == VPragmaType::NO_INLINE_TASK) {
@@ -337,13 +397,20 @@ private:
         VL_RESTORER(m_ctorp);
         VL_RESTORER(m_superNewp);
         VL_RESTORER(m_classp);
+        VL_RESTORER(m_initVxp);
         m_ctorp = nullptr;
         m_superNewp = nullptr;
         m_classp = nodep;
+        m_initVxp = new TaskCodeVertex{&m_callGraph};
         {  // Find m_initialps, m_ctorp, m_superNewp
             iterateChildren(nodep);
         }
         UASSERT_OBJ(m_ctorp, nodep, "class constructor missing");  // LinkDot always makes it
+        // Initial statements are executed by the constructor, so it calls what they call
+        TaskFTaskVertex* const ctorVtxp = getFTaskVertex(m_ctorp);
+        for (V3GraphEdge& edge : m_initVxp->outEdges()) {
+            new TaskEdge{&m_callGraph, ctorVtxp, edge.top()->as<TaskBaseVertex>()};
+        }
         AstNodeStmt* insertp = nullptr;
         for (AstInitialAutomatic* initialp : m_initialps) {
             if (AstNodeStmt* const movep = initialp->stmtsp()) {
@@ -372,8 +439,13 @@ private:
         iterateChildren(nodep);
     }
     void visit(AstInitialAutomatic* nodep) override {
+        UASSERT_OBJ(m_classp, nodep, "Initial statements not under class");
+        {
+            VL_RESTORER(m_curVxp);
+            m_curVxp = m_initVxp;  // The constructor is not known yet
+            iterateChildren(nodep);
+        }
         m_initialps.push_back(nodep);
-        iterateChildren(nodep);
     }
     //--------------------
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
@@ -395,6 +467,7 @@ public:
         //
         m_callGraph.removeRedundantEdgesSum(&TaskEdge::followAlwaysTrue);
         propagateImpureReason();
+        propagateMightFinish();
         decideInlining();
         if (dumpGraphLevel()) m_callGraph.dumpDotFilePrefixed("task_call");
     }
@@ -486,6 +559,9 @@ class TaskVisitor final : public VNVisitor {
     AstTopScope* const m_topScopep = v3Global.rootp()->topScopep();  // The AstTopScope
     AstScope* m_scopep = nullptr;  // Current scope
     AstNode* m_insStmtp = nullptr;  // Where to insert statement
+    AstNode* m_ownerp = nullptr;  // CFunc, procedure, or fork branch that statements can finish
+    AstJumpBlock* m_ownerBlockp = nullptr;  // Block around body of m_ownerp, made when needed
+    AstForkItem* m_forkItemp = nullptr;  // Current fork branch
     bool m_inSensesp = false;  // Are we under a senitem?
     // Variables created by createVarScope, shared by instances
     V3SharedTmps m_funcTmps{"__Vfunc", VVarType::BLOCKTEMP};  // For function calls
@@ -528,6 +604,23 @@ class TaskVisitor final : public VNVisitor {
     // Create variable for 'invarp' of the call 'refp', named after the called task and 'suffix'
     AstVarScope* createVarScope(const AstNodeFTaskRef* refp, AstVar* invarp,
                                 const std::string& suffix) {
+        // Each process of the branch needs its own variable, so make it a local of the branch,
+        // which becomes a local of the forked process. A module temporary, such as the target
+        // V3Unknown makes for an out-of-range write, stays a variable of the module, as a
+        // nonblocking assignment may write it, which it does outside the process.
+        if (refp->taskp()->forkTask() && invarp->varType() != VVarType::MODULETEMP) {
+            UASSERT_OBJ(m_forkItemp, refp, "Fork task called outside of its fork branch");
+            AstVar* const newvarp
+                = new AstVar{invarp->fileline(), VVarType::BLOCKTEMP,
+                             "__Vtask_" + refp->taskp()->shortName() + suffix, invarp};
+            newvarp->funcLocal(true);
+            newvarp->propagateAttrFrom(invarp);
+            newvarp->isInternal(true);
+            m_forkItemp->addDeclsp(newvarp);
+            AstVarScope* const newvscp = new AstVarScope{newvarp->fileline(), m_scopep, newvarp};
+            m_scopep->addVarsp(newvscp);
+            return newvscp;
+        }
         // We could create under either the ref's scope or the ftask's scope.
         // It shouldn't matter, as they are only local variables.
         // We choose to do it under whichever called this function, which results
@@ -1266,7 +1359,7 @@ class TaskVisitor final : public VNVisitor {
         funcp->protect(false);
         funcp->dpiPure(nodep->dpiPure());
 
-        const int cost = static_cast<int>(V3Control::getProfileData(funcp->name()));
+        const uint64_t cost = V3Control::getProfileData(funcp->name());
         m_statHierDpisWithCosts += (cost != 0);
         funcp->cost(cost);
 
@@ -1999,6 +2092,48 @@ class TaskVisitor final : public VNVisitor {
         m_modp = m_scopep->modp();
         iterate(nodep);
     }
+    void ownerIterate(AstNode* nodep) {
+        VL_RESTORER(m_ownerp);
+        VL_RESTORER(m_ownerBlockp);
+        m_ownerp = nodep;
+        m_ownerBlockp = nullptr;
+        iterateChildren(nodep);
+    }
+    AstNodeStmt* ownerBodyp() const {
+        if (const AstCFunc* const cfuncp = VN_CAST(m_ownerp, CFunc)) return cfuncp->stmtsp();
+        if (const AstForkItem* const itemp = VN_CAST(m_ownerp, ForkItem)) return itemp->stmtsp();
+        return VN_AS(m_ownerp, NodeProcedure)->stmtsp();
+    }
+    // Jump to the end of this block exits the function or process being visited
+    AstJumpBlock* getOwnerJumpBlockp() {
+        if (!m_ownerBlockp) {
+            AstNodeStmt* const bodyp = ownerBodyp();
+            // The only CReturn is the one makeUserFunc appends after the body of a public
+            // function returning a value; it must stay outside the block to still execute
+            AstNode* const tailp = bodyp->lastp();
+            const bool keepTail = VN_IS(tailp, CReturn);
+            if (keepTail) tailp->unlinkFrBack();
+            VNRelinker relinker;
+            bodyp->unlinkFrBackWithNext(&relinker);
+            m_ownerBlockp = new AstJumpBlock{bodyp->fileline(), bodyp};
+            relinker.relink(m_ownerBlockp);
+            if (keepTail) m_ownerBlockp->addNextHere(tailp);
+        }
+        return m_ownerBlockp;
+    }
+    // Statement to follow a call that may $finish, exiting the function or process if it did
+    AstNodeStmt* makeFinishCheck(AstNodeFTask* calleep, FileLine* flp) {
+        if (!m_ownerp || !m_insStmtp || !m_statep->ftaskMightFinish(calleep)) return nullptr;
+        AstIf* const ifp = new AstIf{flp,
+                                     new AstCExpr{flp, AstCExpr::Pure{},
+                                                  "(vlSymsp->_vm_contextp__->gotFinish()"
+                                                  " || vlSymsp->_vm_contextp__->finishPending())"
+                                                  " && !vlSymsp->_vm_contextp__->executingFinal()",
+                                                  1},
+                                     new AstJumpGo{flp, getOwnerJumpBlockp()}};
+        ifp->branchPred(VBranchPred::BP_UNLIKELY);
+        return ifp;
+    }
     void insertBeforeStmt(AstNode* nodep, AstNode* newp) {
         UINFOTREE(9, nodep, "", "newstmt");
         UASSERT_OBJ(m_insStmtp, nodep, "Function call not underneath a statement");
@@ -2049,6 +2184,8 @@ class TaskVisitor final : public VNVisitor {
         }
         AstNodeExpr* const withExprp = VN_AS(nodep->exprp()->unlinkFrBack(), NodeExpr);
         nodep->addExprp(new AstCReturn{withExprp->fileline(), withExprp});
+        VL_RESTORER(m_ownerp);
+        m_ownerp = nullptr;  // Cannot exit from within the expression
         iterateChildren(nodep);
     }
     void visit(AstScope* nodep) override {
@@ -2178,14 +2315,18 @@ class TaskVisitor final : public VNVisitor {
             ++m_statInlines;
         }
 
+        AstNodeStmt* const finishCheckp = makeFinishCheck(nodep->taskp(), nodep->fileline());
         if (VN_IS(nodep, New)) {  // New not legal as while() condition
             insertBeforeStmt(nodep, beginp);
             UASSERT_OBJ(cnewp, nodep, "didn't create cnew for new");
             nodep->replaceWith(cnewp);
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
+            // The constructor is called by the statement
+            if (finishCheckp) m_insStmtp->addNextHere(finishCheckp);
         } else if (VN_IS(nodep->backp(), NodeAssign)) {
             UASSERT_OBJ(nodep->taskp()->isFunction(), nodep,
                         "funcref-like assign to non-function");
+            AstNode::addNextNull(beginp, finishCheckp);
             insertBeforeStmt(nodep, beginp);
             AstVarRef* const outrefp = new AstVarRef{nodep->fileline(), outvscp, VAccess::READ};
             nodep->replaceWith(outrefp);
@@ -2199,7 +2340,10 @@ class TaskVisitor final : public VNVisitor {
             nodep->replaceWith(new AstExprStmt{nodep->fileline(), beginp, outrefp});
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
             VIsCached::clearCacheTree();
+            // The call is within the statement, so can only exit after it
+            if (finishCheckp) m_insStmtp->addNextHere(finishCheckp);
         } else {  // VN_IS(nodep->backp(), StmtExpr)
+            AstNode::addNextNull(beginp, finishCheckp);
             insertBeforeStmt(nodep, beginp);
             if (nodep->taskp()->isFunction()
                 && !nodep->backp()->fileline()->warnIsOff(V3ErrorCode::IGNOREDRETURN)) {
@@ -2215,6 +2359,8 @@ class TaskVisitor final : public VNVisitor {
     void visit(AstNodeFTask* const nodep) override {
         UINFO(4, " visitFTask   " << nodep);
         VL_RESTORER(m_insStmtp);
+        VL_RESTORER(m_ownerp);
+        m_ownerp = nullptr;
         m_insStmtp = nodep->stmtsp();  // Might be null if no statements, but we won't use it
         if (!nodep->user1SetOnce()) {  // Just one creation needed per function
             // Expand functions in it
@@ -2322,6 +2468,23 @@ class TaskVisitor final : public VNVisitor {
             VL_DO_DANGLING(refp->deleteTree(), refp);
         }
     }
+    void visit(AstForkItem* nodep) override {
+        VL_RESTORER(m_forkItemp);
+        m_forkItemp = nodep;
+        ownerIterate(nodep);  // A branch is a separate process
+    }
+    void visit(AstWait* nodep) override {
+        VL_RESTORER(m_insStmtp);
+        m_insStmtp = nodep;
+        {
+            VL_RESTORER(m_ownerp);
+            m_ownerp = nullptr;  // The condition is re-evaluated by a trigger, so cannot exit
+            iterateAndNextNull(nodep->condp());
+        }
+        iterateAndNextNull(nodep->stmtsp());
+    }
+    void visit(AstCFunc* nodep) override { ownerIterate(nodep); }
+    void visit(AstNodeProcedure* nodep) override { ownerIterate(nodep); }
     void visit(AstForeach* nodep) override {  // LCOV_EXCL_LINE
         nodep->v3fatalSrc(
             "Foreach statements should have been converted to while statements in V3Begin.cpp");

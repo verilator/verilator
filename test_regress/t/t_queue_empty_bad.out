@@ -3,31 +3,150 @@
    16 |     i = {} + 1;
       |         ^
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Error-UNSUPPORTED: t/t_queue_empty_bad.v:18:7: Unsupported/Illegal: empty queue ('{}') in this assign context
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:18:9: Unsupported/Illegal: empty queue ('{}') in this context
                                               : ... note: In instance 't'
    18 |     i = {};
-      |       ^
-%Error-UNSUPPORTED: t/t_queue_empty_bad.v:20:16: Unsupported/Illegal: empty queue ('{}') in this context
+      |         ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:20:12: Unsupported: static cast to 'int' from 'EMPTYQUEUEDTYPE'
                                                : ... note: In instance 't'
-   20 |     scalar_arg({});
+   20 |     i = int'({});
+      |            ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:22:16: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   22 |     scalar_arg({});
       |                ^
-%Error-UNSUPPORTED: t/t_queue_empty_bad.v:22:19: Unsupported/Illegal: empty queue ('{}') in this context
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:24:19: Unsupported/Illegal: empty queue ('{}') in this context
                                                : ... note: In instance 't'
-   22 |     dpii_open_arg({});
+   24 |     dpii_open_arg({});
       |                   ^
-%Error-UNSUPPORTED: t/t_queue_empty_bad.v:33:15: Unsupported/Illegal: empty queue ('{}') in this context
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:36:15: Unsupported/Illegal: empty queue ('{}') in this context
                                                : ... note: In instance 't'
-   33 |     cq = {cq, {}};
+   36 |     cq = {cq, {}};
       |               ^
-%Error-UNSUPPORTED: t/t_queue_empty_bad.v:38:11: Unsupported/Illegal: empty queue ('{}') in this context
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:37:18: Unsupported/Illegal: empty queue ('{}') in this context
                                                : ... note: In instance 't'
-   38 |     qa = {{}, {}};
+   37 |     ca = {ca[0], {}};
+      |                  ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:46:11: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   46 |     qa = {{}, {}};
       |           ^
-%Error-UNSUPPORTED: t/t_queue_empty_bad.v:38:15: Unsupported/Illegal: empty queue ('{}') in this context
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:46:15: Unsupported/Illegal: empty queue ('{}') in this context
                                                : ... note: In instance 't'
-   38 |     qa = {{}, {}};
+   46 |     qa = {{}, {}};
       |               ^
-%Error-UNSUPPORTED: t/t_queue_empty_bad.v:39:21: Unsupported/Illegal: empty queue ('{}') in this context
-   39 |     qa = '{default: {}};
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:47:21: Unsupported/Illegal: empty queue ('{}') in this context
+   47 |     qa = '{default: {}};
       |                     ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:48:11: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   48 |     qa = ({} == {}) ? qa : qa;
+      |           ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:48:17: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   48 |     qa = ({} == {}) ? qa : qa;
+      |                 ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:49:15: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   49 |     qa = {c ? {} : q1, q2};
+      |               ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:50:15: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   50 |     qq = {c ? {} : q1, q2};
+      |               ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:51:20: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   51 |     qa = {c ? q1 : {}, q2};
+      |                    ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:52:20: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   52 |     qq = {c ? q1 : {}, q2};
+      |                    ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:53:20: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   53 |     qa = {c ? (c ? {} : q1) : q1, q2};
+      |                    ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:54:25: Unsupported/Illegal: empty queue ('{}') in this context
+   54 |     qa = '{default: c ? {} : q1};
+      |                         ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:55:10: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   55 |     q1 = {} ? q1 : q2;
+      |          ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:56:20: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   56 |     qq = {c ? (c ? {} : q1) : q1, q2};
+      |                    ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:58:21: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   58 |           (c ? q1 : {}), q2};
+      |                     ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:59:13: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   59 |     c = c ? {} : {};
+      |             ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:59:18: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   59 |     c = c ? {} : {};
+      |                  ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:60:20: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   60 |     scalar_arg(c ? {} : {});
+      |                    ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:60:25: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   60 |     scalar_arg(c ? {} : {});
+      |                         ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:61:21: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   61 |     c = dict.exists({});
+      |                     ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:62:17: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   62 |     dict.delete({});
+      |                 ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:63:18: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   63 |     qa = $signed({});
+      |                  ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:64:20: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   64 |     qa = $unsigned({});
+      |                    ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:65:12: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   65 |     c = 1'({});
+      |            ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:80:13: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   80 |     ref_arg({});
+      |             ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:81:14: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   81 |     out_func({});
+      |              ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:82:22: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   82 |     ref_arg(choose ? {} : values);
+      |                      ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:83:23: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   83 |     out_func(choose ? {} : values);
+      |                       ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:84:32: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   84 |     out_func(choose ? values : {});
+      |                                ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:85:16: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   85 |     inout_func({});
+      |                ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:86:25: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   86 |     inout_func(choose ? {} : values);
+      |                         ^
+%Error-UNSUPPORTED: t/t_queue_empty_bad.v:87:34: Unsupported/Illegal: empty queue ('{}') in this context
+                                               : ... note: In instance 't'
+   87 |     inout_func(choose ? values : {});
+      |                                  ^
 %Error: Exiting due to

@@ -179,6 +179,10 @@ private:
     double m_timeRes = 1e-9;  // Time resolution (ns/ms etc)
     uint64_t m_timeLastDump = 0;  // Last time we did a dump
     bool m_didSomeDump = false;  // Did at least one dump (i.e.: m_timeLastDump is valid)
+    // Values are being dumped, false from $dumpoff until $dumpon
+    bool m_dumpOn VL_GUARDED_BY(m_mutex) = true;
+    // Latest $dumpon or $dumpoff, applied by the next call to 'dump'
+    bool m_dumpOnReq VL_GUARDED_BY(m_mutex) = true;
     VerilatedContext* m_contextp = nullptr;  // The context being traced
     std::vector<VerilatedModel*> m_modelps;  // The traced models
 
@@ -264,6 +268,9 @@ private:
         return dtype.isPackedStruct() || dtype.isPackedUnion();
     }
 
+    bool dumpvarsMatch(const std::string& name, bool isScope) const;
+    // Whether any dumpvars entry can reach the current hierarchy level
+    bool dumpvarsReachable() const;
     // Whether the signal 'namep' in the current hierarchy level is selected by 'dumpvars'
     bool dumpvarsSelected(const char* namep) const;
     // Declare a value reported by 'onVar' or 'onComponent', which is not split further
@@ -273,6 +280,8 @@ private:
     //=========================================================================
     // Hot path internals
 
+    // Dump all values as x
+    void dumpX(Buffer* bufp) VL_MT_UNSAFE;
     // Dump the groups of a shard, in full, or only those that might have changed
     template <bool T_Full>
     void dumpShard(Buffer* bufp, Shard& shard) VL_MT_UNSAFE;
@@ -318,6 +327,7 @@ private:
                        HierFlags flags) override final {
         if (!flags.hasTracedVars()) return false;  // Nothing to trace in it
         if (hidden(namep)) return false;
+        if (!dumpvarsReachable()) return false;
         instanceOpen(kind, namep, modNamep);
         return true;
     }
@@ -327,6 +337,7 @@ private:
     bool enterIfaceRef(const char* namep, const char* modNamep, HierFlags flags) override final {
         if (!flags.hasTracedVars()) return false;  // Nothing to trace in it
         if (hidden(namep)) return false;
+        if (!dumpvarsReachable()) return false;
         ifaceRefOpen(namep, modNamep);
         return true;
     }
@@ -336,6 +347,7 @@ private:
     bool enterScope(ScopeKind kind, const char* namep, HierFlags flags) override final {
         if (!flags.hasTracedVars()) return false;  // Nothing to trace in it
         if (hidden(namep)) return false;
+        if (!dumpvarsReachable()) return false;
         // The root IO of a named model is in the root scope, otherwise in a scope of its own
         if (kind == ScopeKind::ROOTIO && m_namedRoot) return true;
         scopeOpen(kind, namep);
@@ -499,6 +511,17 @@ public:
     // If level = 0, dump everything and hier is then ignored
     void dumpvars(int level, const std::string& hier) VL_MT_SAFE;
 
+    // Stop dumping from the next call to 'dump', which shows all values as x, as $dumpoff
+    void dumpOff() VL_MT_SAFE_EXCLUDES(m_mutex) {
+        const VerilatedLockGuard lock{m_mutex};
+        m_dumpOnReq = false;
+    }
+    // Resume dumping from the next call to 'dump', which shows all values, as $dumpon
+    void dumpOn() VL_MT_SAFE_EXCLUDES(m_mutex) {
+        const VerilatedLockGuard lock{m_mutex};
+        m_dumpOnReq = true;
+    }
+
     // Call
     void dump(uint64_t timeui) VL_MT_SAFE_EXCLUDES(m_mutex);
 };
@@ -543,6 +566,7 @@ protected:
     // duck-typed void emitQData(uint32_t code, QData newval, int bits) = 0;
     // duck-typed void emitWData(uint32_t code, WDataInP newval, int bits) = 0;
     // duck-typed void emitDouble(uint32_t code, double newval) = 0;
+    // duck-typed void emitX(uint32_t code, int bits) = 0;
 
     // Write to previous value buffer value and emit trace entry.
     void fullBit(uint32_t code, CData newval);

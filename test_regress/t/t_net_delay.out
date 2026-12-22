@@ -34,4 +34,12 @@
                                       : ... note: In instance 't'
    44 |     #1 begin
       |     ^
+%Warning-ASSIGNDLY: t/t_net_delay.v:62:10: Ignoring timing control on this assignment/primitive due to --no-timing
+                                         : ... note: In instance 't'
+   62 |   assign #3 slc[6:3] = cyc;
+      |          ^
+%Warning-STMTDLY: t/t_net_delay.v:65:5: Ignoring delay on this statement due to --no-timing
+                                      : ... note: In instance 't'
+   65 |     #1 begin
+      |     ^
 %Error: Exiting due to

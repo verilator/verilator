@@ -90,12 +90,12 @@ class VlExecutionRecord final {
         } sectionPush;
         struct {
             uint32_t m_id;  // MTask id
-            uint32_t m_predictStart;  // Time scheduler predicted would start
             uint32_t m_cpu;  // Executing CPU id
+            uint64_t m_predictStart;  // Time scheduler predicted would start
             const char* m_hierBlock;  // Name of a hier block with this mtask
         } mtaskBegin;
         struct {
-            uint32_t m_predictCost;  // How long scheduler predicted would take
+            uint64_t m_predictCost;  // How long scheduler predicted would take
         } mtaskEnd;
         struct {
             uint32_t m_cpu;  // Executing CPU id
@@ -120,14 +120,14 @@ public:
         m_type = Type::SECTION_PUSH;
     }
     void sectionPop() { m_type = Type::SECTION_POP; }
-    void mtaskBegin(uint32_t id, uint32_t predictStart, const char* hierBlock) {
+    void mtaskBegin(uint32_t id, uint64_t predictStart, const char* hierBlock) {
         m_payload.mtaskBegin.m_id = id;
         m_payload.mtaskBegin.m_predictStart = predictStart;
         m_payload.mtaskBegin.m_cpu = VlOs::getcpu();
         m_payload.mtaskBegin.m_hierBlock = hierBlock;
         m_type = Type::MTASK_BEGIN;
     }
-    void mtaskEnd(uint32_t predictCost) {
+    void mtaskEnd(uint64_t predictCost) {
         m_payload.mtaskEnd.m_predictCost = predictCost;
         m_type = Type::MTASK_END;
     }

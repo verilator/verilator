@@ -41,6 +41,8 @@
 
 #include "V3Stats.h"
 
+#include <unordered_set>
+
 VL_DEFINE_DEBUG_FUNCTIONS;
 
 //*************************************************************************
@@ -52,6 +54,8 @@ class SliceVisitor final : public VNVisitor {
     //  AstNodeUniop::user1()       -> bool.  True if find is complete
     //  AstArraySel::user1p()       -> AstVarRef. The VarRef that the final ArraySel points to
     const VNUser1InUse m_inuser1;
+    // Cleared in function
+    //  AstVar::user2()             -> bool.  Written.
 
     // STATE - across all visitors
     VDouble0 m_statAssigns;  // Statistic tracking
@@ -152,6 +156,48 @@ class SliceVisitor final : public VNVisitor {
         return newp;
     }
 
+    // Whether cloneAndSel would evaluate a side effect of nodep once per element
+    static bool sliceRepeatsImpure(AstNodeExpr* nodep) {
+        if (VN_IS(nodep, ConsArray)) return false;  // Each item goes to one element
+        if (AstCvtUnpackToUnpack* const cvtp = VN_CAST(nodep, CvtUnpackToUnpack)) {
+            return sliceRepeatsImpure(cvtp->fromp());
+        }
+        if (AstCond* const condp = VN_CAST(nodep, Cond)) {
+            return !condp->condp()->isPure() || sliceRepeatsImpure(condp->thenp())
+                   || sliceRepeatsImpure(condp->elsep());
+        }
+        if (AstSampled* const sampledp = VN_CAST(nodep, Sampled)) {
+            return sliceRepeatsImpure(VN_AS(sampledp->exprp(), NodeExpr));
+        }
+        return !nodep->isPure();
+    }
+
+    bool isAssignOverlap(AstNodeAssign* nodep) {
+        const VNUser2InUse m_inuser2;
+        // There's no other 'foreach'/iterate before performing the assign, so
+        // this has reasonable 'O' cost.
+        // Mark all lhs variables written
+        nodep->lhsp()->foreach([&](const AstNodeExpr* exprp) {
+            if (const AstNodeVarRef* const refp = VN_CAST(exprp, NodeVarRef)) {
+                if (refp->access().isWriteOrRW()) refp->varp()->user2(true);
+            } else if (const AstMemberRef* const refp = VN_CAST(exprp, MemberRef)) {
+                if (refp->access().isWriteOrRW()) refp->varp()->user2(true);
+            }
+        });
+        // Check for rhs or lhs read usage
+        // (Not checking for read-mod-write as would always conflict with single read-mod-write
+        // varref)
+        const bool readsWritten = nodep->exists([](const AstNodeExpr* exprp) {
+            if (const AstNodeVarRef* const refp = VN_CAST(exprp, NodeVarRef)) {
+                if (refp->access().isReadOnly() && refp->varp()->user2()) return true;
+            } else if (const AstMemberRef* const refp = VN_CAST(exprp, MemberRef)) {
+                if (refp->access().isReadOnly() && refp->varp()->user2()) return true;
+            }
+            return false;
+        });
+        return readsWritten;
+    }
+
     bool assignOptimize(AstNodeAssign* nodep) {
         // Return true if did optimization
         AstNodeDType* const dtp = nodep->lhsp()->dtypep()->skipRefp();
@@ -164,10 +210,15 @@ class SliceVisitor final : public VNVisitor {
 
         // Any isSc variables must be expanded regardless of --fno-slice. So must an array
         // constructor target (e.g. an output port connected to '{a, b}), as it has no whole
-        // array representation that could be assigned.
+        // array representation that could be assigned. Otherwise assign whole where slicing
+        // would evaluate a side effect once per element (IEEE 1800-2023 10.4), or read
+        // elements already written by the same blocking assignment.
         const bool hasSc
             = nodep->exists([&](const AstVarRef* refp) -> bool { return refp->varp()->isSc(); });
-        if (!hasSc && !VN_IS(nodep->lhsp(), ConsArray) && !v3Global.opt.fSlice()) {
+        if (!hasSc && !VN_IS(nodep->lhsp(), ConsArray)
+            && (!v3Global.opt.fSlice() || sliceRepeatsImpure(nodep->lhsp())
+                || sliceRepeatsImpure(nodep->rhsp())
+                || (VN_IS(nodep, Assign) && isAssignOverlap(nodep)))) {
             m_okConsArray = true;  // VL_RESTORER in visit(AstNodeAssign)
             return false;
         }

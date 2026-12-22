@@ -16,7 +16,7 @@ test.run(cmd=[
     "--no-unlink",
     "--nounlink",
     "--write",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
     "t/t_vlcov_data_a.dat",
     "t/t_vlcov_data_b.dat",
     "t/t_vlcov_data_c.dat",
@@ -29,6 +29,6 @@ test.files_identical(test.t_dir + "/t_vlcov_data_a.dat", test.t_dir + "/t_vlcov_
 
 # Older clib's didn't properly sort maps, but the coverage data doesn't
 # really care about ordering. So avoid false failures by sorting.
-test.files_identical_sorted(test.obj_dir + "/coverage.dat", test.golden_filename)
+test.files_identical_sorted(test.coverage_filename, test.golden_filename)
 
 test.passes()

@@ -114,11 +114,7 @@ void EmitCFunc::emitOpName(AstNode* nodep, const string& format, AstNode* lhsp, 
                                            << " w/ no temp, perhaps missing op in V3EmitC?");
                     commaOut();
                     putOut();
-                    if (!m_wideTempRefp->selfPointer().isEmpty()) {
-                        emitDereference(m_wideTempRefp,
-                                        m_wideTempRefp->selfPointerProtect(m_useSelfForThis));
-                    }
-                    out += varName(m_wideTempRefp->varp());
+                    iterateConst(m_wideTempRefp);
                     m_wideTempRefp = nullptr;
                     needComma = true;
                 } else if (usesQueue) {
@@ -492,9 +488,44 @@ void EmitCFunc::emitConstantString(const AstConst* nodep) {
     puts("}");
 }
 
+// ######################################################################
+//  Code to reset a variable
+
+// Text to emit, interleaved with constructor values, which the value emitter writes directly
+class VarResetCode final {
+public:
+    struct Item final {
+        string m_text;  // Text to emit first
+        AstNodeCons* m_consp = nullptr;  // Value to emit after the text, then ";\n", or nullptr
+    };
+
+private:
+    std::vector<Item> m_items;
+
+public:
+    VarResetCode() = default;
+    VarResetCode(const char* text)  // Implicit, so plain strings convert
+        : VarResetCode{string{text}} {}
+    VarResetCode(const string& text) {
+        if (!text.empty()) m_items.push_back({text, nullptr});
+    }
+    // Code assigning the constructor value to the variable
+    VarResetCode(const string& assignText, AstNodeCons* consp) {
+        m_items.push_back({assignText, consp});
+    }
+    VarResetCode& operator+=(const VarResetCode& rhs) {
+        m_items.insert(m_items.end(), rhs.m_items.begin(), rhs.m_items.end());
+        return *this;
+    }
+    friend VarResetCode operator+(VarResetCode lhs, const VarResetCode& rhs) { return lhs += rhs; }
+    bool empty() const { return m_items.empty(); }
+    const std::vector<Item>& items() const { return m_items; }
+};
+
 void EmitCFunc::emitVarReset(const string& prefix, AstVar* varp, bool constructing) {
     // 'constructing' indicates that the object was just constructed, so if it is a string or
     // something that starts off clear already, no need to clear it again
+    UASSERT_OBJ(!varp->isIndirect(), varp, "Indirect variables are never reset");
     AstNodeDType* const dtypep = varp->dtypep()->skipRefp();
     const string vlSelf = VSelfPointerText::replaceThis(m_useSelfForThis, "this->");
     const string varNameProtected
@@ -510,17 +541,28 @@ void EmitCFunc::emitVarReset(const string& prefix, AstVar* varp, bool constructi
         // If an ARRAYINIT we initialize it using an initial block similar to a signal
         // puts("// parameter "+varp->nameProtect()+" = "+varp->valuep()->name()+"\n");
     } else {
-        putns(varp, emitVarResetRecurse(varp, constructing, newPrefix, dtypep, 0, "", nullptr));
+        const VarResetCode code
+            = emitVarResetRecurse(varp, constructing, newPrefix, dtypep, 0, "", nullptr);
+        for (const VarResetCode::Item& item : code.items()) {
+            putns(varp, item.m_text);
+            if (!item.m_consp) continue;
+            splitSizeInc(item.m_consp);
+            emitValCons(item.m_consp);
+            puts(";\n");
+        }
     }
 }
 
-string EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
-                                      const string& varNameProtected, AstNodeDType* dtypep,
-                                      int depth, const string& suffix, const AstNode* valuep) {
+VarResetCode EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
+                                            const string& varNameProtected, AstNodeDType* dtypep,
+                                            int depth, const string& suffix, AstNode* valuep) {
     dtypep = dtypep->skipRefp();
     AstBasicDType* const basicp = dtypep->basicp();
-    // Returns string to do resetting, empty to do nothing (which caller should handle)
-    if (AstAssocArrayDType* const adtypep = VN_CAST(dtypep, AssocArrayDType)) {
+    // Returns code to do resetting, empty to do nothing (which caller should handle)
+    if (AstNodeCons* const consp = VN_CAST(valuep, NodeCons)) {
+        // The value emitter writes constructor values, not text
+        return VarResetCode{varNameProtected + suffix + " = ", consp};
+    } else if (AstAssocArrayDType* const adtypep = VN_CAST(dtypep, AssocArrayDType)) {
         // Access std::array as C array
         const string pre = constructing ? "" : varNameProtected + suffix + ".clear();\n";
         return pre
@@ -559,7 +601,7 @@ string EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
         if (!varp->isFuncLocal() && elementp->isIntegralOrPacked()) {
             // Scoped reset has no array-index input or mutable RNG state. Initialize one
             // element, then fill in the optimized runtime even when this code is cold.
-            const string first
+            const VarResetCode first
                 = emitVarResetRecurse(varp, constructing, varNameProtected, adtypep->subDTypep(),
                                       depth + 1, suffix + "[0]", nullptr);
             const string array = varNameProtected + suffix;
@@ -569,19 +611,18 @@ string EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
         const string ivar = "__Vi"s + cvtToStr(depth);
         const string pre = ("for (int " + ivar + " = " + cvtToStr(0) + "; " + ivar + " < "
                             + cvtToStr(adtypep->elementsConst()) + "; ++" + ivar + ") {\n");
-        const string below
+        const VarResetCode below
             = emitVarResetRecurse(varp, constructing, varNameProtected, adtypep->subDTypep(),
                                   depth + 1, suffix + "[" + ivar + "]", nullptr);
         const string post = "}\n";
         return below.empty() ? "" : pre + below + post;
     } else if (VN_IS(dtypep, NodeUOrStructDType) && !VN_AS(dtypep, NodeUOrStructDType)->packed()) {
         const AstNodeUOrStructDType* const sdtypep = VN_AS(dtypep, NodeUOrStructDType);
-        string literal;
+        VarResetCode literal;
         for (const AstMemberDType* const itemp : sdtypep->memberspList()) {
-            const std::string line = emitVarResetRecurse(
-                varp, constructing, varNameProtected + suffix + "." + itemp->nameProtect(),
-                itemp->dtypep(), depth + 1, "", itemp->valuep());
-            if (!line.empty()) literal += line;
+            literal += emitVarResetRecurse(varp, constructing,
+                                           varNameProtected + suffix + "." + itemp->nameProtect(),
+                                           itemp->dtypep(), depth + 1, "", itemp->valuep());
         }
         return literal;
     } else if (basicp && basicp->keyword() == VBasicDTypeKwd::STRING) {

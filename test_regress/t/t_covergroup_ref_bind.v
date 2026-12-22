@@ -1,4 +1,8 @@
 // DESCRIPTION: Verilator: Test covergroup 'ref' formal bindings resolved per instance
+// This file ONLY is placed into the Public Domain, for any use, without warranty.
+// SPDX-FileCopyrightText: 2026 Wilson Snyder
+// SPDX-License-Identifier: CC0-1.0
+
 // A covergroup reference formal is bound at construction, so a sample() reading through it
 // names no design signal.  What each sample() may read is resolved from the handle it is
 // called on where every write of that handle is a construction (x_inst, y_inst), and from the
@@ -7,13 +11,10 @@
 // the binding that would resolve it exactly is stale and must be discarded.  All must order
 // the sample against the non-blocking writer of what they sample; only how much else they are
 // ordered against differs.  Runs under --vltmt, where an unordered sample is a data race.
-// This file ONLY is placed into the Public Domain, for any use, without warranty.
-// SPDX-FileCopyrightText: 2026 Wilson Snyder
-// SPDX-License-Identifier: CC0-1.0
 
-module t (
-    input clk
-);
+module t;
+  bit clk;
+  always #5 clk = ~clk;
 
   logic [1:0] siga;
   logic [1:0] sigb;

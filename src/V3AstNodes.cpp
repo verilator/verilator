@@ -618,32 +618,29 @@ const char* AstArraySel::broken() const {
 }
 AstAssertCtl::AstAssertCtl(FileLine* fl, VAssertCtlType ctlType, uint32_t assertType,
                            uint32_t directiveType, AstNodeExpr* levelp, AstNodeExpr* itemsp)
-    : ASTGEN_SUPER_AssertCtl(fl)
-    , m_ctlType{VAssertCtlType::_TO_BE_EVALUATED}
-    , m_assertTypes{VAssertType::INTERNAL}
-    , m_directiveTypes{VAssertDirectiveType::INTERNAL} {
-    this->controlTypep(new AstConst{fl, ctlType});
-    this->assertTypesp(new AstConst{fl, assertType});
-    this->directiveTypesp(new AstConst{fl, directiveType});
-    // Parser creates these but are unused, nuke them
-    if (levelp) VL_DO_DANGLING(levelp->deleteTree(), levelp);
-    if (itemsp) VL_DO_DANGLING(itemsp->deleteTree(), itemsp);
-}
+    : AstAssertCtl{fl,
+                   new AstConst{fl, ctlType},
+                   new AstConst{fl, assertType},
+                   new AstConst{fl, directiveType},
+                   levelp,
+                   itemsp} {}
 AstAssertCtl::AstAssertCtl(FileLine* fl, AstNodeExpr* controlTypep, AstNodeExpr* assertTypesp,
                            AstNodeExpr* directiveTypep, AstNodeExpr* levelp, AstNodeExpr* itemsp)
     : ASTGEN_SUPER_AssertCtl(fl)
     , m_ctlType{VAssertCtlType::_TO_BE_EVALUATED}
     , m_assertTypes{VAssertType::INTERNAL}
-    , m_directiveTypes{VAssertDirectiveType::INTERNAL} {
+    , m_directiveTypes{VAssertDirectiveType::INTERNAL}
+    , m_scoped{itemsp != nullptr} {
     this->controlTypep(controlTypep);
     this->assertTypesp(assertTypesp);
     this->directiveTypesp(directiveTypep);
-    // Parser creates these but are unused, nuke them
-    if (levelp) VL_DO_DANGLING(levelp->deleteTree(), levelp);
+    this->levelp(levelp);
+    // Parser creates this but is unused
     if (itemsp) VL_DO_DANGLING(itemsp->deleteTree(), itemsp);
 }
 void AstAssertCtl::dump(std::ostream& str) const {
     Super::dump(str);
+    if (scoped()) str << " [SCOPED]";
     if (ctlType() != VAssertCtlType::_TO_BE_EVALUATED) {
         str << " [" << ctlType().ascii() << "]";
         str << " [" << assertTypes().ascii() << "]";
@@ -656,6 +653,7 @@ void AstAssertCtl::dumpJson(std::ostream& str) const {
         dumpJsonStr(str, "assertTypes", assertTypes().ascii());
         dumpJsonStr(str, "directiveTypes", directiveTypes().ascii());
     }
+    dumpJsonBoolFuncIf(str, scoped);
     dumpJsonGen(str);
 }
 void AstAssignW::dump(std::ostream& str) const {
@@ -895,6 +893,7 @@ void AstCFunc::dump(std::ostream& str) const {
     if (isCoroutine()) str << " [CORO]";
     if (needsVlProcess()) str << " [NPRC]";
     if (isProcessKill()) str << " [PROCESSKILL]";
+    if (isProgramInitial()) str << " [PROGINIT]";
     if (entryPoint()) str << " [ENTRY]";
     if (noLife()) str << " [NOLIFE]";
     if (voidSelf()) str << " [VOIDSELF]";
@@ -921,6 +920,7 @@ void AstCFunc::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isCoroutine);
     dumpJsonBoolFuncIf(str, needsVlProcess);
     dumpJsonBoolFuncIf(str, isProcessKill);
+    dumpJsonBoolFuncIf(str, isProgramInitial);
     dumpJsonBoolFuncIf(str, noLife);
     dumpJsonBoolFuncIf(str, voidSelf);
     dumpJsonStr(str, "isConst", isConst().ascii());
@@ -971,7 +971,7 @@ bool AstCMethodHard::getPurity() {
     }
     return true;
 }
-int AstCMethodHard::instrCount() const {
+uint64_t AstCMethodHard::instrCount() const {
     return 0;  // TODO
 }
 void AstCReset::dump(std::ostream& str) const {
@@ -2108,6 +2108,14 @@ void AstImplication::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isOverlapped);
     dumpJsonBoolFuncIf(str, isFollowedBy);
 }
+void AstInitial::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (inReactive()) str << " [REACTIVE]";
+}
+void AstInitial::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, inReactive);
+    Super::dumpJson(str);
+}
 AstNodeExpr* AstInsideRange::newAndFromInside(AstNodeExpr* exprp, AstNodeExpr* lhsp,
                                               AstNodeExpr* rhsp) {
     const bool lhsUnbounded = VN_IS(lhsp, Unbounded);
@@ -2208,12 +2216,14 @@ void AstLoop::dump(std::ostream& str) const {
         str << " [unrollfull]";
     else if (unroll().isSetFalse())
         str << " [unrollnone]";
+    if (iterationsEst() != 1) str << " [iterations=" << iterationsEst() << "]";
 }
 void AstLoop::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "unroll",
                 unroll().isSetTrue()    ? "full"
                 : unroll().isSetFalse() ? "none"
                                         : "default");
+    if (iterationsEst() != 1) dumpJsonNumFunc(str, iterationsEst);
     dumpJsonGen(str);
 }
 const char* AstLoopTest::broken() const {
@@ -2416,7 +2426,7 @@ void AstNetlist::addEvalStats(const std::string& phase) {
         AstCFunc* const funcp = m_evalFuncps[i];
         if (!funcp) continue;
         const uint32_t nodes = funcp->nodeCount();
-        const uint32_t instr = V3InstrCount::count(funcp, false);
+        const uint64_t instr = V3InstrCount::count(funcp, false);
         V3Stats::addStat("Size of eval, nodes - '" + eval.tag() + "', " + phase, nodes);
         V3Stats::addStat("Size of eval, instr - '" + eval.tag() + "', " + phase, instr);
     }
@@ -3294,6 +3304,7 @@ const char* AstNodeFTask::broken() const {
 }
 void AstNodeFTask::dump(std::ostream& str) const {
     Super::dump(str);
+    if (forkTask()) str << " [FORKTASK]";
     if (classMethod()) str << " [METHOD]";
     if (dpiExport()) str << " [DPIX]";
     if (dpiImport()) str << " [DPII]";
@@ -3318,6 +3329,7 @@ void AstNodeFTask::dump(std::ostream& str) const {
     if (baseOverride().isAny()) str << " [" << baseOverride().ascii() << "]";
 }
 void AstNodeFTask::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, forkTask);
     dumpJsonBoolIf(str, "method", classMethod());
     dumpJsonBoolFuncIf(str, dpiExport);
     dumpJsonBoolFuncIf(str, dpiImport);
@@ -3491,10 +3503,12 @@ void AstNodeProcedure::dump(std::ostream& str) const {
     Super::dump(str);
     if (isSuspendable()) str << " [SUSP]";
     if (needsVlProcess()) str << " [NPRC]";
+    if (rtmdOnlyComb()) str << " [RTMDONLYCOMB]";
 }
 void AstNodeProcedure::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isSuspendable);
     dumpJsonBoolFuncIf(str, needsVlProcess);
+    dumpJsonBoolFuncIf(str, rtmdOnlyComb);
     dumpJsonGen(str);
 }
 const char* AstNodeQuadop::broken() const {
@@ -4828,6 +4842,7 @@ void AstVar::dump(std::ostream& str) const {
     if (declDirection() != direction()) str << " dd=" << direction().ascii();
     if (constPoolEntry()) str << " [CONSTPOOL]";
     if (covergroupRefMember()) str << " [CGREF]";
+    if (isIndirect()) str << " [INDIRECT]";
     if (embeddedCovergroup()) str << " [EMBCG]";
     if (isSc()) str << " [SC]";
     if (isPrimaryIO()) str << (isInout() ? " [PIO]" : (isWritable() ? " [PO]" : " [PI]"));
@@ -4878,6 +4893,7 @@ void AstVar::dumpJson(std::ostream& str) const {
     dumpJsonStrFunc(str, verilogName);
     dumpJsonBoolFuncIf(str, constPoolEntry);
     dumpJsonBoolFuncIf(str, covergroupRefMember);
+    dumpJsonBoolFuncIf(str, isIndirect);
     dumpJsonBoolFuncIf(str, embeddedCovergroup);
     dumpJsonBoolFuncIf(str, isSc);
     dumpJsonBoolFuncIf(str, isPrimaryIO);
@@ -5163,7 +5179,7 @@ void AstVarRef::dump(std::ostream& str) const {
     }
 }
 void AstVarRef::dumpJson(std::ostream& str) const { dumpJsonGen(str); }
-int AstVarRef::instrCount() const {
+uint64_t AstVarRef::instrCount() const {
     // Account for the target of hard-coded method calls as just an address computation
     if (const AstCMethodHard* const callp = VN_CAST(backp(), CMethodHard)) {
         if (callp->fromp() == this) return 1;

@@ -17,7 +17,7 @@ test.compile(verilator_flags2=['-notrace'])
 test.execute()
 
 if test.vlt_all:
-    if os.path.exists(test.trace_filename):
+    if os.path.exists(test.trace_vcd_filename):
         test.error("Tracing should be off")
 
 test.passes()

@@ -16,12 +16,31 @@ module t;
   logic b;
   logic c;
   logic d;
+  logic [64:0] w;
+  struct packed {
+    logic [2:0] hi;
+    logic lo;
+  } s;
   event ev;
+
+  initial forever clk = #CLK_HALF_PERIOD ~clk;
 
   initial begin
     $dumpfile(`STRINGIFY(`TEST_DUMPFILE));
+    $dumpoff;  // Ignored before $dumpvars
+    $dumpon;
     $dumpvars;
-    forever clk = #CLK_HALF_PERIOD ~clk;
+
+    // Dump is suspended, with all values shown as x, between $dumpoff and $dumpon
+    #(3 * CLK_PERIOD) $dumpoff;
+    #(4 * CLK_PERIOD) $dumpon;
+    // No x when no time passes between them
+    #(1 * CLK_PERIOD) begin
+      $dumpoff;
+      $dumpon;
+    end
+    #(1 * CLK_PERIOD) $dumpoff;
+    $dumpon;
   end
 
   always begin
@@ -38,6 +57,8 @@ module t;
 
     while (b) begin
       c = ~c;
+      w = {w[63:0], c};
+      s = {s[2:0], c};
       ->ev;
       #CLK_PERIOD;
     end

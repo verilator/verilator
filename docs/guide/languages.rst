@@ -111,6 +111,20 @@ With :vlopt:`--timing`, all timing controls are supported:
 
 as well as all flavors of ``fork``.
 
+With :vlopt:`--timing`, processes started by ``initial`` procedures in a
+``program`` run in the Reactive region (IEEE 1800-2023 24.3.1), as does
+code they call and the processes they fork. Wakeups between such processes,
+including after a ``#0`` delay, first allow pending Active region
+processing. Without :vlopt:`--timing`, they run in the Active region like
+module processes.
+
+The simulation ends, as if by ``$finish``, when all ``initial`` procedures
+in all ``programs`` have ended, without waiting for processes they forked.
+This includes programs in all models sharing a ``VerilatedContext``, once
+each model has had its first evaluation. Without :vlopt:`--timing`, program
+``initial`` procedures complete during the first evaluation, so the
+simulation ends then.
+
 Compiling a Verilated design that uses these features requires a compiler
 with C++20 coroutine support, e.g. Clang 5, GCC 10, or newer.
 
@@ -503,8 +517,16 @@ $dump/$dumpports and related
    $dumpportson/$dumpportsoff/$dumpportsall/$dumpportslimit filename
    argument is ignored; only a single trace file may be active at once.
 
-   $dumpall/$dumpportsall, $dumpon/$dumpportson, $dumpoff/$dumpportsoff,
-   and $dumplimit/$dumpportlimit are currently ignored.
+   $dumpoff/$dumpportsoff dumps all values as x, except real and event
+   values which have no unknown value and are left unchanged, then stops
+   dumping until $dumpon/$dumpportson, which dumps all values. Both take
+   effect at the end of the time they are executed, and only control the
+   file created by $dumpvars or $dumpports, not one opened by the C++ trace
+   API. In SAIF files the time between them is counted as the values held
+   at $dumpoff.
+
+   $dumpall/$dumpportsall and $dumplimit/$dumpportslimit are currently
+   ignored.
 
 $error, $fatal, $info, $warning.
    Generally supported.

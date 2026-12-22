@@ -13,10 +13,13 @@
 // IEEE 1800-2023 16.9.9: expr throughout seq
 // CRC-driven random stimulus exercises throughout with varying cond/a/b signals.
 
-module t (
-    input clk
-);
+module t;
+
+  bit clk;
+  always #5 clk = ~clk;
+
   integer cyc = 0;
+
   reg [63:0] crc = '0;
 
   // Derive signals from non-adjacent CRC bits (gap > max delay to avoid LFSR correlation)
@@ -242,8 +245,8 @@ module t (
       `checkd(count_fail15_ref, 7);
       `checkd(count_fail16, 6);
       `checkd(count_fail16_ref, 6);
-      `checkd(count_fail17, 50);
-      `checkd(count_fail17_ref, 50);
+      `checkd(count_fail17, 49);
+      `checkd(count_fail17_ref, 49);
       `checkd(count_fail18, 51);
       `checkd(count_fail18_ref, 51);
       `checkd(count_fail19, 45);

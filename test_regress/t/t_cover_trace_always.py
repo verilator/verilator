@@ -15,6 +15,6 @@ test.compile(verilator_flags2=['--binary --coverage --trace-coverage --trace-vcd
 
 test.execute(all_run_flags=["+verilator+coverage+file+" + test.obj_dir + "/coverage_renamed.dat"])
 
-test.vcd_identical(test.trace_filename, test.golden_filename)
+test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
 
 test.passes()

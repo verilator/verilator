@@ -25,7 +25,7 @@ init_log(log)
 vlcov = vlcov_run_context(test, log, tmp_log)
 run_vlcov(vlcov,
           "verilator_coverage --report hierarchy --levels 1 coverage.dat",
-          args=["--report", "hierarchy", "--levels", "1", test.obj_dir + "/coverage.dat"])
+          args=["--report", "hierarchy", "--levels", "1", test.coverage_filename])
 
 test.files_identical(log, test.golden_filename)
 

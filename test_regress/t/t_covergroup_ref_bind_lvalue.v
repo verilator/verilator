@@ -1,4 +1,8 @@
 // DESCRIPTION: Verilator: Test covergroup 'ref' bindings where no handle is a plain variable
+// This file ONLY is placed into the Public Domain, for any use, without warranty.
+// SPDX-FileCopyrightText: 2026 Wilson Snyder
+// SPDX-License-Identifier: CC0-1.0
+
 // Companion to t_covergroup_ref_bind, which covers the resolvable shapes.  Here nothing is a
 // plain variable: the covergroup is constructed into an array element, sampled through an array
 // element, and the 'ref' actual is an array element too.  So no sample names one covergroup
@@ -6,13 +10,10 @@
 // order every sample against the non-blocking writer of what any instance of that type reads.
 // cg_b repeats that with a struct member as the handle instead of an array element.  Runs
 // under --vltmt, where an unordered sample is a data race.
-// This file ONLY is placed into the Public Domain, for any use, without warranty.
-// SPDX-FileCopyrightText: 2026 Wilson Snyder
-// SPDX-License-Identifier: CC0-1.0
 
-module t (
-    input clk
-);
+module t;
+  bit clk;
+  always #5 clk = ~clk;
 
   logic [1:0] sigs[2];
   logic [1:0] sigt[2];

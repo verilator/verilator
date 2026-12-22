@@ -16,7 +16,7 @@ test.compile(verilator_flags2=['--binary --trace-vcd'])
 test.execute()
 
 # Two class-driven clocks toggle in lockstep: 10 highs and 10 lows total.
-test.file_grep_count(test.trace_filename, r'(?m)^1[!-~]$', 10)
-test.file_grep_count(test.trace_filename, r'(?m)^0[!-~]$', 10)
+test.file_grep_count(test.trace_vcd_filename, r'(?m)^1[!-~]$', 10)
+test.file_grep_count(test.trace_vcd_filename, r'(?m)^0[!-~]$', 10)
 
 test.passes()
