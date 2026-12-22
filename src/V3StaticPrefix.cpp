@@ -30,31 +30,20 @@
 
 #include <algorithm>
 #include <limits>
-#include <unordered_map>
-#include <vector>
 
 //######################################################################
-// Gather the longest static prefixes read and written
+// Gather the longest static prefixes referenced
 
 class StaticPrefixVisitor final : public VNVisitorConst {
-    // TYPES
-    // A longest static prefix: the grains [m_lo, m_hi) of a variable
-    struct Prefix final {
-        uint64_t m_lo;  // First grain
-        uint64_t m_hi;  // One past the last grain
-    };
-
     // STATE
-    // Longest static prefixes read and written, by variable
-    std::unordered_map<const AstVarScope*, std::vector<Prefix>> m_rds;
-    std::unordered_map<const AstVarScope*, std::vector<Prefix>> m_wrs;
+    V3StaticPrefix& m_result;  // Grains referenced, by variable
 
     // METHODS
 
-    // Record the longest static prefix of an expression, walking down its static selects to the
-    // variable they select from. If the expression is neither, visit its operands, which will
-    // record the wider static prefixes under them.
-    void record(AstNodeExpr* exprp) {
+    // Record the longest static prefix of an expression by walking down its static selects to
+    // the variable. Below a non-static select, the reference is not 'exact'. Any other
+    // expression is not a prefix, so record the prefixes within its operands.
+    void record(AstNodeExpr* exprp, bool exact) {
         // The grains [lo, hi) of 'exprp' accessed, less any part statically out of range
         uint64_t lo = 0;
         uint64_t hi = std::numeric_limits<uint64_t>::max();
@@ -68,15 +57,20 @@ class StaticPrefixVisitor final : public VNVisitorConst {
         };
         while (true) {
             if (const AstVarRef* const refp = VN_CAST(exprp, VarRef)) {
-                const AstVarScope* const vscp = refp->varScopep();
+                AstVarScope* const vscp = refp->varScopep();
                 select(0, vscp->dtypep()->grains());
-                const Prefix prefix{lo, hi};
-                if (refp->access().isReadOrRW()) {
-                    UASSERT_OBJ(lo != hi, refp, "Read entirely out of range");
-                    m_rds[vscp].emplace_back(prefix);
-                }
-                if (refp->access().isWriteOrRW() && !vscp->varp()->ignoreSchedWrite()) {
-                    m_wrs[vscp].emplace_back(prefix);
+                const VIntervalSet<uint64_t> grains{lo, hi};
+                if (grains.empty()) return;  // Omit if entirely out of range
+                V3StaticPrefix::Refs& refs = m_result.m_varRefs[vscp];
+                if (refp->access().isReadOnly()) {
+                    refs.m_mayRd.add(grains);
+                    if (exact) refs.m_defRd.add(grains);
+                } else if (refp->access().isRW()) {
+                    refs.m_mayRw.add(grains);
+                    if (exact) refs.m_defRw.add(grains);
+                } else {
+                    refs.m_mayWr.add(grains);
+                    if (exact) refs.m_defWr.add(grains);
                 }
                 return;
             } else if (const AstSel* const selp = VN_CAST(exprp, Sel)) {
@@ -87,6 +81,9 @@ class StaticPrefixVisitor final : public VNVisitorConst {
                     exprp = fromp;
                     continue;
                 }
+                record(fromp, false);
+                iterateConst(selp->lsbp());
+                return;
             } else if (const AstArraySel* const selp = VN_CAST(exprp, ArraySel)) {
                 AstNodeExpr* const fromp = selp->fromp();
                 const AstConst* const idxp = VN_CAST(selp->bitp(), Const);
@@ -96,6 +93,9 @@ class StaticPrefixVisitor final : public VNVisitorConst {
                     exprp = fromp;
                     continue;
                 }
+                record(fromp, false);
+                iterateConst(selp->bitp());
+                return;
             } else if (const AstStructSel* const selp = VN_CAST(exprp, StructSel)) {
                 AstNodeExpr* const fromp = selp->fromp();
                 const AstMemberDType* const memberp = selp->memberp();
@@ -104,69 +104,35 @@ class StaticPrefixVisitor final : public VNVisitorConst {
                     exprp = fromp;
                     continue;
                 }
+                record(fromp, false);
+                return;
+            } else if (const AstNodeSel* const selp = VN_CAST(exprp, NodeSel)) {
+                // Selects from dynamically sized containers are never static
+                record(selp->fromp(), false);
+                iterateConst(selp->bitp());
+                return;
             }
-            // The longest static prefix, if any, is below
             iterateChildrenConst(exprp);
             return;
         }
     }
 
     // VISITORS
-    void visit(AstVarRef* nodep) override { record(nodep); }
-    void visit(AstSel* nodep) override { record(nodep); }
-    void visit(AstArraySel* nodep) override { record(nodep); }
-    void visit(AstStructSel* nodep) override { record(nodep); }
+    void visit(AstVarRef* nodep) override { record(nodep, true); }
+    void visit(AstSel* nodep) override { record(nodep, true); }
+    void visit(AstNodeSel* nodep) override { record(nodep, true); }
+    void visit(AstStructSel* nodep) override { record(nodep, true); }
     void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
 
-    // CONSTRUCTOR
-    explicit StaticPrefixVisitor(const AstNode* nodep) {
-        iterateConst(const_cast<AstNode*>(nodep));
-    }
-
 public:
-    // The variables of which grains are read but not written by the given node
-    static std::unordered_set<const AstVarScope*> readNotWritten(const AstNode* nodep) {
-        StaticPrefixVisitor visitor{nodep};
-        std::unordered_set<const AstVarScope*> result;
-        for (const auto& pair : visitor.m_rds) {
-            // Sort and merge the prefixes written, in place
-            std::vector<Prefix>& writes = visitor.m_wrs[pair.first];
-            if (!writes.empty()) {
-                std::sort(writes.begin(), writes.end(), [](const Prefix& a, const Prefix& b) {  //
-                    return a.m_lo < b.m_lo;
-                });
-                size_t last = 0;  // Index of the last merged prefix
-                for (size_t i = 1; i < writes.size(); ++i) {
-                    if (writes[last].m_hi >= writes[i].m_lo) {
-                        // Overlaps or adjoins, merge it
-                        writes[last].m_hi = std::max(writes[last].m_hi, writes[i].m_hi);
-                    } else {
-                        // Does not overlap, keep new prefix
-                        writes[++last] = writes[i];
-                    }
-                }
-                writes.resize(last + 1);
-            }
-            // The merged writes are disjoint, so a read can only be fully covered by at most one.
-            // If any read is not covered, the variable is read but not written, so is returned.
-            for (const Prefix& read : pair.second) {
-                const auto it = std::lower_bound(writes.begin(), writes.end(), read.m_hi,
-                                                 [](const Prefix& prefix, uint64_t hi) {  //
-                                                     return prefix.m_hi < hi;
-                                                 });
-                if (it == writes.end() || it->m_lo > read.m_lo) {
-                    result.emplace(pair.first);
-                    break;
-                }
-            }
-        }
-        return result;
+    // CONSTRUCTOR
+    StaticPrefixVisitor(AstNode* nodep, V3StaticPrefix& result)
+        : m_result{result} {
+        iterateConstNull(nodep);
     }
 };
 
 //######################################################################
 // V3StaticPrefix class functions
 
-std::unordered_set<const AstVarScope*> V3StaticPrefix::readNotWritten(const AstNode* nodep) {
-    return StaticPrefixVisitor::readNotWritten(nodep);
-}
+V3StaticPrefix::V3StaticPrefix(AstNode* nodep) { StaticPrefixVisitor{nodep, *this}; }

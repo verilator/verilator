@@ -20,19 +20,46 @@
 #include "config_build.h"
 #include "verilatedos.h"
 
-#include <unordered_set>
+#include "V3Container.h"
+
+#include <unordered_map>
 
 class AstNode;
 class AstVarScope;
 
 //============================================================================
 
+// The longest static prefixes of the variable references under a node, by access. What the
+// node does with them, e.g. whether it writes conditionally, is for the user to interpret.
 class V3StaticPrefix final {
+    friend class StaticPrefixVisitor;
+
 public:
-    // The variables the given node reads a longest static prefix of, that it
-    // does not also write. Writes to variables with ignoreSchedWrite() do not count.
-    static std::unordered_set<const AstVarScope*>
-    readNotWritten(const AstNode* nodep) VL_MT_DISABLED;
+    // TYPES
+    // Grains (see AstNodeDType::grains()) of a variable, by how the node references them. A
+    // 'may' set holds the longest static prefixes of the references, the grains they may access.
+    // A 'def' set holds the same, but only of references whose selects are all static, so the
+    // grains they access exactly.
+    struct Refs final {
+        VIntervalSet<uint64_t> m_mayRd;  // VAccess::READ potentially references
+        VIntervalSet<uint64_t> m_mayRw;  // VAccess::READWRITE potentially references
+        VIntervalSet<uint64_t> m_mayWr;  // VAccess::WRITE potentially references
+        VIntervalSet<uint64_t> m_defRd;  // VAccess::READ exactly references
+        VIntervalSet<uint64_t> m_defRw;  // VAccess::READWRITE exactly references
+        VIntervalSet<uint64_t> m_defWr;  // VAccess::WRITE exactly references
+    };
+
+private:
+    // STATE
+    std::unordered_map<AstVarScope*, Refs> m_varRefs;  // Grains referenced, by variable
+
+public:
+    // CONSTRUCTORS
+    explicit V3StaticPrefix(AstNode* nodep) VL_MT_DISABLED;
+
+    // ACCESSORS
+    // Grains referenced, by variable. At least one set of each variable is not empty.
+    const std::unordered_map<AstVarScope*, Refs>& varRefs() const { return m_varRefs; }
 };
 
 #endif  // Guard

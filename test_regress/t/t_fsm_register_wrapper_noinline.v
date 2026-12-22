@@ -4,6 +4,9 @@
 // SPDX-FileCopyrightText: 2026 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// Enum state registers connect to integral wrapper ports
+// verilator lint_off ENUMVALUE
+
 module my_fsm_flop #(
     parameter int Width = 1,
     parameter logic [Width-1:0] ResetValue = '0

@@ -67,6 +67,30 @@ class ClsImplChained;
   }
 endclass
 
+// Two dists in one foreach, one in an else arm, one behind ->; each draws per element
+class ClsTwoDists;
+  rand bit [3:0] a[4];
+  rand bit [3:0] b[4];
+  bit gate;
+  constraint c {
+    foreach (a[i]) {
+      if (gate) {
+        a[i] == 0;
+      } else {
+        a[i] dist {
+          4'd0 := 3,
+          [4'd1 : 4'd4] := 1
+        };
+      }
+      !gate ->
+      (b[i] dist {
+        4'd0 := 3,
+        [4'd1 : 4'd4] := 1
+      });
+    }
+  }
+endclass
+
 module t;
   initial begin
     // Test if form
@@ -191,6 +215,35 @@ module t;
         $stop;
       end
       `check_mixed("->->", mixed)
+    end
+
+    // Test two dists in one foreach
+    begin
+      static ClsTwoDists obj = new();
+      int zero_a, zero_b, mixed_a, mixed_b;
+      int randomize_result;
+      obj.gate = 1'b0;
+      mixed_a = 0;
+      mixed_b = 0;
+      repeat (100) begin
+        zero_a = 0;
+        zero_b = 0;
+        randomize_result = obj.randomize();
+        `checkd(randomize_result, 1);
+        foreach (obj.a[i]) begin
+          if (obj.a[i] > 4 || obj.b[i] > 4) begin
+            $write("%%Error: %s:%0d: two dists: value out of dist range: a=%0d b=%0d\n",
+                   `__FILE__, `__LINE__, obj.a[i], obj.b[i]);
+            `stop;
+          end
+          if (obj.a[i] == 0) zero_a++;
+          if (obj.b[i] == 0) zero_b++;
+        end
+        if (zero_a > 0 && zero_a < $size(obj.a)) mixed_a++;
+        if (zero_b > 0 && zero_b < $size(obj.b)) mixed_b++;
+      end
+      `check_mixed("two dists, else", mixed_a)
+      `check_mixed("two dists, ->", mixed_b)
     end
 
     $write("*-* All Finished *-*\n");

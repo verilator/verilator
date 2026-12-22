@@ -48,8 +48,8 @@ test.execute(xsim_run_flags2=["--sv_lib", secret_dir + "/libsecret", "--dpi_abso
 
 if test.vlt and test.trace:
     # We can see the ports of the secret module
-    test.file_grep(test.trace_filename, r'accum_in')
+    test.file_grep(test.trace_vcd_filename, r'accum_in')
     # but we can't see what's inside
-    test.file_grep_not(test.trace_filename, r'secret_')
+    test.file_grep_not(test.trace_vcd_filename, r'secret_')
 
 test.passes()

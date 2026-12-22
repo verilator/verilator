@@ -47,14 +47,17 @@ or "`ifdef`"'s may break other tools.
 
 .. option:: `systemc_class_name
 
+   Deprecated, see :ref:`Deprecations`.
+
    Inside one of the :option:`\`systemc_... <\`systemc_header>` text
    blocks, replaced with the C++ class name generated for the given
    containing SystemVerilog class or module. Currently this is replaced
    blindly, ignoring quoting or other escapes; this behavior may change in
-   the future. This attribute is indented only to be used internally in
-   `verilated_std.sv`.
+   the future.
 
 .. option:: `systemc_ctor
+
+   Deprecated, see :ref:`Deprecations`.
 
    Take the remaining text up to the next :option:`\`verilog` or
    :option:`\`systemc_... <\`systemc_header>` mode switch and place it
@@ -64,6 +67,8 @@ or "`ifdef`"'s may break other tools.
 
 .. option:: `systemc_dtor
 
+   Deprecated, see :ref:`Deprecations`.
+
    Take the remaining text up to the next :option:`\`verilog` or
    :option:`\`systemc_... <\`systemc_header>` mode switch and place it
    verbatim into the C++ class destructor. Must be placed as a module or
@@ -72,6 +77,8 @@ or "`ifdef`"'s may break other tools.
 
 .. option:: `systemc_header
 
+   Deprecated, see :ref:`Deprecations`.
+
    Take the remaining text up to the next :option:`\`verilog` or
    :option:`\`systemc_... <\`systemc_header>` mode switch and place it
    verbatim into the output .h file's header. Must be placed as a module or
@@ -79,6 +86,8 @@ or "`ifdef`"'s may break other tools.
    pair. Despite the name of this macro, this also works in pure C++ code.
 
 .. option:: `systemc_header_post
+
+   Deprecated, see :ref:`Deprecations`.
 
    Take the remaining text up to the next :option:`\`verilog` or
    :option:`\`systemc_... <\`systemc_header>` mode switch and place it
@@ -89,6 +98,8 @@ or "`ifdef`"'s may break other tools.
 
 .. option:: `systemc_imp_header
 
+   Deprecated, see :ref:`Deprecations`.
+
    Take the remaining text up to the next :option:`\`verilog` or
    :option:`\`systemc_... <\`systemc_header>` mode switch and place it
    verbatim into the header of all files for this C++ class implementation.
@@ -97,6 +108,8 @@ or "`ifdef`"'s may break other tools.
    this also works in pure C++ code.
 
 .. option:: `systemc_implementation
+
+   Deprecated, see :ref:`Deprecations`.
 
    Take the remaining text up to the next :option:`\`verilog` or
    :option:`\`systemc_... <\`systemc_header>` mode switch and place it
@@ -111,6 +124,8 @@ or "`ifdef`"'s may break other tools.
    feature; writing an accessor may result in cleaner code.
 
 .. option:: `systemc_interface
+
+   Deprecated, see :ref:`Deprecations`.
 
    Take the remaining text up to the next :option:`\`verilog` or
    :option:`\`systemc_... <\`systemc_header>` mode switch and place it
@@ -192,6 +207,12 @@ or "`ifdef`"'s may break other tools.
    functions, the Verilog signals must be declared with
    :option:`/*verilator&32;public*/` metacomments.
 
+   Verilator does not analyze the text inside the quotes for what it
+   references. The C++ code may only reference what is globally visible,
+   e.g., global functions, and the class or module the $c is in. To access
+   other classes, pass the value as an expression argument rather than
+   referencing it inside the string.
+
    You may also append a number to $c, which specifies the bit width of the
    output, e.g., ``signal_32_bits = $c32("...");``. This allows for
    compatibility with other simulators, which require a differently named
@@ -237,6 +258,16 @@ or "`ifdef`"'s may break other tools.
 
    Returns the timeunit of the current module as an integer. This extension
    is experimental and may be removed without deprecation.
+
+.. option:: $VERILATOR_FORMAT
+
+   Within a trace filename, such as the argument to ``$dumpfile`` or to the
+   C++ trace ``open()`` method, each ``$VERILATOR_FORMAT`` is replaced with
+   ``fst``, ``saif`` or ``vcd``, matching the typical filename extension
+   for the trace format in use. For example,
+   ``$dumpfile("dump.$VERILATOR_FORMAT")`` creates the correct file
+   extension when the trace option changes between :vlopt:`--trace-fst` and
+   :vlopt:`--trace-vcd`.
 
 .. option:: //&32;coverage&32;off
 

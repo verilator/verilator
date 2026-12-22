@@ -1819,6 +1819,10 @@ static VCastable computeCastableImp(const AstNodeDType* toDtp, const AstNodeDTyp
     fromDtp = fromDtp->skipRefToEnump(true);
     if (toDtp->matchingDType(fromDtp)) return VCastable::MATCHING;
     if (toDtp->similarDType(fromDtp)) return VCastable::SAMEISH;
+    if (VN_IS(fromDtp, EmptyQueueDType)
+        && (VN_IS(toDtp, QueueDType) || VN_IS(toDtp, DynArrayDType))) {
+        return VCastable::COMPATIBLE;
+    }
     // UNSUP unpacked struct/unions (treated like BasicDType)
     const AstNodeDType* fromBaseDtp = computeCastableBase(fromDtp);
 

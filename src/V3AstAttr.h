@@ -1059,10 +1059,8 @@ static constexpr bool validateArgsDescriptor(const char* descrp) {
     macro(DYN_SLICE_ASSIGN_FRONT_BACK,        "sliceAssignFrontBack",   false,  CLEAN,  false,      "rrr") \
     macro(DYN_SLICE_BACK_BACK,                "sliceBackBack",          PURE,   CLEAN,  false,      "rr") \
     macro(DYN_SLICE_FRONT_BACK,               "sliceFrontBack",         PURE,   CLEAN,  false,      "rr") \
-    macro(EVENT_CLEAR_FIRED,                  "clearFired",             false,  CLEAN,  false,      "") \
     macro(EVENT_CLEAR_TRIGGERED,              "clearTriggered",         false,  CLEAN,  false,      "") \
-    macro(EVENT_FIRE,                         "fire",                   false,  CLEAN,  false,      "") \
-    macro(EVENT_IS_FIRED,                     "isFired",                PURE,   CLEAN,  false,      "") \
+    macro(EVENT_FIRED_SINCE,                  "firedSince",             PURE,   CLEAN,  false,      "r") \
     macro(EVENT_IS_TRIGGERED,                 "isTriggered",            PURE,   CLEAN,  false,      "") \
     macro(FORCE_ADD,                          "addForce",               false,  CLEAN,  false,      "rrrr+") \
     macro(FORCE_READ,                         "read",                   PURE,   CLEAN,  false,      "r") \
@@ -1096,15 +1094,16 @@ static constexpr bool validateArgsDescriptor(const char* descrp) {
     macro(RNG_SET_RANDSTATE,                  "__Vm_rng.set_randstate", false,  CLEAN,  false,      "r") \
     macro(SCHED_ANY_TRIGGERED,                "anyTriggered",           false,  CLEAN,  false,      "r") \
     macro(SCHED_AWAITING_CURRENT_TIME,        "awaitingCurrentTime",    PURE,   CLEAN,  false,      "") \
+    macro(SCHED_AWAITING_REACTIVE,            "awaitingReactive",       PURE,   CLEAN,  false,      "") \
     macro(SCHED_AWAITING_ZERO_DELAY,          "awaitingZeroDelay",      PURE,   CLEAN,  false,      "") \
     macro(SCHED_READY,                        "ready",                  false,  CLEAN,  false,      "r") \
     macro(SCHED_MOVE_TO_RESUME_QUEUE,         "moveToResumeQueue",      false,  CLEAN,  false,      "r") \
     macro(SCHED_DELAY,                        "delay",                  false,  CLEAN,  AWAITABLE,  "rrrr") \
-    macro(SCHED_DO_POST_UPDATES,              "doPostUpdates",          false,  CLEAN,  false,      "") \
     macro(SCHED_EVALUATE,                     "evaluate",               false,  CLEAN,  false,      "") \
     macro(SCHED_EVALUATION,                   "evaluation",             false,  CLEAN,  AWAITABLE,  "rrrr") \
-    macro(SCHED_POST_UPDATE,                  "postUpdate",             false,  CLEAN,  AWAITABLE,  "rrrr") \
+    macro(SCHED_REACTIVE,                     "reactive",               false,  CLEAN,  AWAITABLE,  "rrr") \
     macro(SCHED_RESUME,                       "resume",                 false,  CLEAN,  false,      "TODO") \
+    macro(SCHED_RESUME_REACTIVE,              "resumeReactive",         false,  CLEAN,  false,      "") \
     macro(SCHED_RESUME_ZERO_DELAY,            "resumeZeroDelay",        false,  CLEAN,  false,      "") \
     macro(SCHED_RESUMPTION,                   "resumption",             false,  CLEAN,  AWAITABLE,  "rrrr") \
     macro(SCHED_TRIGGER,                      "trigger",                false,  CLEAN,  AWAITABLE,  "rrrrr") \
@@ -1746,7 +1745,7 @@ public:
         ET_BOTHEDGE,  // POSEDGE | NEGEDGE (i.e.: 'edge' in Verilog)
         ET_POSEDGE,
         ET_NEGEDGE,
-        ET_EVENT,  // VlEventBase::isFired
+        ET_EVENT,  // VlEventBase::firedSince
         // Involving an expression
         ET_TRUE,
         //
@@ -1842,6 +1841,7 @@ constexpr bool operator==(VEdgeType::en lhs, const VEdgeType& rhs) { return lhs 
     macro(OBS,       true,      true,     false,   false) \
     macro(REACT,     true,      true,     false,   false) \
     macro(POSTPONED, false,     false,    false,   false) \
+    macro(RTMDCOMB,  false,     false,    false,   false) \
     macro(FINAL,     false,     false,    false,   true)
 // clang-format on
 
@@ -2404,6 +2404,7 @@ public:
         // Enum values are compared with <, so order matters
         INT_FWD_CLASS = 1 << 0,  // Interface (.h) needs a forward class declaration
         INT_INCLUDE = 1 << 1,  // Interface (.h) needs an include
+        IMP_INCLUDE = 1 << 2,  // Implementation (.cpp) needs an include
     };
     enum en m_e;
     VUseType()
@@ -2416,7 +2417,9 @@ public:
     constexpr operator en() const { return m_e; }
     bool containsAny(VUseType other) const { return m_e & other.m_e; }
     const char* ascii() const {
-        static constexpr const char* const names[] = {"INT_FWD", "INT_INC", "INT_FWD_INC"};
+        static constexpr const char* const names[]
+            = {"INT_FWD",         "INT_INC",         "INT_FWD/INT_INC",        "IMP_INC",
+               "INT_FWD/IMP_INC", "INT_INC/IMP_INC", "INT_FWD/INT_INC/IMP_INC"};
         return names[m_e - 1];
     }
 };
@@ -2476,7 +2479,7 @@ public:
                "STMTTEMP", "XTEMP",   "IFACEREF", "MEMBER"};
         return names[m_e];
     }
-    bool isParam() const { return m_e == GPARAM || m_e == LPARAM; }
+    bool isParam() const { return m_e == GPARAM || m_e == LPARAM || m_e == SPECPARAM; }
     bool isSignal() const {
         return (m_e == WIRE || m_e == WREAL || m_e == TRIWIRE || m_e == TRI0 || m_e == TRI1
                 || m_e == PORT || m_e == SUPPLY0 || m_e == SUPPLY1 || m_e == VAR || m_e == TRIOR

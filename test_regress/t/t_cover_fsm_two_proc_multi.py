@@ -21,13 +21,13 @@ test.run(cmd=[
     os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
     "--annotate",
     test.obj_dir + "/annotated",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
 ],
          verilator_run=True)
 
 test.files_identical(test.obj_dir + "/annotated/" + test.name + ".v", test.golden_filename)
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.nextstate_sel_off_u\.state_q.*fsm_")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.caseassigns_off_u\.state_q.*fsm_")
-test.file_grep_not(test.obj_dir + "/coverage.dat", r"t\.seqmix_off_u\.state_q.*fsm_")
+test.file_grep_not(test.coverage_filename, r"t\.nextstate_sel_off_u\.state_q.*fsm_")
+test.file_grep_not(test.coverage_filename, r"t\.caseassigns_off_u\.state_q.*fsm_")
+test.file_grep_not(test.coverage_filename, r"t\.seqmix_off_u\.state_q.*fsm_")
 
 test.passes()

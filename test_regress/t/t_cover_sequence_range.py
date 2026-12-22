@@ -11,10 +11,9 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-test.sim_time = 2500
-test.compile(timing_loop=True,
-             verilator_flags2=['--assert', '--coverage-user', '--timing', '--stats'])
-test.execute()
+test.compile(verilator_flags2=['--binary', '--coverage-user', '--stats'])
+
+test.execute(all_run_flags=["+verilator+coverage+file+" + test.coverage_filename])
 
 if test.vlt_all:
     test.file_grep(test.stats, r'Assertions, NFA delay ring edge visits\s+(\d+)', 19)

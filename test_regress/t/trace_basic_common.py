@@ -8,6 +8,7 @@
 
 
 def run(test, *, cmake=False, verilator_flags2=()):
+    # basic intentionally keeps each trace format as a separate run, so its covered
     mode, fmt = test.parse_name(r"t_trace_basic_(cc|sc)_([a-z]+)")
 
     if mode == "sc" and not test.have_sc:
@@ -33,10 +34,10 @@ def run(test, *, cmake=False, verilator_flags2=()):
 
     test.execute()
 
-    test.trace_identical(test.trace_filename, test.golden_filename)
+    test.trace_identical(test.trace_expand_filename(fmt), test.golden_filename)
 
     if fmt == "vcd":
         # IEEE 1800-2023 21.7.2.2, vector values may omit redundant leading zeros
-        test.file_grep_not(test.trace_filename, r'^b0[01xz]')
+        test.file_grep_not(test.trace_vcd_filename, r'^b0[01xz]')
 
     test.passes()

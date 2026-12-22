@@ -8,12 +8,12 @@
 
 
 def run(test):
-    variant, fmt = test.parse_name(r"t_trace_type_dupes_([a-z]+)_([a-z]+)")
+    variant = test.parse_name(r"t_trace_type_dupes_([a-z]+)")[0]
 
     test.top_filename = "t/t_trace_type_dupes.v"
-    test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
+    test.golden_filename = test.py_filename.rpartition('.')[0] + ".$VERILATOR_FORMAT.out"
 
-    flags = ["--cc", f"--trace-{fmt}"]
+    flags = ["--cc", "--trace-fst", "--trace-saif", "--trace-vcd"]
     match variant:
         case "default":
             pass

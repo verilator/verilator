@@ -7,4 +7,20 @@
    16 |   assign a = 1'b1;   
       |          ^
                     ... For error description see https://verilator.org/warn/CONTASSINIT?v=latest
+%Error-CONTASSINIT: t/t_lint_contassinit_bad.v:39:11: Continuous assignment to variable with initial value: 'str_same'
+                                                    : ... note: In instance 't'
+                                                    : ... Location of variable initialization
+   39 |   initial str_same.val1 = 1'b0;   
+      |           ^~~~~~~~
+                    t/t_lint_contassinit_bad.v:40:10: ... Location of continuous assignment
+   40 |   assign str_same.val1 = 1'b1;   
+      |          ^~~~~~~~
+%Error-CONTASSINIT: t/t_lint_contassinit_bad.v:44:11: Continuous assignment to variable with initial value: 'str_elem'
+                                                    : ... note: In instance 't'
+                                                    : ... Location of variable initialization
+   44 |   initial str_elem.arr[0] = 1'b0;   
+      |           ^~~~~~~~
+                    t/t_lint_contassinit_bad.v:45:10: ... Location of continuous assignment
+   45 |   assign str_elem.arr[1] = 1'b1;   
+      |          ^~~~~~~~
 %Error: Exiting due to

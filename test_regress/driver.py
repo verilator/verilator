@@ -776,9 +776,9 @@ class VlTest:
         self.errors = None
         self.errors_keep_going = None
         self.main_time_multiplier = 1
-        self.make_main = 1  # Make __main.cpp
-        self.make_pli = 0  # need to compile pli
-        self.make_top_shell = 1  # Make a default __top.v file
+        self.make_main = True  # Make __main.cpp
+        self.make_pli = False  # need to compile pli
+        self.make_top_shell = True  # Make a default __top.v file
         self.rerunnable = True  # Rerun if fails
         self.sc_time_resolution_multiplier = 1  # Time resolution multiplier
         self.sc_time_resolution = "SC_PS"  # Keep - PS is SystemC default
@@ -1210,22 +1210,29 @@ class VlTest:
         self.timing = (  # pylint: disable=attribute-defined-outside-init
             bool(re.search(r'( -?-timing\b| -?-binary\b)', checkflags)))
         self.trace = (  # pylint: disable=attribute-defined-outside-init
-            bool(Args.trace or re.search(r'-trace\b|-trace-fst\b', checkflags)))
+            bool(Args.trace
+                 or re.search(r'-trace\b|-trace-fst\b|-trace-saif\b|-trace-vcd\b', checkflags)))
 
+        self.trace_formats = []  # pylint: disable=attribute-defined-outside-init
+        self.trace_format_includes = []  # pylint: disable=attribute-defined-outside-init
         if re.search(r'-trace-fst', checkflags):
+            self.trace_formats.append('fst')
             if self.sc:
-                self.trace_format = 'fst-sc'  # pylint: disable=attribute-defined-outside-init
+                self.trace_format_includes.append('fst-sc')
             else:
-                self.trace_format = 'fst-c'  # pylint: disable=attribute-defined-outside-init
-        elif re.search(r'-trace-saif', checkflags):
+                self.trace_format_includes.append('fst-c')
+        if re.search(r'-trace-saif', checkflags):
+            self.trace_formats.append('saif')
             if self.sc:
-                self.trace_format = 'saif-sc'  # pylint: disable=attribute-defined-outside-init
+                self.trace_format_includes.append('saif-sc')
             else:
-                self.trace_format = 'saif-c'  # pylint: disable=attribute-defined-outside-init
-        elif self.sc:
-            self.trace_format = 'vcd-sc'  # pylint: disable=attribute-defined-outside-init
-        else:
-            self.trace_format = 'vcd-c'  # pylint: disable=attribute-defined-outside-init
+                self.trace_format_includes.append('saif-c')
+        if re.search(r'(-trace-vcd|-trace\b(?!-))', checkflags):
+            self.trace_formats.append('vcd')
+            if self.sc:
+                self.trace_format_includes.append('vcd-sc')
+            else:
+                self.trace_format_includes.append('vcd-c')
 
         if re.search(r'-runtime-debug', checkflags):
             self._uses_asan = True
@@ -1240,8 +1247,6 @@ class VlTest:
             verilator_flags += ["--gdbbt"]
         if Args.rr:
             verilator_flags += ["--rr"]
-        if Args.trace:
-            verilator_flags += ["--trace-vcd"]
         if Args.gdbsim or Args.rrsim:
             verilator_flags += ["-CFLAGS -ggdb -LDFLAGS -ggdb"]
         if self.tsan:
@@ -1257,7 +1262,10 @@ class VlTest:
             verilator_flags += ["--debug-partition"]
         if param['threads'] >= 0:
             verilator_flags += ["--threads", str(param['threads'])]
-        if param['make_main'] and param['verilator_make_gmake']:
+        if param['make_main'] and re.search(r'( -?-main\b| -?-binary\b)', checkflags):
+            # If no user main.cpp && .v has an 'input clk' then drive the clock
+            verilator_flags += ["--main-clk"]
+        elif param['make_main'] and param['verilator_make_gmake']:
             verilator_flags += ["--exe"]
             # The main goes in the model archive via Makefile_obj. Not with SystemC: only
             # libsystemc references sc_main, and it links after the archive.
@@ -1303,7 +1311,6 @@ class VlTest:
             'fails': False,
             'make_flags': [],
             'tee': True,
-            'timing_loop': False,
             'main_top_name': "top",
         }
         param.update(vars(self))
@@ -1333,8 +1340,10 @@ class VlTest:
 
         self.compile_vlt_cmd(**param)
 
-        if not re.search(r'TEST_DUMPFILE', ' '.join(self.v_flags)):
-            self.v_flags += [self._define_opt_calc() + "TEST_DUMPFILE=" + self.trace_filename]
+        if not re.search(r'TEST_DUMPFILE', ' '.join(self.v_flags + param['verilator_flags2'])):
+            self.v_flags += [
+                "'" + self._define_opt_calc() + "TEST_DUMPFILE=" + self.trace_filename + "'"
+            ]
 
         if not param['make_top_shell']:
             self.top_shell_filename = ""
@@ -1478,7 +1487,7 @@ class VlTest:
                 return
 
             if not param['fails'] and param['make_main']:
-                self._make_main(param['timing_loop'], param['main_top_name'])
+                self._make_main(param['main_top_name'])
 
             if (param['verilator_make_gmake']
                     or (not param['verilator_make_gmake'] and not param['verilator_make_cmake'])):
@@ -1834,6 +1843,12 @@ class VlTest:
     def get_default_vltmt_threads(self) -> int:
         return Vltmt_Threads
 
+    def expand_filename(self, filename: str, fmt: str) -> str:
+        return re.sub(r'\$VERILATOR_FORMAT\b', fmt, filename)
+
+    def golden_expand_filename(self, fmt: str) -> str:
+        return self.expand_filename(self.golden_filename, fmt)
+
     @property
     def ok(self) -> bool:
         if self.errors or self.errors_keep_going or self._skips:
@@ -1857,11 +1872,22 @@ class VlTest:
 
     @property
     def trace_filename(self) -> str:
-        if re.match(r'^fst', self.trace_format):
-            return self.obj_dir + "/simx.fst"
-        if re.match(r'^saif', self.trace_format):
-            return self.obj_dir + "/simx.saif"
-        return self.obj_dir + "/simx.vcd"
+        return self.obj_dir + "/simx.$VERILATOR_FORMAT"
+
+    def trace_expand_filename(self, fmt: str) -> str:
+        return self.expand_filename(self.trace_filename, fmt)
+
+    @property
+    def trace_fst_filename(self) -> str:
+        return self.trace_expand_filename('fst')
+
+    @property
+    def trace_saif_filename(self) -> str:
+        return self.trace_expand_filename('saif')
+
+    @property
+    def trace_vcd_filename(self) -> str:
+        return self.trace_expand_filename('vcd')
 
     def skip_if_too_few_cores(self) -> None:
         if self.too_few_cores:
@@ -2198,10 +2224,7 @@ class VlTest:
                     return size + line
         return size + firstline
 
-    def _make_main(self, timing_loop: bool, main_top_name: str) -> None:
-        if timing_loop and self.sc:
-            self.error("Cannot use timing loop and SystemC together!")
-
+    def _make_main(self, main_top_name: str) -> None:
         self._read_inputs_v()
 
         filename = self.main_filename
@@ -2223,17 +2246,17 @@ class VlTest:
             fh.write('#include "verilated.h"' + "\n")
             if self.sc:
                 fh.write('#include "systemc.h"' + "\n")
-            if self.trace and self.trace_format == 'fst-c':
+            if 'fst-c' in self.trace_format_includes:
                 fh.write("#include \"verilated_fst_c.h\"\n")
-            if self.trace and self.trace_format == 'fst-sc':
+            if 'fst-sc' in self.trace_format_includes:
                 fh.write("#include \"verilated_fst_sc.h\"\n")
-            if self.trace and self.trace_format == 'vcd-c':
+            if 'vcd-c' in self.trace_format_includes:
                 fh.write("#include \"verilated_vcd_c.h\"\n")
-            if self.trace and self.trace_format == 'vcd-sc':
+            if 'vcd-sc' in self.trace_format_includes:
                 fh.write("#include \"verilated_vcd_sc.h\"\n")
-            if self.trace and self.trace_format == 'saif-c':
+            if 'saif-c' in self.trace_format_includes:
                 fh.write("#include \"verilated_saif_c.h\"\n")
-            if self.trace and self.trace_format == 'saif-sc':
+            if 'saif-sc' in self.trace_format_includes:
                 fh.write("#include \"verilated_saif_sc.h\"\n")
             if self.savable:
                 fh.write("#include \"verilated_save.h\"\n")
@@ -2262,11 +2285,6 @@ class VlTest:
             if self.sc:
                 fh.write("extern int sc_main(int argc, char** argv);\n")
                 fh.write("int sc_main(int argc, char** argv) {\n")
-                if 'fastclk' in self._inputs:
-                    if self.pins_sc_uint_bool:
-                        fh.write("    sc_signal<sc_dt::sc_uint<1>> fastclk;\n")
-                    else:
-                        fh.write("    sc_signal<bool> fastclk;\n")
                 if 'clk' in self._inputs:
                     if self.pins_sc_uint_bool:
                         fh.write("    sc_signal<sc_dt::sc_uint<1>> clk;\n")
@@ -2278,7 +2296,7 @@ class VlTest:
                          self.sc_time_resolution + ");\n")
             else:
                 fh.write("int main(int argc, char** argv) {\n")
-                fh.write("    uint64_t sim_time = " + str(self.sim_time) + ";\n")
+                fh.write("    const uint64_t sim_time = " + str(self.sim_time) + ";\n")
 
             fh.write(
                 "    const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};\n")
@@ -2300,41 +2318,49 @@ class VlTest:
                 fh.write("    contextp->internalsDump()\n;")
 
             if self.sc:
-                if 'fastclk' in self._inputs:
-                    fh.write("    topp->fastclk(fastclk);\n")
                 if 'clk' in self._inputs:
                     fh.write("    topp->clk(clk);\n")
                 setp = ""
             else:
                 setp = "topp->"
 
+            tfps = []
             if self.trace:
                 fh.write("\n")
                 fh.write("#if VM_TRACE\n")
-                if self.trace_format == 'fst-c':
-                    fh.write("    std::unique_ptr<VerilatedFstC> tfp{new VerilatedFstC};\n")
-                if self.trace_format == 'fst-sc':
-                    fh.write("    std::unique_ptr<VerilatedFstSc> tfp{new VerilatedFstSc};\n")
-                if self.trace_format == 'vcd-c':
-                    fh.write("    std::unique_ptr<VerilatedVcdC> tfp{new VerilatedVcdC};\n")
-                if self.trace_format == 'vcd-sc':
-                    fh.write("    std::unique_ptr<VerilatedVcdSc> tfp{new VerilatedVcdSc};\n")
-                if self.trace_format == 'saif-c':
-                    fh.write("    std::unique_ptr<VerilatedSaifC> tfp{new VerilatedSaifC};\n")
-                if self.trace_format == 'saif-sc':
-                    fh.write("    std::unique_ptr<VerilatedSaifSc> tfp{new VerilatedSaifSc};\n")
+                if 'fst-c' in self.trace_format_includes:
+                    tfps.append('tfFstp')
+                    fh.write("    std::unique_ptr<VerilatedFstC> tfFstp{new VerilatedFstC};\n")
+                if 'fst-sc' in self.trace_format_includes:
+                    tfps.append('tfFstp')
+                    fh.write("    std::unique_ptr<VerilatedFstSc> tfFstp{new VerilatedFstSc};\n")
+                if 'vcd-c' in self.trace_format_includes:
+                    tfps.append('tfVcdp')
+                    fh.write("    std::unique_ptr<VerilatedVcdC> tfVcdp{new VerilatedVcdC};\n")
+                if 'vcd-sc' in self.trace_format_includes:
+                    tfps.append('tfVcdp')
+                    fh.write("    std::unique_ptr<VerilatedVcdSc> tfVcdp{new VerilatedVcdSc};\n")
+                if 'saif-c' in self.trace_format_includes:
+                    tfps.append('tfSaifp')
+                    fh.write("    std::unique_ptr<VerilatedSaifC> tfSaifp{new VerilatedSaifC};\n")
+                if 'saif-sc' in self.trace_format_includes:
+                    tfps.append('tfSaifp')
+                    fh.write(
+                        "    std::unique_ptr<VerilatedSaifSc> tfSaifp{new VerilatedSaifSc};\n")
                 if self.sc:
                     fh.write("    sc_core::sc_start(sc_core::SC_ZERO_TIME);" +
                              "  // Finish elaboration before trace and open\n")
-                fh.write("    topp->trace(tfp.get(), 99);\n")
-                fh.write("    tfp->open(\"" + self.trace_filename + "\");\n")
+                for tfp in tfps:
+                    fh.write(f"    topp->trace({tfp}.get(), 99);\n")
+                    fh.write(f"    {tfp}->open(\"{self.trace_filename}\");\n")
                 fh.write("#endif\n")
 
             if not self.sc:
                 fh.write("    topp->eval();\n")
                 if self.trace:
                     fh.write("#if VM_TRACE\n")
-                    fh.write("    if (tfp) tfp->dump(contextp->time());\n")
+                    for tfp in tfps:
+                        fh.write(f"    if ({tfp}) {tfp}->dump(contextp->time());\n")
                     fh.write("#endif\n")
 
             if self.savable:
@@ -2353,70 +2379,35 @@ class VlTest:
             else:
                 fh.write("    {\n")
 
-            if 'fastclk' in self._inputs:
-                fh.write("        " + setp + "fastclk = false;\n")
             if 'clk' in self._inputs:
                 fh.write("        " + setp + "clk = false;\n")
-            if not timing_loop:
-                start_time = 10
-                self._print_advance_time(fh, start_time * self.sc_time_resolution_multiplier, None)
+            start_time = 10
+            self._print_advance_time(fh, tfps, start_time * self.sc_time_resolution_multiplier,
+                                     None)
             fh.write("    }\n")
 
             timestamp = "sc_time_stamp()" if self.sc else "contextp->time()"
 
             fh.write("    while (")
-            if not timing_loop or 'clk' in self._inputs:
-                fh.write("(" + timestamp + " < sim_time * MAIN_TIME_MULTIPLIER) && ")
+            fh.write("(" + timestamp + " < sim_time * MAIN_TIME_MULTIPLIER) && ")
             fh.write("!contextp->gotFinish()) {\n")
 
-            if timing_loop:
-                fh.write("        topp->eval();\n")
-                if self.trace:
-                    fh.write("#if VM_TRACE\n")
-                    fh.write("        if (tfp) tfp->dump(contextp->time());\n")
-                    fh.write("#endif  // VM_TRACE\n")
-                if 'clk' in self._inputs:
-                    fh.write("        const uint64_t cycles"
-                             " = contextp->time() / MAIN_TIME_MULTIPLIER;\n")
-                    fh.write("        uint64_t new_time = (cycles + 1) * MAIN_TIME_MULTIPLIER;\n")
-                    fh.write("        if (topp->eventsPending() &&\n")
-                    fh.write("            topp->nextTimeSlot()"
-                             " / MAIN_TIME_MULTIPLIER <= cycles) {\n")
-                    fh.write("            new_time = topp->nextTimeSlot();\n")
-                    fh.write("        } else {\n")
+            for i in range(5):
+                action = False
+                if i == 0 and 'clk' in self._inputs:
                     if self.pins_sc_uint_bool:
-                        fh.write("            " + setp + "clk.write(!" + setp + "clk.read());\n")
+                        fh.write("        " + setp + "clk.write(!" + setp + "clk.read());\n")
                     else:
-                        fh.write("            " + setp + "clk = !" + setp + "clk;\n")
+                        fh.write("        " + setp + "clk = !" + setp + "clk;\n")
+                    action = True
+                if self.savable:
+                    fh.write("        if (save_time && " + timestamp + " == save_time) {\n")
+                    fh.write("            save_model(\"" + self.obj_dir + "/saved.vltsv\");\n")
+                    fh.write("            printf(\"Exiting after save_model\\n\");\n")
+                    fh.write("            topp.reset(nullptr);\n")
+                    fh.write("            return 0;\n")
                     fh.write("        }\n")
-                    fh.write("        contextp->time(new_time);\n")
-                else:
-                    fh.write("        if (!topp->eventsPending()) break;\n")
-                    fh.write("        contextp->time(topp->nextTimeSlot());\n")
-            else:
-                for i in range(5):
-                    action = False
-                    if 'fastclk' in self._inputs:
-                        if self.pins_sc_uint_bool:
-                            fh.write("        " + setp + "fastclk.write(!" + setp +
-                                     "fastclk.read());\n")
-                        else:
-                            fh.write("        " + setp + "fastclk = !" + setp + "fastclk;\n")
-                        action = True
-                    if i == 0 and 'clk' in self._inputs:
-                        if self.pins_sc_uint_bool:
-                            fh.write("        " + setp + "clk.write(!" + setp + "clk.read());\n")
-                        else:
-                            fh.write("        " + setp + "clk = !" + setp + "clk;\n")
-                        action = True
-                    if self.savable:
-                        fh.write("        if (save_time && " + timestamp + " == save_time) {\n")
-                        fh.write("            save_model(\"" + self.obj_dir + "/saved.vltsv\");\n")
-                        fh.write("            printf(\"Exiting after save_model\\n\");\n")
-                        fh.write("            topp.reset(nullptr);\n")
-                        fh.write("            return 0;\n")
-                        fh.write("        }\n")
-                    self._print_advance_time(fh, self.sc_time_resolution_multiplier, action)
+                self._print_advance_time(fh, tfps, self.sc_time_resolution_multiplier, action)
 
             fh.write("    }\n")
 
@@ -2434,8 +2425,9 @@ class VlTest:
 
             if self.trace:
                 fh.write("#if VM_TRACE\n")
-                fh.write("    if (tfp) tfp->close();\n")
-                fh.write("    tfp.reset();\n")
+                for tfp in tfps:
+                    fh.write(f"    if ({tfp}) {tfp}->close();\n")
+                    fh.write(f"    {tfp}.reset();\n")
                 fh.write("#endif  // VM_TRACE\n")
 
             if self.benchmark:
@@ -2445,7 +2437,7 @@ class VlTest:
             fh.write("    return 0;\n")
             fh.write("}\n")
 
-    def _print_advance_time(self, fh, timeinc: str, action: bool) -> None:
+    def _print_advance_time(self, fh, tfps: list, timeinc: str, action: bool) -> None:
         setp = "" if self.sc else "topp->"
         if self.sc:
             fh.write("        sc_start(" + str(timeinc) + " * MAIN_TIME_MULTIPLIER, " +
@@ -2455,7 +2447,8 @@ class VlTest:
                 fh.write("        " + setp + "eval();\n")
                 if self.trace and not self.sc:
                     fh.write("#if VM_TRACE\n")
-                    fh.write("        if (tfp) tfp->dump(contextp->time());\n")
+                    for tfp in tfps:
+                        fh.write(f"        if ({tfp}) {tfp}->dump(contextp->time());\n")
                     fh.write("#endif  // VM_TRACE\n")
             fh.write("        contextp->timeInc(" + str(timeinc) + " * MAIN_TIME_MULTIPLIER);\n")
 
@@ -2495,20 +2488,14 @@ class VlTest:
             # Test
             fh.write("\n")
             fh.write("    initial begin\n")
-            if 'fastclk' in self._inputs:
-                fh.write("        fastclk = 0;\n")
             if 'clk' in self._inputs:
                 fh.write("        clk = 0;\n")
             fh.write("        #10;\n")
-            if 'fastclk' in self._inputs:
-                fh.write("        fastclk = 1;\n")
             if 'clk' in self._inputs:
                 fh.write("        clk = 1;\n")
             fh.write("        while ($time < " + str(self.sim_time) + ") begin\n")
             for i in range(6):
                 fh.write("          #1;\n")
-                if 'fastclk' in self._inputs:
-                    fh.write("          fastclk = !fastclk;\n")
                 if i == 4 and 'clk' in self._inputs:
                     fh.write("          clk = !clk;\n")
             fh.write("        end\n")
@@ -2716,30 +2703,33 @@ class VlTest:
                       file=sys.stderr)
                 shutil.copy(fn1, fn2)
 
-    def vcd_identical(self, fn1: str, fn2: str) -> None:
+    def vcd_identical(self, fn1: str, fn2: str, fmt="vcd") -> None:
         """Test if two VCD/FST files have logically-identical contents"""
+        fn1 = self.expand_filename(fn1, fmt)
+        fn2 = self.expand_filename(fn2, fmt)
         cmd = VtOs.getenv_def('WAVEDIFF', 'wavediff') + ' --epsilon 0.0000001 ' + fn1 + ' ' + fn2
         proc = subprocess.run([cmd], capture_output=True, text=True, shell=True, check=False)
         if proc.returncode:
             print(proc.stderr)
             print(proc.stdout)
             self.copy_if_golden(fn1, fn2)
-            self.error("VCD miscompares " + fn1 + " " + fn2)
+            self.error_keep_going("VCD miscompares " + fn1 + " " + fn2)
 
     def fst_identical(self, fn1: str, fn2: str) -> None:
         """Test if two FST files have logically-identical contents"""
-        self.vcd_identical(fn1, fn2)
+        self.vcd_identical(fn1, fn2, fmt='fst')
 
     def saif_identical(self, fn1: str, fn2: str) -> None:
         """Test if two SAIF files have logically-identical contents"""
-
+        fn1 = self.expand_filename(fn1, 'saif')
+        fn2 = self.expand_filename(fn2, 'saif')
         cmd = nodist_directory + '/verilator_saif_diff --first "' + fn1 + '" --second "' + fn2 + '"'
         print("\t " + cmd + "\n")
         out = test.run_capture(cmd, check=True)
         if out != '':
             print(out)
             self.copy_if_golden(fn1, fn2)
-            self.error("SAIF files miscompare")
+            self.error_keep_going("SAIF files miscompare")
 
     def trace_identical(self, traceFn: str, goldenFn: str) -> None:
         match traceFn.rpartition(".")[-1]:
@@ -2749,6 +2739,18 @@ class VlTest:
                 self.fst_identical(traceFn, goldenFn)
             case "saif":
                 self.saif_identical(traceFn, goldenFn)
+            case "$VERILATOR_FORMAT":
+                if len(self.trace_formats) < 1:
+                    self.error("trace_identical called with no --trace options known")
+                for fmt in self.trace_formats:
+                    if fmt == 'fst':
+                        self.fst_identical(traceFn, goldenFn)
+                    elif fmt == 'vcd':
+                        self.vcd_identical(traceFn, goldenFn)
+                    elif fmt == 'saif':
+                        self.saif_identical(traceFn, goldenFn)
+                    else:
+                        self.error("Unknown --trace enabled " + fmt)
             case _:
                 self.error("Unknown trace file format " + traceFn)
 

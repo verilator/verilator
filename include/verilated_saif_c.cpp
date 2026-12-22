@@ -88,15 +88,14 @@ public:
 
 class VerilatedSaifActivityVar final {
     // MEMBERS
-    uint64_t m_lastTime;  // Last time when variable value was updated
+    uint64_t m_lastTime = 0;  // Last time when variable value was updated
     VerilatedSaifActivityBit* m_bitsp;  // Pointer to variable bits objects
     uint32_t m_width;  // Width of variable (in bits)
 
 public:
     // CONSTRUCTORS
-    VerilatedSaifActivityVar(uint64_t startTime, uint32_t width, VerilatedSaifActivityBit* bitsp)
-        : m_lastTime{startTime}
-        , m_bitsp{bitsp}
+    VerilatedSaifActivityVar(uint32_t width, VerilatedSaifActivityBit* bitsp)
+        : m_bitsp{bitsp}
         , m_width{width} {}
 
     VerilatedSaifActivityVar(VerilatedSaifActivityVar&&) = default;
@@ -204,7 +203,7 @@ class VerilatedSaifActivityAccumulator final {
 public:
     // METHODS
     void declare(uint32_t code, const std::string& absoluteScopePath, std::string variableName,
-                 int bits, uint64_t startTime);
+                 int bits);
 
     // CONSTRUCTORS
     VerilatedSaifActivityAccumulator() = default;
@@ -252,8 +251,7 @@ VerilatedSaifActivityBit& VerilatedSaifActivityVar::bit(const std::size_t index)
 // VerilatedSaifActivityAccumulator implementation
 
 void VerilatedSaifActivityAccumulator::declare(uint32_t code, const std::string& absoluteScopePath,
-                                               std::string variableName, int bits,
-                                               uint64_t startTime) {
+                                               std::string variableName, int bits) {
     const size_t block_size = 1024;
     if (m_activityArena.empty()
         || m_activityArena.back().size() + bits > m_activityArena.back().capacity()) {
@@ -264,7 +262,7 @@ void VerilatedSaifActivityAccumulator::declare(uint32_t code, const std::string&
     m_activityArena.back().resize(m_activityArena.back().size() + bits);
 
     m_scopeToActivities[absoluteScopePath].emplace_back(code, variableName);
-    m_activity.emplace(code, VerilatedSaifActivityVar{startTime, static_cast<uint32_t>(bits),
+    m_activity.emplace(code, VerilatedSaifActivityVar{static_cast<uint32_t>(bits),
                                                       m_activityArena.back().data() + bitsIdx});
 }
 
@@ -279,8 +277,10 @@ void VerilatedSaif::open(const char* filename) VL_MT_SAFE_EXCLUDES(m_mutex) {
     const VerilatedLockGuard lock{m_mutex};
     if (isOpen()) return;
 
-    m_startTime = currentTime();
-    m_filename = filename;  // "" is ok, as someone may overload open
+    m_firstSample = true;
+    fullDump(true);  // Record signals that have not changed since the previous file was closed
+    m_time = 0;
+    m_filename = expandFilename(filename, "saif");  // "" is ok, as someone may overload open
     m_filep = ::open(m_filename.c_str(),
                      O_CREAT | O_WRONLY | O_TRUNC | O_LARGEFILE | O_NONBLOCK | O_CLOEXEC, 0666);
     m_isOpen = true;
@@ -303,7 +303,13 @@ void VerilatedSaif::initializeSaifFileContents() {
     printStr(")\n");
 }
 
-void VerilatedSaif::emitTimeChange(uint64_t timeui) { m_time = timeui; }
+void VerilatedSaif::emitTimeChange(uint64_t timeui) {
+    if (VL_UNLIKELY(m_firstSample)) {
+        m_firstSample = false;
+        m_startTime = timeui;
+    }
+    m_time = timeui - m_startTime;
+}
 
 VerilatedSaif::~VerilatedSaif() { close(); }
 
@@ -322,7 +328,7 @@ void VerilatedSaif::close() VL_MT_SAFE_EXCLUDES(m_mutex) {
 
 void VerilatedSaif::finalizeSaifFileContents() {
     printStr("(DURATION ");
-    printStr(std::to_string(currentTime() - m_startTime));
+    printStr(std::to_string(currentTime()));
     printStr(")\n");
 
     incrementIndent();
@@ -406,7 +412,7 @@ bool VerilatedSaif::printActivityStats(VerilatedSaifActivityVar& activity,
 
         // We only have two-value logic so TZ, TX and TB will always be 0
         printStr(" (T0 ");
-        printStr(std::to_string(currentTime() - m_startTime - bit.highTime()));
+        printStr(std::to_string(currentTime() - bit.highTime()));
         printStr(") (T1 ");
         printStr(std::to_string(bit.highTime()));
         printStr(") (TZ 0) (TX 0) (TB 0) (TC ");
@@ -495,7 +501,7 @@ void VerilatedSaif::declareSignal(uint32_t code, const char* namep, const VlRtmd
 
     m_currentScopep->addActivityVar(code, variableName);
 
-    accumulator.declare(code, m_currentScopep->path(), std::move(variableName), bits, m_startTime);
+    accumulator.declare(code, m_currentScopep->path(), std::move(variableName), bits);
 }
 
 //=============================================================================
@@ -573,4 +579,9 @@ void VerilatedSaifBuffer::emitWData(const uint32_t code, WDataInP newval, const 
 VL_ATTR_ALWINLINE
 void VerilatedSaifBuffer::emitDouble(const uint32_t code, const double newval) {
     // NOP
+}
+
+VL_ATTR_ALWINLINE
+void VerilatedSaifBuffer::emitX(const uint32_t code, const int bits) {
+    // NOP, activity is not accumulated between $dumpoff and $dumpon
 }

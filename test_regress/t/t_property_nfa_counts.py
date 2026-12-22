@@ -11,9 +11,8 @@ import vltest_bootstrap
 
 test.scenarios('vlt')
 
-test.compile(timing_loop=True,
-             verilator_flags2=['--assert', '--timing', '--coverage-user', '-Wno-UNOPTTHREADS'])
+test.compile(verilator_flags2=['--binary', '--coverage-user', '-Wno-UNOPTTHREADS'])
 
-test.execute()
+test.execute(all_run_flags=["+verilator+coverage+file+" + test.coverage_filename])
 
 test.passes()

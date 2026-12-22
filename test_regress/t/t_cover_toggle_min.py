@@ -13,14 +13,14 @@ test.scenarios('simulator')
 
 test.compile(verilator_flags2=['--binary', '--coverage-toggle'])
 
-test.execute(all_run_flags=[" +verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
+test.execute(all_run_flags=[" +verilator+coverage+file+" + test.coverage_filename])
 
-if os.path.exists(test.obj_dir + "/coverage.dat"):  # Don't try to write .info if test was skipped
+if os.path.exists(test.coverage_filename):  # Don't try to write .info if test was skipped
     test.run(cmd=[
         os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
         "-write-info",
         test.obj_dir + "/coverage.info",
-        test.obj_dir + "/coverage.dat",
+        test.coverage_filename,
     ],
              verilator_run=True)
 

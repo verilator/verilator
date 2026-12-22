@@ -6,12 +6,13 @@
 
 // verilog_format: off
 `define stop $stop
-`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%p exp='h%p\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0)
+`define checkp(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%p exp=%p\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0)
 // verilog_format: on
 
-module t (
-    input clk
-);
+module t;
+
+  bit clk;
+  assign #5 clk = ~clk;
 
   typedef struct {
     int fails;
@@ -19,7 +20,7 @@ module t (
   } result_t;
 
   result_t results[int];
-  result_t expected[int];
+  result_t expected;
 
   localparam MAX = 15;
   integer cyc = 0;
@@ -37,10 +38,11 @@ module t (
   always @(clk) begin
     ++cyc;
     if (cyc == MAX) begin
-      expected[1] = '{2, 2};
+      expected = '{2, 2};
+      `checkp(results[1], expected);
       // expected[2] shouldn't be initialized
-      expected[3] = '{6, 0};
-      `checkh(results, expected);
+      expected = '{6, 0};
+      `checkp(results[3], expected);
       $write("*-* All Finished *-*\n");
       $finish;
     end

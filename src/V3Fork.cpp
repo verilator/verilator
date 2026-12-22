@@ -20,6 +20,8 @@
 //      Look for FORKs [JOIN_NONE]/[JOIN_ANY]
 //          VARREF(var) -> MEMBERREF(var->name, VARREF(dynscope)) (for write/RW refs)
 //          FORK(stmts) -> TASK(stmts), FORK(TASKREF(inits))
+//      Program initial (with --timing):
+//          INITIAL(stmts) -> INITIAL(FORK[JOIN](stmts))
 //
 // FORKs that spawn tasks which might outlive their parents require those
 // tasks to carry their own frames and as such they require their own
@@ -385,6 +387,17 @@ class DynScopeVisitor final : public VNVisitor {
         if (hasAsyncFork(nodep)) pushDynScopeFrame(m_procp);
         iterateChildren(nodep);
     }
+    void visit(AstInitial* nodep) override {
+        // Run the body of a program initial in a subprocess, so a kill or
+        // disable of the body still ends the initial
+        if (nodep->inReactive() && nodep->stmtsp()) {
+            FileLine* const flp = nodep->fileline();
+            AstFork* const forkp = new AstFork{flp, VJoinType::JOIN};
+            forkp->addForksp(new AstForkItem{flp, nodep->stmtsp()->unlinkFrBackWithNext()});
+            nodep->addStmtsp(forkp);
+        }
+        iterateChildren(nodep);
+    }
     void visit(AstFork* nodep) override {
         VL_RESTORER(m_forkDepth);
         VL_RESTORER(m_survivingForkDepth);
@@ -577,6 +590,7 @@ class ForkVisitor final : public VNVisitor {
         FileLine* const flp = itemp->fileline();
         const std::string name = "__VforkTask_" + std::to_string(m_nForkTasks++);
         AstTask* const taskp = new AstTask{flp, name};
+        taskp->forkTask(true);
         taskp->addDeclsp(m_capturedVarsp);
         // A branch that spawns another process must hand its captured variables over to it
         if (m_hasNestedFork) {
@@ -740,7 +754,7 @@ class ForkVisitor final : public VNVisitor {
                 E_LIFETIME,
                 "Invalid reference: Process might outlive variable "
                     << varp->prettyNameQ() << ".\n"
-                    << varp->warnMore()
+                    << nodep->warnMore()
                     << "... Suggest use it as read-only to initialize a local copy at the "
                        "beginning of the process, or declare it as static. It is also "
                        "possible to refer by reference to objects and their members.");

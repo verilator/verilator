@@ -11,12 +11,13 @@
 
 // disable iff mid-window on the counter-FSM path (##[1:N], N > 256 unroll limit).
 
-module t (
-    input clk
-);
+module t;
   localparam int N = 257;  // > 256 unroll limit -> counter FSM path
   localparam int PERIOD = 260;  // > N -> attempts never overlap
   localparam int NATT = 30;
+
+  bit clk;
+  always #5 clk = ~clk;
 
   int cyc = 0;
   reg [63:0] crc = 64'h5aef0c8d_d70a4497;

@@ -107,6 +107,7 @@ class V3Global final {
     bool m_hasTable = false;  // Desgin has the UDP Table.
     bool m_hasVirtIfaces = false;  // Design uses virtual interfaces
     bool m_usesProbDist = false;  // Uses $dist_*
+    bool m_usesReactiveTiming = false;  // Design has suspendable processes in the Reactive region
     bool m_usesStdPackage = false;  // Design uses the std package
     bool m_usesSuspendableExports = false;  // Design uses timing constructs in suspendable exports
                                             // (implies m_usesTiming)
@@ -120,6 +121,7 @@ class V3Global final {
     bool m_useCovergroup = false;  // Has covergroup declarations
     bool m_useRandomizeMethods = false;  // Need to define randomize() class methods
     bool m_hasPrintedObjects = false;  // Design has format args printed with to_string()
+    bool m_hasProgramInitial = false;  // Has a 'program' initial
     uint64_t m_currentHierBlockCost = 0;  // Total cost of this hier block, used for scheduling
 
     static std::atomic<uint64_t> s_opCount;  // Pseudo-instruction/operation count
@@ -192,8 +194,12 @@ public:
     void setHasTable() { m_hasTable = true; }
     bool hasVirtIfaces() const { return m_hasVirtIfaces; }
     void setHasVirtIfaces() { m_hasVirtIfaces = true; }
+    bool hasProgramInitial() const { return m_hasProgramInitial; }
+    void setHasProgramInitial() { m_hasProgramInitial = true; }
     bool usesProbDist() const { return m_usesProbDist; }
     void setUsesProbDist() { m_usesProbDist = true; }
+    bool usesReactiveTiming() const { return m_usesReactiveTiming; }
+    void setUsesReactiveTiming() { m_usesReactiveTiming = true; }
     bool usesStdPackage() const { return m_usesStdPackage; }
     void setUsesStdPackage() { m_usesStdPackage = true; }
     bool usesSuspendableExports() const { return m_usesSuspendableExports; }

@@ -23,9 +23,10 @@ test.run(cmd=[
     "--annotate-points",
     "--annotate",
     test.obj_dir + "/annotated",
-    test.obj_dir + "/coverage.dat",
+    test.coverage_filename,
 ],
          verilator_run=True)
 
-test.vcd_identical(test.trace_filename, test.golden_filename)
+test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
+
 test.passes()

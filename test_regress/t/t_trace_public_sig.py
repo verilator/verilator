@@ -19,9 +19,9 @@ test.compile(make_top_shell=False,
 
 test.execute()
 
-test.vcd_identical(test.trace_filename, test.golden_filename)
+test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
 
 # vcd_identical doesn't detect "$var a.b;" vs "$scope module a; $var b;"
-test.file_grep(test.trace_filename, r'module glbl')
+test.file_grep(test.trace_vcd_filename, r'module glbl')
 
 test.passes()

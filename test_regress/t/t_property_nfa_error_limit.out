@@ -1,7 +1,7 @@
-[5] %Error: t_property_nfa_error_limit.v:48: Assertion failed in top.t: 'assert' failed.
+[25] %Error: t_property_nfa_error_limit.v:48: Assertion failed in t: 'assert' failed.
 -Info: t/t_property_nfa_error_limit.v:48: Verilog $stop, ignored due to +verilator+error+limit
-[7] %Error: t_property_nfa_error_limit.v:49: Assertion failed in top.t: 'assert' failed.
-[9] %Error: t_property_nfa_error_limit.v:32: Assertion failed in top.t: 'assert' failed.
-[11] %Error: t_property_nfa_error_limit.v:35: Assertion failed in top.t: 'assert' failed.
-[13] %Error: t_property_nfa_error_limit.v:37: Assertion failed in top.t: 'assert' failed.
+[35] %Error: t_property_nfa_error_limit.v:49: Assertion failed in t: 'assert' failed.
+[45] %Error: t_property_nfa_error_limit.v:32: Assertion failed in t: 'assert' failed.
+[55] %Error: t_property_nfa_error_limit.v:35: Assertion failed in t: 'assert' failed.
+[65] %Error: t_property_nfa_error_limit.v:37: Assertion failed in t: 'assert' failed.
 *-* All Finished *-*

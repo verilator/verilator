@@ -28,6 +28,21 @@ module t (
   enflop  #(.WIDTH(8))            enf (.a(crc), .q(out_ef), .oe_e1(1'b1), .clk(clk));
   // verilog_format: on
 
+  // Nested loops, each with its own genvar of the same name
+  reg [2:0] nest_a = 3'h0;
+  reg [5:0] nest_b = 6'h0;
+  reg [5:0] nest_c = 6'h0;
+  for (genvar i = 0; i < 3; ++i) begin : a
+    localparam int OUTER = i;
+    always @(posedge clk) nest_a[i] = 1'b1;
+    for (genvar i = 0; i < 2; ++i) begin : b
+      always @(posedge clk) nest_b[OUTER*2+i] = 1'b1;
+    end
+    for (genvar i = 0; i < 2; ++i) begin : c
+      always @(posedge clk) nest_c[OUTER*2+i] = 1'b1;
+    end
+  end
+
   always @(posedge clk) begin
     //$write("[%0t] cyc==%0d crc=%b %x %x %x %x %x\n", $time, cyc, crc, out_p1, out_p2, out_p3, out_p4, out_ef);
     cyc <= cyc + 1;
@@ -44,6 +59,9 @@ module t (
       if (out_p3 !== 8'h78) $stop;
       if (out_p4 !== 8'h44) $stop;
       if (out_ef !== 8'hda) $stop;
+      if (nest_a !== 3'b111) $stop;
+      if (nest_b !== 6'b111111) $stop;
+      if (nest_c !== 6'b111111) $stop;
     end
     else if (cyc == 9) begin
       $write("*-* All Finished *-*\n");

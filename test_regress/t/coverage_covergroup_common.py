@@ -47,12 +47,10 @@ def covergroup_coverage_report(test, outfile=None):
     return outfile
 
 
-def run(test, *, verilator_flags2=(), timing_loop=False, threads=None):
+def run(test, *, verilator_flags2=(), threads=None):
     compile_args = {} if threads is None else {'threads': threads}
-    test.compile(verilator_flags2=['--coverage', *verilator_flags2],
-                 timing_loop=timing_loop,
-                 **compile_args)
-    test.execute(all_run_flags=["+verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
+    test.compile(verilator_flags2=['--binary', '--coverage', *verilator_flags2], **compile_args)
+    test.execute(all_run_flags=["+verilator+coverage+file+" + test.coverage_filename])
     covergroup_coverage_report(test)
     test.files_identical(test.obj_dir + '/covergroup_report.txt', test.golden_filename)
     test.passes()

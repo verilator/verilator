@@ -70,7 +70,7 @@ VerilatedFst::~VerilatedFst() {
 
 void VerilatedFst::open(const char* filename) VL_MT_SAFE_EXCLUDES(m_mutex) {
     const VerilatedLockGuard lock{m_mutex};
-    m_fst = new fst::Writer{filename};  // LCOV_EXCL_BR_LINE
+    m_fst = new fst::Writer{expandFilename(filename, "fst")};  // LCOV_EXCL_BR_LINE
     m_fst->setWriterPackType(fst::WriterPackType::LZ4);
     m_fst->setTimecale(int8_t(round(log10(timeRes()))));
     // if (m_useFstWriterThread) fstWriterSetParallelMode(m_fst, 1);
@@ -408,4 +408,12 @@ void VerilatedFstBuffer::emitDouble(uint32_t code, double newval) {
     uint64_t newval_u64;
     std::memcpy(&newval_u64, &newval, sizeof(newval_u64));
     m_fst->emitValueChange(m_symbolp[code], newval_u64);
+}
+
+VL_ATTR_ALWINLINE
+void VerilatedFstBuffer::emitX(uint32_t code, int bits) {
+    VL_DEBUG_IFDEF(assert(m_symbolp[code]););  // LCOV_EXCL_BR_LINE
+    m_owner.emitTimeChangeMaybe();
+    if (m_xs.size() < static_cast<size_t>(bits)) m_xs.assign(bits, 'x');
+    m_fst->emitValueChange(m_symbolp[code], m_xs.c_str());
 }

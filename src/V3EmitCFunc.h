@@ -120,6 +120,8 @@ public:
     void reset() { m_emitted.clear(); }
 };
 
+class VarResetCode;
+
 // ######################################################################
 //  Emit statements and expressions
 
@@ -300,9 +302,9 @@ public:
     void emitConstant(AstConst* nodep);
     void emitConstantString(const AstConst* nodep);
     void emitVarReset(const string& prefix, AstVar* varp, bool constructing);
-    string emitVarResetRecurse(const AstVar* varp, bool constructing,
-                               const string& varNameProtected, AstNodeDType* dtypep, int depth,
-                               const string& suffix, const AstNode* valuep);
+    VarResetCode emitVarResetRecurse(const AstVar* varp, bool constructing,
+                                     const string& varNameProtected, AstNodeDType* dtypep,
+                                     int depth, const string& suffix, AstNode* valuep);
     void emitVarResetScopeHash();
     void emitChangeDet();
     void putCommaIterateNext(AstNode* nodep, bool comma = false) {
@@ -349,10 +351,7 @@ public:
                 puts(cvtToStr(nodep->widthMin()));
             }
             puts(",");
-            if (!assigntop->selfPointer().isEmpty()) {
-                emitDereference(assigntop, assigntop->selfPointerProtect(m_useSelfForThis));
-            }
-            puts(varName(assigntop->varp()));
+            iterateConst(assigntop);
             for (int word = VL_WORDS_I(upWidth) - 1; word >= 0; word--) {
                 // Only 32 bits - llx + long long here just to appease CPP format warning
                 ofp()->printf(",0x%08" PRIx64, static_cast<uint64_t>(nodep->num().edataWord(
@@ -367,10 +366,7 @@ public:
             puts("X(");
             puts(cvtToStr(chunks * EMITC_NUM_CONSTW * VL_EDATASIZE));
             puts(",");
-            if (!assigntop->selfPointer().isEmpty()) {
-                emitDereference(assigntop, assigntop->selfPointerProtect(m_useSelfForThis));
-            }
-            puts(varName(assigntop->varp()));
+            iterateConst(assigntop);
             for (int word = EMITC_NUM_CONSTW - 1; word >= 0; word--) {
                 // Only 32 bits - llx + long long here just to appease CPP format warning
                 ofp()->printf(",0x%08" PRIx64, static_cast<uint64_t>(nodep->num().edataWord(
@@ -425,6 +421,19 @@ public:
     // VISITORS
     using EmitCConstInit::visit;
     void visit(AstCFunc* const nodep) override {
+        // Emit SV class's C++ class constructor, just before its 'init' constructor
+        if (nodep->isConstructor()) {
+            const std::string className = EmitCUtil::prefixNameProtect(m_modp);
+            puts("\n");
+            putns(nodep, className + "::" + className + "() = default;\n");
+        }
+        // emptyBody() excludes virtual destructors, so they are emitted as a normal function
+        if (nodep->isDestructor() && nodep->emptyBody()) {
+            puts("\n");
+            emitCFuncHeader(nodep, m_modp, true);
+            puts(" = default;\n");
+            return;
+        }
         if (nodep->emptyBody() && !nodep->isLoose()) return;
         VL_RESTORER(m_useSelfForThis);
         VL_RESTORER(m_cfuncp);
@@ -517,12 +526,19 @@ public:
             iterateAndNextConstNull(nodep->varsp());
         }
 
+        // Counts the initial until it ends or the coroutine is destroyed
+        if (nodep->isProgramInitial()) {
+            puts("VlProgramInitial __VprogramInitial{vlSymsp->_vm_contextp__};\n");
+        }
+
         if (nodep->stmtsp()) {
             putsDecoration(nodep, "// Body\n");
             iterateAndNextConstNull(nodep->stmtsp());
         }
 
         m_usevlSelfRef = false;
+
+        if (nodep->isProgramInitial()) puts("__VprogramInitial.end();\n");
 
         if (nodep->isCoroutine()) {
             // Sometimes coroutines don't have co_awaits,
@@ -1149,10 +1165,10 @@ public:
             // $dumplimit currently ignored
             break;
         case VDumpCtlType::OFF:
-            // Currently ignored as both Vcd and Fst do not support them, as would need "X" dump
+            if (v3Global.opt.trace()) putns(nodep, "vlSymsp->_traceDumpOff();\n");
             break;
         case VDumpCtlType::ON:
-            // Currently ignored as $dumpoff is also ignored
+            if (v3Global.opt.trace()) putns(nodep, "vlSymsp->_traceDumpOn();\n");
             break;
         default: nodep->v3fatalSrc("Bad case, unexpected " << nodep->ctlType().ascii());
         }
@@ -1388,12 +1404,12 @@ public:
         const size_t n = m_labelNumbers.size();
         const bool newEntry = m_labelNumbers.emplace(nodep, n).second;
         UASSERT_OBJ(newEntry, nodep, "AstJumpBlock visited twide");
-        // Emit
-        putns(nodep, "{\n");  // Make it visually obvious label jumps outside these
         VL_RESTORER(m_createdScopeHash);
+        // The block closes before the label, so a jump to it never crosses a declaration
+        putns(nodep, "{\n");
         iterateAndNextConstNull(nodep->stmtsp());
-        puts("__Vlabel" + std::to_string(n) + ": ;\n");
         puts("}\n");
+        puts("__Vlabel" + std::to_string(n) + ": ;\n");
     }
     void visit(AstJumpGo* nodep) override {
         // Retrieve target label number - must already exist (from enclosing AstJumpBlock)
@@ -1950,9 +1966,9 @@ public:
         }
 
         const AstNodeModule* const varModp = EmitCParentModule::get(varp);
-        const bool dereferenceCovergroupRef
-            = varp->covergroupRefMember() && nodep->access().isReadOrRW();
-        if (dereferenceCovergroupRef) putns(nodep, "(*");
+        const bool dereference
+            = varp->isIndirect() || (varp->covergroupRefMember() && nodep->access().isReadOrRW());
+        if (dereference) putns(nodep, "(*");
         if (VN_IS(varModp, Class) && varModp != m_modp) {
             // Superclass member reference
             putns(nodep, EmitCUtil::prefixNameProtect(varModp) + "::");
@@ -1963,7 +1979,7 @@ public:
             emitDereference(nodep, nodep->selfPointerProtect(m_useSelfForThis));
         }
         putns(nodep, varName(varp));
-        if (dereferenceCovergroupRef) puts(")");
+        if (dereference) puts(")");
     }
     void visit(AstAddrOfCFunc* nodep) override {
         // Note: Can be thought to handle more, but this is all that is needed right now

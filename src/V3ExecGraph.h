@@ -42,9 +42,9 @@ private:
     const std::string m_hashName;  // Hashed name based on body for profile-driven optimization
     // Predicted critical path from the start of this mtask to the ends of the graph that are
     // reachable from this mtask. In abstract time units.
-    uint32_t m_priority = 0;
+    uint64_t m_priority = 0;
     // Predicted runtime of this mtask, in the same abstract time units as priority().
-    uint32_t m_cost = 0;
+    uint64_t m_cost = 0;
     uint64_t m_predictStart = 0;  // Predicted start time of task
     int m_threads = 1;  // Threads used by this mtask
     int m_fixedThread = -1;  // Thread this mtask must run on, or -1 for any
@@ -57,10 +57,10 @@ public:
     ExecMTask(AstExecGraph* execGraphp, AstScope* scopep, AstNodeStmt* stmtsp) VL_MT_DISABLED;
     AstCFunc* funcp() const { return m_funcp; }
     uint32_t id() const VL_MT_SAFE { return m_id; }
-    uint32_t priority() const { return m_priority; }
-    void priority(uint32_t pri) { m_priority = pri; }
-    uint32_t cost() const { return m_cost; }
-    void cost(uint32_t cost) { m_cost = cost; }
+    uint64_t priority() const { return m_priority; }
+    void priority(uint64_t pri) { m_priority = pri; }
+    uint64_t cost() const { return m_cost; }
+    void cost(uint64_t cost) { m_cost = cost; }
     uint64_t predictStart() const { return m_predictStart; }
     void predictStart(uint64_t time) { m_predictStart = time; }
     string name() const override VL_MT_STABLE { return "mt"s + std::to_string(id()); }

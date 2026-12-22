@@ -66,6 +66,59 @@ module t (
   end
   // verilog_format: on
 
+  // Mutating methods on a string that is not a simple variable
+  class Cls;
+    string m;
+  endclass
+
+  typedef struct {string m;} str_t;
+
+  initial begin
+    Cls c;
+    str_t st;
+    string arr[3];
+    string que[$];
+    string assoc[string];
+    string dyn[];
+    c = new;
+    c.m.itoa(123);
+    `checks(c.m, "123");
+    c.m.hextoa(31);
+    `checks(c.m, "1f");
+    c.m.octtoa(65);
+    `checks(c.m, "101");
+    c.m.bintoa(5);
+    `checks(c.m, "101");
+    c.m.realtoa(1.23);
+    `checks(c.m, "1.23");
+    c.m = "1234";
+    c.m.putc(2, "z");
+    `checks(c.m, "12z4");
+    st.m.hextoa(33);
+    `checks(st.m, "21");
+    st.m = "abcde";
+    st.m.putc(1, "Z");
+    `checks(st.m, "aZcde");
+    arr[2].itoa(77);
+    `checks(arr[2], "77");
+    arr[1] = "wxyz";
+    arr[1].putc(3, "Q");
+    `checks(arr[1], "wxyQ");
+    que.push_back("abc");
+    que[0].putc(0, "Z");
+    `checks(que[0], "Zbc");
+    que[0].itoa(5);
+    `checks(que[0], "5");
+    assoc["k"] = "abc";
+    assoc["k"].putc(1, "Y");
+    `checks(assoc["k"], "aYc");
+    assoc["n"].hextoa(255);
+    `checks(assoc["n"], "ff");
+    dyn = new[2];
+    dyn[1].itoa(7);
+    `checks(dyn[1], "7");
+  end
+
   // Check runtime
   always @(posedge clk) begin
     cyc <= cyc + 1;

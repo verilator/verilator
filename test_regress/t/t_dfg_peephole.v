@@ -542,6 +542,16 @@ module t (
   // verilator lint_on UNOPTFLAT
   `signal(DFG_PREV_KEEPS_DRIVER, break_hi);
 
+  // Shifts with constant amount >= 2^32
+  `signal(SHIFTL_WIDE_AMT, rand_a << 64'h1_0000_0004);
+  `signal(SHIFTR_WIDE_AMT, rand_a >> 64'h1_0000_0004);
+  `signal(SHIFTRS_WIDE_AMT, srand_a >>> 64'h1_0000_0004);
+  `signal(SHIFTR_WIDE_AMT_MSB, (rand_a >> 64'h1_0000_003f) + 64'(rand_a[62]));
+  `signal(SHIFTL_CAT_WIDE_AMT, {rand_a[31:0], rand_b[31:0]} << 64'h1_0000_0004);
+  `signal(SHIFTR_CAT_WIDE_AMT, {rand_a[31:0], rand_b[31:0]} >> 64'h1_0000_0004);
+  `signal(SHIFTL_SEL_WIDE_AMT, rand_a[31:0] << 64'h1_0000_0004);
+  `signal(SHIFTR_SEL_WIDE_AMT, rand_a[31:0] >> 64'h1_0000_0004);
+
   // Assigned at the end to avoid inlining by other passes
   assign const_a  = 64'h0123456789abcdef;
   assign const_b  = 64'h98badefc10325647;

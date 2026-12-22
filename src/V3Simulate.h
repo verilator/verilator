@@ -139,7 +139,7 @@ private:
     bool m_inDlyAssign;  ///< Under delayed assignment
     bool m_isImpure;  // Not pure
     bool m_isCoverage;  // Has coverage
-    int m_instrCount;  ///< Number of nodes
+    uint64_t m_instrCount;  ///< Number of nodes
     int m_dataCount;  ///< Bytes of data
     int m_recurseCount = 0;  // Now deep in current recursion
     AstNode* m_jumptargetp = nullptr;  // AstJumpBlock/AstLoop we are branching over
@@ -256,7 +256,7 @@ public:
     bool isAssignDly() const { return m_anyAssignDly; }
     bool isImpure() const { return m_isImpure; }
     bool isCoverage() const { return m_isCoverage; }
-    int instrCount() const { return m_instrCount; }
+    uint64_t instrCount() const { return m_instrCount; }
     int dataCount() const { return m_dataCount; }
 
     // Simulation METHODS
@@ -1615,6 +1615,7 @@ private:
     }
 
     void visit(AstComment*) override {}
+    void visit(AstTypedef*) override {}
 
     void visit(AstStmtExpr* nodep) override {
         if (jumpingOver()) return;

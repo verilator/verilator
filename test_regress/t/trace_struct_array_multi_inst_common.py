@@ -52,17 +52,19 @@ def _check_empty_scopes_saif(test, saif_filename):
 
 
 def run(test):
-    mode, fmt = test.parse_name(r"t_trace_struct_array_multi_inst_(cc|sc)_([a-z]+)")
+    mode = test.parse_name(r"t_trace_struct_array_multi_inst_(cc|sc)")[0]
 
     if mode == "sc" and not test.have_sc:
         test.skip("No SystemC installed")
 
     test.top_filename = "t/t_trace_struct_array_multi_inst.v"
-    test.golden_filename = test.py_filename.rpartition(fmt)[0] + fmt + ".out"
+    test.golden_filename = test.py_filename.rpartition('.')[0] + ".$VERILATOR_FORMAT.out"
 
     flags = [
         f"--{mode}",
-        f"--trace-{fmt}",
+        "--trace-fst",
+        "--trace-saif",
+        "--trace-vcd",
         "--trace-structs",
     ]
 
@@ -72,9 +74,7 @@ def run(test):
 
     test.trace_identical(test.trace_filename, test.golden_filename)
 
-    if fmt in ("fst", "vcd"):
-        _check_empty_scopes_vcd(test, test.golden_filename)
-    elif fmt == "saif":
-        _check_empty_scopes_saif(test, test.trace_filename)
+    _check_empty_scopes_vcd(test, test.trace_vcd_filename)
+    _check_empty_scopes_saif(test, test.trace_saif_filename)
 
     test.passes()

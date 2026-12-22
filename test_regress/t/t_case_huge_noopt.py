@@ -14,7 +14,7 @@ test.top_filename = 't/t_case_huge.v'
 
 test.compile(verilator_flags2=["--stats -fno-combine"])
 
-test.file_grep_not(test.stats, r'Optimizations, Combined CFuncs\s+(\d+)')
+test.file_grep_not(test.stats, r'Optimizations, Combine, CFuncs combined\s+(\d+)')
 
 test.execute()
 

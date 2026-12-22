@@ -3,4 +3,8 @@
    25 |     @(posedge clk) 1'b1 s_until 1'b1;
       |                         ^~~~~~~
                  ... For error description see https://verilator.org/warn/NOTIMING?v=latest
+%Error-NOTIMING: t/t_property_s_until_nfa.v:29:35: s_eventually requires --timing
+                                                 : ... note: In instance 't'
+   29 |   assert property (@(posedge clk) s_eventually 1'b1);
+      |                                   ^~~~~~~~~~~~
 %Error: Exiting due to

@@ -11,9 +11,11 @@
 
 // A disable iff held true for the whole attempt window disables it.
 
-module t (
-    input clk
-);
+module t;
+
+  bit clk;
+  always #5 clk = ~clk;
+
   localparam int N = 5;
   localparam int PERIOD = 9;
   localparam int NATT = 40;

@@ -24,8 +24,8 @@ test.compile(verilator_flags2=[
     '--timing',
 ])
 
-test.execute(all_run_flags=[" +verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
+test.execute(all_run_flags=[" +verilator+coverage+file+" + test.coverage_filename])
 
-test.files_identical(test.obj_dir + "/coverage.dat", "t/" + test.name + ".out")
+test.files_identical(test.coverage_filename, "t/" + test.name + ".out")
 
 test.passes()

@@ -20,6 +20,6 @@ test.compile(
 
 test.execute(expect_filename=test.golden_filename)
 
-test.file_grep(test.trace_filename, r'timescale +1ns')
+test.file_grep(test.trace_vcd_filename, r'timescale +1ns')
 
 test.passes()

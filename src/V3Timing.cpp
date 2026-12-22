@@ -51,6 +51,8 @@
 // - for each event control:
 //     - if there is no corresponding trigger scheduler (see verilated_timing.{h,cpp}), create it
 //     - replace with a CAwait statement waiting on the corresponding trigger scheduler
+// - for each initial in a program (always suspendable):
+//     - start it with a CAwait moving it to the Reactive region of the delay scheduler
 // - for each wait(cond) statement:
 //     - replace it with a loop like: while (!cond) @(<vars from cond>)
 // - for each fork:
@@ -284,6 +286,14 @@ class TimingSuspendableVisitor final : public VNVisitor {
         }
         iterateChildren(nodep);
     }
+    void visit(AstInitial* nodep) override {
+        visit(static_cast<AstNodeProcedure*>(nodep));
+        // Suspends to start in the Reactive region, see TimingControlVisitor
+        if (nodep->inReactive()) {
+            v3Global.setUsesTiming();
+            addFlags(nodep, T_SUSPENDEE | T_SUSPENDER);
+        }
+    }
     void visit(AstDisableFork* nodep) override {
         visit(static_cast<AstNode*>(nodep));
         addFlags(m_procp, T_FORCES_PROC | T_NEEDS_PROC);
@@ -447,9 +457,7 @@ public:
     // CONSTRUCTORS
     explicit TimingSuspendableVisitor(AstNetlist* nodep) {
         iterate(nodep);
-        m_suspGraph.removeTransitiveEdges();
-        m_procGraph.removeTransitiveEdges();
-        // Opaque DPI calls may introduce cycles, so add them after transitive pruning.
+        // Opaque DPI calls may introduce cycles; flag propagation visits each vertex once.
         for (AstCFunc* const dpiExportp : m_dpiExports) {
             new V3GraphEdge{&m_suspGraph, getSuspendDepVtx(dpiExportp), getSuspendDepVtx(nodep),
                             P_CALL};
@@ -592,8 +600,9 @@ class TimingControlVisitor final : public VNVisitor {
                                  const std::string& name, bool pending) {
         FileLine* const flp = nodep->fileline();
         AstVarScope* const newvscp = createTemp(flp, name, valuep->dtypep());
-        if (!m_underProcedure) {
-            // The new vars are locals if we're in a function.
+        if (!m_underProcedure || (!pending && VN_IS(m_procp, ForkItem))) {
+            // The new vars are locals if we're in a function, or in a forked process that holds
+            // the value over the delay, as more than one call or process can be running them.
             // These intra-assignment vars will later be passed to forked processes by value.
             localizeVars(m_procp, {newvscp->varp()});
         } else if (pending) {
@@ -951,7 +960,7 @@ class TimingControlVisitor final : public VNVisitor {
     void visit(AstScope* nodep) override {
         VL_RESTORER(m_scopep);
         m_scopep = nodep;
-        SenExprBuilder senExprBuilder{m_scopep};
+        SenExprBuilder senExprBuilder{m_scopep, "__VdynTrigprevexpr"};
         {  // Restore m_senExprBuilderp before destroying senExprBuilder
             VL_RESTORER(m_senExprBuilderp);
             m_senExprBuilderp = &senExprBuilder;
@@ -971,6 +980,20 @@ class TimingControlVisitor final : public VNVisitor {
         VL_RESTORER(m_underProcedure);
         m_underProcedure = true;
         iterateChildren(nodep);
+        const AstInitial* const initialp = VN_CAST(nodep, Initial);
+        if (initialp && initialp->inReactive()) {
+            // Start in the Reactive region, where the thread then keeps resuming
+            FileLine* const flp = nodep->fileline();
+            AstCMethodHard* const reactivep = new AstCMethodHard{
+                flp, new AstVarRef{flp, getCreateDelayScheduler(), VAccess::WRITE},
+                VCMethod::SCHED_REACTIVE};
+            reactivep->dtypeSetVoid();
+            addProcessInfo(reactivep);
+            addDebugInfo(reactivep);
+            // The delay trigger also resumes design processes deferred by program threads
+            nodep->prependStmtsp(new AstCAwait{flp, reactivep, getCreateDelaySenTree()});
+            v3Global.setUsesReactiveTiming();
+        }
         if (hasFlags(nodep, T_SUSPENDEE)) {
             nodep->setSuspendable();
             ++m_statSuspendableProcs;
@@ -1269,10 +1292,6 @@ class TimingControlVisitor final : public VNVisitor {
             // Get the SenExprBuilder results
             const SenExprBuilder::Results senResults = m_senExprBuilderp->getAndClearResults();
             localizeVars(m_procp, senResults.m_vars);
-            // If post updates are destructive (e.g. clearFired on events), perform a
-            // conservative pre-clear once before entering the wait loop so stale state from a
-            // previous wait does not cause an immediate false-positive trigger.
-            const bool hasDestructivePostUpdates = !senResults.m_destructivePostUpdates.empty();
             // Create the trigger eval loop, which will await the evaluation step and check the
             // trigger
             AstNodeExpr* const condp
@@ -1291,13 +1310,6 @@ class TimingControlVisitor final : public VNVisitor {
                 VCMethod::SCHED_ANY_TRIGGERED, new AstVarRef{flp, trigvscp, VAccess::READ}};
             anyTriggeredMethodp->dtypeSetVoid();
             loopp->addStmtsp(anyTriggeredMethodp->makeStmt());
-            // If the post update is destructive (e.g. event vars are cleared), create an await for
-            // the post update step
-            if (hasDestructivePostUpdates) {
-                AstCAwait* const awaitPostUpdatep = awaitEvalp->cloneTree(false);
-                VN_AS(awaitPostUpdatep->exprp(), CMethodHard)->method(VCMethod::SCHED_POST_UPDATE);
-                loopp->addStmtsp(awaitPostUpdatep);
-            }
             // Put the post updates at the end of the loop
             for (AstNodeStmt* const stmtp : senResults.m_postUpdates) loopp->addStmtsp(stmtp);
             // Finally, await the resumption step in 'act'
@@ -1305,16 +1317,11 @@ class TimingControlVisitor final : public VNVisitor {
             VN_AS(awaitResumep->exprp(), CMethodHard)->method(VCMethod::SCHED_RESUMPTION);
             AstNode::addNext<AstNodeStmt, AstNodeStmt>(loopp, awaitResumep);
             // Replace the event control with one explicit stmt chain:
-            //   init -> [inits] -> [optional destructive pre-clears] -> loop -> awaitResumption
+            //   init -> [inits] -> loop -> awaitResumption
             AstNodeStmt* chainp = nullptr;
             chainp = AstNode::addNextNull(chainp, initp);
             for (AstNodeStmt* const stmtp : senResults.m_inits) {
                 chainp = AstNode::addNextNull(chainp, stmtp);
-            }
-            if (hasDestructivePostUpdates) {
-                for (AstNodeStmt* const stmtp : senResults.m_destructivePostUpdates) {
-                    chainp = AstNode::addNextNull(chainp, stmtp->cloneTree(false));
-                }
             }
             chainp = AstNode::addNextNull(chainp, loopp);
             nodep->replaceWith(chainp);

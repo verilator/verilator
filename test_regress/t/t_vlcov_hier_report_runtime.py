@@ -27,7 +27,7 @@ test.compile(top_filename="t/t_vlcov_hier_report_runtime.v",
                  "--timing",
              ])
 
-test.execute(all_run_flags=[" +verilator+coverage+file+" + test.obj_dir + "/coverage.dat"])
+test.execute(all_run_flags=[" +verilator+coverage+file+" + test.coverage_filename])
 
 summary_log = test.obj_dir + "/summary.log"
 hier_log = test.obj_dir + "/hierarchy.log"
@@ -36,10 +36,10 @@ combined_log = test.obj_dir + "/vlcov.log"
 init_log(combined_log)
 run_vlcov(vlcov_run_context(test, combined_log, summary_log),
           "verilator_coverage --report summary coverage.dat",
-          args=["--report", "summary", test.obj_dir + "/coverage.dat"])
+          args=["--report", "summary", test.coverage_filename])
 run_vlcov(vlcov_run_context(test, combined_log, hier_log),
           "verilator_coverage --report hierarchy --levels 3 coverage.dat",
-          args=["--report", "hierarchy", "--levels", "3", test.obj_dir + "/coverage.dat"])
+          args=["--report", "hierarchy", "--levels", "3", test.coverage_filename])
 
 test.files_identical(combined_log, test.golden_filename)
 

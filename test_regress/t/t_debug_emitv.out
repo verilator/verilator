@@ -87,8 +87,8 @@ module t;
                 $write("");
             end
             $display("%p", $_EXPRSTMT(
-                    __Venum_ha0f45658__0 = in;
-                    , __Venum_ha0f45658__0);
+                    __Venum_ha0f452be__0 = in;
+                    , __Venum_ha0f452be__0);
             );
             if ((| $value$plusargs("TEST=%d", i1))) begin
                 $display("value was %d", i1);
@@ -314,6 +314,14 @@ module t;
                     end
                 end
             end
+            begin : unnamedblk4
+                int i;
+                i = 32'sh0;
+                while ((i < 32'sh64)) begin
+                    sum = (sum + i);
+                    i = (i + 32'h1);
+                end
+            end
             if ((cyc == 32'sh63)) begin
                 $finish;
             end
@@ -395,7 +403,7 @@ module t;
                 if ((SUB_B !== 2'h1)) begin
                     begin
                         $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", "t/t_debug_emitv.v", 
-                               32'sh1a2, SUB_B, 2'h1);
+                               32'sh1a4, SUB_B, 2'h1);
                         $stop;
                     end
                 end
@@ -543,6 +551,9 @@ module t;
                 $write("");
             end
             if ($past(cyc[1], 32'sh5)) begin
+                $write("");
+            end
+            if ($past(cyc[1], 32'sh1, , @( clk))) begin
                 $write("");
             end
             if (($unsigned(4'(signed_val())) != 4'hf)) begin
@@ -1556,7 +1567,7 @@ module t;
     cg_live_cross cg_live_cross_inst;
     cg_live_cross_inst = new();
     initial begin
-        begin : unnamedblk4
+        begin : unnamedblk5
             Cls obj;
             obj = /*CRESET*/;
             obj = new();
@@ -1579,17 +1590,31 @@ module t;
         endtask
     endclass
     initial begin
-        begin : unnamedblk5
+        begin : unnamedblk6
             ProcessKiller killer;
             killer = /*CRESET*/;
             killer = new(self());
+        end
+    end
+    initial begin
+        begin
+            fork
+            begin
+                begin : unnamedblk7
+                    int snapshot;
+                    snapshot = 32'sh1;
+                    #1;
+                    $display("fork snapshot %0d", snapshot);
+                end
+            end
+            join_none
         end
     end
     Iface bound_iface ();
     enum logic [2:0] {
         ZERO = 3'h0,
         ONE = 3'h1
-    } __Venum_ha0f45658__0;
+    } __Venum_ha0f452be__0;
 endmodule
 class Cls;
     bit cg_clk;
@@ -1897,6 +1922,11 @@ module seq_event;
         ???? // FIREEVENT
         __VseqEvent_h9d9f741d__0end
 endmodule
+program pgm_reactive;
+initial begin
+    #1;
+end
+endprogram
 package escapes;
     typedef enum int{
         ESC_A = 32'h0,
@@ -2069,19 +2099,15 @@ package std;
             KILLED = 32'h4
         } state;
         protected chandle m_process;
+        function new();
+            $c(m_process = vlProcess;);
+        endfunction
         static function process self();
             process p;
             begin : label11
                 self = /*CRESET*/;
                 p = /*CRESET*/;
-                $c(vlProcess->initFromSelf(p););
-                if ((p == null)) begin
-                    begin
-                        p = new();
-                        $c(p.m_process = vlProcess;);
-                        $c(vlProcess->setSelf(&*p););
-                    end
-                end
+                $c(VlProcess::self(p, vlProcess, vlSymsp););
                 self = p;
                 disable label11;
             end
@@ -2147,8 +2173,6 @@ package std;
         task set_randstate(input string s);
             $c(m_process->randstate(s););
         endtask
-        function new();
-        endfunction
         process::FINISHEDprocess::KILLEDprocess::RUNNINGprocess::SUSPENDEDprocess::WAITINGendclass
     class semaphore;
         typedef struct {

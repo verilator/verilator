@@ -29,6 +29,10 @@
 // it, however the MTasks are packed onto threads. Grouping by readers as well
 // would only add padding.
 //
+// Variables only used by the 'rtmdcomb' region, which only runs on demand when
+// a value is read via the RTMD, are placed after the others of the same kind,
+// so they do not dilute the variables used on every evaluation.
+//
 //*************************************************************************
 
 #include "V3PchAstMT.h"
@@ -37,9 +41,7 @@
 
 #include "V3ExecGraph.h"
 #include "V3Stats.h"
-#include "V3VNUserAllocator.h"
 
-#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -102,6 +104,86 @@ public:
     }
 };
 
+// Gather the variables only referenced by the code of the 'rtmdcomb' region
+class GatherRtmdCombVars final : VNVisitorConst {
+    // NODE STATE
+    //  AstCFunc::user1()  // bool: Iterated as code of the 'rtmdcomb' region
+    //  AstCFunc::user2()  // bool: Iterated as other code
+    //  AstVar::user1()    // bool: Referenced by code of the 'rtmdcomb' region
+    //  AstVar::user2()    // bool: Referenced by other code
+    const VNUser1InUse m_user1InUse;
+    const VNUser2InUse m_user2InUse;
+
+    // STATE
+    bool m_inRegion = false;  // Iterating code of the region, otherwise other code
+    std::vector<AstVar*> m_regionVarps;  // Variables referenced by the region
+    std::vector<const AstIndirect*> m_indirectps;  // Targets of the indirect variables
+    std::unordered_set<const AstVar*> m_rtmdCombVarps;  // Variables only the region references
+
+    void iterateFunc(AstCFunc* funcp) {
+        // Each function once as code of the region, and once as other code
+        if (m_inRegion ? funcp->user1SetOnce() : funcp->user2SetOnce()) return;
+        iterateChildrenConst(funcp);
+    }
+
+    void reference(AstVar* varp, bool region) {
+        if (!region) {
+            varp->user2(true);
+        } else if (!varp->user1SetOnce()) {
+            m_regionVarps.push_back(varp);
+        }
+    }
+
+    // VISITORS
+    void visit(AstNodeVarRef* nodep) override { reference(nodep->varp(), m_inRegion); }
+    // Pointing an indirect variable at its target is not a use
+    void visit(AstIndirect* nodep) override { m_indirectps.push_back(nodep); }
+    void visit(AstCFunc* nodep) override {
+        // Only reached in other code. A function of the region is other code only when called.
+        if (!nodep->user1()) iterateFunc(nodep);
+    }
+    void visit(AstNodeCCall* nodep) override {
+        iterateChildrenConst(nodep);  // Arguments
+        iterateFunc(nodep->funcp());
+    }
+    void visit(AstNodeAssign* nodep) override {
+        // Resetting a variable at construction is not a use
+        const AstCReset* const resetp = VN_CAST(nodep->rhsp(), CReset);
+        if (resetp && resetp->constructing()) return;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstNodeRtmdItem*) override {}  // Descriptors are not code
+    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+
+    // CONSTRUCTOR
+    explicit GatherRtmdCombVars(AstNetlist* netlistp) {
+        m_inRegion = true;
+        iterateFunc(netlistp->evalFuncp(VEval::RTMDCOMB));
+        m_inRegion = false;
+        iterateConst(netlistp);
+        // Code referencing an indirect variable references its target. The target of an
+        // indirect variable is never indirect (V3Combine), so a single step is enough.
+        for (const AstIndirect* const nodep : m_indirectps) {
+            const AstVar* const indirectp = nodep->indirectp()->varp();
+            AstVar* const targetp = nodep->targetp()->varp();
+            if (indirectp->user1()) reference(targetp, true);
+            if (indirectp->user2()) reference(targetp, false);
+        }
+        // The variables only the region references
+        for (const AstVar* const varp : m_regionVarps) {
+            if (!varp->user2()) m_rtmdCombVarps.insert(varp);
+        }
+    }
+    ~GatherRtmdCombVars() override = default;
+    VL_UNMOVABLE(GatherRtmdCombVars);
+
+public:
+    static std::unordered_set<const AstVar*> apply(AstNetlist* netlistp) {
+        if (!v3Global.opt.rtmd()) return {};  // The region is empty
+        return std::move(GatherRtmdCombVars{netlistp}.m_rtmdCombVarps);
+    }
+};
+
 class VariableOrder final {
     // NODE STATE
     //  AstVar::user1()   ->   uint64_t: Stratum, roughly equivalent to alignment
@@ -109,9 +191,12 @@ class VariableOrder final {
     const VNUser1InUse m_user1InUse;
 
     const MTaskWritersMap& m_mTaskWriters;  // Writer mtasks of each variable
+    const std::unordered_set<const AstVar*>& m_rtmdCombVars;
 
-    VariableOrder(AstNodeModule* modp, const MTaskWritersMap& mTaskWriters)
-        : m_mTaskWriters{mTaskWriters} {
+    VariableOrder(AstNodeModule* modp, const MTaskWritersMap& mTaskWriters,
+                  const std::unordered_set<const AstVar*>& rtmdCombVars)
+        : m_mTaskWriters{mTaskWriters}
+        , m_rtmdCombVars{rtmdCombVars} {
         orderModuleVars(modp);
     }
     ~VariableOrder() = default;
@@ -173,10 +258,15 @@ class VariableOrder final {
     void orderModuleVars(AstNodeModule* modp) {
         // Top level ports stay first, in source order (--lib-create wrapper must match original)
         std::vector<AstVar*> portps;
-        // Followed by trivially constructible variables
+        // Followed by trivially constructible variables, those only used by 'rtmdcomb' last
         std::vector<AstVar*> trivps;
-        // Followed by not trivially constructible variables
+        std::vector<AstVar*> rtmdTrivps;
+        // Followed by indirect variables (just pointers), those only used by 'rtmdcomb' last
+        std::vector<AstVar*> idirps;
+        std::vector<AstVar*> rtmdIdirps;
+        // Followed by not trivially constructible variables, those only used by 'rtmdcomb' last
         std::vector<AstVar*> nontps;
+        std::vector<AstVar*> rtmdNontps;
         // Followed by variables that are not model state, in source order
         std::vector<AstVar*> restps;
 
@@ -191,11 +281,17 @@ class VariableOrder final {
                     restps.push_back(varp);
                     continue;
                 }
+                const bool rtmdComb = m_rtmdCombVars.count(varp);
+                if (varp->isIndirect()) {
+                    (rtmdComb ? rtmdIdirps : idirps).push_back(varp);
+                    varp->user1(0);  // All pointers, so the same stratum
+                    continue;
+                }
 
                 if (varp->isTriviallyConstructible()) {
-                    trivps.push_back(varp);
+                    (rtmdComb ? rtmdTrivps : trivps).push_back(varp);
                 } else {
-                    nontps.push_back(varp);
+                    (rtmdComb ? rtmdNontps : nontps).push_back(varp);
                 }
 
                 AstNodeDType* const dtypep = varp->dtypeSkipRefp();
@@ -213,7 +309,8 @@ class VariableOrder final {
         }
 
         // Sort them
-        for (std::vector<AstVar*>* const varpsp : {&trivps, &nontps}) {
+        for (std::vector<AstVar*>* const varpsp :
+             {&trivps, &rtmdTrivps, &idirps, &rtmdIdirps, &nontps, &rtmdNontps}) {
             if (varpsp->empty()) continue;
             if (!v3Global.opt.mtasks()) {
                 simpleSortVars(*varpsp);
@@ -225,7 +322,9 @@ class VariableOrder final {
         // Insert them back under the module, in the new order, but at
         // the front of the list so they come out first in dumps/JSON.
         AstNode* nodesp = nullptr;
-        for (const std::vector<AstVar*>* const varpsp : {&portps, &trivps, &nontps, &restps}) {
+        for (const std::vector<AstVar*>* const varpsp :
+             {&portps, &trivps, &rtmdTrivps, &idirps, &rtmdIdirps, &nontps, &rtmdNontps,
+              &restps}) {
             for (AstVar* const varp : *varpsp) {
                 nodesp = AstNode::addNextNull(nodesp, varp->unlinkFrBack());
             }
@@ -234,8 +333,9 @@ class VariableOrder final {
     }
 
 public:
-    static void apply(AstNodeModule* modp, const MTaskWritersMap& mTaskWriters) {
-        VariableOrder{modp, mTaskWriters};
+    static void apply(AstNodeModule* modp, const MTaskWritersMap& mTaskWriters,
+                      const std::unordered_set<const AstVar*>& rtmdCombVars) {
+        VariableOrder{modp, mTaskWriters, rtmdCombVars};
     }
 };
 
@@ -256,10 +356,14 @@ void V3VariableOrder::orderAll(AstNetlist* netlistp) {
         });
     }
 
+    // Gather the variables only used by the 'rtmdcomb' region
+    const std::unordered_set<const AstVar*> rtmdCombVars = GatherRtmdCombVars::apply(netlistp);
+    V3Stats::addStat("VariableOrder, rtmdcomb only variables", rtmdCombVars.size());
+
     // Sort variables of each module
     for (AstNodeModule* const modp : v3Global.rootp()->modulespList()) {
         if (modp->isConstPool()) continue;
-        VariableOrder::apply(modp, mTaskWriters);
+        VariableOrder::apply(modp, mTaskWriters, rtmdCombVars);
     }
 
     V3Global::dumpCheckGlobalTree("variableorder", 0, dumpTreeEitherLevel() >= 3);

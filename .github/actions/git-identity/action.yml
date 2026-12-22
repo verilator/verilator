@@ -1,0 +1,32 @@
+---
+# DESCRIPTION: Github actions composite action
+# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
+
+name: Configure git identity
+description: >-
+  Set the global git identity to the bot user of a GitHub App, or to a generic
+  identity when no app is given, e.g. on forks that do not have the app.
+
+inputs:
+  app-slug:
+    description: "Slug of the GitHub App to commit as, from 'actions/create-github-app-token'"
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Configure git identity
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        APP_SLUG: ${{ inputs.app-slug }}
+      run: |
+        if [ -n "$APP_SLUG" ]; then
+          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          git config --global user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git config --global user.name "${APP_SLUG}[bot]"
+        else
+          git config --global user.email "action@example.com"
+          git config --global user.name "github action"
+        fi

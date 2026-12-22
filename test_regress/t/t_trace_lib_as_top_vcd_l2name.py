@@ -13,6 +13,7 @@ import trace_lib_as_top_common
 test.scenarios('vlt_all')
 
 # The top module instance is named after --l2-name
-trace_lib_as_top_common.run(test,
-                            verilator_flags2=["--l2-name", "v"],
-                            golden_filename="t/t_trace_lib_as_top_vcd_l2name.out")
+trace_lib_as_top_common.run(
+    test,
+    verilator_flags2=["--l2-name", "v"],
+    golden_filename="t/t_trace_lib_as_top_vcd_l2name.$VERILATOR_FORMAT.out")

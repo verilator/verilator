@@ -635,7 +635,7 @@ class GraphAlgParallelismReport final {
 
 public:
     static V3Graph::ParallelismReport
-    apply(V3Graph& graph, std::function<uint32_t(const V3GraphVertex*)> vertexCost) {
+    apply(V3Graph& graph, std::function<uint64_t(const V3GraphVertex*)> vertexCost) {
         return GraphAlgParallelismReport(graph, vertexCost).m_report;
     }
 };

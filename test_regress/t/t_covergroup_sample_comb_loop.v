@@ -13,10 +13,9 @@
 // SPDX-FileCopyrightText: 2026 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
-module t (
-    input clk
-);
-
+module t;
+  bit clk;
+  always #5 clk = ~clk;
   int cyc = 0;
 
   // Sampled through a 'ref' formal, so the sampling block holds no reference to 'ref_gnt'

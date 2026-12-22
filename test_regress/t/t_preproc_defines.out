@@ -1,6 +1,6 @@
 `line 0 "<command-line>" 0
 `define TEST_OBJ_DIR obj_vlt/t_preproc_defines
-`define TEST_DUMPFILE obj_vlt/t_preproc_defines/simx.vcd
+`define TEST_DUMPFILE obj_vlt/t_preproc_defines/simx.$VERILATOR_FORMAT
 `line 1 "t/t_preproc.v" 1
 `line 1 "t/t_preproc.v" 0
  

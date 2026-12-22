@@ -8,7 +8,8 @@
 
 #include <verilated.h>
 #include <verilated_syms.h>
-#include <verilated_vcd_c.h>
+
+#include "TestTrace.h"
 
 #include VM_PREFIX_INCLUDE
 

@@ -117,7 +117,6 @@ constVariablePointer:src/V3SchedTiming.cpp
 constVariableReference:src/V3SchedTiming.cpp
 constParameterPointer:src/V3SchedVirtIface.cpp
 constVariablePointer:src/V3SchedVirtIface.cpp
-constVariablePointer:src/V3SenExprBuilder.h
 constVariablePointer:src/V3Slice.cpp
 constParameterPointer:src/V3SolverSmt.cpp
 constVariablePointer:src/V3SolverSmt.cpp
