@@ -375,7 +375,7 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
             group.hasColdHoist = true;
         }
         group.lca = lca;
-    }
+    }  // LCOV_EXCL_LINE -- GCC cleanup artifact
 
     void recordColdBarrier(AstNodeStmt* nodep) {
         const size_t seq = ++m_seq;
