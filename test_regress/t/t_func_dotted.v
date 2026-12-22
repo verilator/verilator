@@ -118,7 +118,7 @@ module mb ();
   task checkName; input [31:0] name;  if (name !== "mb  ") $stop; endtask
 
   initial begin
-`ifndef verilator #1; `endif
+    #1;
     if (ma. getName(1'b0) !== "ma  ") $stop;
     if (    getName(1'b0) !== "mb  ") $stop;
     if (mc1.getName(1'b0) !== "mc  ") $stop;
@@ -145,7 +145,7 @@ module mc ();
   task checkName; input [31:0] name;  if (name !== "mc  ") $stop; endtask
 
   initial begin
-`ifndef verilator #1; `endif
+    #1;
     if (ma.getName(1'b0) !== "ma  ") $stop;
     if (mb.getName(1'b0) !== "mb  ") $stop;
     if (mc.getName(1'b0) !== "mc  ") $stop;
