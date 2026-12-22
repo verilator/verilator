@@ -163,6 +163,7 @@ class VFileContent final {
     // Reference count for sharing (shared_ptr has size overhead that we don't want)
     std::atomic<size_t> m_refCount{0};
     std::deque<string> m_lines;  // Source text lines
+    mutable std::vector<size_t> m_sourceOffsets;  // Byte offsets with `line directives removed
     VFileContent() {
         static int s_id = 0;
         m_id = ++s_id;
@@ -177,9 +178,26 @@ class VFileContent final {
 public:
     void pushText(const string& text);  // Add arbitrary text (need not be line-by-line)
     string getLine(int lineno) const VL_MT_SAFE;
+    // Map preprocessed stream coordinates to expression-source byte offsets.
+    size_t sourceOffset(int lineno, int column) const;
+    // Extract source bytes, excluding preprocessor line directives.
+    string sourceText(size_t begin, size_t end) const;
     string ascii() const { return "ct" + cvtToStr(m_id); }
 };
 std::ostream& operator<<(std::ostream& os, VFileContent* contentp);
+
+// A half-open range in the shared preprocessed source, before AST lowering.
+struct VSourceRange final {
+    const VFileContent* contentp = nullptr;  // Owned by the FileLine source stream
+    size_t begin = 0;  // First source byte
+    size_t end = 0;  // Byte following the expression
+    // Whether an operand belongs to this expression's source text.
+    bool contains(const VSourceRange& rhs) const {
+        return contentp && contentp == rhs.contentp && begin <= rhs.begin && rhs.end <= end;
+    }
+    // Extract this range from the shared source stream.
+    string text() const { return contentp->sourceText(begin, end); }
+};
 
 // File and line number of an object, mostly for error reporting
 
@@ -341,6 +359,7 @@ public:
     int lastLineno() const VL_MT_SAFE { return m_firstLineno + m_lastLinenoAdder; }
     int lastColumn() const VL_MT_SAFE { return static_cast<int>(m_lastColumn); }
     VFileContent* contentp() const { return m_contentp; }
+    int contentLineno() const { return m_contentLineno; }
     // If not otherwise more specific, use last lineno for errors etc,
     // as the parser errors etc generally make more sense pointing at the last parse point
     int lineno() const VL_MT_SAFE { return lastLineno(); }
