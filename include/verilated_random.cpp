@@ -1059,8 +1059,10 @@ void VlRandomizer::emitDeclares(std::ostream& os, bool pinCurrent) const {
         os << "(declare-fun " << var.first << " () ";
         var.second->emitType(os);
         os << ")\n";
-        if (var.first.compare(0, 9, "__Vstate.") == 0) {
-            // Fixed-size array in a 'unique' that is not random, so constant. Named by V3SolverSmt
+        if (var.second->dimension() > 0 && var.second->isFixedSize()
+            && !m_structMembers.count(var.first) && isFrozenVar(var.first, *var.second)) {
+            // Keep a frozen array constant. Other arrays, and arrays in structs, may have moved
+            // or been freed after registration.
             const int elements = var.second->countMatchingElements(m_arr_vars, var.first);
             for (int i = 0; i < elements; ++i) {
                 os << "(assert (=";

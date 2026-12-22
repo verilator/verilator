@@ -146,7 +146,7 @@ class RandStruct;
   constraint c {s.a != s.b;}
 endclass
 
-// Unpacked struct elements are not kept constant; their values must still survive randomize(null)
+// A non-random array of unpacked structs keeps its values
 class NonRandUnpacked;
   unpacked_t arr[2];
   rand bit [3:0] x;
@@ -165,152 +165,209 @@ class NonRandPacked;
   }
 endclass
 
+class RandFrozen;
+  rand bit [3:0] arr[3];
+  rand bit [3:0] x;
+  constraint c {
+    unique {arr};
+    x == 3;
+  }
+endclass
+
 module t;
   initial begin
-    automatic C c = new;
-    automatic PackageArray p = new;
-    automatic PackageArray2 p2 = new;
-    automatic TwoPackages tp = new;
-    automatic OtherClassArray o = new;
-    automatic NonRand n = new;
-    automatic NonRandGuarded g = new;
-    automatic NonRandAndRand a = new;
-    automatic SameNameOther so = new;
-    automatic SameNamePackage sp = new;
-    automatic HidesBase hb = new;
-    automatic RandStruct rs = new;
-    automatic NonRandUnpacked nu = new;
-    automatic NonRandPacked np = new;
     int ok;
 
     // Four distinct 2-bit values are a permutation of 0..3
-    for (int i = 0; i < 10; ++i) begin
-      ok = c.randomize();
-      `checkd(ok, 1);
-      foreach (c.arr[j]) foreach (c.arr[k]) if (j != k) `checkh(c.arr[j] == c.arr[k], 1'b0);
-    end
-    ok = c.randomize() with {arr[0] == arr[1];};
-    `checkd(ok, 0);
+    begin
+      automatic C c = new;
+      for (int i = 0; i < 10; ++i) begin
+        ok = c.randomize();
+        `checkd(ok, 1);
+        foreach (c.arr[j]) foreach (c.arr[k]) if (j != k) `checkh(c.arr[j] == c.arr[k], 1'b0);
+      end
+      ok = c.randomize() with {arr[0] == arr[1];};
+      `checkd(ok, 0);
 
-    // Disabled, the array is unconstrained
-    c.uniq.constraint_mode(0);
-    ok = c.randomize() with {arr[0] == arr[1];};
-    `checkd(ok, 1);
-
-    // Enabled again, distinctness is back
-    c.uniq.constraint_mode(1);
-    ok = c.randomize() with {arr[0] == arr[1];};
-    `checkd(ok, 0);
-    for (int i = 0; i < 10; ++i) begin
-      ok = c.randomize();
+      // Disabled, the array is unconstrained
+      c.uniq.constraint_mode(0);
+      ok = c.randomize() with {arr[0] == arr[1];};
       `checkd(ok, 1);
-      foreach (c.arr[j]) foreach (c.arr[k]) if (j != k) `checkh(c.arr[j] == c.arr[k], 1'b0);
+
+      // Enabled again, distinctness is back
+      c.uniq.constraint_mode(1);
+      ok = c.randomize() with {arr[0] == arr[1];};
+      `checkd(ok, 0);
+      for (int i = 0; i < 10; ++i) begin
+        ok = c.randomize();
+        `checkd(ok, 1);
+        foreach (c.arr[j]) foreach (c.arr[k]) if (j != k) `checkh(c.arr[j] == c.arr[k], 1'b0);
+      end
     end
 
     // Arrays not randomized by the class are constant
-    ok = p.randomize();
-    `checkd(ok, 1);
-    `checkd(p.x, 3);
-    ok = p2.randomize();
-    `checkd(ok, 1);
-    `checkd(p2.x, 6);
-    pkg::arr[3] = 0;
-    ok = p.randomize();
-    `checkd(ok, 0);
-    ok = p2.randomize();
-    `checkd(ok, 0);
-    pkg::arr[3] = 3;
+    begin
+      automatic PackageArray p = new;
+      automatic PackageArray2 p2 = new;
+      ok = p.randomize();
+      `checkd(ok, 1);
+      `checkd(p.x, 3);
+      ok = p2.randomize();
+      `checkd(ok, 1);
+      `checkd(p2.x, 6);
+      pkg::arr[3] = 0;
+      ok = p.randomize();
+      `checkd(ok, 0);
+      ok = p2.randomize();
+      `checkd(ok, 0);
+      pkg::arr[3] = 3;
+    end
 
-    pa::Same::arr = '{1, 2};
-    pb::Same::arr = '{3, 4};
-    ok = tp.randomize();
-    `checkd(ok, 1);
-    `checkd(tp.x, 7);
-    pb::Same::arr[1] = 1;
-    ok = tp.randomize();
-    `checkd(ok, 0);
+    begin
+      automatic TwoPackages tp = new;
+      pa::Same::arr = '{1, 2};
+      pb::Same::arr = '{3, 4};
+      ok = tp.randomize();
+      `checkd(ok, 1);
+      `checkd(tp.x, 7);
+      pb::Same::arr[1] = 1;
+      ok = tp.randomize();
+      `checkd(ok, 0);
+    end
 
-    Other::arr = '{3, 1, 0, 2};
-    ok = o.randomize();
-    `checkd(ok, 1);
-    `checkd(o.x, 4);
-    `checkd(Other::arr[0], 2'd3);
-    `checkd(Other::arr[3], 2'd2);
-    Other::arr[3] = 3;
-    ok = o.randomize();
-    `checkd(ok, 0);
+    begin
+      automatic OtherClassArray o = new;
+      Other::arr = '{3, 1, 0, 2};
+      ok = o.randomize();
+      `checkd(ok, 1);
+      `checkd(o.x, 4);
+      `checkd(Other::arr[0], 2'd3);
+      `checkd(Other::arr[3], 2'd2);
+      Other::arr[3] = 3;
+      ok = o.randomize();
+      `checkd(ok, 0);
+    end
 
-    n.fixed = '{1, 2, 3};
-    repeat (5) begin
+    begin
+      automatic NonRand n = new;
+      n.fixed = '{1, 2, 3};
+      repeat (5) begin
+        ok = n.randomize();
+        `checkd(ok, 1);
+        `checkd(n.x, 5);
+        for (int i = 0; i < 3; ++i) `checkd(n.fixed[i], 4'(i + 1));
+      end
+      n.fixed[1] = 1;
       ok = n.randomize();
-      `checkd(ok, 1);
-      `checkd(n.x, 5);
-      for (int i = 0; i < 3; ++i) `checkd(n.fixed[i], 4'(i + 1));
-    end
-    n.fixed[1] = 1;
-    ok = n.randomize();
-    `checkd(ok, 0);
-
-    g.fixed = '{1, 1, 3};
-    repeat (5) begin
-      ok = g.randomize();
-      `checkd(ok, 1);
-      `checkd(g.sel, 0);
-      `checkd(g.fixed[1], 4'd1);
+      `checkd(ok, 0);
     end
 
-    a.k = '{0, 1};
-    repeat (5) begin
-      ok = a.randomize();
-      `checkd(ok, 1);
-      `checkd(a.k[0], 2'd0);
-      `checkd(a.k[1], 2'd1);
-      `checkd(a.r[0] + a.r[1], 2'd1);  // 2 and 3
-      `checkd(a.r[0][1] & a.r[1][1], 1'b1);
+    begin
+      automatic NonRandGuarded g = new;
+      g.fixed = '{1, 1, 3};
+      repeat (5) begin
+        ok = g.randomize();
+        `checkd(ok, 1);
+        `checkd(g.sel, 0);
+        `checkd(g.fixed[1], 4'd1);
+      end
+    end
+
+    begin
+      automatic NonRandAndRand a = new;
+      a.k = '{0, 1};
+      repeat (5) begin
+        ok = a.randomize();
+        `checkd(ok, 1);
+        `checkd(a.k[0], 2'd0);
+        `checkd(a.k[1], 2'd1);
+        `checkd(a.r[0] + a.r[1], 2'd1);  // 2 and 3
+        `checkd(a.r[0][1] & a.r[1][1], 1'b1);
+      end
     end
 
     // Random arrays with the names of such arrays are randomized
-    Other::arr = '{3, 1, 0, 2};
-    so.arr = '{0, 0};
-    sp.arr = '{0, 0};
-    hb.arr = '{0, 0};
-    repeat (5) begin
-      ok = so.randomize();
-      `checkd(ok, 1);
-      `checkd(so.arr[0], 4'd10);
-      `checkd(so.arr[1], 4'd10);
-      `checkd(Other::arr[1], 2'd1);
-      ok = sp.randomize();
-      `checkd(ok, 1);
-      `checkd(sp.arr[0], 4'd10);
-      `checkd(sp.arr[1], 4'd10);
-      ok = hb.randomize();
-      `checkd(ok, 1);
-      `checkd(hb.arr[0], 4'd10);
-      `checkd(hb.arr[1], 4'd10);
-      `checkd(hb.base_unchanged(), 1'b1);
+    begin
+      automatic SameNameOther so = new;
+      automatic SameNamePackage sp = new;
+      automatic HidesBase hb = new;
+      Other::arr = '{3, 1, 0, 2};
+      so.arr = '{0, 0};
+      sp.arr = '{0, 0};
+      hb.arr = '{0, 0};
+      repeat (5) begin
+        ok = so.randomize();
+        `checkd(ok, 1);
+        `checkd(so.arr[0], 4'd10);
+        `checkd(so.arr[1], 4'd10);
+        `checkd(Other::arr[1], 2'd1);
+        ok = sp.randomize();
+        `checkd(ok, 1);
+        `checkd(sp.arr[0], 4'd10);
+        `checkd(sp.arr[1], 4'd10);
+        ok = hb.randomize();
+        `checkd(ok, 1);
+        `checkd(hb.arr[0], 4'd10);
+        `checkd(hb.arr[1], 4'd10);
+        `checkd(hb.base_unchanged(), 1'b1);
+      end
     end
 
-    ok = rs.randomize();
-    `checkd(ok, 1);
-    nu.arr[0] = '{1, 2};
-    nu.arr[1] = '{3, 4};
-    nu.x = 3;
-    ok = nu.randomize(null);
-    `checkd(ok, 1);
-    `checkd(nu.arr[0].a, 4'd1);
-    `checkd(nu.arr[0].b, 4'd2);
-    `checkd(nu.arr[1].a, 4'd3);
-    `checkd(nu.arr[1].b, 4'd4);
+    begin
+      automatic RandStruct rs = new;
+      automatic NonRandUnpacked nu = new;
+      ok = rs.randomize();
+      `checkd(ok, 1);
+      nu.arr[0] = '{1, 2};
+      nu.arr[1] = '{3, 4};
+      ok = nu.randomize();
+      `checkd(ok, 1);
+      `checkd(nu.arr[0].a, 4'd1);
+      `checkd(nu.arr[0].b, 4'd2);
+      `checkd(nu.arr[1].a, 4'd3);
+      `checkd(nu.arr[1].b, 4'd4);
+      ok = nu.randomize(null);
+      `checkd(ok, 1);
+      `checkd(nu.arr[0].a, 4'd1);
+      `checkd(nu.arr[0].b, 4'd2);
+      `checkd(nu.arr[1].a, 4'd3);
+      `checkd(nu.arr[1].b, 4'd4);
+    end
 
-    np.arr = '{8'h12, 8'h34};
-    ok = np.randomize();
-    `checkd(ok, 1);
-    `checkh(np.arr[0], 8'h12);
-    `checkh(np.arr[1], 8'h34);
-    np.arr[1] = 8'h12;
-    ok = np.randomize();
-    `checkd(ok, 0);
+    begin
+      automatic NonRandPacked np = new;
+      np.arr = '{8'h12, 8'h34};
+      ok = np.randomize();
+      `checkd(ok, 1);
+      `checkh(np.arr[0], 8'h12);
+      `checkh(np.arr[1], 8'h34);
+      np.arr[1] = 8'h12;
+      ok = np.randomize();
+      `checkd(ok, 0);
+    end
+
+    // A random array that is not being randomized keeps its values, which must be unique
+    begin
+      automatic RandFrozen f = new;
+      f.arr = '{1, 1, 3};
+      ok = f.randomize(x);
+      `checkd(ok, 0);
+      f.arr.rand_mode(0);
+      ok = f.randomize();
+      `checkd(ok, 0);
+      f.arr = '{1, 2, 3};
+      repeat (5) begin
+        ok = f.randomize();
+        `checkd(ok, 1);
+        `checkd(f.x, 3);
+        for (int i = 0; i < 3; ++i) `checkd(f.arr[i], 4'(i + 1));
+      end
+      f.arr = '{1, 1, 3};
+      f.arr.rand_mode(1);
+      ok = f.randomize();
+      `checkd(ok, 1);
+      `checkd(f.arr[0] == f.arr[1], 1'b0);
+    end
 
     $write("*-* All Finished *-*\n");
     $finish;

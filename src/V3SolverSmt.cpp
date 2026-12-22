@@ -165,8 +165,6 @@ class ConstraintExprVisitor final : public VNVisitor {
     std::set<std::string>& m_writtenVars;  // Track which variable paths have write_var generated
                                            // (shared across all constraints)
     std::set<std::string> m_inlineWrittenVars;  // Per-instance tracking for inline constraints
-    // Solver name prefix of arrays that are not random, per module declaring them
-    std::unordered_map<const AstNodeModule*, std::string> m_statePrefixes;
     VInsertionSet<AstVar*>* m_sizeConstrainedArraysp = nullptr;  // Arrays with size constraints
     AstNodeExpr* m_conditionp = nullptr;  // Condition under which current expression is defined
                                           // (nullptr == always defined)
@@ -928,19 +926,14 @@ class ConstraintExprVisitor final : public VNVisitor {
                && !AstClass::isClassRelated(m_classp, declClassp);
     }
 
-    // An array that is not random, e.g. of another class, may have the name of a random one,
-    // or of one in another module, so its solver name is qualified by the modules declaring it.
-    // The runtime keeps variables with this prefix constant.
-    const std::string& statePrefix(const AstNodeModule* const modp) {
-        auto it = m_statePrefixes.find(modp);
-        if (it == m_statePrefixes.end()) {
-            std::string prefix;
-            for (const AstNode* np = modp; np; np = np->aboveLoopp()) {
-                if (VN_IS(np, NodeModule)) prefix = np->name() + "." + prefix;
-            }
-            it = m_statePrefixes.emplace(modp, "__Vstate." + prefix).first;
+    // Solver name prefix of an array that is not random. Such an array may share its name with
+    // a random one, or with one in another module. The declaring modules keep them distinct.
+    static std::string statePrefix(const AstNodeModule* const modp) {
+        std::string prefix;
+        for (const AstNode* np = modp; np; np = np->aboveLoopp()) {
+            if (VN_IS(np, NodeModule)) prefix = np->name() + "." + prefix;
         }
-        return it->second;
+        return "__Vstate." + prefix;
     }
 
     AstBegin* getInitp(AstVar* const varp, const bool memberrefOrStructSel,
@@ -2396,11 +2389,9 @@ class ConstraintExprVisitor final : public VNVisitor {
                 AstNodeModule* const varModp = VN_AS(varp->user2p(), NodeModule);
                 UASSERT_OBJ(varModp, nodep, "varp has no NodeModule set");
                 AstNodeDType* const dtypep = varp->dtypep()->skipRefp();
-                // Not randomized by this class, so constant. Elements of other than fixed-size
-                // arrays may move after they are registered, and unpacked structs are registered
-                // per member, so those are not supported here.
-                const bool isState = VN_IS(dtypep, UnpackArrayDType) && !varRefp->user1()
-                                     && dtypep->subDTypep()->skipRefp()->isIntegralOrPacked();
+                // Not randomized by this class: kept constant. Only fixed-size arrays are
+                // supported. Elements of other arrays may move after registration.
+                const bool isState = VN_IS(dtypep, UnpackArrayDType) && !varRefp->user1();
                 const std::string smtName
                     = isState ? statePrefix(varModp) + varp->name() : varp->name();
 
@@ -2446,6 +2437,9 @@ class ConstraintExprVisitor final : public VNVisitor {
                                   "Unsupported: Unique constraint on multidimensional arrays");
                     continue;
                 }
+
+                // Registering an unpacked struct would randomize its members
+                if (isState && !subp->isIntegralOrPacked()) continue;
 
                 if (m_wantSingle && !staticSize) {
                     nodep->v3warn(CONSTRAINTIGN,
