@@ -18,10 +18,15 @@ package pkg;
   bit [6:0] q_static = 7'h13;
   bit [6:0] q_super = 7'h14;
   bit [6:0] q_dag = 7'h15;
+  /* verilator lint_off BLKANDNBLK */
+  bit [6:0] q_blk = 7'h10;
+  /* verilator lint_on BLKANDNBLK */
 
   class Base;
     virtual function bit [6:0] get_q();
       return 7'h00;
+    endfunction
+    virtual function void poke_q_blk();
     endfunction
     function bit [6:0] get_nonvirt();
       return q_nonvirt;
@@ -46,6 +51,9 @@ package pkg;
   class Derived extends Base;
     virtual function bit [6:0] get_q();
       return q_virt;
+    endfunction
+    virtual function void poke_q_blk();
+      q_blk = 7'h5a;
     endfunction
     virtual function bit [6:0] get_super();
       return super.get_super() + 7'h1;
@@ -117,7 +125,15 @@ module t;
     o_rec <= get_rec(cyc % 3);
   end
 
-  // Mutually recursive functions
+  // Virtual method performing a blocking write to an NBA target on the same clock edge
+  bit [6:0] exp_blk = 7'h10;
+  always @(posedge clk) begin
+    q_blk <= q_blk + 7'h3;
+    h.poke_q_blk();
+    exp_blk <= exp_blk + 7'h3;
+  end
+
+  // Mutually recursive functions (runtime depth so they are not inlined)
   bit [14:0] r_mrec_a = 15'h0456;
   bit [14:0] r_mrec_b = 15'h0789;
   function automatic bit [14:0] get_mrec_b(int n);
@@ -131,20 +147,26 @@ module t;
   always @(posedge clk) begin
     r_mrec_a <= r_mrec_a + 15'h0011;
     r_mrec_b <= r_mrec_b + 15'h0022;
-    o_mrec_a <= get_mrec_a(1);
-    o_mrec_b <= get_mrec_b(1);
+    o_mrec_a <= get_mrec_a(cyc & 1);
+    o_mrec_b <= get_mrec_b(cyc & 1);
   end
 
-  // Context DPI import calling a DPI export that reads an NBA target
+  // Context DPI import calling a DPI export that reads an NBA target (direct and nested)
   int q_dpi = 32'h0000_0020;
   function int get_q_dpi();
     return q_dpi;
   endfunction
+  function automatic int call_dpi_nested(int x);
+    /* verilator no_inline_task */
+    return dpi_call_export() + dpi_pure_id(x);
+  endfunction
   int o_dpi = 0;
+  int o_dpi_nested = 0;
   int o_pure = 0;
   always @(posedge clk) begin
     q_dpi <= q_dpi + 32'h7;
     o_dpi <= dpi_call_export();
+    o_dpi_nested <= call_dpi_nested(cyc);
     o_pure <= dpi_pure_id(cyc);
   end
 
@@ -155,10 +177,17 @@ module t;
       `checkh(o_static, q_static - 7'h17);
       `checkh(o_super, q_super - 7'h19 + 7'h1);
       `checkh(o_dag, q_dag - 7'h1b);
+      `checkh(q_blk, exp_blk);
       `checkh(o_rec, r_rec - 15'h0123);
-      `checkh(o_mrec_a, (r_mrec_a - 15'h0011) ^ (r_mrec_b - 15'h0022));
-      `checkh(o_mrec_b, (r_mrec_b - 15'h0022) ^ (r_mrec_a - 15'h0011));
+      if (((cyc - 1) & 1) != 0) begin
+        `checkh(o_mrec_a, (r_mrec_a - 15'h0011) ^ (r_mrec_b - 15'h0022));
+        `checkh(o_mrec_b, (r_mrec_b - 15'h0022) ^ (r_mrec_a - 15'h0011));
+      end else begin
+        `checkh(o_mrec_a, r_mrec_a - 15'h0011);
+        `checkh(o_mrec_b, r_mrec_b - 15'h0022);
+      end
       `checkh(o_dpi, q_dpi - 32'h7);
+      `checkh(o_dpi_nested, (q_dpi - 32'h7) + (cyc - 1));
       `checkh(o_pure, cyc - 1);
     end
     if (cyc == 8) begin

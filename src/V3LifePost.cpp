@@ -159,26 +159,27 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         std::vector<AstVarRef*> writeRefps;  // One ref per VarScope written
     };
     struct PendingDirect final {
-        std::vector<AstVarRef*> readRefps;
-        std::vector<AstVarRef*> writeRefps;
-        std::vector<std::shared_ptr<CalleeAccess>> doneSummaries;
+        std::vector<AstVarRef*> readRefps;  // Direct VarScope reads in this callee
+        std::vector<AstVarRef*> writeRefps;  // Direct VarScope writes in this callee
+        std::vector<std::shared_ptr<CalleeAccess>> doneSummaries;  // Finished callee summaries
     };
+    // Cached summary per callee
     std::unordered_map<AstCFunc*, std::shared_ptr<CalleeAccess>> m_calleeCache;
-    std::unordered_map<AstCFunc*, uint32_t> m_tarjanIndex;
-    std::unordered_map<AstCFunc*, uint32_t> m_tarjanLow;
+    std::unordered_map<AstCFunc*, uint32_t> m_tarjanIndex;  // Tarjan DFS discovery index
+    std::unordered_map<AstCFunc*, uint32_t> m_tarjanLow;  // Tarjan DFS low-link value
+    // Direct accesses awaiting SCC root
     std::unordered_map<AstCFunc*, PendingDirect> m_pendingDirect;
-    std::vector<AstCFunc*> m_tarjanStack;
-    std::unordered_set<AstCFunc*> m_onTarjanStack;
-    uint32_t m_nextTarjanIndex = 1;
-    std::shared_ptr<CalleeAccess> m_dpiExportsSummaryp;
+    std::vector<AstCFunc*> m_tarjanStack;  // Active Tarjan SCC stack
+    uint32_t m_nextTarjanIndex = 1;  // Next Tarjan DFS index
+    std::shared_ptr<CalleeAccess> m_dpiExportsSummaryp;  // Cached union of all DPI exports
 
     // Collect direct optimizeLifePost() variable accesses and direct callees of one function
     class DirectCalleeVisitor final : public VNVisitorConst {
-        const V3CallTargets& m_callTargets;
-        const std::vector<AstCFunc*>& m_dpiExportImplps;
-        std::vector<AstVarRef*>& m_readRefps;
-        std::vector<AstVarRef*>& m_writeRefps;
-        std::vector<AstCFunc*>& m_calleeps;
+        const V3CallTargets& m_callTargets;  // Call graph target resolver
+        const std::vector<AstCFunc*>& m_dpiExportImplps;  // DPI export implementations
+        std::vector<AstVarRef*>& m_readRefps;  // Output: direct VarScope reads
+        std::vector<AstVarRef*>& m_writeRefps;  // Output: direct VarScope writes
+        std::vector<AstCFunc*>& m_calleeps;  // Output: direct callee functions
 
         void visit(AstVarRef* nodep) override {
             if (!nodep->varScopep()->optimizeLifePost()) return;
@@ -309,6 +310,13 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         iterateChildrenConst(nodep);
     }
 
+    static void appendUniqueRefs(std::vector<AstVarRef*>& dst, const std::vector<AstVarRef*>& src,
+                                 std::unordered_set<const AstVarScope*>& seen) {
+        for (AstVarRef* const refp : src) {
+            if (seen.insert(refp->varScopep()).second) dst.push_back(refp);
+        }
+    }
+
     // Compute and cache transitive optimizeLifePost() reads/writes per callee using Tarjan SCCs
     // so mutual recursion gets exact unions and each callee AST is walked at most once.
     void computeCalleeScc(AstCFunc* funcp) {
@@ -316,7 +324,6 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         m_tarjanIndex[funcp] = myIdx;
         m_tarjanLow[funcp] = myIdx;
         m_tarjanStack.push_back(funcp);
-        m_onTarjanStack.insert(funcp);
 
         PendingDirect local;
         std::vector<AstCFunc*> directCalleeps;
@@ -334,7 +341,8 @@ class LifePostDlyVisitor final : public VNVisitorConst {
                 m_tarjanLow[funcp] = std::min(m_tarjanLow[funcp], m_tarjanLow[calleep]);
                 const auto doneIt = m_calleeCache.find(calleep);
                 if (doneIt != m_calleeCache.end()) local.doneSummaries.push_back(doneIt->second);
-            } else if (m_onTarjanStack.count(calleep)) {
+            } else {
+                // Not in m_calleeCache yet, so calleep is still on m_tarjanStack
                 m_tarjanLow[funcp] = std::min(m_tarjanLow[funcp], m_tarjanIndex[calleep]);
             }
         }
@@ -349,7 +357,6 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         while (true) {
             AstCFunc* const memberp = m_tarjanStack.back();
             m_tarjanStack.pop_back();
-            m_onTarjanStack.erase(memberp);
             sccMembers.push_back(memberp);
             if (memberp == funcp) break;
         }
@@ -358,26 +365,11 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         std::unordered_set<const AstVarScope*> seenReads;
         std::unordered_set<const AstVarScope*> seenWrites;
         const auto addPending = [&](const PendingDirect& p) {
-            for (AstVarRef* const refp : p.readRefps) {
-                if (seenReads.insert(refp->varScopep()).second)
-                    summaryp->readRefps.push_back(refp);
-            }
-            for (AstVarRef* const refp : p.writeRefps) {
-                if (seenWrites.insert(refp->varScopep()).second) {
-                    summaryp->writeRefps.push_back(refp);
-                }
-            }
+            appendUniqueRefs(summaryp->readRefps, p.readRefps, seenReads);
+            appendUniqueRefs(summaryp->writeRefps, p.writeRefps, seenWrites);
             for (const std::shared_ptr<CalleeAccess>& subp : p.doneSummaries) {
-                for (AstVarRef* const refp : subp->readRefps) {
-                    if (seenReads.insert(refp->varScopep()).second) {
-                        summaryp->readRefps.push_back(refp);
-                    }
-                }
-                for (AstVarRef* const refp : subp->writeRefps) {
-                    if (seenWrites.insert(refp->varScopep()).second) {
-                        summaryp->writeRefps.push_back(refp);
-                    }
-                }
+                appendUniqueRefs(summaryp->readRefps, subp->readRefps, seenReads);
+                appendUniqueRefs(summaryp->writeRefps, subp->writeRefps, seenWrites);
             }
         };
 
@@ -385,10 +377,8 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         for (AstCFunc* const memberp : sccMembers) {
             if (memberp != funcp) {
                 const auto pendIt = m_pendingDirect.find(memberp);
-                if (pendIt != m_pendingDirect.end()) {
-                    addPending(pendIt->second);
-                    m_pendingDirect.erase(pendIt);
-                }
+                addPending(pendIt->second);
+                m_pendingDirect.erase(pendIt);
             }
             m_calleeCache[memberp] = summaryp;
         }
@@ -408,32 +398,30 @@ class LifePostDlyVisitor final : public VNVisitorConst {
             std::unordered_set<const AstVarScope*> seenWrites;
             for (AstCFunc* const exportp : m_dpiExportImplps) {
                 const CalleeAccess& sub = getCalleeSummary(exportp);
-                for (AstVarRef* const refp : sub.readRefps) {
-                    if (seenReads.insert(refp->varScopep()).second) {
-                        m_dpiExportsSummaryp->readRefps.push_back(refp);
-                    }
-                }
-                for (AstVarRef* const refp : sub.writeRefps) {
-                    if (seenWrites.insert(refp->varScopep()).second) {
-                        m_dpiExportsSummaryp->writeRefps.push_back(refp);
-                    }
-                }
+                appendUniqueRefs(m_dpiExportsSummaryp->readRefps, sub.readRefps, seenReads);
+                appendUniqueRefs(m_dpiExportsSummaryp->writeRefps, sub.writeRefps, seenWrites);
             }
         }
         return *m_dpiExportsSummaryp;
     }
 
+    void recordVarRefs(LocMap& locMap, const std::vector<AstVarRef*>& refps,
+                       std::unordered_set<const AstVarScope*>* seenp, bool& bumped) {
+        for (AstVarRef* const refp : refps) {
+            if (seenp && !seenp->insert(refp->varScopep()).second) continue;
+            if (!bumped) {
+                ++m_sequence;
+                bumped = true;
+            }
+            locMap[refp->varScopep()].emplace_back(refp, m_execGraphp, m_execMTaskp, m_sequence,
+                                                   m_loopId);
+        }
+    }
+
     void recordCalleeAccess(const CalleeAccess& access) {
-        if (access.readRefps.empty() && access.writeRefps.empty()) return;
-        ++m_sequence;
-        for (AstVarRef* const refp : access.readRefps) {
-            m_reads[refp->varScopep()].emplace_back(refp, m_execGraphp, m_execMTaskp, m_sequence,
-                                                    m_loopId);
-        }
-        for (AstVarRef* const refp : access.writeRefps) {
-            m_writes[refp->varScopep()].emplace_back(refp, m_execGraphp, m_execMTaskp, m_sequence,
-                                                     m_loopId);
-        }
+        bool bumped = false;
+        recordVarRefs(m_reads, access.readRefps, nullptr, bumped);
+        recordVarRefs(m_writes, access.writeRefps, nullptr, bumped);
     }
 
     void recordCalleesAccess(const std::vector<AstCFunc*>& funcps) {
@@ -445,28 +433,10 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         std::unordered_set<const AstVarScope*> seenReads;
         std::unordered_set<const AstVarScope*> seenWrites;
         bool bumped = false;
-        const auto bumpSeq = [&]() {
-            if (!bumped) {
-                ++m_sequence;
-                bumped = true;
-            }
-        };
         for (AstCFunc* const funcp : funcps) {
             const CalleeAccess& access = getCalleeSummary(funcp);
-            for (AstVarRef* const refp : access.readRefps) {
-                if (seenReads.insert(refp->varScopep()).second) {
-                    bumpSeq();
-                    m_reads[refp->varScopep()].emplace_back(refp, m_execGraphp, m_execMTaskp,
-                                                            m_sequence, m_loopId);
-                }
-            }
-            for (AstVarRef* const refp : access.writeRefps) {
-                if (seenWrites.insert(refp->varScopep()).second) {
-                    bumpSeq();
-                    m_writes[refp->varScopep()].emplace_back(refp, m_execGraphp, m_execMTaskp,
-                                                             m_sequence, m_loopId);
-                }
-            }
+            recordVarRefs(m_reads, access.readRefps, &seenReads, bumped);
+            recordVarRefs(m_writes, access.writeRefps, &seenWrites, bumped);
         }
     }
 
