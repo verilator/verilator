@@ -422,9 +422,147 @@ module sub_cb_loop (
   end
 endmodule
 
+module sub_cb_prune (
+  input logic clk,
+  input logic en,
+  input logic [7:0] a,
+  input logic [7:0] b,
+  output int fail_cnt
+);
+  initial fail_cnt = 0;
+
+  // The $stop in the second assumption's failure action turns failure actions off, so the
+  // assertion after it skips its failure action. No assumption follows the $stop.
+  always @(posedge clk) begin
+    if (en) begin
+      int tmp;
+      tmp = fail_cnt;
+      assume (a != 8'hff)
+      else tmp = tmp + 1;
+      assert (a != 8'hff)
+      else tmp = tmp + 10;
+      assume (b != 8'hff)
+      else begin
+        tmp = tmp + 100;
+        $stop;  // The $stop is under test (stopping is not fatal here)
+      end
+      assert (b != 8'hff)
+      else tmp = tmp + 1000;
+      fail_cnt <= tmp;
+    end
+  end
+endmodule
+
+module sub_cb_exprstmt (
+  input logic clk,
+  input logic en,
+  input logic [7:0] a,
+  input logic [7:0] b,
+  output logic [7:0] probe_a,
+  output logic [7:0] probe_b
+);
+  typedef struct {
+    logic [7:0] p0;
+    logic [7:0] p1;
+    logic [95:0] w;
+  } res_t;
+  bit stopped = 0;
+  // Bit 0: the failure action ran; bit 1: the $stop in trip() had already run
+  function automatic logic [7:0] probe(logic [7:0] v);
+    probe = 8'd0;
+    probe[1] = stopped;
+    assert (v != 8'hff)
+    else probe[0] = 1'b1;
+  endfunction
+  function automatic logic [31:0] trip(logic [7:0] v);
+    trip = 32'd5;
+    if (v == 8'hff) begin
+      stopped = 1;
+      $stop;  // The $stop is under test (stopping is not fatal here)
+    end
+  endfunction
+
+  // The operands of the assignment may be evaluated in any order. The $stop in trip() turns
+  // assertions off, so a probe evaluated after it must skip its failure action.
+  always @(posedge clk) begin
+    if (en) begin
+      res_t result;
+      logic [63:0] pad;
+      pad = {56'd0, a};
+      result = '{probe(a), probe(b), {pad, trip(b)}};
+      probe_a <= result.p0;
+      probe_b <= result.p1;
+    end
+  end
+endmodule
+
+module sub_cb_merge (
+  input logic clk,
+  input logic en,
+  input logic [7:0] a,
+  input logic [7:0] b,
+  output int fail_cnt
+);
+  typedef struct {
+    logic [7:0] p0;
+    logic [7:0] p1;
+  } pair_t;
+  int fired = 0;
+  function automatic logic [7:0] probe(logic [7:0] v);
+    probe = v;
+    assert (v != 8'hff)
+    else fired = fired + 1;
+  endfunction
+
+  // The $stop turns assertions off, so the assertions evaluated in the arguments of the
+  // $display right after it skip their failure actions.
+  always @(posedge clk) begin
+    if (en) begin
+      assume (a != 8'hff)
+      else begin
+        $stop;  // The $stop is under test (stopping is not fatal here)
+        $display("%p", pair_t'{probe(a), probe(b)});
+      end
+      fail_cnt <= fired;
+    end
+  end
+endmodule
+
+module sub_cb_merge_time (
+  input logic clk,
+  input logic en,
+  input logic [7:0] a,
+  input logic [7:0] b,
+  output int fail_cnt
+);
+  typedef struct {
+    logic [7:0] p0;
+    logic [7:0] p1;
+  } pair_t;
+  int fired = 0;
+  function automatic logic [7:0] probe(logic [7:0] v);
+    probe = 8'($time);
+    assert (v != 8'hff)
+    else fired = fired + 1;
+  endfunction
+
+  // The $stop turns assertions off, then $time in the $display arguments turns them on again,
+  // so the assertions evaluated after it run their failure actions.
+  always @(posedge clk) begin
+    if (en) begin
+      assume (a != 8'hff)
+      else begin
+        $stop;  // The $stop is under test (stopping is not fatal here)
+        $display("%p", pair_t'{probe(a), probe(b)});
+      end
+      fail_cnt <= fired;
+    end
+  end
+endmodule
+
 module t (
   input logic clk,
-  input logic [3:0] mode,
+  input logic [4:0] mode,
   input logic en2,
   input logic [7:0] a,
   input logic [7:0] b,
@@ -445,18 +583,23 @@ module t (
   output int fail_realtime,
   output int fail_hot_disp,
   output int fail_hot_stop,
-  output int fail_loop
+  output int fail_loop,
+  output int fail_prune,
+  output logic [7:0] exprstmt_a,
+  output logic [7:0] exprstmt_b,
+  output int fail_merge,
+  output int fail_merge_time
 );
   sub_cb_fflush u_fflush (
     .clk(clk),
-    .en(mode == 4'd1),
+    .en(mode == 5'd1),
     .a(a),
     .b(b),
     .fail_cnt(fail_fflush)
   );
   sub_cb_stop u_stop (
     .clk(clk),
-    .en1(mode == 4'd2),
+    .en1(mode == 5'd2),
     .en2(en2),
     .a(a),
     .b(b),
@@ -465,35 +608,35 @@ module t (
   );
   sub_cb_bq u_bq (
     .clk(clk),
-    .en(mode == 4'd3),
+    .en(mode == 5'd3),
     .a(a),
     .b(b),
     .fail_cnt(fail_bq)
   );
   sub_cb_dpi u_dpi (
     .clk(clk),
-    .en(mode == 4'd4),
+    .en(mode == 5'd4),
     .a(a),
     .b(b),
     .fail_cnt(fail_dpi)
   );
   sub_cb_display u_disp (
     .clk(clk),
-    .en(mode == 4'd5),
+    .en(mode == 5'd5),
     .a(a),
     .b(b),
     .fail_cnt(fail_disp)
   );
   sub_cb_cold_disp u_cold_disp (
     .clk(clk),
-    .en(mode == 4'd6),
+    .en(mode == 5'd6),
     .a(a),
     .b(b),
     .fail_cnt(fail_cold_disp)
   );
   sub_cb_bq_assign u_bq_assign (
     .clk(clk),
-    .en(mode == 4'd7),
+    .en(mode == 5'd7),
     .a(a),
     .b(b),
     .bq_size(bq_assign_size),
@@ -501,21 +644,21 @@ module t (
   );
   sub_cb_stop_failoff u_failoff (
     .clk(clk),
-    .en(mode == 4'd8),
+    .en(mode == 5'd8),
     .a(a),
     .b(b),
     .fail_cnt(fail_failoff)
   );
   sub_cb_stop_multi u_multi (
     .clk(clk),
-    .en(mode == 4'd9),
+    .en(mode == 5'd9),
     .a(a),
     .b(b),
     .fail_cnt(fail_multi)
   );
   sub_cb_time u_time (
     .clk(clk),
-    .en(mode == 4'd10),
+    .en(mode == 5'd10),
     .a(a),
     .b(b),
     .t(time_t),
@@ -523,7 +666,7 @@ module t (
   );
   sub_cb_realtime u_realtime (
     .clk(clk),
-    .en(mode == 4'd11),
+    .en(mode == 5'd11),
     .a(a),
     .b(b),
     .rt(realtime_rt),
@@ -531,23 +674,52 @@ module t (
   );
   sub_cb_hot_disp u_hot_disp (
     .clk(clk),
-    .en(mode == 4'd12),
+    .en(mode == 5'd12),
     .a(a),
     .b(b),
     .fail_cnt(fail_hot_disp)
   );
   sub_cb_hot_stop u_hot_stop (
     .clk(clk),
-    .en(mode == 4'd13),
+    .en(mode == 5'd13),
     .a(a),
     .b(b),
     .fail_cnt(fail_hot_stop)
   );
   sub_cb_loop u_loop (
     .clk(clk),
-    .en(mode == 4'd14),
+    .en(mode == 5'd14),
     .a(a),
     .b(b),
     .fail_cnt(fail_loop)
+  );
+  sub_cb_prune u_prune (
+    .clk(clk),
+    .en(mode == 5'd15),
+    .a(a),
+    .b(b),
+    .fail_cnt(fail_prune)
+  );
+  sub_cb_exprstmt u_exprstmt (
+    .clk(clk),
+    .en(mode == 5'd16),
+    .a(a),
+    .b(b),
+    .probe_a(exprstmt_a),
+    .probe_b(exprstmt_b)
+  );
+  sub_cb_merge u_merge (
+    .clk(clk),
+    .en(mode == 5'd17),
+    .a(a),
+    .b(b),
+    .fail_cnt(fail_merge)
+  );
+  sub_cb_merge_time u_merge_time (
+    .clk(clk),
+    .en(mode == 5'd18),
+    .a(a),
+    .b(b),
+    .fail_cnt(fail_merge_time)
   );
 endmodule

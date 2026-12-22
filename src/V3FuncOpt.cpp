@@ -30,7 +30,9 @@
 // - Hoist invariant assertion control queries (VerilatedContext::assertCtlGet
 //   and assertOn) within functions that cannot mutate assertion control state,
 //   placing each hoisted load at the lowest common enclosing scope without
-//   speculatively lifting out of cold branches.
+//   speculatively lifting out of cold branches. Cold $display/$stop statements
+//   may still mutate the state, so a hoisted value is reloaded after them, but
+//   only if the query may be evaluated again afterwards.
 //
 //*************************************************************************
 
@@ -252,7 +254,17 @@ public:
 
 // Hoists repeated assertion control queries of one function into temporaries, loaded at the
 // lowest common enclosing scope (function entry or AstIf branch) of their uses, and reloaded
-// after each run of adjacent cold $display/$stop statements within that scope.
+// after each run of adjacent cold $display/$stop statements within that scope, if a use of the
+// temporary may execute after that run.
+//
+// Query occurrences and barriers (runs of cold $display/$stop) are numbered in visit order.
+// Statements execute in visit order, except within an AstLoop, the only back edge (AstJumpGo
+// only jumps forward, to the end of its AstJumpBlock), and within an AstExprStmt, whose
+// statements may execute before sibling operands visited earlier (C++ operand order is
+// unspecified, and V3Premit may move operands into earlier statements). Elsewhere a use visited
+// before a barrier executes before it, so a reload is needed only if the barrier is numbered
+// before the last use. A barrier within an AstLoop or AstExprStmt keeps its reloads regardless
+// of visit order. Adjacent barriers form one run only if no query occurrence lies between them.
 class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     // STATE
     // Insertion scope; scopes form a tree indexed into m_scopes, root (index 0) is the function
@@ -270,7 +282,26 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     struct ExprGroup final {
         std::vector<AstCExpr*> exprps;  // Occurrences of identical assertion control query
         size_t lca;  // Lowest common ancestor scope of the occurrences
+        size_t lastSeq;  // Visit order number of the last occurrence
         bool hasColdHoist = false;  // True if hoisting to LCA would lift out of a cold branch
+        ExprGroup(AstCExpr* exprp, size_t lca, size_t seq)
+            : exprps{exprp}
+            , lca{lca}
+            , lastSeq{seq} {}
+    };
+
+    // Run of adjacent cold AstStop/AstDisplay statements, after which hoisted temps are reloaded
+    struct ColdBarrier final {
+        AstNodeStmt* lastp;  // Last statement of the run
+        size_t scope;  // Scope of the run
+        size_t seq;  // Visit order number of the last statement of the run
+        // True if within an AstLoop or AstExprStmt; keep reloads regardless of visit order
+        bool orderUnknown;
+        ColdBarrier(AstNodeStmt* lastp, size_t scope, size_t seq, bool orderUnknown)
+            : lastp{lastp}
+            , scope{scope}
+            , seq{seq}
+            , orderUnknown{orderUnknown} {}
     };
 
     std::vector<ExprGroup> m_groups;  // Groups of identical assertion control queries
@@ -279,11 +310,14 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     std::map<std::pair<std::string, const AstNodeDType*>, size_t> m_groupIndex;
     std::vector<Scope> m_scopes;  // All scopes seen
     size_t m_curScope = 0;  // Current scope
-    // Cold AstStop/AstDisplay sites and their scopes, after which hoisted temps are reloaded
-    std::vector<std::pair<AstNodeStmt*, size_t>> m_coldBarriers;
+    std::vector<ColdBarrier> m_coldBarriers;  // All cold barriers, in visit order
+    size_t m_seq = 0;  // Last visit order number given to a query occurrence or barrier
     bool m_canHoist = true;  // False if function may mutate assertion control or call out
     bool m_inWith = false;  // True while inside an AstWith lambda body
+    // True while inside an AstLoop or AstExprStmt, where visit order is not execution order
+    bool m_orderUnknown = false;
     bool m_inColdDisplay = false;  // True while inside the arguments of a cold AstDisplay
+    size_t m_coldDisplayTimes = 0;  // Number of $time/$realtime seen in cold AstDisplay arguments
     // Predictions V3Branch will give AstIfs that have none yet
     const V3InstrCount::Predictions& m_predictions;
 
@@ -321,14 +355,18 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
         const AstText* const textp = VN_CAST(nodep->nodesp(), Text);
         UASSERT_OBJ(textp, nodep, "assertCtl query should be a single AstText");
         UASSERT_OBJ(!textp->nextp(), nodep, "assertCtl query should be a single AstText");
-        const auto pair = m_groupIndex.emplace(std::make_pair(textp->text(), nodep->dtypep()),
-                                               m_groups.size());
+        const size_t seq = ++m_seq;
+        // Constructs the key in place, without a temporary
+        const auto pair = m_groupIndex.emplace(
+            std::piecewise_construct, std::forward_as_tuple(textp->text(), nodep->dtypep()),
+            std::forward_as_tuple(m_groups.size()));
         if (pair.second) {
-            m_groups.push_back(ExprGroup{{nodep}, m_curScope, false});
+            m_groups.emplace_back(nodep, m_curScope, seq);
             return;
         }
         ExprGroup& group = m_groups[pair.first->second];
         group.exprps.push_back(nodep);
+        group.lastSeq = seq;
         const size_t lca = lowestCommonAncestor(group.lca, m_curScope);
         // Hoisting lifts out of a cold branch strictly below the new LCA on either side
         const size_t lcaColdLimit = m_scopes[lca].depth + 1;
@@ -340,12 +378,16 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     }
 
     void recordColdBarrier(AstNodeStmt* nodep) {
-        // A barrier directly following the previous one needs only a single reload after both
-        if (!m_coldBarriers.empty() && m_coldBarriers.back().first->nextp() == nodep) {
-            m_coldBarriers.back().first = nodep;
+        const size_t seq = ++m_seq;
+        // A barrier directly following the previous one, with no query occurrence between them
+        // (e.g. in its own arguments), needs only a single reload after both
+        if (!m_coldBarriers.empty() && m_coldBarriers.back().lastp->nextp() == nodep
+            && m_coldBarriers.back().seq + 1 == seq) {
+            m_coldBarriers.back().lastp = nodep;
+            m_coldBarriers.back().seq = seq;
             return;
         }
-        m_coldBarriers.emplace_back(nodep, m_curScope);
+        m_coldBarriers.emplace_back(nodep, m_curScope, seq, m_orderUnknown);
     }
 
     // VISITORS
@@ -395,11 +437,16 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
         }
         visitNode(nodep);
     }
-    void visit(AstTime*) override {
-        if (!m_inColdDisplay) m_canHoist = false;
-    }
-    void visit(AstTimeD*) override {
-        if (!m_inColdDisplay) m_canHoist = false;
+    void visit(AstTime*) override { visitTime(); }
+    void visit(AstTimeD*) override { visitTime(); }
+    void visitTime() {
+        // Within cold $display arguments, the reload after the display follows the call;
+        // visit(AstDisplay) checks for queries evaluated in the same arguments
+        if (m_inColdDisplay) {
+            ++m_coldDisplayTimes;
+        } else {
+            m_canHoist = false;
+        }
     }
     void visit(AstDisplay* nodep) override {
         if (!m_canHoist) return;
@@ -415,7 +462,12 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
         {
             VL_RESTORER(m_inColdDisplay);
             m_inColdDisplay = true;
+            const size_t seqBefore = m_seq;
+            const size_t timesBefore = m_coldDisplayTimes;
             iterateChildrenConst(nodep);
+            // A query in the arguments may be evaluated after a $time/$realtime there, which
+            // may call the user's sc_time_stamp(), before any reload
+            if (m_coldDisplayTimes != timesBefore && m_seq != seqBefore) m_canHoist = false;
         }
         if (!m_canHoist) return;
         recordColdBarrier(nodep);
@@ -444,6 +496,18 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
         VL_RESTORER(m_inWith);
         m_inWith = true;
         iterateChildrenConst(nodep);
+    }
+    void visit(AstLoop* nodep) override {
+        if (!m_canHoist) return;
+        VL_RESTORER(m_orderUnknown);
+        m_orderUnknown = true;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstExprStmt* nodep) override {
+        if (!m_canHoist) return;
+        VL_RESTORER(m_orderUnknown);
+        m_orderUnknown = true;
+        visitNode(nodep);
     }
     void visit(AstIf* nodep) override {
         if (!m_canHoist) return;
@@ -543,9 +607,11 @@ public:
 
             // O(1) per group and barrier; groups are bounded by the distinct query kinds
             const size_t lcaEnd = visitor.m_scopes[group.lca].end;
-            for (const auto& barrierEntry : visitor.m_coldBarriers) {
-                if (group.lca <= barrierEntry.second && barrierEntry.second < lcaEnd) {
-                    AstNodeStmt* const barrierp = barrierEntry.first;
+            for (const ColdBarrier& barrier : visitor.m_coldBarriers) {
+                // No reload if no use of the temp may execute after the barrier
+                if (!barrier.orderUnknown && barrier.seq > group.lastSeq) continue;
+                if (group.lca <= barrier.scope && barrier.scope < lcaEnd) {
+                    AstNodeStmt* const barrierp = barrier.lastp;
                     FileLine* const barrierFlp = barrierp->fileline();
                     AstAssign* const reloadp = new AstAssign{
                         barrierFlp, new AstVarRef{barrierFlp, varp, VAccess::WRITE},

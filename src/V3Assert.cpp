@@ -556,8 +556,8 @@ class AssertVisitor final : public VNVisitor {
         case VAssertDirectiveType::INTERNAL:
         case VAssertDirectiveType::RESTRICT: {
             if (v3Global.opt.assertOn()) {
-                return V3AssertCommon::newAssertCtlExpr(fl, "vlSymsp->_vm_contextp__->assertOn()",
-                                                        1);
+                return new AstCExpr{fl, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()",
+                                    1};
             }
             return new AstConst{fl, AstConst::BitFalse{}};
         }

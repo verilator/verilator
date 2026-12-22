@@ -31,8 +31,15 @@ test.execute()
 #   after the failure action (1 each).
 # sub_cb_stop_multi: failure-enable used 3 times (2), read again after 2 stops (2).
 # sub_cb_loop: both shared (2), each read again after the stop (2).
+# sub_cb_prune: assumption-enable, assumption failure-enable, assertion-enable and
+#   assertion failure-enable each shared (4); only the two assertion queries are read after
+#   the stop (2), the assumption queries are not read again.
+# sub_cb_exprstmt: both probe queries shared (2); the stop is inside an expression whose
+#   other operands may be evaluated after it, so both are read again after it (2).
+# sub_cb_merge: both probe queries shared (2), read again after the stop (2), as the
+#   $display after it evaluates them in its arguments.
 # Every other module: 0.
-test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl queries eliminated\s+(\d+)', 10)
-test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl query reloads\s+(\d+)', 10)
+test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl queries eliminated\s+(\d+)', 18)
+test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl query reloads\s+(\d+)', 16)
 
 test.passes()

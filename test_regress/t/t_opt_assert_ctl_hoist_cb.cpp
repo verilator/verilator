@@ -61,6 +61,7 @@ void resetAsserts(VerilatedContext& context) {
 
 struct TimeState final {
     bool armed = false;
+    bool assertOn = false;  // Assertion enable to apply
     int calls = 0;
 };
 TimeState s_timeState;
@@ -93,7 +94,7 @@ extern "C" void dpi_disable_asserts() { Verilated::threadContextp()->assertOn(fa
 double sc_time_stamp() {
     if (s_timeState.armed) {
         ++s_timeState.calls;
-        Verilated::threadContextp()->assertOn(false);
+        Verilated::threadContextp()->assertOn(s_timeState.assertOn);
     }
     return 0;
 }
@@ -311,6 +312,68 @@ int main(int argc, char** argv) {
     flushState.failOff = false;
     TEST_CHECK_EQ(flushState.calls, 1);
     TEST_CHECK_EQ(topp->fail_loop, 311);
+    resetAsserts(context);
+
+    // Mode 15: the $stop in an assumption's failure action turns failure actions off, so the
+    // assertion after it skips its failure action.
+    flushState.calls = 0;
+    flushState.failOff = true;
+    flushState.armed = true;
+    tick(topp.get(), 15, 0xff, 0xff);
+    flushState.armed = false;
+    flushState.failOff = false;
+    TEST_CHECK_EQ(flushState.calls, 1);
+    TEST_CHECK_EQ(topp->fail_prune, 111);
+    resetAsserts(context);
+
+    // Mode 15 again, the $stop turning assertions off instead: the assertion after it is
+    // skipped entirely (fail_prune accumulates, 111 + 111).
+    flushState.calls = 0;
+    flushState.armed = true;
+    tick(topp.get(), 15, 0xff, 0xff);
+    flushState.armed = false;
+    TEST_CHECK_EQ(flushState.calls, 1);
+    TEST_CHECK_EQ(context.assertOn(), false);
+    TEST_CHECK_EQ(topp->fail_prune, 222);
+    resetAsserts(context);
+
+    // Mode 16: the $stop in one operand of an assignment turns assertions off; an operand
+    // evaluated before it runs its failure action (1), one evaluated after it (bit 1 set)
+    // skips it (2).
+    flushState.calls = 0;
+    flushState.armed = true;
+    tick(topp.get(), 16, 0xff, 0xff);
+    flushState.armed = false;
+    TEST_CHECK_EQ(flushState.calls, 1);
+    TEST_CHECK_EQ(static_cast<int>(topp->exprstmt_a), (topp->exprstmt_a & 2) ? 2 : 1);
+    TEST_CHECK_EQ(static_cast<int>(topp->exprstmt_b), (topp->exprstmt_b & 2) ? 2 : 1);
+    resetAsserts(context);
+
+    // Mode 17: the $stop turns assertions off before the $display arguments right after it
+    // are evaluated, so their failure actions are skipped. With --autoflush the $display
+    // also runs the flush callback.
+    flushState.calls = 0;
+    flushState.armed = true;
+    tick(topp.get(), 17, 0xff, 0xff);
+    flushState.armed = false;
+    TEST_CHECK_EQ(flushState.calls, expectAutoflush ? 2 : 1);
+    TEST_CHECK_EQ(topp->fail_merge, 0);
+    resetAsserts(context);
+
+    // Mode 18: as mode 17, but $time in the $display arguments turns assertions on again
+    // before the assertions there, so both failure actions run.
+    flushState.calls = 0;
+    flushState.armed = true;
+    s_timeState.calls = 0;
+    s_timeState.assertOn = true;
+    s_timeState.armed = true;
+    tick(topp.get(), 18, 0xff, 0xff);
+    s_timeState.armed = false;
+    s_timeState.assertOn = false;
+    flushState.armed = false;
+    TEST_CHECK_EQ(flushState.calls, expectAutoflush ? 2 : 1);
+    TEST_CHECK_NE(s_timeState.calls, 0);
+    TEST_CHECK_EQ(topp->fail_merge_time, 2);
     resetAsserts(context);
 
     Verilated::removeFlushCb(flushDisableAsserts, &flushState);
