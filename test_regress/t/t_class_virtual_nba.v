@@ -151,22 +151,25 @@ module t;
     o_mrec_b <= h.get_mrec_b(cyc & 1);
   end
 
-  // Context DPI import calling a DPI export that reads an NBA target (direct and nested)
+  // Context DPI import calling a DPI export that reads an NBA target (direct and via class method)
   int q_dpi = 32'h0000_0020;
   function int get_q_dpi();
     return q_dpi;
   endfunction
-  function automatic int call_dpi_nested(int x);
-    /* verilator no_inline_task */
-    return dpi_call_export() + dpi_pure_id(x);
-  endfunction
+  class DpiCaller;
+    function int call_nested(int x);
+      return dpi_call_export() + dpi_pure_id(x);
+    endfunction
+  endclass
+  DpiCaller dpi_h;
+  initial dpi_h = new;
   int o_dpi = 0;
   int o_dpi_nested = 0;
   int o_pure = 0;
   always @(posedge clk) begin
     q_dpi <= q_dpi + 32'h7;
     o_dpi <= dpi_call_export();
-    o_dpi_nested <= call_dpi_nested(cyc);
+    o_dpi_nested <= dpi_h.call_nested(cyc);
     o_pure <= dpi_pure_id(cyc);
   end
 
