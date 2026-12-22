@@ -2397,8 +2397,10 @@ class ConstraintExprVisitor final : public VNVisitor {
                 UASSERT_OBJ(varModp, nodep, "varp has no NodeModule set");
                 AstNodeDType* const dtypep = varp->dtypep()->skipRefp();
                 // Not randomized by this class, so constant. Elements of other than fixed-size
-                // arrays may move after they are registered, so those are not supported here.
-                const bool isState = VN_IS(dtypep, UnpackArrayDType) && !varRefp->user1();
+                // arrays may move after they are registered, and unpacked structs are registered
+                // per member, so those are not supported here.
+                const bool isState = VN_IS(dtypep, UnpackArrayDType) && !varRefp->user1()
+                                     && dtypep->subDTypep()->skipRefp()->isIntegralOrPacked();
                 const std::string smtName
                     = isState ? statePrefix(varModp) + varp->name() : varp->name();
 

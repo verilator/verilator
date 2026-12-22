@@ -131,6 +131,40 @@ class HidesBase extends HiddenBase;
   constraint c {foreach (arr[i]) arr[i] == 10;}
 endclass
 
+typedef struct {
+  rand bit [3:0] a;
+  rand bit [3:0] b;
+} unpacked_t;
+
+typedef struct packed {
+  bit [3:0] a;
+  bit [3:0] b;
+} packed_t;
+
+class RandStruct;
+  rand unpacked_t s;
+  constraint c {s.a != s.b;}
+endclass
+
+// Unpacked struct elements are not kept constant; their values must still survive randomize(null)
+class NonRandUnpacked;
+  unpacked_t arr[2];
+  rand bit [3:0] x;
+  constraint c {
+    unique {arr};
+    x == 3;
+  }
+endclass
+
+class NonRandPacked;
+  packed_t arr[2];
+  rand bit [3:0] x;
+  constraint c {
+    unique {arr};
+    x == 3;
+  }
+endclass
+
 module t;
   initial begin
     automatic C c = new;
@@ -144,6 +178,9 @@ module t;
     automatic SameNameOther so = new;
     automatic SameNamePackage sp = new;
     automatic HidesBase hb = new;
+    automatic RandStruct rs = new;
+    automatic NonRandUnpacked nu = new;
+    automatic NonRandPacked np = new;
     int ok;
 
     // Four distinct 2-bit values are a permutation of 0..3
@@ -253,6 +290,27 @@ module t;
       `checkd(hb.arr[1], 4'd10);
       `checkd(hb.base_unchanged(), 1'b1);
     end
+
+    ok = rs.randomize();
+    `checkd(ok, 1);
+    nu.arr[0] = '{1, 2};
+    nu.arr[1] = '{3, 4};
+    nu.x = 3;
+    ok = nu.randomize(null);
+    `checkd(ok, 1);
+    `checkd(nu.arr[0].a, 4'd1);
+    `checkd(nu.arr[0].b, 4'd2);
+    `checkd(nu.arr[1].a, 4'd3);
+    `checkd(nu.arr[1].b, 4'd4);
+
+    np.arr = '{8'h12, 8'h34};
+    ok = np.randomize();
+    `checkd(ok, 1);
+    `checkh(np.arr[0], 8'h12);
+    `checkh(np.arr[1], 8'h34);
+    np.arr[1] = 8'h12;
+    ok = np.randomize();
+    `checkd(ok, 0);
 
     $write("*-* All Finished *-*\n");
     $finish;
