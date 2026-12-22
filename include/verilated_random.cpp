@@ -23,6 +23,7 @@
 
 #include "verilated_random.h"
 
+#include <algorithm>
 #include <cassert>
 #include <fstream>
 #include <iomanip>
@@ -757,9 +758,9 @@ void VlRandomVar::emitElement(std::ostream& s, int /*j*/) const { s << ' ' << m_
 // Serialize the current runtime value as an SMT-LIB binary literal. Used by
 // randomize(null) to pin a var via `(assert (= var #b...))`. Binary (#b)
 // rather than hex (#x) sidesteps SMT-LIB's hex-width-multiple-of-4 rule.
-void VlRandomVar::emitConcreteValue(std::ostream& s) const {
+void VlRandomVar::emitConcreteValue(std::ostream& s, int j) const {
     const int w = width();
-    const void* const dp = datap(0);
+    const void* const dp = datap(j);
     s << "#b";
     for (int i = w - 1; i >= 0; --i) {
         int bit = 0;
@@ -918,8 +919,24 @@ size_t VlRandomizer::hashConstraints(const std::vector<std::string>& extras) con
         h ^= std::hash<int>{}(var.second->dimension()) + 0x9e3779b9 + (h << 6) + (h >> 2);
     }
     // Keys are one per array element, so a resized queue gets a different hash.
+    // Indices differ when an associative array's keys are replaced.
     for (const auto& elem : m_arr_vars) {
         h ^= std::hash<std::string>{}(elem.first) + 0x9e3779b9 + (h << 6) + (h >> 2);
+        for (const IData index : elem.second->m_indices) {
+            h ^= std::hash<IData>{}(index) + 0x9e3779b9 + (h << 6) + (h >> 2);
+        }
+    }
+    return h;
+}
+
+// Without array elements, as changing those must not restart the cycles of randc variables
+size_t VlRandomizer::hashForRandc() const {
+    size_t h = 0;
+    for (const auto& c : m_constraints) {
+        h ^= std::hash<std::string>{}(c) + 0x9e3779b9 + (h << 6) + (h >> 2);
+    }
+    for (const auto& keyArrNames : m_uniqueArrays) {
+        h ^= std::hash<uint32_t>{}(keyArrNames.first) + 0x9e3779b9 + (h << 6) + (h >> 2);
     }
     return h;
 }
@@ -968,11 +985,17 @@ bool VlRandomizer::hasFrozenVar() const {
     return false;
 }
 
-bool VlRandomizer::next_check_only(VlRNGReseeds& rngr) { return nextRandomize(rngr, true); }
+bool VlRandomizer::next_check_only(VlRNGReseeds& rngr) { return nextRandomize(rngr, true, {}); }
 
-bool VlRandomizer::next(VlRNGReseeds& rngr) { return nextRandomize(rngr, false); }
+bool VlRandomizer::next_sizes(VlRNGReseeds& rngr,
+                              std::initializer_list<const char*> resizedNames) {
+    return nextRandomize(rngr, false, resizedNames);
+}
 
-bool VlRandomizer::nextRandomize(VlRNGReseeds& rngr, bool checkOnly) {
+bool VlRandomizer::next(VlRNGReseeds& rngr) { return nextRandomize(rngr, false, {}); }
+
+bool VlRandomizer::nextRandomize(VlRNGReseeds& rngr, bool checkOnly,
+                                 std::initializer_list<const char*> resizedNames) {
     // No rand variables: randomize() still checks the constraints (IEEE 1800-2023 18.11.1)
     if (!checkOnly && m_vars.empty() && m_uniqueArrays.empty() && m_constraints.empty()) {
         return true;
@@ -981,13 +1004,13 @@ bool VlRandomizer::nextRandomize(VlRNGReseeds& rngr, bool checkOnly) {
     VlSolverSession& sess = s_solverSession;
     const VerilatedLockGuard lock{sess.m_mutex};
     m_checkOnly = checkOnly;
-    const std::vector<std::string> uniqueExprs = buildUniqueExprs();
+    const std::vector<std::string> uniqueExprs = buildUniqueExprs(resizedNames);
 
     // Randc exclusion-based cycling: exclude previously used values per randc var.
     // When solver returns unsat (all values exhausted), clear history for new cycle.
     if (!m_randcVarNames.empty()) {
-        const size_t currentHash = hashConstraints(uniqueExprs);
         // Invalidate history if constraints changed (e.g., constraint_mode toggled)
+        const size_t currentHash = hashForRandc();
         if (currentHash != m_randcConstraintHash) {
             m_randcUsedValues.clear();
             m_randcConstraintHash = currentHash;
@@ -1009,13 +1032,17 @@ bool VlRandomizer::nextRandomize(VlRNGReseeds& rngr, bool checkOnly) {
     return result;
 }
 
-std::vector<std::string> VlRandomizer::buildUniqueExprs() const {
+std::vector<std::string>
+VlRandomizer::buildUniqueExprs(std::initializer_list<const char*> resizedNames) const {
     std::vector<std::string> exprs;
     if (m_uniqueArrays.empty()) return exprs;
     const auto arrVarsp = std::make_shared<const ArrayInfoMap>(m_arr_vars);
     for (const auto& keyArrNames : m_uniqueArrays) {
         uint32_t matchingElementsCount = 0;
         std::ostringstream varsString;
+        // Conditions for the elements to be distinct
+        std::ostringstream condString;
+        bool skip = false;
 
         for (const auto& baseName : keyArrNames.second) {
             const auto it = m_vars.find(baseName);
@@ -1024,14 +1051,32 @@ std::vector<std::string> VlRandomizer::buildUniqueExprs() const {
             // Select the elements the array actually holds now, by their own index
             // or key, rather than by ordinal position
             var.setArrayInfo(arrVarsp);
+            const uint32_t count = var.countMatchingElements(*arrVarsp, baseName);
+            if (std::find(resizedNames.begin(), resizedNames.end(), baseName)
+                != resizedNames.end()) {
+                // Has its old elements until resized. They stay if the array does not shrink,
+                // but else there may be too many to be distinct.
+                const auto sizeIt = m_vars.find("__V" + baseName + "_size");
+                if (sizeIt == m_vars.end()) {
+                    skip = true;
+                    break;
+                }
+                condString << " (bvsge " << sizeIt->first << " (_ bv" << count << ' '
+                           << sizeIt->second->width() << "))";
+            }
             // 'distinct' needs at least two operands; fewer elements are trivially unique
-            matchingElementsCount += var.countMatchingElements(*arrVarsp, baseName);
+            matchingElementsCount += count;
             var.emitGetValue(varsString);
         }
 
-        if (matchingElementsCount < 2) continue;
+        if (skip || matchingElementsCount < 2) continue;
         std::ostringstream os;
-        os << "(__Vbv (distinct " << varsString.str() << "))";
+        if (condString.tellp() == 0) {
+            os << "(__Vbv (distinct " << varsString.str() << "))";
+        } else {
+            os << "(__Vbv (=> (and true" << condString.str() << ") (distinct " << varsString.str()
+               << ")))";
+        }
         exprs.push_back(os.str());
     }
     return exprs;
@@ -1059,12 +1104,19 @@ void VlRandomizer::emitDeclares(std::ostream& os, bool pinCurrent) const {
         os << "(declare-fun " << var.first << " () ";
         var.second->emitType(os);
         os << ")\n";
-        // Pin each var to its current value
-        if (pinCurrent) {
-            assert(var.second->dimension() == 0);
-            os << "(assert (= " << var.first << ' ';
-            var.second->emitConcreteValue(os);
-            os << "))\n";
+        // Pin each var to its current value. Constraints have the current values of frozen
+        // variables instead of their names, except for arrays in 'unique'.
+        if (pinCurrent || (var.second->dimension() > 0 && isFrozenVar(var.first, *var.second))) {
+            const int elements = var.second->dimension() > 0
+                                     ? var.second->countMatchingElements(m_arr_vars, var.first)
+                                     : 1;
+            for (int i = 0; i < elements; ++i) {
+                os << "(assert (=";
+                var.second->emitElement(os, i);
+                os << ' ';
+                var.second->emitConcreteValue(os, i);
+                os << "))\n";
+            }
         }
     }
 }

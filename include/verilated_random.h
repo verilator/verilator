@@ -59,6 +59,14 @@ public:
 using ArrayInfoMap = std::map<std::string, std::shared_ptr<const ArrayInfo>>;
 
 class VlRandomVar VL_NOT_FINAL {
+public:
+    // Key in ArrayInfoMap of an element of an array. Separated by a space, which is not in any
+    // identifier, so that e.g. element 10 of "m" differs from element 0 of "m1".
+    static std::string elementKey(const std::string& name, int idx) {
+        return name + ' ' + std::to_string(idx);
+    }
+
+private:
     std::string m_name;  // Variable name
     void* const m_datap;  // Reference to variable data
     const int m_width;  // Variable width in bits
@@ -88,9 +96,9 @@ public:
     // for scalars, "(select arr idx...)" for array element j). Used by BSAT
     // to query/re-assert one whole element's value, not a single bit.
     virtual void emitElement(std::ostream& s, int j) const;
-    // Emit the current runtime value as an SMT bit-vector literal (#b...).
+    // Emit the current runtime value of element j as an SMT bit-vector literal (#b...).
     // Used by randomize(null) to pin a var to its existing value.
-    virtual void emitConcreteValue(std::ostream& s) const;
+    virtual void emitConcreteValue(std::ostream& s, int j = 0) const;
     virtual int totalWidth() const;
     mutable std::shared_ptr<const ArrayInfoMap> m_arrVarsRefp;
     void setArrayInfo(const std::shared_ptr<const ArrayInfoMap>& arrVarsRefp) const {
@@ -102,7 +110,7 @@ public:
         if (VL_LIKELY(count_cache.find(base_name) != count_cache.end()))
             return count_cache[base_name];
         int count = 0;
-        for (int index = 0; arr_vars.find(base_name + std::to_string(index)) != arr_vars.end();
+        for (int index = 0; arr_vars.find(elementKey(base_name, index)) != arr_vars.end();
              ++index) {
             ++count;
         }
@@ -110,7 +118,7 @@ public:
         return count;
     }
     bool hasMatchingElements(const ArrayInfoMap& arr_vars, const std::string& base_name) const {
-        return arr_vars.find(base_name + "0") != arr_vars.end();
+        return arr_vars.find(elementKey(base_name, 0)) != arr_vars.end();
     }
 };
 // SMT key width per associative-array level (string = 128, integral = 8 * sizeof).
@@ -136,7 +144,7 @@ public:
         : VlRandomVar{name, width, datap, dimension, randModeIdx}
         , m_fallbackIdxWidths{idxWidths} {}
     void* datap(int idx) const override {
-        const std::string indexed_name = name() + std::to_string(idx);
+        const std::string indexed_name = elementKey(name(), idx);
         const auto it = m_arrVarsRefp->find(indexed_name);
         if (VL_LIKELY(it != m_arrVarsRefp->end())) return it->second->m_datap;
         VL_FATAL_MT(__FILE__, __LINE__, "randomize", "indexed_name not found in m_arr_vars");
@@ -173,7 +181,7 @@ public:
     void emitGetValue(std::ostream& s) const override {
         const int elementCounts = countMatchingElements(*m_arrVarsRefp, name());
         for (int i = 0; i < elementCounts; ++i) {
-            const std::string indexed_name = name() + std::to_string(i);
+            const std::string indexed_name = elementKey(name(), i);
             const auto it = m_arrVarsRefp->find(indexed_name);
             if (it != m_arrVarsRefp->end()) {
                 const std::vector<IData>& indices = it->second->m_indices;
@@ -186,7 +194,7 @@ public:
         }
     }
     void emitType(std::ostream& s) const override {
-        const std::string indexed_name = name() + std::to_string(0);
+        const std::string indexed_name = elementKey(name(), 0);
         const auto it = m_arrVarsRefp->find(indexed_name);
         if (it != m_arrVarsRefp->end()) {
             const std::vector<size_t>& idxWidths = it->second->m_idxWidths;
@@ -219,7 +227,7 @@ public:
         return width() * elementCounts;
     }
     void emitElement(std::ostream& s, int j) const override {
-        const std::string indexed_name = name() + std::to_string(j);
+        const std::string indexed_name = elementKey(name(), j);
         const auto it = m_arrVarsRefp->find(indexed_name);
         // Callers take j from totalWidth(), which counts these same keys, so the element
         // should always be there
@@ -236,7 +244,7 @@ public:
         const int j = i / width();
         i = i % width();
         s << " ((_ extract " << i << ' ' << i << ')';
-        const std::string indexed_name = name() + std::to_string(j);
+        const std::string indexed_name = elementKey(name(), j);
         const auto it = m_arrVarsRefp->find(indexed_name);
         if (it != m_arrVarsRefp->end()) {
             const std::vector<IData>& indices = it->second->m_indices;
@@ -313,9 +321,12 @@ class VlRandomizer VL_NOT_FINAL {
     void emitRandcExclusions(std::ostream& os) const;  // Emit randc exclusion constraints
     void recordRandcValues();  // Record solved randc values for future exclusion
     size_t hashConstraints(const std::vector<std::string>& extras) const;
-    bool nextRandomize(VlRNGReseeds& rngr, bool checkOnly);
-    // "(distinct ...)" expression per unique-constrained array
-    std::vector<std::string> buildUniqueExprs() const;
+    size_t hashForRandc() const;
+    bool nextRandomize(VlRNGReseeds& rngr, bool checkOnly,
+                       std::initializer_list<const char*> resizedNames);
+    // "(distinct ...)" expression per unique-constrained array, without those to be resized
+    std::vector<std::string>
+    buildUniqueExprs(std::initializer_list<const char*> resizedNames) const;
     void emitDefines(std::ostream& os) const;
     void emitDeclares(std::ostream& os, bool pinCurrent) const;
     void emitAsserts(std::ostream& os, const std::vector<std::string>& extras, bool named) const;
@@ -386,6 +397,8 @@ public:
     // METHODS
     // Finds the next solution satisfying the constraints
     bool next(VlRNGReseeds& rngr);
+    // As next(), to find the sizes of the named arrays, which are resized afterwards
+    bool next_sizes(VlRNGReseeds& rngr, std::initializer_list<const char*> resizedNames);
     // Validate the constraints against the current runtime values of every
     // registered rand variable without picking new ones.
     bool next_check_only(VlRNGReseeds& rngr);
@@ -486,7 +499,7 @@ public:
                     "supported currently.");
     }
 
-    // Mark a variable as rand_mode-disabled: solver keeps it in m_vars
+    // Mark a variable as rand_mode-disabled, or not random: solver keeps it in m_vars
     // (so constraints still reference it) but skips write-back after solving.
     void set_var_disabled(const std::string& name) { m_disabledVars.insert(name); }
     // Clear disabled state for a variable
@@ -535,6 +548,7 @@ public:
     typename std::enable_if<VlContainsCustomStruct<T>::value, void>::type
     write_var(VlQueue<T, N_MaxSize>& var, int width, const char* name, int dimension,
               std::uint32_t randmodeIdx = std::numeric_limits<std::uint32_t>::max()) {
+        clear_struct_vars(name);  // Of deleted elements
         record_struct_arr(var, name, dimension, {}, {}, randmodeIdx);
     }
     // Register unpacked array of non-struct types
@@ -561,6 +575,7 @@ public:
     typename std::enable_if<VlContainsCustomStruct<T>::value, void>::type
     write_var(VlUnpacked<T, N_Depth>& var, int /*width*/, const char* name, int dimension,
               std::uint32_t randmodeIdx = std::numeric_limits<std::uint32_t>::max()) {
+        clear_struct_vars(name);  // Of deleted elements
         record_struct_arr(var, name, dimension, {}, {}, randmodeIdx);
     }
 
@@ -589,6 +604,7 @@ public:
     typename std::enable_if<VlContainsCustomStruct<T_Value>::value, void>::type
     write_var(VlAssocArray<T_Key, T_Value>& var, int /*width*/, const char* name, int dimension,
               std::uint32_t randmodeIdx = std::numeric_limits<std::uint32_t>::max()) {
+        clear_struct_vars(name);  // Of deleted elements
         record_struct_arr(var, name, dimension, {}, {}, randmodeIdx);
     }
 
@@ -602,17 +618,6 @@ public:
         const std::string key = generateKey(name, m_index);
         m_arr_vars[key] = std::make_shared<ArrayInfo>(name, &var, m_index, indices, idxWidths);
         ++m_index;
-    }
-
-    template <typename T>
-    typename std::enable_if<!std::is_class<T>::value || VlIsVlWide<T>::value, void>::type
-    update_arr_table(T& var, const std::string& name, int /*dimension*/) {
-        const std::string key = generateKey(name, m_index++);
-        const auto it = m_arr_vars.find(key);
-        assert(it != m_arr_vars.end());
-        const ArrayInfo& arrayInfo = *it->second;
-        it->second = std::make_shared<const ArrayInfo>(arrayInfo.m_name, &var, arrayInfo.m_index,
-                                                       arrayInfo.m_indices, arrayInfo.m_idxWidths);
     }
 
     // This is the "Sender" API for the generated code.
@@ -638,15 +643,6 @@ public:
         }
     }
 
-    // Recursively update pointers to all elements in an unpacked array
-    template <typename T, std::size_t N_Depth>
-    void update_arr_table(VlUnpacked<T, N_Depth>& var, const std::string& name, int dimension) {
-        assert(dimension > 0);
-        for (size_t i = 0; i < N_Depth; ++i) {
-            update_arr_table(var[i], name + "[" + std::to_string(i) + "]", dimension - 1);
-        }
-    }
-
     // Recursively record all elements in a queue
     template <typename T, size_t N_MaxSize>
     void record_arr_table(VlQueue<T, N_MaxSize>& var, const std::string& name, int dimension,
@@ -659,15 +655,6 @@ public:
                 record_arr_table(var.atWrite(i), indexed_name, dimension - 1, indices, idxWidths);
                 indices.pop_back();
             }
-        }
-    }
-
-    // Recursively update pointers to all elements in a queue
-    template <typename T, size_t N_MaxSize>
-    void update_arr_table(VlQueue<T, N_MaxSize>& var, const std::string& name, int dimension) {
-        assert(dimension > 0);
-        for (size_t i = 0; i < var.size(); ++i) {
-            update_arr_table(var.atWrite(i), name + "[" + std::to_string(i) + "]", dimension - 1);
         }
     }
 
@@ -701,21 +688,6 @@ public:
         }
     }
 
-    // Recursively update pointers to all elements in an associative array
-    template <typename T_Key, typename T_Value>
-    void update_arr_table(VlAssocArray<T_Key, T_Value>& var, const std::string& name,
-                          int dimension) {
-        assert(dimension > 0);
-        for (auto it = var.begin(); it != var.end(); ++it) {
-            const T_Key& key = it->first;
-            std::string indexed_name;
-            std::vector<size_t> integral_index;
-            size_t idx_width = 0;
-            process_key(key, indexed_name, integral_index, name, idx_width);
-            update_arr_table(var.atWrite(key), indexed_name, dimension - 1);
-        }
-    }
-
     // Register a single structArray element via write_var
     template <typename T>
     typename std::enable_if<VlContainsCustomStruct<T>::value, void>::type
@@ -731,12 +703,6 @@ public:
         write_var(var, 1ULL,
                   oss.str().length() > 0 ? (name + "." + oss.str()).c_str() : name.c_str(), 1ULL,
                   randmodeIdx);
-    }
-
-    template <typename T>
-    typename std::enable_if<VlContainsCustomStruct<T>::value, void>::type
-    update_struct_arr(T& var, const std::string& name) {
-        update_var(var, name.c_str());
     }
 
     // Recursively process VlUnpacked of structs
@@ -756,17 +722,6 @@ public:
         }
     }
 
-    template <typename T, std::size_t N_Depth>
-    void update_struct_arr(VlUnpacked<T, N_Depth>& var, const std::string& name) {
-        constexpr size_t idx_width = 1 << VL_CLOG2_CE_Q(VL_CLOG2_CE_Q(N_Depth) + 1);
-        for (size_t i = 0; i < N_Depth; ++i) {
-            std::ostringstream oss;
-            oss << name << "." << std::hex << std::setw(int(idx_width / 4)) << std::setfill('0')
-                << static_cast<int>(i);
-            update_struct_arr(var[i], oss.str());
-        }
-    }
-
     // Recursively process VlQueue of structs
     template <typename T, size_t N_MaxSize>
     void record_struct_arr(VlQueue<T, N_MaxSize>& var, const std::string& name, int dimension,
@@ -780,16 +735,6 @@ public:
                                   randmodeIdx);
                 indices.pop_back();
             }
-        }
-    }
-
-    template <typename T, size_t N_MaxSize>
-    void update_struct_arr(VlQueue<T, N_MaxSize>& var, const std::string& name) {
-        for (size_t i = 0; i < var.size(); ++i) {
-            std::ostringstream oss;
-            oss << name << "." << std::hex << std::setw(8) << std::setfill('0')
-                << static_cast<int>(i);
-            update_struct_arr(var.atWrite(i), oss.str());
         }
     }
 
@@ -815,21 +760,6 @@ public:
         }
     }
 
-    template <typename T_Key, typename T_Value>
-    void update_struct_arr(VlAssocArray<T_Key, T_Value>& var, const std::string& name) {
-        for (auto it = var.begin(); it != var.end(); ++it) {
-            const T_Key& key = it->first;
-
-            std::string indexed_name;
-            std::vector<size_t> integral_index;
-            size_t idx_width = 0;
-
-            process_key(key, indexed_name, integral_index, name, idx_width);
-            const std::string result = assocStructKeySuffix(integral_index, idx_width);
-            update_struct_arr(var.atWrite(key), name + "." + result);
-        }
-    }
-
     // ---  Helper functions  ---
 
     // Helper: Register all members of a user-defined struct
@@ -844,97 +774,40 @@ public:
              0)...};
     }
 
-    template <typename T, std::size_t... I>
-    void updateMembers(T& obj, std::index_sequence<I...>, const std::string& baseName) {
-        (void)std::initializer_list<int>{
-            (update_var(std::get<I>(obj.getMembers(obj)),
-                        (baseName + "." + obj.memberNames()[I]).c_str()),
-             0)...};
+    // Register a variable again, as it may be in another object than before (in a copy), or
+    // have other elements. Arguments are the same as for write_var().
+    template <typename T, typename... T_Args>
+    void update_var(T& var, int width, const char* name, T_Args... args) {
+        forget_var(name);
+        write_var(var, width, name, args...);
     }
 
-    template <typename T>
-    typename std::enable_if<!VlContainsCustomStruct<T>::value && !IsVlUnpacked<T>::value,
-                            void>::type
-    update_var(T& var, const char* name) {
-        auto it = m_vars.find(name);
-        assert(it != m_vars.end());
-        it->second = std::make_shared<const VlRandomVar>(
-            name, it->second->width(), &var, it->second->dimension(), it->second->randModeIdx());
+    // Remove a variable, so that write_var() registers it again
+    void forget_var(const char* name) {
+        const auto it = m_vars.find(name);
+        if (it != m_vars.end()) m_vars.erase(it);
+        clear_struct_vars(name);
     }
 
-    template <typename T>
-    typename std::enable_if<VlIsCustomStruct<T>::value, void>::type update_var(T& var,
-                                                                               const char* name) {
-        updateMembers(var, var.memberIndices(), name);
-    }
-
-    template <typename T, size_t N_MaxSize>
-    typename std::enable_if<!VlContainsCustomStruct<T>::value, void>::type
-    update_var(VlQueue<T, N_MaxSize>& var, const char* name) {
-        auto it = m_vars.find(name);
-        assert(it != m_vars.end());
-        const int dimension = it->second->dimension();
-        it->second = std::make_shared<const VlRandomArrayVarTemplate<VlQueue<T, N_MaxSize>>>(
-            name, it->second->width(), &var, dimension, it->second->randModeIdx());
-        m_index = 0;
-        update_arr_table(var, name, dimension);
-    }
-
-    template <typename T, size_t N_MaxSize>
-    typename std::enable_if<VlContainsCustomStruct<T>::value, void>::type
-    update_var(VlQueue<T, N_MaxSize>& var, const char* name) {
-        update_struct_arr(var, name);
-    }
-
-    template <typename T, std::size_t N_Depth>
-    typename std::enable_if<!VlContainsCustomStruct<T>::value, void>::type
-    update_var(VlUnpacked<T, N_Depth>& var, const char* name) {
-        auto it = m_vars.find(name);
-        assert(it != m_vars.end());
-        const int dimension = it->second->dimension();
-        it->second = std::make_shared<const VlRandomArrayVarTemplate<VlUnpacked<T, N_Depth>>>(
-            name, it->second->width(), &var, dimension, it->second->randModeIdx());
-        m_index = 0;
-        update_arr_table(var, name, dimension);
-    }
-
-    template <typename T, std::size_t N_Depth>
-    typename std::enable_if<VlContainsCustomStruct<T>::value, void>::type
-    update_var(VlUnpacked<T, N_Depth>& var, const char* name) {
-        update_struct_arr(var, name);
-    }
-
-    template <typename T_Key, typename T_Value>
-    typename std::enable_if<!VlContainsCustomStruct<T_Value>::value, void>::type
-    update_var(VlAssocArray<T_Key, T_Value>& var, const char* name) {
-        auto it = m_vars.find(name);
-        assert(it != m_vars.end());
-        const int dimension = it->second->dimension();
-        std::vector<size_t> keyWidths;
-        VlRandomAssocKeyWidths<VlAssocArray<T_Key, T_Value>>::push(keyWidths);
-        it->second
-            = std::make_shared<const VlRandomArrayVarTemplate<VlAssocArray<T_Key, T_Value>>>(
-                name, it->second->width(), &var, dimension, it->second->randModeIdx(), keyWidths);
-        m_index = 0;
-        update_arr_table(var, name, dimension);
-    }
-
-    template <typename T_Key, typename T_Value>
-    typename std::enable_if<VlContainsCustomStruct<T_Value>::value, void>::type
-    update_var(VlAssocArray<T_Key, T_Value>& var, const char* name) {
-        update_struct_arr(var, name);
+    // Helper: Remove variables of members of a struct, or of elements of an array of structs
+    void clear_struct_vars(const std::string& name) {
+        const std::string prefix = name + ".";
+        auto it = m_vars.lower_bound(prefix);
+        while (it != m_vars.end() && it->first.compare(0, prefix.size(), prefix) == 0) {
+            it = m_vars.erase(it);
+        }
     }
 
     // Helper: Generate unique variable key from name and index
     static std::string generateKey(const std::string& name, int idx) {
         if (!name.empty() && name[0] == '\\') {
             const size_t space_pos = name.find(' ');
-            return (space_pos != std::string::npos ? name.substr(0, space_pos) : name)
-                   + std::to_string(idx);
+            return VlRandomVar::elementKey(
+                space_pos != std::string::npos ? name.substr(0, space_pos) : name, idx);
         }
         const size_t bracket_pos = name.find('[');
-        return (bracket_pos != std::string::npos ? name.substr(0, bracket_pos) : name)
-               + std::to_string(idx);
+        return VlRandomVar::elementKey(
+            bracket_pos != std::string::npos ? name.substr(0, bracket_pos) : name, idx);
     }
 
     // Helper: Clear existing array element entries for a base name
