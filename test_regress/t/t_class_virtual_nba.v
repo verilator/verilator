@@ -18,6 +18,8 @@ package pkg;
   bit [6:0] q_static = 7'h13;
   bit [6:0] q_super = 7'h14;
   bit [6:0] q_dag = 7'h15;
+  bit [14:0] r_mrec_a = 15'h0456;
+  bit [14:0] r_mrec_b = 15'h0789;
   /* verilator lint_off BLKANDNBLK */
   bit [6:0] q_blk = 7'h10;
   /* verilator lint_on BLKANDNBLK */
@@ -45,6 +47,12 @@ package pkg;
     endfunction
     function bit [6:0] dag_top();
       return dag_mid() ^ dag_leaf();
+    endfunction
+    function bit [14:0] get_mrec_b(int n);
+      return n == 0 ? r_mrec_b : (r_mrec_b ^ get_mrec_a(n - 1));
+    endfunction
+    function bit [14:0] get_mrec_a(int n);
+      return n == 0 ? r_mrec_a : (r_mrec_a ^ get_mrec_b(n - 1));
     endfunction
   endclass
 
@@ -133,22 +141,14 @@ module t;
     exp_blk <= exp_blk + 7'h3;
   end
 
-  // Mutually recursive functions (runtime depth so they are not inlined)
-  bit [14:0] r_mrec_a = 15'h0456;
-  bit [14:0] r_mrec_b = 15'h0789;
-  function automatic bit [14:0] get_mrec_b(int n);
-    return n == 0 ? r_mrec_b : (r_mrec_b ^ get_mrec_a(n - 1));
-  endfunction
-  function automatic bit [14:0] get_mrec_a(int n);
-    return n == 0 ? r_mrec_a : (r_mrec_a ^ get_mrec_b(n - 1));
-  endfunction
+  // Mutually recursive class methods (entry points, forming a multi-node SCC)
   bit [14:0] o_mrec_a = 0;
   bit [14:0] o_mrec_b = 0;
   always @(posedge clk) begin
     r_mrec_a <= r_mrec_a + 15'h0011;
     r_mrec_b <= r_mrec_b + 15'h0022;
-    o_mrec_a <= get_mrec_a(cyc & 1);
-    o_mrec_b <= get_mrec_b(cyc & 1);
+    o_mrec_a <= h.get_mrec_a(cyc & 1);
+    o_mrec_b <= h.get_mrec_b(cyc & 1);
   end
 
   // Context DPI import calling a DPI export that reads an NBA target (direct and nested)
