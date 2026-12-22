@@ -3514,6 +3514,12 @@ class V3DfgPeephole final : public DfgVisitor {
             // Reset the iter list
             m_iterList.resize(1);
         }
+
+        if (v3Global.opt.debugCheck()) {
+            const double ratio = m_cache.uniformity();
+            double& lowest = m_ctx.m_hashTableUniformity;
+            if (ratio > 0 && (lowest == 0 || ratio < lowest)) lowest = ratio;
+        }
     }
 
 #undef APPLYING

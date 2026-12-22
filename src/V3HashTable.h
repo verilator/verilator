@@ -331,6 +331,19 @@ protected:
 public:
     // METHODS
     size_t size() const { return m_size; }
+    // Hash table uniformity ratio: the probes a successful lookup takes with a uniformly random
+    // hash at this load, (1 + 1 / (1 - load)) / 2, over the mean probes the entries take, so 1 is
+    // as good as random and near 0 clustered; 0 under 64 entries, too few to tell
+    double uniformity() const {
+        if (m_size < 64) return 0;
+        const size_t mask = m_capacity - 1;
+        size_t probes = 0;
+        for (size_t i = 0; i < m_capacity; ++i) {
+            if (!m_table[i].isFree()) probes += 1 + ((i - m_table[i].m_hash) & mask);
+        }
+        const double load = static_cast<double>(m_size) / m_capacity;
+        return (1 + 1 / (1 - load)) / 2 / (static_cast<double>(probes) / m_size);
+    }
     bool empty() const { return !m_size; }
 
     iterator begin() const {

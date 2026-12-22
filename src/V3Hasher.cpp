@@ -64,8 +64,10 @@ class HasherVisitor final : public VNVisitorConst {
             if (hashDType && nodep != nodep->dtypep())
                 iterateConstNull(nodep->dtypep());  // Node dtype
             if (hashChildren) iterateChildrenConst(nodep);  // Children
-            if (m_cacheInUser4) nodep->user4(m_hash.value());
-            return m_hash;
+            if (!m_cacheInUser4) return m_hash;
+            // A cached hash is rebuilt from its value, so give the rebuilt one on this visit too
+            nodep->user4(m_hash.value());
+            return V3Hash{static_cast<uint32_t>(nodep->user4())};
         }
     }
 

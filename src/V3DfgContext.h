@@ -159,6 +159,8 @@ public:
     std::array<bool, VDfgPeepholePattern::_ENUM_END> m_enabled;
     // Count of applications for each optimization (for statistics)
     std::array<VDouble0, VDfgPeepholePattern::_ENUM_END> m_count;
+    // Lowest hash table uniformity of the vertex caches, with --debug-check, or 0 if none
+    double m_hashTableUniformity = 0;
 
 private:
     V3DfgPeepholeContext()
@@ -185,6 +187,10 @@ private:
 #define OPTIMIZATION_EMIT_STATS(id, name) emitStat(VDfgPeepholePattern::id);
         FOR_EACH_DFG_PEEPHOLE_OPTIMIZATION(OPTIMIZATION_EMIT_STATS)
 #undef OPTIMIZATION_EMIT_STATS
+        if (m_hashTableUniformity > 0) {
+            V3Stats::addStat("Optimizations, DFG, hash table uniformity ratio",
+                             m_hashTableUniformity, 3);
+        }
     }
 };
 class V3DfgPushDownSelsContext final : public V3DfgSubContext {

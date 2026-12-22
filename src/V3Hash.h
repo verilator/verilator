@@ -51,10 +51,21 @@ public:
         : V3Hash{static_cast<uint64_t>(reinterpret_cast<uintptr_t>(valp))} {}
 
     // METHODS
-    uint32_t value() const VL_MT_SAFE { return m_value; }
+    // Hash tables index by the low bits, so spread by MurmurHash3's fmix32 (public domain)
+    uint32_t value() const VL_MT_SAFE {
+        uint32_t h = m_value;
+        h ^= h >> 16;
+        h *= 0x85ebca6bU;
+        h ^= h >> 13;
+        h *= 0xc2b2ae35U;
+        h ^= h >> 16;
+        return h;
+    }
     std::string toString() const VL_MT_SAFE;
 
     // OPERATORS
+    // Prints the combined value itself, so names made from a hash are unchanged
+    friend std::ostream& operator<<(std::ostream& os, const V3Hash& rhs) VL_MT_SAFE;
     // Comparisons
     bool operator==(const V3Hash& rh) const { return m_value == rh.m_value; }
     bool operator!=(const V3Hash& rh) const { return m_value != rh.m_value; }
