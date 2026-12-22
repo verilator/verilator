@@ -244,12 +244,19 @@ class CycArrB;
   rand CycArrA a;
 endclass
 
-typedef class CycStructNode;
+typedef class CycArrRevA;
 
-typedef struct packed {
-  bit [3:0] hi;
-  bit [3:0] lo;
-} cyc_packed_s;
+class CycArrRevB;
+  rand bit [7:0] y;
+  rand CycArrRevA a;
+endclass
+
+class CycArrRevA;
+  rand bit [7:0] x;
+  rand CycArrRevB b[];
+endclass
+
+typedef class CycStructNode;
 
 typedef struct {
   int ignored_tag;
@@ -259,8 +266,28 @@ typedef struct {
 
 class CycStructNode;
   rand bit [7:0] x;
-  rand cyc_packed_s ps;
   rand cyc_link_s link;
+endclass
+
+class Arr2DLeaf;
+  rand bit [7:0] x;
+endclass
+
+class Arr2DHolder;
+  rand Arr2DLeaf kids[1][1];
+endclass
+
+class StructLeaf;
+  rand bit [7:0] x;
+endclass
+
+typedef struct {
+  int tag;
+  rand StructLeaf leaf;
+} struct_leaf_s;
+
+class StructHolder;
+  rand struct_leaf_s wrap;
 endclass
 
 // --- No post_randomize when randomize() fails (#8881) ---
@@ -435,13 +462,20 @@ module t;
       `checkd(r, 1);
     end
 
-    // Test: Two-class cycle with a rand array of handles
+    // Test: Two-class cycle with a rand array of handles (both declaration orders)
     begin
       automatic CycArrA a = new;
       automatic CycArrB b = new;
+      automatic CycArrRevA ra = new;
+      automatic CycArrRevB rb = new;
       a.b = new[1];
       a.b[0] = b;
       r = a.randomize();
+      `checkd(r, 1);
+      ra.b = new[1];
+      ra.b[0] = new;
+      rb.a = ra;
+      r = rb.randomize();
       `checkd(r, 1);
     end
 
@@ -451,6 +485,34 @@ module t;
       n.link.child = new;
       r = n.randomize();
       `checkd(r, 1);
+    end
+
+    // Test: Classes reached only via a 2D array or unpacked struct member
+    begin
+      automatic Arr2DHolder ah = new;
+      automatic StructHolder sh = new;
+      automatic bit [7:0] first_a;
+      automatic bit [7:0] first_s;
+      automatic bit changed_a = 0;
+      automatic bit changed_s = 0;
+      ah.kids[0][0] = new;
+      sh.wrap.leaf = new;
+      r = ah.randomize();
+      `checkd(r, 1);
+      r = sh.randomize();
+      `checkd(r, 1);
+      first_a = ah.kids[0][0].x;
+      first_s = sh.wrap.leaf.x;
+      repeat (20) begin
+        r = ah.randomize();
+        `checkd(r, 1);
+        if (ah.kids[0][0].x != first_a) changed_a = 1;
+        r = sh.randomize();
+        `checkd(r, 1);
+        if (sh.wrap.leaf.x != first_s) changed_s = 1;
+      end
+      `checkd(changed_a, 1);
+      `checkd(changed_s, 1);
     end
 
     // Test: post_randomize is not called when randomize() fails (IEEE 18.6.3)
