@@ -212,12 +212,12 @@ static string topPortName(const AstVar* varp) {
     return varp->isPortProxy() ? varp->origName() : varp->name();
 }
 
-static void checkPrimaryIO(AstVar* varp) {
+static void checkPrimaryIO(AstVar* varp, bool isUnnamedProxy) {
     if (varp->isRef() || varp->isConstRef()) {
         varp->v3warn(E_UNSUPPORTED, "Unsupported: ref/const ref as primary input/output: "
                                         << varp->prettyNameQ());
     }
-    if (varp->isPortProxy() && varp->origName() == varp->name()) {
+    if (isUnnamedProxy) {
         varp->v3warn(E_UNSUPPORTED,
                      "Unsupported: Unnamed port expression as primary input/output");
     }
@@ -281,7 +281,6 @@ void V3LinkLevel::wrapTopCell(AstNetlist* rootp) {
             if (AstVar* const oldvarp = VN_CAST(subnodep, Var)) {
                 UINFO(8, "VARWRAP " << oldvarp);
                 if (oldvarp->isIO()) {
-                    checkPrimaryIO(oldvarp);
                     string name = topPortName(oldvarp);
                     if (dupNames.find(name) != dupNames.end()) {
                         // __02E=. while __DOT__ looks nicer but will break V3LinkDot
@@ -300,6 +299,8 @@ void V3LinkLevel::wrapTopCell(AstNetlist* rootp) {
                     oldvarp->primaryIO(false);
                     varp->primaryIO(true);
                     varp->icoMaybeWritten(oldvarp->icoMaybeWritten());
+                    checkPrimaryIO(varp, oldvarp->isPortProxy()
+                                             && oldvarp->origName() == oldvarp->name());
                     if (varp->isIO() && v3Global.opt.systemC()) {
                         varp->sc(true);
                         // User can see trace one level down from the wrapper
@@ -389,7 +390,7 @@ void V3LinkLevel::nonWrapTop(AstNetlist* rootp) {
                     varp->protect(false);
                     varp->sigPublic(true);
                     varp->primaryIO(true);
-                    checkPrimaryIO(varp);
+                    checkPrimaryIO(varp, varp->isPortProxy() && varp->origName() == varp->name());
                     if (v3Global.opt.systemC()) varp->sc(true);
                     if (v3Global.opt.noTraceTop()) varp->trace(false);
                 }
