@@ -1394,20 +1394,17 @@ port<nodep>:                    // ==IEEE: port
         //
                 portDirNetE id/*interface*/ '.' idAny/*modport*/ portSig variable_dimensionListE sigAttrListE
                         { // VAR for now, but V3LinkCells may call setIfcaeRef on it later
-                          $$ = $5; VN_AS($$, Port)->ansi(true);
-                          VARDECL(VAR); VARIO(NONE);
+                          $$ = $5; VARDECL(VAR); VARIO(NONE);
                           AstNodeDType* const dtp = new AstIfaceRefDType{$<fl>2, $<fl>4, "", *$2, *$4};
                           VARDTYPE(dtp); VARIOANSI();
                           addNextNull($$, VARDONEP($$, $6, $7)); }
         |       portDirNetE yINTERFACE                           portSig variable_dimensionListE sigAttrListE
-                        { $$ = $3; VN_AS($$, Port)->ansi(true);
-                          GRAMMARP->createGenericIface($3, $4, $5); }
+                        { $$ = $3; GRAMMARP->createGenericIface($3, $4, $5); }
         |       portDirNetE yINTERFACE      '.' idAny/*modport*/ portSig variable_dimensionListE sigAttrListE
-                        { $$ = $5; VN_AS($$, Port)->ansi(true);
-                          GRAMMARP->createGenericIface($5, $6, $7, $<fl>4, *$4); }
+                        { $$ = $5; GRAMMARP->createGenericIface($5, $6, $7, $<fl>4, *$4); }
         //
         |       portDirNetE yINTERCONNECT signingE rangeListE portSig variable_dimensionListE sigAttrListE
-                        { $$ = $5; VN_AS($$, Port)->ansi(true);
+                        { $$ = $5;
                           BBUNSUP($<fl>2, "Unsupported: interconnect");
                           AstNodeDType* const dtp = GRAMMARP->addRange(
                                     new AstBasicDType{$2, LOGIC_IMPLICIT, $3}, $4, true);
@@ -1450,24 +1447,21 @@ port<nodep>:                    // ==IEEE: port
         //                      // IEEE: portDirNetE data_type '.' portSig -> handled with AstDot in expr.
         //
         |       portDirNetE data_type           portSig variable_dimensionListE sigAttrListE portAssignE
-                        { $$ = $3; VN_AS($$, Port)->ansi(true);
-                          VARDTYPE($2); VARIOANSI();
+                        { $$ = $3; VARDTYPE($2); VARIOANSI();
                           AstVar* const vp = VARDONEP($$, $4, $5); addNextNull($$, vp); if ($6) vp->valuep($6); }
         |       portDirNetE yVAR data_type      portSig variable_dimensionListE sigAttrListE portAssignE
-                        { $$ = $4; VN_AS($$, Port)->ansi(true);
-                          VARDECL(VAR); VARDTYPE($3); VARIOANSI();
+                        { $$ = $4; VARDECL(VAR); VARDTYPE($3); VARIOANSI();
                           AstVar* const vp = VARDONEP($$, $5, $6); addNextNull($$, vp); if ($7) vp->valuep($7); }
         |       portDirNetE yVAR implicit_typeE portSig variable_dimensionListE sigAttrListE portAssignE
-                        { $$ = $4; VN_AS($$, Port)->ansi(true);
-                          VARDECL(VAR); VARDTYPE($3); VARIOANSI();
+                        { $$ = $4; VARDECL(VAR); VARDTYPE($3); VARIOANSI();
                           AstVar* const vp = VARDONEP($$, $5, $6); addNextNull($$, vp); if ($7) vp->valuep($7); }
         |       portDirNetE signing             portSig variable_dimensionListE sigAttrListE portAssignE
-                        { $$ = $3; VN_AS($$, Port)->ansi(true);
+                        { $$ = $3;
                           AstNodeDType* const dtp = new AstBasicDType{$3->fileline(), LOGIC_IMPLICIT, $2};
                           VARDTYPE_NDECL(dtp); VARIOANSI();
                           AstVar* const vp = VARDONEP($$, $4, $5); addNextNull($$, vp); if ($6) vp->valuep($6); }
         |       portDirNetE signingE rangeList  portSig variable_dimensionListE sigAttrListE portAssignE
-                        { $$ = $4; VN_AS($$, Port)->ansi(true);
+                        { $$ = $4;
                           AstNodeDType* const dtp = GRAMMARP->addRange(
                                     new AstBasicDType{$3->fileline(), LOGIC_IMPLICIT, $2}, $3, true);
                           VARDTYPE_NDECL(dtp); VARIOANSI();
@@ -1480,7 +1474,6 @@ port<nodep>:                    // ==IEEE: port
         //                      // IEEE: part of (non-ansi) port_reference
         |       '{' port_expressionList '}'
                         { AstPort* const portp = new AstPort{$<fl>1, PINNUMINC(), ""};
-                          portp->unnamed(true);
                           portp->exprp($2);
                           $$ = portp; }
         ;

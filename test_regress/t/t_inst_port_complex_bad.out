@@ -62,6 +62,16 @@
 %Error: t/t_inst_port_complex_bad.v:116:4: Port name conflicts with parameter (IEEE 1800-2023 23.2.2): 'T'
   116 |   .T(x)
       |    ^
+%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:122:13: Unsupported: Ref port expression with select or member access
+  122 |   ref .p(arr[1])
+      |             ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:133:11: Unsupported: Ref port expression with select or member access
+  133 |   ref .p(s.f)
+      |           ^
+%Error: t/t_inst_port_complex_bad.v:140:10: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
+  140 |   input .b(y)
+      |          ^
 %Error: t/t_inst_port_complex_bad.v:118:9: Input/output/inout does not appear in port list: 'x'
   118 |   input x;
       |         ^

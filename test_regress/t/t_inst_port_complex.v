@@ -274,6 +274,16 @@ module nansi_mixed_4 (
   assign obs_io = b_io;
 endmodule
 
+module nansi_same_output (
+  o,
+  o,
+  d
+);
+  output [3:0] o;
+  input [3:0] d;
+  assign o = d;
+endmodule
+
 module nansi_tri1_wire_mix (
   .p({tri1_x, wire_y}),
   .obs(obs)
@@ -348,6 +358,40 @@ module nansi_ref_port (
   assign obs = rvar;
 endmodule
 
+module ansi_const_ref_port (
+  const ref .crp(crvar),
+  output int obs
+);
+  int crvar;
+  assign obs = crvar + 1;
+endmodule
+
+module nansi_const_ref_port (
+  .crp(crvar),
+  obs
+);
+  const ref int crvar;
+  output int obs;
+  assign obs = crvar + 2;
+endmodule
+
+typedef struct {
+  logic [3:0] f;
+  logic [3:0] g;
+} us_port_t;
+
+module ansi_ustruct_aslice (
+  input .pf(s.f),
+  input .pg(s.g),
+  input .lo(arr[0:1]),
+  input .hi(arr[2:3]),
+  output .of(s.f ^ arr[0] ^ arr[2]),
+  output .og(s.g ^ arr[1] ^ arr[3])
+);
+  us_port_t s;
+  logic [3:0] arr [4];
+endmodule
+
 // sv-tests coverage: p703, p705 (mh16..mh22), contrib8.2 trailing empty port, pr377, pr3197917, inout
 module svt_p703 (
   output .P1(r[3:0]),
@@ -412,7 +456,15 @@ endmodule
 
 module svt_inout_dup (w, w);
   inout w;
-  wire w;
+endmodule
+
+module nansi_int (
+  .p(x),
+  .y(yo)
+);
+  input int x;
+  output int yo;
+  assign yo = x + 3;
 endmodule
 
 module t (
@@ -651,6 +703,14 @@ module t (
     .obs_io(m4_obs_io)
   );
 
+  wire [3:0] so_o1;
+  wire [3:0] so_o2;
+  nansi_same_output u_same_out (
+    so_o1,
+    so_o2,
+    nr_a
+  );
+
   wire [1:0] mtw_tri;
   wire [1:0] mtw_wire;
   wire [3:0] mtw_obs;
@@ -716,6 +776,34 @@ module t (
     .obs(nref_obs)
   );
 
+  int acref_obs;
+  ansi_const_ref_port u_ansi_cref (
+    .crp(aref_v),
+    .obs(acref_obs)
+  );
+  int ncref_obs;
+  nansi_const_ref_port u_nansi_cref (
+    .crp(nref_v),
+    .obs(ncref_obs)
+  );
+
+  logic [3:0] us_lo [2];
+  logic [3:0] us_hi [2];
+  logic [3:0] us_of;
+  logic [3:0] us_og;
+  assign us_lo[0] = nr_a;
+  assign us_lo[1] = nr_b;
+  assign us_hi[0] = nr_a ^ 4'h3;
+  assign us_hi[1] = nr_b ^ 4'hC;
+  ansi_ustruct_aslice u_us_as (
+    .pf(nr_a),
+    .pg(nr_b),
+    .lo(us_lo),
+    .hi(us_hi),
+    .of(us_of),
+    .og(us_og)
+  );
+
   // sv-tests scenarios
   wire [3:0] p703_p1;
   wire [3:0] p703_p2;
@@ -763,6 +851,11 @@ module t (
   assign iod_w1 = cyc[0] ? iod_drv : 1'bz;
   assign iod_w2 = !cyc[0] ? ~iod_drv : 1'bz;
   svt_inout_dup u_iod (iod_w1, iod_w2);
+  int ni_out;
+  nansi_int u_nansi_int (
+    .p(cyc),
+    .y(ni_out)
+  );
 
   always @(posedge clk) begin
     cyc <= cyc + 1;
@@ -894,6 +987,8 @@ module t (
       `checkh(m3_out, m3_in ^ m3_io_drv)
       `checkh(m4_c, m4_a[1:0] ^ m4_d)
       `checkh(m4_obs_io, m4_b_drv)
+      `checkh(so_o1, nr_a)
+      `checkh(so_o2, nr_a)
       `checkh(mtw_obs, 4'b1100)
       `checkh(mtw_tri, 2'b11)
       `checkh(mtw_wire, 2'b00)
@@ -911,6 +1006,7 @@ module t (
       `checkh(pr377_y, {1'b1, in_b1, in_a1})
       `checkh(pr319_obs, {4'hB, 3'h5})
       `checkh(iod_w1, iod_w2)
+      `checkh(ni_out, cyc + 3)
       `checkh(ms_out, ~ms_in)
       `checkh(ms_y, ms_in)
       `checkh(mms_y, mms_in)
@@ -921,12 +1017,16 @@ module t (
     if (cyc == 2) begin
       `checkh(aref_v, 32'h1234)
       `checkh(aref_obs, 32'h1234)
+      `checkh(acref_obs, 32'h1235)
       `checkh(ais_lo, 2'b01)
       `checkh(ais_obs_hi, 2'b10)
     end
     if (cyc == 3) begin
       `checkh(nref_v, 32'hABCD)
       `checkh(nref_obs, 32'hABCD)
+      `checkh(ncref_obs, 32'hABCF)
+      `checkh(us_of, nr_a ^ nr_a ^ (nr_a ^ 4'h3))
+      `checkh(us_og, nr_b ^ nr_b ^ (nr_b ^ 4'hC))
     end
 
     if (cyc == 11) begin

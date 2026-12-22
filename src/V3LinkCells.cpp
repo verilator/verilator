@@ -746,16 +746,43 @@ class LinkCellsVisitor final : public VNVisitor {
                 }
                 ports.insert(pinp->name());
             }
+            // Repeated bare non-ANSI ports are unnamed positional ports (IEEE 1800-2023 23.2.2.1)
+            std::unordered_map<std::string, int> barePortCounts;
+            bool hasDupBare = false;
+            for (AstNode* const stmtp : nodep->modp()->stmtspList()) {
+                if (const AstPort* const portp = VN_CAST(stmtp, Port)) {
+                    if (!portp->isExplicit() && !portp->isUnnamed()
+                        && ++barePortCounts[portp->name()] > 1) {
+                        hasDupBare = true;
+                    }
+                }
+            }
+            std::unordered_set<std::string> ansiOrDupIoVars;
+            if (hasDupBare) {
+                std::unordered_set<std::string> seenIoVars;
+                for (AstNode* const stmtp : nodep->modp()->stmtspList()) {
+                    if (const AstVar* const varp = VN_CAST(stmtp, Var)) {
+                        if (varp->isIO()
+                            && (varp->isAnsi() || !seenIoVars.emplace(varp->name()).second)) {
+                            ansiOrDupIoVars.emplace(varp->name());
+                        }
+                    }
+                }
+            }
             // We search ports, rather than in/out declarations as they aren't resolved yet,
             // and it's easier to do it now than in V3LinkDot when we'd need to repeat steps.
             for (AstNode* const portnodep : nodep->modp()->stmtspList()) {
                 if (const AstPort* const portp = VN_CAST(portnodep, Port)) {
+                    const bool isUnnamed = portp->isUnnamed()
+                                           || (hasDupBare && !portp->isExplicit()
+                                               && barePortCounts[portp->name()] > 1
+                                               && !ansiOrDupIoVars.count(portp->name()));
                     const string posName = "__pinNumber" + std::to_string(portp->pinNum());
                     const bool connectedByName
-                        = !portp->isUnnamed() && ports.find(portp->name()) != ports.end();
+                        = !isUnnamed && ports.find(portp->name()) != ports.end();
                     const bool connectedByPos = ports.find(posName) != ports.end();
                     if (!connectedByName && !connectedByPos) {
-                        if (pinStarFlp && !portp->isUnnamed()) {
+                        if (pinStarFlp && !isUnnamed) {
                             UINFO(9, "    need .* PORT  " << portp);
                             // Create any not already connected
                             AstPin* const newp = new AstPin{
@@ -776,7 +803,7 @@ class LinkCellsVisitor final : public VNVisitor {
                             // Get the AstVar for this AstPort, if it exists, using this
                             // inefficient O(n) lookup to match the port name.
                             const AstVar* portp_varp = nullptr;
-                            if (!portp->isUnnamed()) {
+                            if (!isUnnamed) {
                                 for (AstNode* const module_stmtsp : nodep->modp()->stmtspList()) {
                                     if (const AstVar* const varp = VN_CAST(module_stmtsp, Var)) {
                                         if (!varp->isParam() && varp->name() == portp->name()) {
@@ -787,8 +814,7 @@ class LinkCellsVisitor final : public VNVisitor {
                                 }
                             }
 
-                            const string pinTargetName
-                                = portp->isUnnamed() ? posName : portp->name();
+                            const string pinTargetName = isUnnamed ? posName : portp->name();
                             // Is the matching Module port: an INPUT, with default value (in
                             // valuep):
                             if (portp_varp && portp_varp->isInput() && portp_varp->valuep()) {
@@ -799,10 +825,9 @@ class LinkCellsVisitor final : public VNVisitor {
                                 nodep->addPinsp(newp);
                             } else {
                                 const string missingName
-                                    = portp->isUnnamed()
-                                          ? ("<unnamed port #" + std::to_string(portp->pinNum())
-                                             + ">")
-                                          : portp->prettyNameQ();
+                                    = isUnnamed ? ("<unnamed port #"
+                                                   + std::to_string(portp->pinNum()) + ">")
+                                                : portp->prettyNameQ();
                                 nodep->v3warn(PINMISSING,
                                               "Instance has missing pin: "
                                                   << missingName << '\n'

@@ -599,16 +599,7 @@ void AstAddrOfCFunc::dump(std::ostream& str) const {
     str << " -> ";
     funcp()->dump(str);
 }
-void AstAlias::dump(std::ostream& str) const {
-    Super::dump(str);
-    if (m_isRefPort) str << " [REFPORT]";
-    if (m_isInoutPort) str << " [INOUTPORT]";
-}
-void AstAlias::dumpJson(std::ostream& str) const {
-    Super::dumpJson(str);
-    dumpJsonBoolIf(str, "isRefPort", m_isRefPort);
-    dumpJsonBoolIf(str, "isInoutPort", m_isInoutPort);
-}
+AstVar* AstAlias::portProxyVarp() const { return AstVar::portProxyOf(itemsp()); }
 void AstAlways::dump(std::ostream& str) const {
     Super::dump(str);
     if (keyword() != VAlwaysKwd::ALWAYS) str << " [" << keyword().ascii() << "]";
@@ -669,14 +660,10 @@ void AstAssertCtl::dumpJson(std::ostream& str) const {
 void AstAssignW::dump(std::ostream& str) const {
     Super::dump(str);
     if (m_declInit) str << " [DECLINIT]";
-    if (m_portExprIn) str << " [PORTEXPRIN]";
-    if (m_portExprOut) str << " [PORTEXPROUT]";
 }
 void AstAssignW::dumpJson(std::ostream& str) const {
     Super::dumpJson(str);
     dumpJsonBoolIf(str, "declInit", m_declInit);
-    dumpJsonBoolIf(str, "portExprIn", m_portExprIn);
-    dumpJsonBoolIf(str, "portExprOut", m_portExprOut);
 }
 AstDelay* AstAssignW::getLhsNetDelay() const { return getLhsNetDelayRecurse(lhsp()); }
 void AstAssocArrayDType::dumpSmall(std::ostream& str) const {
@@ -3787,15 +3774,13 @@ string AstPin::prettyOperatorName() const {
 void AstPort::dump(std::ostream& str) const {
     Super::dump(str);
     if (m_direction != VDirection::NONE) str << " " << m_direction;
-    if (m_ansi) str << " [ANSI]";
-    if (m_unnamed) str << " [UNNAMED]";
+    if (isUnnamed()) str << " [UNNAMED]";
     if (m_explicit) str << " [EXPLICIT]";
 }
 void AstPort::dumpJson(std::ostream& str) const {
     Super::dumpJson(str);
     if (m_direction != VDirection::NONE) dumpJsonStr(str, "direction", m_direction.ascii());
-    dumpJsonBoolIf(str, "ansi", m_ansi);
-    dumpJsonBoolIf(str, "unnamed", m_unnamed);
+    dumpJsonBoolIf(str, "unnamed", isUnnamed());
     dumpJsonBoolIf(str, "explicit", m_explicit);
 }
 void AstPragma::dump(std::ostream& str) const {
@@ -4989,6 +4974,11 @@ bool AstVar::isScUintBool() const {
 bool AstVar::isSigPublic() const {
     return (m_sigPublic || (v3Global.opt.allPublic() && !isTemp() && !isGenVar()))
            && !isIfaceRef();
+}
+AstVar* AstVar::portProxyOf(const AstNodeExpr* exprp) {
+    if (const AstSel* const selp = VN_CAST(exprp, Sel)) exprp = selp->fromp();
+    const AstVarRef* const refp = VN_CAST(exprp, VarRef);
+    return (refp && refp->varp() && refp->varp()->isPortProxy()) ? refp->varp() : nullptr;
 }
 string AstVar::scType() const {
     if (isScBigUint()) {

@@ -110,3 +110,83 @@ module bad_mix_dyn (
   output ao;
   assign ao = 1'b0;
 endmodule
+
+module nansi_same_input (
+  aa,
+  aa
+);
+  input aa;
+endmodule
+
+module wrap_same_input;
+  logic a;
+  nansi_same_input u (a, a);
+endmodule
+
+typedef struct {
+  logic [3:0] f;
+  logic [3:0] g;
+} unsup_us_t;
+
+module unsup_overlap_ustruct (
+  input .p(s.f),
+  input .q(s.f)
+);
+  unsup_us_t s;
+endmodule
+
+typedef union {
+  logic [3:0] f;
+  logic [3:0] g;
+} unsup_uu_t;
+
+module unsup_overlap_uunion (
+  input .p(u.f),
+  input .q(u.g)
+);
+  unsup_uu_t u;
+endmodule
+
+module bad_ansi_const_ref_write (
+  const ref .p(x)
+);
+  int x;
+  initial x = 1;
+endmodule
+
+module bad_nansi_const_ref_write (
+  .p(x)
+);
+  const ref int x;
+  initial x = 1;
+endmodule
+
+module wrap_const_ref_write;
+  int v1 = 0;
+  int v2 = 0;
+  bad_ansi_const_ref_write u1 (.p(v1));
+  bad_nansi_const_ref_write u2 (.p(v2));
+endmodule
+
+typedef union {
+  logic [3:0] arr [2];
+  struct { logic [3:0] x; } sub;
+} unsup_uh_t;
+
+module unsup_overlap_uunion_het (
+  input .p(u.sub.x),
+  input .q(u.arr[0])
+);
+  unsup_uh_t u;
+endmodule
+
+module bad_const_ref_param (
+  const ref .p(P)
+);
+  localparam int P = 1;
+endmodule
+
+module wrap_const_ref_param;
+  int v = 0;
+  bad_const_ref_param u (.p(v));
+endmodule

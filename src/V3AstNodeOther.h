@@ -551,20 +551,13 @@ public:
 class AstAlias final : public AstNode {
     // Alias construct - Used for source level net alias, and also for variable aliases internally
     // @astgen op1 := itemsp : List[AstNodeExpr]  // Alias operands
-    bool m_isRefPort = false;  // True when created from ANSI/non-ANSI ref port expression
-    bool m_isInoutPort = false;  // True when created from ANSI/non-ANSI inout port expression
 public:
     AstAlias(FileLine* fl, AstNodeExpr* itemsp)
         : ASTGEN_SUPER_Alias(fl) {
         addItemsp(itemsp);
     }
     ASTGEN_MEMBERS_AstAlias;
-    void dump(std::ostream& str) const override;
-    void dumpJson(std::ostream& str) const override;
-    bool isRefPort() const { return m_isRefPort; }
-    void isRefPort(bool flag) { m_isRefPort = flag; }
-    bool isInoutPort() const { return m_isInoutPort; }
-    void isInoutPort(bool flag) { m_isInoutPort = flag; }
+    AstVar* portProxyVarp() const;
 };
 class AstAliasScope final : public AstNode {
     // Like AstAlias, but aliases two scopes instead of nets/variables
@@ -1875,9 +1868,7 @@ class AstPort final : public AstNode {
     // @astgen op1 := exprp : Optional[AstNodeExpr] // Expression connected to port
     const int m_pinNum;  // Pin number
     string m_name;  // Name of pin (empty for unnamed non-ANSI port)
-    VDirection m_direction = VDirection::NONE;  // Declared ANSI direction
-    bool m_ansi = false;  // Declared in ANSI port list
-    bool m_unnamed = false;  // Unnamed non-ANSI port expression
+    VDirection m_direction = VDirection::NONE;  // Declared ANSI explicit port direction
     bool m_explicit = false;  // Explicit .port(expr) syntax
 public:
     AstPort(FileLine* fl, int pinnum, const string& name)
@@ -1892,10 +1883,7 @@ public:
     int pinNum() const { return m_pinNum; }  // * = Pin number, for order based instantiation
     VDirection direction() const { return m_direction; }
     void direction(const VDirection& flag) { m_direction = flag; }
-    bool isAnsi() const { return m_ansi; }
-    void ansi(bool flag) { m_ansi = flag; }
-    bool isUnnamed() const { return m_unnamed; }
-    void unnamed(bool flag) { m_unnamed = flag; }
+    bool isUnnamed() const { return m_name.empty(); }
     bool isExplicit() const { return m_explicit; }
     void explicitPort(bool flag) { m_explicit = flag; }
 };
@@ -2828,8 +2816,9 @@ public:
     void setStdRandomizeArg() { m_isStdRandomizeArg = true; }
     bool isPortProxy() const { return m_isPortProxy; }
     void isPortProxy(bool flag) { m_isPortProxy = flag; }
+    static AstVar* portProxyOf(const AstNodeExpr* exprp);
     string prettyNameMsg() const override {
-        return m_isPortProxy && !m_origName.empty() ? prettyName(m_origName) : prettyName();
+        return m_isPortProxy ? prettyName(m_origName) : prettyName();
     }
     // METHODS
     void name(const string& name) override { m_name = name; }

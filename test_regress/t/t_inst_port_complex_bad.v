@@ -117,3 +117,28 @@ module bad_param_type #(
 );
   input x;
 endmodule
+
+module unsup_ref_sel (
+  ref .p(arr[1])
+);
+  logic [3:0] arr [2];
+endmodule
+
+typedef struct packed {
+  logic [3:0] f;
+  logic [3:0] g;
+} ref_s_t;
+
+module unsup_ref_member (
+  ref .p(s.f)
+);
+  ref_s_t s;
+endmodule
+
+module mix4 (
+  .a(x),
+  input .b(y)
+);
+  input x;
+  logic y;
+endmodule
