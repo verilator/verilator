@@ -11,7 +11,6 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-# Emitted C++ for call-owner constraints does not yet compile; verilate only
-test.compile(verilator_make_gmake=False)
+test.compile()
 
 test.passes()
