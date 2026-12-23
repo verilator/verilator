@@ -2484,14 +2484,10 @@ class ConstraintExprVisitor final : public VNVisitor {
                     AstBegin* initp = m_inlineInitBlockp;
                     if (!initp) {
                         varp->user3(true);  // Solver owns it; __VBasicRand must not overwrite
-                        // Other constraints rely on user3() for an inherited array too, so
-                        // register it for all classes, unless this new() may still resize it
-                        AstClass* const declClassp = VN_CAST(varModp, Class);
-                        const bool inBase
-                            = staticSize && AstClass::isClassExtendedFrom(m_classp, declClassp);
+                        // Not in the new() of a base class declaring it, as objects of the base
+                        // and of its other subclasses do not have this constraint
                         initp = newInitBlockp(
-                            VN_AS(m_memberMap.findMember(inBase ? declClassp : m_classp, "new"),
-                                  NodeFTask));
+                            VN_AS(m_memberMap.findMember(m_classp, "new"), NodeFTask));
                     }
                     // Convert to C string
                     AstNodeExpr* const varnamep = new AstCExpr{

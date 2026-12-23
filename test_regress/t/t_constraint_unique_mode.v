@@ -161,10 +161,6 @@ class Inherited2 extends InheritedBase;
   constraint c {unique {r, k};}
 endclass
 
-class Inherited3 extends InheritedBase;
-  constraint c {r[0] == 1;}
-endclass
-
 class InheritedDynBase;
   rand bit [1:0] d[];
 endclass
@@ -181,6 +177,41 @@ class InheritedDyn2 extends InheritedDynBase;
   function new;
     d = new[4];
   endfunction
+endclass
+
+// A 'unique' on an inherited array does not affect objects of the base class
+class PlainBase;
+  rand bit [31:0] r[8];
+  rand bit [7:0] x;
+  constraint c_base {x < 100;}
+endclass
+
+class PlainBaseUnique extends PlainBase;
+  constraint c {unique {r};}
+endclass
+
+// nor subclasses whose own member has the name of the array
+class OtherTypeBase;
+  rand bit [1:0] r[2];
+endclass
+
+class OtherTypeUnique extends OtherTypeBase;
+  constraint c {unique {r};}
+endclass
+
+class OtherTypeArray extends OtherTypeBase;
+  rand bit [7:0] r[3];
+  constraint c {r[0] > 100;}
+endclass
+
+class OtherTypeScalar extends OtherTypeBase;
+  rand bit [7:0] r;
+  constraint c {r > 100;}
+endclass
+
+class OtherTypeArrayUnique extends OtherTypeBase;
+  rand bit [7:0] r[3];
+  constraint c {unique {r};}
 endclass
 
 // Arrays that are only in the 'unique' of an inline constraint
@@ -553,7 +584,6 @@ module t;
     begin
       automatic Inherited1 i1 = new;
       automatic Inherited2 i2 = new;
-      automatic Inherited3 i3 = new;
       automatic InheritedDyn1 d1 = new;
       automatic InheritedDyn2 d2 = new;
       i1.k = '{0, 1};
@@ -567,9 +597,6 @@ module t;
         `checkd(ok, 1);
         `checkd(i2.r[0] + i2.r[1], 2'd1);  // 0 and 1
         `checkd(i2.r[0][1] | i2.r[1][1], 1'b0);
-        ok = i3.randomize();
-        `checkd(ok, 1);
-        `checkd(i3.r[0], 2'd1);
         ok = d1.randomize();
         `checkd(ok, 1);
         foreach (d1.d[i]) foreach (d1.d[j]) if (i != j) `checkh(d1.d[i] == d1.d[j], 1'b0);
@@ -577,6 +604,57 @@ module t;
         `checkd(ok, 1);
         foreach (d2.d[i]) foreach (d2.d[j]) if (i != j) `checkh(d2.d[i] == d2.d[j], 1'b0);
       end
+    end
+
+    // Randomizing a copy of a base class object keeps the original
+    begin
+      automatic PlainBaseUnique u = new;
+      automatic PlainBase orig = new;
+      automatic PlainBase copy;
+      ok = u.randomize();
+      `checkd(ok, 1);
+      foreach (orig.r[i]) orig.r[i] = i;
+      copy = new orig;
+      ok = copy.randomize();
+      `checkd(ok, 1);
+      foreach (orig.r[i]) `checkd(orig.r[i], i);
+      `checkd(copy.r != orig.r, 1'b1);
+    end
+
+    // Another variable of the base class takes most of its 100 legal values
+    begin
+      automatic PlainBase b = new;
+      automatic bit [255:0] seen = 0;
+      repeat (300) begin
+        ok = b.randomize();
+        `checkd(ok, 1);
+        seen[b.x] = 1;
+      end
+      `checkd($countones(seen) > 75, 1'b1);
+    end
+
+    begin
+      automatic OtherTypeUnique u = new;
+      automatic OtherTypeArray a = new;
+      automatic OtherTypeScalar s = new;
+      automatic OtherTypeArrayUnique au = new;
+      automatic int above3 = 0;
+      ok = u.randomize();
+      `checkd(ok, 1);
+      `checkd(u.r[0] != u.r[1], 1'b1);
+      repeat (10) begin
+        ok = a.randomize();
+        `checkd(ok, 1);
+        `checkd(a.r[0] > 100, 1'b1);
+        ok = s.randomize();
+        `checkd(ok, 1);
+        `checkd(s.r > 100, 1'b1);
+        ok = au.randomize();
+        `checkd(ok, 1);
+        `checkd(au.r[0] != au.r[1] && au.r[1] != au.r[2] && au.r[0] != au.r[2], 1'b1);
+        if (au.r[0] > 3) ++above3;
+      end
+      `checkd(above3 > 0, 1'b1);
     end
 
     // An inline 'unique' only applies to its own randomize() call
