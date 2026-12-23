@@ -31,6 +31,7 @@ typedef struct {
   rand bit [6:0] dyn[];
   rand bit [6:0] queue[$];
   rand bit [6:0] assoc[int];
+  rand nested_t inner;
 } arr_field_t;
 
 class GatedArrayMember;
@@ -46,6 +47,13 @@ class GatedArrayMember;
   constraint c_queue {value == s.queue[idx];}
   constraint c_assoc {value == s.assoc[int'(idx)];}
   constraint c_whole {s.a == s.b;}
+  rand bit same_z;
+  function bit same(nested_t x, nested_t y);
+    return x == y;
+  endfunction
+  constraint c_value {same_z == same(s.inner, s.entries[0]);}
+  rand nested_t sq[$];
+  constraint c_qindex {value == sq[s.inner.field].field;}
   static rand nested_t st;
   constraint c_static {value == st.field;}
 endclass
@@ -60,6 +68,17 @@ class GatedSubHolder;
   constraint c_sub {value == sub.s.field;}
 endclass
 
+class CondStructArg;
+  rand nested_t a;
+  rand nested_t b;
+  rand bit [6:0] value;
+  bit sel;
+  function bit [6:0] get_field(nested_t v);
+    return v.field;
+  endfunction
+  constraint c_cond {value == get_field(sel ? a : b);}
+endclass
+
 module GatedArrayMemberTest;
   initial begin
     automatic GatedArrayMember g = new;
@@ -71,5 +90,9 @@ module GatedArrayMemberTest;
     automatic GatedSubHolder h = new;
     h.sub.s.rand_mode(0);
     void'(h.randomize());
+  end
+  initial begin
+    automatic CondStructArg c = new;
+    void'(c.randomize());
   end
 endmodule

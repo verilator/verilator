@@ -1240,6 +1240,17 @@ class ConstraintExprVisitor final : public VNVisitor {
                               : nullptr;
             AstNodeExpr* const originalBitp = nodep->bitp();
             iterateChildren(nodep);
+            if (m_structSel && nodep->bitp()->exists([this](const AstSFormatF* fmtp) {
+                    return hasStructModeGate(fmtp);
+                })) {
+                // The in-range condition below would read the index from before its rewrite
+                nodep->v3warn(E_UNSUPPORTED, "Unsupported: queue or dynamic array index read from "
+                                             "an unpacked struct with rand_mode control");
+                VL_DO_DANGLING(sizep->deleteTree(), sizep);
+                nodep->replaceWith(new AstSFormatF{fl, "#b0", false, nullptr});
+                VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                return;
+            }
             AstNodeExpr* const bitp = nodep->bitp()->unlinkFrBack();
             AstSFormatF* newp;
             if (m_structSel) {
@@ -1880,10 +1891,17 @@ class ConstraintExprVisitor final : public VNVisitor {
         AstSFormatF* newp = nullptr;
         AstSFormatF* const fromFormatp = VN_CAST(nodep->fromp(), SFormatF);
         if (!fromFormatp) {
-            UASSERT_OBJ(VN_IS(nodep->fromp(), Cond), nodep, "Unexpected struct select source");
+            AstCond* const condp = VN_AS(nodep->fromp(), Cond);
+            if (!isRandModeGate(condp->condp())) {
+                condp->v3warn(E_UNSUPPORTED, "Unsupported: member of an unpacked struct chosen "
+                                             "by a conditional operator in a constraint");
+                nodep->replaceWith(new AstSFormatF{fl, "#b0", false, nullptr});
+                VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                if (origp) VL_DO_DANGLING(pushDeletep(origp), origp);
+                return;
+            }
             // The runtime freezes the members of only this object's non-static variables
-            const AstDynArraySel* const modeSelp
-                = VN_AS(VN_AS(nodep->fromp(), Cond)->condp(), DynArraySel);
+            const AstDynArraySel* const modeSelp = VN_AS(condp->condp(), DynArraySel);
             const AstVarRef* const modeRefp = VN_CAST(modeSelp->fromp(), VarRef);
             if (!modeRefp) {
                 nodep->v3warn(E_UNSUPPORTED,
@@ -1899,8 +1917,10 @@ class ConstraintExprVisitor final : public VNVisitor {
             const bool arrayElement = fromFormatp->name().rfind("%s.%s", 0) == 0;
             // A nested select preserves the base's rand_mode gate for the outermost hoist
             const bool gated = VN_IS(fromFormatp->exprsp(), Cond);
-            AstNodeExpr* const argsp
-                = arrayElement || gated ? fromFormatp->exprsp()->unlinkFrBackWithNext() : nullptr;
+            // An element's arguments stay with its source, which an index condition may clone
+            AstNodeExpr* const argsp = arrayElement ? fromFormatp->exprsp()->cloneTreePure(true)
+                                       : gated      ? fromFormatp->exprsp()->unlinkFrBackWithNext()
+                                                    : nullptr;
             newp = new AstSFormatF{fl, fromFormatp->name() + "." + nodep->name(), false, argsp};
             if (arrayElement && newp->exprsp()->nextp()->name().rfind("#x", 0) == 0) {
                 newp->exprsp()->nextp()->name("%x");
@@ -2123,6 +2143,17 @@ class ConstraintExprVisitor final : public VNVisitor {
         }
         if (!modeCondp) return false;
         FileLine* const fl = newp->fileline();
+        const AstNodeUOrStructDType* const structp
+            = VN_CAST(origp->dtypep()->skipRefp(), NodeUOrStructDType);
+        if (structp && !structp->packed() && hasStructModeGate(frames.back())) {
+            // The frozen value of an unpacked struct has no SMT form
+            newp->v3warn(E_UNSUPPORTED, "Unsupported: unpacked struct value from an unpacked "
+                                        "struct with rand_mode control in a constraint");
+            newp->replaceWith(new AstSFormatF{fl, "#b0", false, nullptr});
+            VL_DO_DANGLING(pushDeletep(newp), newp);
+            VL_DO_DANGLING(pushDeletep(origp), origp);
+            return true;
+        }
         AstNodeExpr* const modep = modeCondp->condp()->unlinkFrBack();
         AstNodeExpr* activep = modeCondp->thenp()->unlinkFrBack();
         // Rebuild the select chain text around the SMT name, innermost first
