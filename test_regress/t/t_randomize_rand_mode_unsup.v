@@ -50,11 +50,26 @@ class GatedArrayMember;
   constraint c_static {value == st.field;}
 endclass
 
+class GatedSub;
+  rand nested_t s;
+endclass
+
+class GatedSubHolder;
+  rand GatedSub sub;
+  rand bit [6:0] value;
+  constraint c_sub {value == sub.s.field;}
+endclass
+
 module GatedArrayMemberTest;
   initial begin
     automatic GatedArrayMember g = new;
     g.s.rand_mode(0);
     g.st.rand_mode(0);
     void'(g.randomize());
+  end
+  initial begin
+    automatic GatedSubHolder h = new;
+    h.sub.s.rand_mode(0);
+    void'(h.randomize());
   end
 endmodule

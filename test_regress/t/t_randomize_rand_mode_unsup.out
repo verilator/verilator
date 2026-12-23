@@ -37,4 +37,7 @@
 %Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:50:36: Unsupported: member of a static unpacked struct with rand_mode control in a constraint
    50 |   constraint c_static {value == st.field;}
       |                                    ^~~~~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:60:36: Unsupported: member of an unpacked struct of another object with rand_mode control in a constraint
+   60 |   constraint c_sub {value == sub.s.field;}
+      |                                    ^~~~~
 %Error: Exiting due to

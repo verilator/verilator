@@ -1881,11 +1881,15 @@ class ConstraintExprVisitor final : public VNVisitor {
         AstSFormatF* const fromFormatp = VN_CAST(nodep->fromp(), SFormatF);
         if (!fromFormatp) {
             UASSERT_OBJ(VN_IS(nodep->fromp(), Cond), nodep, "Unexpected struct select source");
-            // The runtime finds a frozen static by its own name, not by its members' names
+            // The runtime freezes the members of only this object's non-static variables
             const AstDynArraySel* const modeSelp
                 = VN_AS(VN_AS(nodep->fromp(), Cond)->condp(), DynArraySel);
             const AstVarRef* const modeRefp = VN_CAST(modeSelp->fromp(), VarRef);
-            if (modeRefp && modeRefp->varp()->lifetime().isStatic()) {
+            if (!modeRefp) {
+                nodep->v3warn(E_UNSUPPORTED,
+                              "Unsupported: member of an unpacked struct of another "
+                              "object with rand_mode control in a constraint");
+            } else if (modeRefp->varp()->lifetime().isStatic()) {
                 nodep->v3warn(E_UNSUPPORTED, "Unsupported: member of a static unpacked struct "
                                              "with rand_mode control in a constraint");
             }
