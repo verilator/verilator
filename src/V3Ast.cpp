@@ -813,7 +813,7 @@ AstNode* AstNode::unlinkFrBack(VNRelinker* linkerp) {
 }
 
 void AstNode::relink(VNRelinker* linkerp) {
-    if (debug() > 8) {
+    if (VL_UNLIKELY(debug() > 8)) {
         UINFO_PREFIX(" EDIT:      relink: ");
         dumpPtrs();
     }
@@ -822,7 +822,7 @@ void AstNode::relink(VNRelinker* linkerp) {
     UASSERT_OBJ(!newp->m_backp, newp, "New node already linked?");
     newp->editCountInc();
 
-    if (debug() > 8) {
+    if (VL_UNLIKELY(debug() > 8)) {
         linkerp->dump(cout);
         cout << endl;
     }
@@ -1510,7 +1510,7 @@ void AstNode::dumpTree(std::ostream& os, const string& indent, int maxDepth) con
     static int s_debugFileline = v3Global.opt.debugSrcLevel("fileline");  // --debugi-fileline 9
     os << indent << " " << this << '\n';
     if (VN_DELETED(this)) return;
-    if (debug() > 8) {
+    if (VL_UNLIKELY(debug() > 8)) {
         os << indent << "     ";
         dumpPtrs(os);
     }

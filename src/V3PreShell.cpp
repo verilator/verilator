@@ -117,7 +117,7 @@ protected:
             // FileLine tracks and frees modfileline
         }
 
-        while (!s_preprocp->isEof()) {
+        while (VL_LIKELY(!s_preprocp->isEof())) {
             const string line = s_preprocp->getline();
             V3Parse::ppPushText(parsep, line);
         }
