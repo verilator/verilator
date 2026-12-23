@@ -37,6 +37,7 @@ module t (/*AUTOARG*/
   state_e st = ST_IDLE;
   state_e st2 = ST_RUN;
 
+  // Inlined into the with-clause lambda, placing a branch inside it
   function automatic bit match_with(int x);
     if (x == 1) begin
       return ($sformatf("%s!", st.name()) == "ST_RUN!");
@@ -52,7 +53,6 @@ module t (/*AUTOARG*/
     limit <= (cyc == 0) ? 3 : limit;
     top_limit <= (cyc == 0) ? 2 : top_limit;
 
-    // Direct if/else branches formatting strings (including a typedef string).
     if (cyc == 3) begin
       $display("then: %s %s", st.name(), st2.name());
       then_hits <= then_hits + 1;
@@ -61,7 +61,6 @@ module t (/*AUTOARG*/
       else_hits <= else_hits + 1;
     end
 
-    // Loop nested inside a conditional branch.
     if (cyc == 5) begin
       for (int i = 0; i < limit; ++i) begin
         if (i == 1) begin
@@ -70,21 +69,18 @@ module t (/*AUTOARG*/
       end
     end
 
-    // Top-level loop with an inner conditional.
     for (int j = 0; j < top_limit; ++j) begin
       if (cyc == 1 && j == 1) begin
         $display("top_loop: %s", st.name());
       end
     end
 
-    // Named block with early exit formatting two string arguments.
     begin : blk_jump
       if (cyc != 2) disable blk_jump;
       $display("jump: %s %s", st.name(), st2.name());
       jump_hits <= jump_hits + 1;
     end
 
-    // Conditional nested inside a conditional, each formatting a string.
     if (cyc == 4) begin
       $display("outer: %s", st.name());
       if (st2 == ST_RUN) begin
@@ -93,13 +89,11 @@ module t (/*AUTOARG*/
       end
     end
 
-    // Condition itself formats a string argument.
     if (($sformatf("%s!", st.name()) == "ST_RUN!") && (cyc == 2)) begin
       $display("cond_ok");
       cond_hits <= cond_hits + 1;
     end
 
-    // Top-level queue with-clause containing a conditional formatting helper.
     begin
       int tq[$];
       int tfound[$];
@@ -108,7 +102,6 @@ module t (/*AUTOARG*/
       top_with_hits <= top_with_hits + tfound.size();
     end
 
-    // Queue with-clause nested inside a conditional branch.
     if (cyc == 2) begin
       int q[$];
       int found[$];

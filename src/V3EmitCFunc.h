@@ -1452,7 +1452,6 @@ public:
         iterateAndNextConstNull(nodep->condp());
         puts(")) break;\n");
     }
-    // Emit the contents of an AstCLocalScope, inside braces opened by the caller
     void emitCLocalScopeContents(AstCLocalScope* nodep) {
         if (nodep->varsp()) {
             putsDecoration(nodep, "// Locals\n");

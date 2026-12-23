@@ -18,10 +18,8 @@
 // Each module:
 //      For each wide OP, make a a temporary variable with the wide value
 //      For each deep expression, assign expression to temporary.
-//      Sink (move into an AstCLocalScope) scalar std::string temporaries
-//      created inside conditional branches or jump blocks (not loops/with
-//      lambdas) so they are constructed only when that branch or block is
-//      entered, rather than on every call of the function.
+//      Move string temporaries made in a branch or jump block outside loops
+//      into its local scope, so they are constructed only when it runs.
 //
 // Each display (independent transformation; here as Premit is a good point)
 //      If autoflush, insert a flush
@@ -49,9 +47,10 @@ class PremitVisitor final : public VNVisitor {
     //  *::user3()              -> bool.  Used when visiting AstNodeAssign
     const VNUser1InUse m_inuser1;
 
+    // TYPES
     struct SinkTarget final {
         AstNode* nodep = nullptr;  // Enclosing AstIf or AstJumpBlock
-        bool isElse = false;  // When nodep is AstIf: false = thensp, true = elsesp
+        bool isElse = false;  // AstIf elsesp rather than thensp
     };
 
     // STATE - across all visitors
@@ -411,7 +410,6 @@ class PremitVisitor final : public VNVisitor {
     }
     void visit(AstIf* nodep) override {
         START_STATEMENT_OR_RETURN(nodep);
-        // Condition executes before the branch; temps created for it stay in the enclosing scope.
         iterateAndNextNull(nodep->condp());
         iterateSinkBranch(nodep, false, nodep->thensp());
         iterateSinkBranch(nodep, true, nodep->elsesp());
@@ -422,13 +420,13 @@ class PremitVisitor final : public VNVisitor {
     }
     void visit(AstLoop* nodep) override {
         START_STATEMENT_OR_RETURN(nodep);
-        // Never sink string temporaries into loop bodies (avoids per-iteration ctor/dtor).
+        // A local scope in a loop body would construct the string every iteration
         VL_RESTORER(m_allowSink);
         m_allowSink = false;
         iterateChildren(nodep);
     }
     void visit(AstWith* nodep) override {
-        // AstWith emits a per-element lambda; treat it as a repeated-execution boundary.
+        // Emitted as a lambda called per element, so treated like a loop body
         VL_RESTORER(m_allowSink);
         m_allowSink = false;
         iterateChildren(nodep);
