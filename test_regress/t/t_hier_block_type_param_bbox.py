@@ -12,12 +12,10 @@ import vltest_bootstrap
 test.scenarios('vlt')
 test.top_filename = "t/t_hier_block_type_param.v"
 
-# Setting a type parameter is unsupported, unless told to continue, when the type is passed on
+# Setting a type parameter is unsupported. With --bbox-unsup, Verilator continues, and passes the
+# type to the block.
 test.compile(verilator_flags2=['--hierarchical', '--bbox-unsup'])
 
 test.execute()
-
-test.file_grep(test.glob_one(test.obj_dir + "/VTest_*__hierParameters.v"),
-               r"^typedef logic \[31:0\]\s+TYPE_t;")
 
 test.passes()

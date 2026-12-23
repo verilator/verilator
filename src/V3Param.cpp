@@ -844,9 +844,10 @@ private:
                         params.emplace(varp->name(), constp);
                     }
                 } else if (AstParamTypeDType* const p = VN_CAST(stmtp, ParamTypeDType)) {
-                    // An instance cannot set a localparam type, it follows from the parameters
+                    // An instance cannot set a localparam type, so the name does not need it
                     if (!p->isGParam()) continue;
-                    // nullptr if the default type is not linked yet, it is named as a default
+                    // nullptr if the default type is not linked yet. The name then includes the
+                    // parameter without its type.
                     AstNode* const dtypep = p->skipRefOrNullp();
                     params.emplace(p->name(), dtypep);
                 }
