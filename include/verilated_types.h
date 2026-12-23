@@ -78,7 +78,7 @@ struct VlWide;
 //===================================================================
 /// Verilog four-state packed bit containers.
 
-#define _FOURSTATE_DATA_IMPL(T) \
+#define _vl_FOURSTATE_DATA_IMPL(T) \
     using stored_type = T; \
     stored_type m_aval; /* aval of four-state value */ \
     stored_type m_bval; /* bval of four-state value */ \
@@ -88,28 +88,27 @@ struct VlWide;
     stored_type& bval_mut() VL_MT_SAFE { return m_bval; }
 
 struct C4Data final {
-    _FOURSTATE_DATA_IMPL(CData)
+    _vl_FOURSTATE_DATA_IMPL(CData)
 };
 static_assert(sizeof(C4Data) == sizeof(CData) * 2,
               "One four-state bit is stored in two two-state bits");
 struct S4Data final {
-    _FOURSTATE_DATA_IMPL(SData)
+    _vl_FOURSTATE_DATA_IMPL(SData)
 };
 static_assert(sizeof(S4Data) == sizeof(SData) * 2,
               "One four-state bit is stored in two two-state bits");
 struct I4Data final {
-    _FOURSTATE_DATA_IMPL(IData)
+    _vl_FOURSTATE_DATA_IMPL(IData)
 };
 static_assert(sizeof(I4Data) == sizeof(IData) * 2,
               "One four-state bit is stored in two two-state bits");
 struct Q4Data final {
-    _FOURSTATE_DATA_IMPL(QData)
+    _vl_FOURSTATE_DATA_IMPL(QData)
 };
 static_assert(sizeof(Q4Data) == sizeof(QData) * 2,
               "One four-state bit is stored in two two-state bits");
 struct E4Data final {
-    _FOURSTATE_DATA_IMPL(EData)
-    void operator=(const I4Data other) {
+    _vl_FOURSTATE_DATA_IMPL(EData) void operator=(const I4Data other) {
         m_aval = static_cast<stored_type>(other.m_aval);
         m_bval = static_cast<stored_type>(other.m_bval);
     }
@@ -117,7 +116,7 @@ struct E4Data final {
 };
 static_assert(sizeof(E4Data) == sizeof(EData) * 2,
               "One four-state bit is stored in two two-state bits");
-#undef _FOURSTATE_DATA_IMPL
+#undef _vl_FOURSTATE_DATA_IMPL
 
 template <typename>
 struct VlIsFourstate : public std::false_type {};
@@ -171,6 +170,7 @@ public:
 
     // METHODS
     EData* datap() const VL_PURE { return m_datap; }
+    constexpr std::size_t stride() const VL_PURE { return N_Stride; }
     operator bool() const VL_PURE { return m_datap; }
     EData& operator[](size_t index) const VL_PURE { return m_datap[index * N_Stride]; }
     WXDataOutP operator+(size_t index) const VL_PURE {
@@ -221,6 +221,7 @@ public:
 
     // METHODS
     const EData* datap() const VL_PURE { return m_datap; }
+    constexpr std::size_t stride() const VL_PURE { return N_Stride; }
     operator bool() const VL_PURE { return m_datap; }
     const EData& operator[](size_t index) const VL_PURE { return m_datap[index * N_Stride]; }
     WXDataInP operator+(size_t index) const VL_PURE {
@@ -231,8 +232,12 @@ public:
 static_assert(sizeof(WXDataInP<>) == sizeof(EData*), "WXDataInP should be a single pointer");
 
 class WDataAnyOutP final {
-    EData* const m_datap;  // The backing store
-    const std::size_t m_stride;  // Stride to a next word
+    EData* m_datap;  // The backing store
+    std::size_t m_stride;  // Stride to a next word
+
+    WDataAnyOutP(EData* const datap, const std::size_t stride)
+        : m_datap{datap}
+        , m_stride{stride} {}
 
 public:
     WDataAnyOutP(const WDataAnyOutP& other) VL_PURE = default;
@@ -244,15 +249,27 @@ public:
     // cppcheck-suppress noExplicitConstructor
     /* implicit */ WDataAnyOutP(VlWide<N_Words>& data) VL_PURE : m_datap{data.data()},
                                                                  m_stride{1} {}
+    WDataAnyOutP& operator=(const WDataAnyOutP& other) VL_PURE = default;
 
     EData* datap() const VL_PURE { return m_datap; }
     std::size_t stride() const VL_PURE { return m_stride; }
+    operator bool() const VL_PURE { return m_datap; }
     EData& operator[](size_t index) const VL_PURE { return m_datap[index * m_stride]; }
+    WDataAnyOutP operator+(size_t index) const VL_PURE {
+        return WDataAnyOutP(m_datap + index * m_stride, m_stride);
+    }
+    WDataAnyOutP operator+(int index) const VL_PURE {
+        return WDataAnyOutP(m_datap + index * m_stride, m_stride);
+    }
 };
 
 class WDataAnyInP final {
-    const EData* const m_datap;  // The backing store
-    const std::size_t m_stride;  // Stride to a next word
+    const EData* m_datap;  // The backing store
+    std::size_t m_stride;  // Stride to a next word
+
+    WDataAnyInP(const EData* const datap, const std::size_t stride)
+        : m_datap{datap}
+        , m_stride{stride} {}
 
 public:
     /* implicit */ WDataAnyInP(const WDataAnyInP& other) VL_PURE : m_datap{other.m_datap},
@@ -270,12 +287,73 @@ public:
     // cppcheck-suppress noExplicitConstructor
     /* implicit */ WDataAnyInP(WXDataOutP<N_Stride> data) VL_PURE : m_datap{data.datap()},
                                                                     m_stride{N_Stride} {}
+    WDataAnyInP& operator=(const WDataAnyInP& other) VL_PURE = default;
 
     const EData* datap() const VL_PURE { return m_datap; }
     std::size_t stride() const VL_PURE { return m_stride; }
     operator bool() const VL_PURE { return m_datap; }
     const EData& operator[](size_t index) const VL_PURE { return m_datap[index * m_stride]; }
+    WDataAnyInP operator+(size_t index) const VL_PURE {
+        return WDataAnyInP(m_datap + index * m_stride, m_stride);
+    }
+    WDataAnyInP operator+(int index) const VL_PURE {
+        return WDataAnyInP(m_datap + index * m_stride, m_stride);
+    }
 };
+
+// Trait checking whether type may be used as an input data pointer
+template <typename, typename = void>
+struct VlIsInputDataP : std::false_type {};
+
+// clang-format off
+#define _vl_TRAIT_EXPECT(pred) typename std::enable_if<pred>::type
+#define _vl_TRAIT_EXPECT_EXPR(expr, exprType) \
+    _vl_TRAIT_EXPECT(( \
+        std::is_same< \
+            typename std::decay<decltype(expr)>::type, \
+            exprType \
+        >::value \
+    ))
+
+#define _vl_TT typename std::decay<T>::type
+#define _vl_TC typename std::add_const<_vl_TT>::type
+#define _vl_TV std::declval<_vl_TT>()
+#define _vl_TCV std::declval<_vl_TC>()
+
+template<typename...>
+using VlVoidT = void;
+
+template <typename T>
+struct VlIsInputDataP<
+    T, VlVoidT<
+        _vl_TRAIT_EXPECT((std::is_pointer<decltype(_vl_TCV.datap())>::value)),
+        _vl_TRAIT_EXPECT_EXPR(*_vl_TCV.datap(), EData),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV.stride(), std::size_t),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV + static_cast<size_t>(1), T),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV + static_cast<int>(1), T),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV[static_cast<size_t>(1)], EData),
+        _vl_TRAIT_EXPECT((std::is_convertible<_vl_TC, bool>::value)),
+        decltype(_vl_TV = _vl_TCV)
+    >
+> : std::true_type {};
+#undef _vl_TCV
+#undef _vl_TV
+#undef _vl_TC
+#undef _vl_TT
+#undef _vl_TRAIT_EXPECT_EXPR
+#undef _vl_TRAIT_EXPECT
+// clang-format on
+
+#define _vl_CHECK_DATAIN_P(type) \
+    static_assert(VlIsInputDataP<type>::value, "Input data pointer does not fulfil requirements")
+
+// Make sure that all types that we expect to use fulfil the trait requirements
+_vl_CHECK_DATAIN_P(WXDataOutP<1>);
+_vl_CHECK_DATAIN_P(WXDataOutP<2>);
+_vl_CHECK_DATAIN_P(WXDataInP<1>);
+_vl_CHECK_DATAIN_P(WXDataInP<2>);
+_vl_CHECK_DATAIN_P(WDataAnyOutP);
+_vl_CHECK_DATAIN_P(WDataAnyInP);
 
 #ifndef VL_NO_LEGACY
 using WDataOutP = WXDataOutP<1>;
