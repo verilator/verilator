@@ -3514,6 +3514,11 @@ class V3DfgPeephole final : public DfgVisitor {
             // Reset the iter list
             m_iterList.resize(1);
         }
+
+        if (v3Global.opt.debugCheck()) {
+            m_ctx.m_hashTableUniformity
+                = std::min(m_ctx.m_hashTableUniformity, m_cache.uniformity());
+        }
     }
 
 #undef APPLYING

@@ -51,7 +51,19 @@ public:
         : V3Hash{static_cast<uint64_t>(reinterpret_cast<uintptr_t>(valp))} {}
 
     // METHODS
-    uint32_t value() const VL_MT_SAFE { return m_value; }
+    // Hash tables index by the low bits, so spread by MurmurHash3's fmix32 (public domain)
+    uint32_t value() const VL_MT_SAFE {
+        uint32_t h = m_value;
+        h ^= h >> 16;
+        h *= 0x85ebca6bU;
+        h ^= h >> 13;
+        h *= 0xc2b2ae35U;
+        h ^= h >> 16;
+        return h;
+    }
+    // Unspread hash, which V3Hash{uint32_t} reconstructs, for caching a hash as an integer.
+    // Also printed by operator<<, so generated names are independent of how value() spreads.
+    uint32_t combined() const VL_MT_SAFE { return m_value; }
     std::string toString() const VL_MT_SAFE;
 
     // OPERATORS
