@@ -15,8 +15,9 @@ test.compile(verilator_flags2=["--stats", "--unroll-count", "1000"],
              verilator_make_gmake=False)
 
 # 1 is as good as a uniformly random hash, near 0 clustered
-ratio = test.file_grep(test.stats, r'Optimizations, DFG, hash table uniformity ratio\s+([\d.]+)')
-if ratio and float(ratio[0]) < 0.5:
+ratio = test.file_grep(
+    test.stats, r'Optimizations, DFG, Peephole, hash table uniformity ratio\s+([\d.]+)')
+if float(ratio[0]) < 0.5:
     test.error("Hash table uniformity " + ratio[0] + " is below 0.5")
 
 test.passes()

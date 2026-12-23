@@ -61,11 +61,12 @@ public:
         h ^= h >> 16;
         return h;
     }
+    // Unspread hash, which V3Hash{uint32_t} reconstructs, for caching a hash as an integer.
+    // Also printed by operator<<, so generated names are independent of how value() spreads.
+    uint32_t combined() const VL_MT_SAFE { return m_value; }
     std::string toString() const VL_MT_SAFE;
 
     // OPERATORS
-    // Prints the combined value itself, so names made from a hash are unchanged
-    friend std::ostream& operator<<(std::ostream& os, const V3Hash& rhs) VL_MT_SAFE;
     // Comparisons
     bool operator==(const V3Hash& rh) const { return m_value == rh.m_value; }
     bool operator!=(const V3Hash& rh) const { return m_value != rh.m_value; }

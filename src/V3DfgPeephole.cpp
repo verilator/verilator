@@ -3516,9 +3516,8 @@ class V3DfgPeephole final : public DfgVisitor {
         }
 
         if (v3Global.opt.debugCheck()) {
-            const double ratio = m_cache.uniformity();
-            double& lowest = m_ctx.m_hashTableUniformity;
-            if (ratio > 0 && (lowest == 0 || ratio < lowest)) lowest = ratio;
+            m_ctx.m_hashTableUniformity
+                = std::min(m_ctx.m_hashTableUniformity, m_cache.uniformity());
         }
     }
 

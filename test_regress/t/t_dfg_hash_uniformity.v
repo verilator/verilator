@@ -1,7 +1,7 @@
 // DESCRIPTION: Verilator: Verilog Test module
 //
-// Selects of bits a step of 256 apart, and conditional writes of single bits, whose vertices
-// hash alike but for their low bits, spread evenly over the hash tables of the DFG vertex caches
+// Many selects of one wide vector at a stride of 256 bits, and many conditional single bit
+// writes into one vector
 //
 // This file ONLY is placed under the Creative Commons Public Domain.
 // SPDX-FileCopyrightText: 2026 Meta Platforms, Inc. and affiliates

@@ -31,6 +31,8 @@
 #include "V3DfgDataType.h"
 #include "V3HashTable.h"
 
+#include <algorithm>
+#include <limits>
 #include <type_traits>
 
 // Type predicate true for cached vertex types
@@ -184,7 +186,7 @@ public:
 // CacheBase does not cache anything
 virtual DfgVertex* cache(DfgVertex*) { return nullptr; }
 virtual void invalidate(DfgVertex*) {}
-virtual double uniformity() const { return 0; }
+virtual double uniformity() const { return std::numeric_limits<double>::max(); }
 }
 ;
 
@@ -296,12 +298,11 @@ explicit V3DfgCache(DfgGraph& dfg)
 #undef VERTEX_CACHE_DECLARE_CACHE_PTR
 }
 
-// The lowest hash table uniformity of the caches measured, or 0 if none is, see V3HashTable
+// The lowest hash table uniformity of the caches, see V3HashTable
 double uniformity() const {
-    double lowest = 0;
+    double lowest = std::numeric_limits<double>::max();
     for (const CacheBase* const cachep : m_vtxType2Cachep) {
-        const double ratio = cachep->uniformity();
-        if (ratio > 0 && (lowest == 0 || ratio < lowest)) lowest = ratio;
+        lowest = std::min(lowest, cachep->uniformity());
     }
     return lowest;
 }

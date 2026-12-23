@@ -70,6 +70,7 @@
 #include "V3StdFuture.h"
 
 #include <functional>
+#include <limits>
 #include <memory>
 #include <new>
 #include <tuple>
@@ -81,6 +82,7 @@ namespace V3HashTableInternals {
 constexpr size_t MIN_CAPACITY = 16;  // Smallest table allocated
 constexpr size_t LOAD_FACTOR_NUM = 3;  // Numerator of the maximum load factor
 constexpr size_t LOAD_FACTOR_DEN = 4;  // Denominator of the maximum load factor
+constexpr size_t MIN_UNIFORMITY_SIZE = 64;  // Fewest entries to measure the uniformity of
 
 // Key extractor for a table whose entries are their own keys, that is, a set
 template <typename T_Key>
@@ -331,11 +333,14 @@ protected:
 public:
     // METHODS
     size_t size() const { return m_size; }
-    // Hash table uniformity ratio: the probes a successful lookup takes with a uniformly random
-    // hash at this load, (1 + 1 / (1 - load)) / 2, over the mean probes the entries take, so 1 is
-    // as good as random and near 0 clustered; 0 under 64 entries, too few to tell
+    // Ratio of the expected probes of a successful lookup with a uniformly random hash,
+    // (1 + 1 / (1 - load)) / 2, to the mean probes of the entries.
+    // 1 is as good as random, near 0 is clustered.
+    // Returns the maximum double with fewer than MIN_UNIFORMITY_SIZE entries, too few to tell.
     double uniformity() const {
-        if (m_size < 64) return 0;
+        if (m_size < V3HashTableInternals::MIN_UNIFORMITY_SIZE) {
+            return std::numeric_limits<double>::max();
+        }
         const size_t mask = m_capacity - 1;
         size_t probes = 0;
         for (size_t i = 0; i < m_capacity; ++i) {
