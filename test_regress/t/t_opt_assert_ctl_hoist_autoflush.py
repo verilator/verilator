@@ -24,14 +24,9 @@ test.compile(
 
 test.execute()
 
-# With --autoflush every $display may run a flush callback, so only blocks without a
-# $display share queries:
-# sub_cb_stop_failoff: failure-enable shared (1), read again after the stop (1).
-# sub_cb_stop_multi: failure-enable used 3 times (2), read again after 2 stops (2).
-# sub_cb_loop: both shared (2), each read again after the stop (2).
-# sub_cb_prune: four queries shared (4), the two assertion queries read again after the
-#   stop (2).
-# sub_cb_exprstmt: both probe queries shared (2), read again after the stop (2).
+# With --autoflush only blocks without a $display share queries. Eliminated/reloads:
+# sub_cb_stop_failoff 1/1, sub_cb_stop_multi 2/2, sub_cb_loop 2/2, sub_cb_prune 4/2,
+# sub_cb_exprstmt 2/2
 test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl queries eliminated\s+(\d+)', 11)
 test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl query reloads\s+(\d+)', 9)
 

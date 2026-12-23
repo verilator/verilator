@@ -27,12 +27,9 @@
 //    {{a, b}, {c, d}}
 //   Reality is more complex here, see the code.
 //
-// - Hoist invariant assertion control queries (VerilatedContext::assertCtlGet
-//   and assertOn) within functions that cannot mutate assertion control state,
-//   placing each hoisted load at the lowest common enclosing scope without
-//   speculatively lifting out of cold branches. Cold $display/$stop statements
-//   may still mutate the state, so a hoisted value is reloaded after them, but
-//   only if the query may be evaluated again afterwards.
+// - Hoist repeated assertion control queries (assertCtlGet/assertOn) into
+//   temporaries in functions that cannot change assertion control, reloading
+//   them after cold $display/$stop.
 //
 //*************************************************************************
 
@@ -210,8 +207,8 @@ struct FuncOptStats final {
     // STATE - Statistic tracking
     VDouble0 m_balancedConcats;  // Number of concatenations balanced
     VDouble0 m_concatSplits;  // Number of splits in assignments with Concat on RHS
-    VDouble0 m_assertCtlEliminated;  // Gross assertCtlGet/assertOn queries commoned into temps
-    VDouble0 m_assertCtlReloads;  // Temp reloads inserted after cold barriers (not deducted above)
+    VDouble0 m_assertCtlEliminated;  // Number of assertion control queries removed by hoisting
+    VDouble0 m_assertCtlReloads;  // Number of temp reloads after cold $display/$stop
 
     FuncOptStats() = default;
     ~FuncOptStats() {
@@ -224,8 +221,6 @@ struct FuncOptStats final {
 };
 
 //######################################################################
-// Hoist invariant assertion control queries (VerilatedContext::assertCtlGet
-// and assertOn) within functions that cannot mutate assertion control state.
 
 // Counts assertion control queries, stopping at any call (which blocks hoisting)
 class FuncOptAssertCtlScreenVisitor final : public VNVisitorConst {
@@ -248,23 +243,17 @@ public:
     explicit FuncOptAssertCtlScreenVisitor(AstCFunc* funcp) {
         iterateAndNextConstNull(funcp->stmtsp());
     }
-    // Only a repeated query in a function without calls can be hoisted
     bool mayHoist() const { return !m_hasCall && m_queries >= 2; }
 };
 
 // Hoists repeated assertion control queries of one function into temporaries, loaded at the
 // lowest common enclosing scope (function entry or AstIf branch) of their uses, and reloaded
-// after each run of adjacent cold $display/$stop statements within that scope, if a use of the
-// temporary may execute after that run.
+// after each run of adjacent cold $display/$stop in that scope if a use may execute after it.
 //
-// Query occurrences and barriers (runs of cold $display/$stop) are numbered in visit order.
-// Statements execute in visit order, except within an AstLoop, the only back edge (AstJumpGo
-// only jumps forward, to the end of its AstJumpBlock), and within an AstExprStmt, whose
-// statements may execute before sibling operands visited earlier (C++ operand order is
-// unspecified, and V3Premit may move operands into earlier statements). Elsewhere a use visited
-// before a barrier executes before it, so a reload is needed only if the barrier is numbered
-// before the last use. A barrier within an AstLoop or AstExprStmt keeps its reloads regardless
-// of visit order. Adjacent barriers form one run only if no query occurrence lies between them.
+// Visit order is execution order, except within an AstLoop (the only back edge; AstJumpGo only
+// jumps forward) and an AstExprStmt (its statements may run before sibling operands visited
+// earlier: C++ operand order is unspecified, and V3Premit may move operands into earlier
+// statements). Barriers there are reloaded after regardless of visit order.
 class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     // STATE
     // Insertion scope; scopes form a tree indexed into m_scopes, root (index 0) is the function
@@ -295,8 +284,7 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
         AstNodeStmt* lastp;  // Last statement of the run
         size_t scope;  // Scope of the run
         size_t seq;  // Visit order number of the last statement of the run
-        // True if within an AstLoop or AstExprStmt; keep reloads regardless of visit order
-        bool orderUnknown;
+        bool orderUnknown;  // Within an AstLoop or AstExprStmt
         ColdBarrier(AstNodeStmt* lastp, size_t scope, size_t seq, bool orderUnknown)
             : lastp{lastp}
             , scope{scope}
@@ -314,8 +302,7 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     size_t m_seq = 0;  // Last visit order number given to a query occurrence or barrier
     bool m_canHoist = true;  // False if function may mutate assertion control or call out
     bool m_inWith = false;  // True while inside an AstWith lambda body
-    // True while inside an AstLoop or AstExprStmt, where visit order is not execution order
-    bool m_orderUnknown = false;
+    bool m_orderUnknown = false;  // True while inside an AstLoop or AstExprStmt
     bool m_inColdDisplay = false;  // True while inside the arguments of a cold AstDisplay
     size_t m_coldDisplayTimes = 0;  // Number of $time/$realtime seen in cold AstDisplay arguments
     // Predictions V3Branch will give AstIfs that have none yet
@@ -332,7 +319,6 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
         return idx;
     }
 
-    // O(depth) walk, done once per query occurrence
     size_t lowestCommonAncestor(size_t a, size_t b) const {
         a = ancestorAt(a, m_scopes[b].depth);
         b = ancestorAt(b, m_scopes[a].depth);
@@ -352,13 +338,11 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     }
 
     void recordExpr(AstCExpr* nodep) {
-        // Queries in a with lambda body are left in place
         if (m_inWith) return;
         const AstText* const textp = VN_CAST(nodep->nodesp(), Text);
         UASSERT_OBJ(textp, nodep, "assertCtl query should be a single AstText");
         UASSERT_OBJ(!textp->nextp(), nodep, "assertCtl query should be a single AstText");
         const size_t seq = ++m_seq;
-        // Constructs the key in place, without a temporary
         const auto pair = m_groupIndex.emplace(
             std::piecewise_construct, std::forward_as_tuple(textp->text(), nodep->dtypep()),
             std::forward_as_tuple(m_groups.size()));
@@ -393,16 +377,10 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     }
 
     // VISITORS
-    // Calls are excluded by FuncOptAssertCtlScreenVisitor. Any raw C statement, inline user
-    // C, flush/finish/readmem/writemem/warn callback, fork disable, external command,
-    // hardcoded C function, impure hardcoded C method, operation on a value holding a bounded
-    // queue (even as an element or member), or impure CExpr could mutate assertion control
-    // state or execute another process/callback. So can anything reaching the
-    // user-overridable VL_PRINTF ($display, $printtimescale, $dumpvars, $stacktrace) or
-    // sc_time_stamp/vl_time_stamp64 ($time, $realtime), SystemC port read()/write(), or a
-    // VL_FATAL_MT that continues after a returning user vl_fatal ($test/$value$plusargs,
-    // $sscanf/$fscanf, oversized stream to string). Other VL_FATAL_MT paths are assumed not to
-    // return. Cold $display/$stop are allowed, with a reload after them.
+    // Block hoisting on anything that may change assertion control or run another process or
+    // callback, including via the user-overridable VL_PRINTF ($printtimescale, $dumpvars,
+    // $stacktrace) or a VL_FATAL_MT that returns after a user vl_fatal ($test$plusargs,
+    // $value$plusargs, $sscanf, $fscanf). Other VL_FATAL_MT paths are assumed not to return.
     void visit(AstCStmt*) override { m_canHoist = false; }
     void visit(AstCStmtUser*) override { m_canHoist = false; }
     void visit(AstCExprUser*) override { m_canHoist = false; }
@@ -452,11 +430,8 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     }
     void visit(AstDisplay* nodep) override {
         if (!m_canHoist) return;
-        // V3Premit appends AstFFlush after AstDisplay when --autoflush is enabled,
-        // running after V3FuncOpt and invoking runtime flush callbacks.
-        // VL_WRITEF_NX calls the user-overridable VL_PRINTF. Block hot displays;
-        // reload enclosing hoisted temporaries immediately after cold displays
-        // (e.g. assertion failure messages).
+        // VL_WRITEF_NX calls the user-overridable VL_PRINTF, and with --autoflush V3Premit
+        // later appends an AstFFlush. Only cold displays are allowed, with a reload after them.
         if (v3Global.opt.autoflush() || m_inWith || !inCold()) {
             m_canHoist = false;
             return;
@@ -476,9 +451,8 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     }
     void visit(AstStop* nodep) override {
         if (!m_canHoist) return;
-        // VL_STOP_MT invokes flush callbacks and returns when fatalOnError(false),
-        // errorLimit, or a custom vl_stop hook is active. Block hot stops; reload
-        // enclosing hoisted temporaries immediately after cold stops.
+        // VL_STOP_MT runs flush callbacks and returns under fatalOnError(false), errorLimit or
+        // a user vl_stop. Only cold stops are allowed, with a reload after them.
         if (m_inWith || !inCold()) {
             m_canHoist = false;
             return;
@@ -565,17 +539,14 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
                 }
             }
         } else {
-            // Arrays, references, members, enums, etc.; subDType2p is an associative array's
-            // key. AstClassRefDType has no subDTypep
+            // subDType2p is an associative array's key
             foundr = hasBoundedQueue(dtypep->subDTypep()) || hasBoundedQueue(dtypep->subDType2p());
         }
         return foundr;
     }
     void visitNode(AstNode* nodep) {
-        // Bounded queue mutations call VlQueue::applyBound -> Verilated::queueBoundError
-        // -> VL_WARN_MT -> Verilated::runFlushCallbacks(). A bounded queue may also be built
-        // implicitly as an element or member of the node's value (e.g. a queue of bounded
-        // queues assigned from a queue of unbounded queues).
+        // Applying a queue bound may warn (VlQueue::applyBound -> VL_WARN_MT), which runs
+        // flush callbacks.
         if (hasBoundedQueue(nodep->dtypep())) {
             m_canHoist = false;
             return;

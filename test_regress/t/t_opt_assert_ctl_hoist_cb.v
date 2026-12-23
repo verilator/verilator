@@ -4,6 +4,9 @@
 // SPDX-FileCopyrightText: 2026 Andy Tomlin
 // SPDX-License-Identifier: CC0-1.0
 
+// The C++ driver makes stopping not fatal, so each $stop returns after running flush
+// callbacks. "if (tmp >= 0)" keeps a statement between the assertions around it.
+
 import "DPI-C" function void dpi_disable_asserts();
 
 module sub_cb_fflush (
@@ -47,8 +50,8 @@ module sub_cb_stop (
 );
   initial fail_cnt = 0;
 
-  // The first assertion's default failure action stops; when stopping is not fatal the
-  // stop may run a flush callback that turns assertions off before the second assertion.
+  // The first assertion's default failure action stops, which may run a flush callback that
+  // turns assertions off before the second assertion.
   always @(posedge clk) begin
     int tmp;
     tmp = fail_cnt;
@@ -146,7 +149,6 @@ module sub_cb_display (
       tmp = fail_cnt;
       assert (a != 8'hff)
       else tmp = tmp + 1;
-      // Depending on tmp keeps the $display between the assertions
       if (tmp >= 0) $display("cb_disp");
       assert (b != 8'hff)
       else tmp = tmp + 10;
@@ -208,7 +210,6 @@ module sub_cb_bq_assign (
         $write("");
         tmp = tmp + 1;
       end
-      // Depending on tmp keeps the assignment between the assertions
       if (tmp >= 0) bq = uq;
       assert (b != 8'hff)
       else begin
@@ -248,7 +249,6 @@ module sub_cb_bq_nested (
         $write("");
         tmp = tmp + 1;
       end
-      // Depending on tmp keeps the assignment between the assertions
       if (tmp >= 0) outer = '{uq};
       assert (b != 8'hff)
       else begin
@@ -279,7 +279,7 @@ module sub_cb_stop_failoff (
       assert (a != 8'hff)
       else begin
         tmp = tmp + 1;
-        $stop;  // The $stop is under test (stopping is not fatal here)
+        $stop;
       end
       assert (b != 8'hff)
       else tmp = tmp + 10;
@@ -306,12 +306,12 @@ module sub_cb_stop_multi (
       assert (a != 8'hff)
       else begin
         tmp = tmp + 1;
-        $stop;  // The $stop is under test (stopping is not fatal here)
+        $stop;
       end
       assert (b != 8'hff)
       else begin
         tmp = tmp + 10;
-        $stop;  // The $stop is under test (stopping is not fatal here)
+        $stop;
       end
       assert ((a & b) != 8'hff)
       else tmp = tmp + 100;
@@ -337,7 +337,6 @@ module sub_cb_time (
       tmp = fail_cnt;
       assert (a != 8'hff)
       else tmp = tmp + 1;
-      // Depending on tmp keeps $time between the assertions
       if (tmp >= 0) t <= $time;
       assert (b != 8'hff)
       else tmp = tmp + 10;
@@ -363,7 +362,6 @@ module sub_cb_realtime (
       tmp = fail_cnt;
       assert (a != 8'hff)
       else tmp = tmp + 1;
-      // Depending on tmp keeps $realtime between the assertions
       if (tmp >= 0) rt <= $rtoi($realtime);
       assert (b != 8'hff)
       else tmp = tmp + 10;
@@ -383,8 +381,7 @@ module sub_cb_hot_disp (
   initial fail_cnt = 0;
 
   // A $display on the normal path between the assertions (not in a failure action) may
-  // run a user print hook, or with --autoflush a flush callback, that turns assertions
-  // off. Depending on tmp keeps it between the assertions.
+  // run a user print hook, or with --autoflush a flush callback, that turns assertions off.
   always @(posedge clk) begin
     if (en) begin
       int tmp;
@@ -420,7 +417,7 @@ module sub_cb_hot_stop (
       tmp = fail_cnt;
       assert (a != 8'hff)
       else tmp = tmp + 1;
-      if (tmp >= 0) $stop;  // The $stop is under test (stopping is not fatal here)
+      if (tmp >= 0) $stop;
       else $fclose(fd);
       assert (b != 8'hff)
       else tmp = tmp + 10;
@@ -454,7 +451,7 @@ module sub_cb_loop (
         assert (a != 8'hff)
         else begin
           tmp = tmp + 1;
-          $stop;  // The $stop is under test (stopping is not fatal here)
+          $stop;
         end
       end
       fail_cnt <= tmp;
@@ -484,7 +481,7 @@ module sub_cb_prune (
       assume (b != 8'hff)
       else begin
         tmp = tmp + 100;
-        $stop;  // The $stop is under test (stopping is not fatal here)
+        $stop;
       end
       assert (b != 8'hff)
       else tmp = tmp + 1000;
@@ -518,7 +515,7 @@ module sub_cb_exprstmt (
     trip = 32'd5;
     if (v == 8'hff) begin
       stopped = 1;
-      $stop;  // The $stop is under test (stopping is not fatal here)
+      $stop;
     end
   endfunction
 
@@ -560,7 +557,7 @@ module sub_cb_merge (
     if (en) begin
       assume (a != 8'hff)
       else begin
-        $stop;  // The $stop is under test (stopping is not fatal here)
+        $stop;
         $display("%p", pair_t'{probe(a), probe(b)});
       end
       fail_cnt <= fired;
@@ -592,7 +589,7 @@ module sub_cb_merge_time (
     if (en) begin
       assume (a != 8'hff)
       else begin
-        $stop;  // The $stop is under test (stopping is not fatal here)
+        $stop;
         $display("%p", pair_t'{probe(a), probe(b)});
       end
       fail_cnt <= fired;

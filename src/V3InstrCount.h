@@ -49,9 +49,8 @@ public:
     // Also predicts each AstIf without a prediction yet, see V3Branch.
     static uint64_t count(AstNode* nodep, bool assertNoDups,
                           std::ostream* osp = nullptr) VL_MT_DISABLED;
-    // As count(nodep, false), but does not set branch predictions: instead of setting the
-    // prediction of each AstIf without one, records it (if not unknown) in predictions.
-    // Like count(), it still uses user2 as scratch while counting.
+    // As count(nodep, false), but records new AstIf predictions in predictions instead of
+    // setting them.
     static uint64_t count(AstNode* nodep, Predictions& predictions) VL_MT_DISABLED;
 };
 

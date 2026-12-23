@@ -17,11 +17,8 @@ test.compile(
 
 test.execute()
 
-# Repeated assertion-control queries shared per block:
-# sub_hoist 7 (5 assertion-enable, 2 pass-action), sub_hoist_nested 2,
-# sub_hoist_kill 15 (assertion-enable, failure-enable and kill, across both properties),
-# sub_hoist_fold 16 (the folded check is shared separately from the others),
-# sub_construct KIND 0 2; every other module 0.
+# Eliminated: sub_hoist 7, sub_hoist_nested 2, sub_hoist_kill 15, sub_hoist_fold 16,
+# sub_construct #(.KIND(0)) 2
 test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl queries eliminated\s+(\d+)', 42)
 test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl query reloads\s+(\d+)', 0)
 

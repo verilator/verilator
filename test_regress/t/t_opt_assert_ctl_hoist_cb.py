@@ -22,23 +22,9 @@ test.compile(
 
 test.execute()
 
-# Eliminated: repeated assertion-control queries shared per block. Reloads: shared
-# queries read again after a $display/$stop in a failure action or other error path.
-# sub_cb_stop: assertion-enable and failure-enable shared (2), each read again after
-#   the default failure action (2).
-# sub_cb_display: both shared (2), each read again after its $display (2).
-# sub_cb_cold_disp, sub_cb_stop_failoff: failure-enable shared (1 each), read again
-#   after the failure action (1 each).
-# sub_cb_stop_multi: failure-enable used 3 times (2), read again after 2 stops (2).
-# sub_cb_loop: both shared (2), each read again after the stop (2).
-# sub_cb_prune: assumption-enable, assumption failure-enable, assertion-enable and
-#   assertion failure-enable each shared (4); only the two assertion queries are read after
-#   the stop (2), the assumption queries are not read again.
-# sub_cb_exprstmt: both probe queries shared (2); the stop is inside an expression whose
-#   other operands may be evaluated after it, so both are read again after it (2).
-# sub_cb_merge: both probe queries shared (2), read again after the stop (2), as the
-#   $display after it evaluates them in its arguments.
-# Every other module: 0.
+# Eliminated/reloads: sub_cb_stop 2/2, sub_cb_display 2/2, sub_cb_cold_disp 1/1,
+# sub_cb_stop_failoff 1/1, sub_cb_stop_multi 2/2, sub_cb_loop 2/2, sub_cb_prune 4/2,
+# sub_cb_exprstmt 2/2, sub_cb_merge 2/2
 test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl queries eliminated\s+(\d+)', 18)
 test.file_grep(test.stats, r'Optimizations, FuncOpt assertCtl query reloads\s+(\d+)', 16)
 
