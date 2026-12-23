@@ -84,12 +84,15 @@ module bad_nansi_const (
 );
 endmodule
 
-module bad_nansi_mix_rep (
-  .p({2{ai, ao}})
+interface bad_nansi_if;
+  wire d;
+  modport mp (input d);
+endinterface
+
+module unsup_nansi_iface_port (
+  .p(bus)
 );
-  input ai;
-  output ao;
-  assign ao = 1'b0;
+  bad_nansi_if.mp bus;
 endmodule
 
 module mix2 (

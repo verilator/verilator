@@ -101,16 +101,6 @@ module unsup_overlap_arr (
   assign y = arr[0];
 endmodule
 
-module bad_mix_dyn (
-  .aio({ai[idx], ao}),
-  idx
-);
-  input [3:0] ai;
-  input [1:0] idx;
-  output ao;
-  assign ao = 1'b0;
-endmodule
-
 module nansi_same_input (
   aa,
   aa
@@ -147,27 +137,6 @@ module unsup_overlap_uunion (
   unsup_uu_t u;
 endmodule
 
-module bad_ansi_const_ref_write (
-  const ref .p(x)
-);
-  int x;
-  initial x = 1;
-endmodule
-
-module bad_nansi_const_ref_write (
-  .p(x)
-);
-  const ref int x;
-  initial x = 1;
-endmodule
-
-module wrap_const_ref_write;
-  int v1 = 0;
-  int v2 = 0;
-  bad_ansi_const_ref_write u1 (.p(v1));
-  bad_nansi_const_ref_write u2 (.p(v2));
-endmodule
-
 typedef union {
   logic [3:0] arr [2];
   struct { logic [3:0] x; } sub;
@@ -178,15 +147,4 @@ module unsup_overlap_uunion_het (
   input .q(u.arr[0])
 );
   unsup_uh_t u;
-endmodule
-
-module bad_const_ref_param (
-  const ref .p(P)
-);
-  localparam int P = 1;
-endmodule
-
-module wrap_const_ref_param;
-  int v = 0;
-  bad_const_ref_param u (.p(v));
 endmodule

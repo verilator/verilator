@@ -4,24 +4,40 @@
 // SPDX-FileCopyrightText: 2026 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
-interface unsup_if;
-  wire d;
-endinterface
+// verilator lint_off MULTITOP
 
-module via_unsup (
-  .a(w),
-  .b(w)
+module unsup_mixed_direction (
+  .aio({ai, ao})
 );
-  inout w;
-  wire w;
+  input [3:0] ai;
+  output [3:0] ao;
+  assign ao = ~ai;
 endmodule
 
-module t;
-  unsup_if ifc ();
-  wire pad;
-  assign pad = 1'b0;
-  via_unsup u (
-    .a(ifc.d),
-    .b(pad)
-  );
+module unsup_mixed_unnamed (
+  {ai, ao}
+);
+  input ai;
+  output ao;
+  assign ao = ai;
+endmodule
+
+module unsup_mixed_rep (
+  .p({2{ai, ao}})
+);
+  input ai;
+  output ao;
+  assign ao = 1'b0;
+endmodule
+
+module unsup_ansi_const_ref (
+  const ref .crp(crvar)
+);
+  int crvar;
+endmodule
+
+module unsup_nansi_const_ref (
+  .crp(crvar)
+);
+  const ref int crvar;
 endmodule

@@ -41,39 +41,43 @@
 %Error: t/t_inst_port_complex_bad.v:83:6: Non-ANSI port expression must reference a module port (IEEE 1800-2023 23.2.2.1)
    83 |   .p(1'b0)
       |      ^~~~
-%Error: t/t_inst_port_complex_bad.v:88:8: Mixed directions require concatenation in non-ANSI port expression (IEEE 1800-2023 23.2.2.1)
-   88 |   .p({2{ai, ao}})
-      |        ^
-%Error: t/t_inst_port_complex_bad.v:97:9: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
-   97 |   input b
-      |         ^
-%Error: t/t_inst_port_complex_bad.v:104:3: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
-  104 |   {b, c}
-      |   ^
-%Error: t/t_inst_port_complex_bad.v:104:4: Input/output/inout declaration not found for port: 'b'
-  104 |   {b, c}
-      |    ^
-%Error: t/t_inst_port_complex_bad.v:104:7: Input/output/inout declaration not found for port: 'c'
-  104 |   {b, c}
-      |       ^
-%Error: t/t_inst_port_complex_bad.v:109:10: Indexed part-select not allowed in ANSI port declaration (IEEE 1800-2023 23.2.2.2)
-  109 |   input a[3+:2]
-      |          ^
-%Error: t/t_inst_port_complex_bad.v:116:4: Port name conflicts with parameter (IEEE 1800-2023 23.2.2): 'T'
-  116 |   .T(x)
-      |    ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:122:13: Unsupported: Ref port expression with select or member access
-  122 |   ref .p(arr[1])
-      |             ^
+%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:93:6: Unsupported: Interface port in non-ANSI port expression (IEEE 1800-2023 23.2.2.1): 'bus'
+   93 |   .p(bus)
+      |      ^~~
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:133:11: Unsupported: Ref port expression with select or member access
-  133 |   ref .p(s.f)
-      |           ^
-%Error: t/t_inst_port_complex_bad.v:140:10: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
-  140 |   input .b(y)
+%Error: t/t_inst_port_complex_bad.v:100:9: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
+  100 |   input b
+      |         ^
+%Error: t/t_inst_port_complex_bad.v:107:3: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
+  107 |   {b, c}
+      |   ^
+%Error: t/t_inst_port_complex_bad.v:107:4: Input/output/inout declaration not found for port: 'b'
+  107 |   {b, c}
+      |    ^
+%Error: t/t_inst_port_complex_bad.v:107:7: Input/output/inout declaration not found for port: 'c'
+  107 |   {b, c}
+      |       ^
+%Error: t/t_inst_port_complex_bad.v:112:10: Indexed part-select not allowed in ANSI port declaration (IEEE 1800-2023 23.2.2.2)
+  112 |   input a[3+:2]
       |          ^
-%Error: t/t_inst_port_complex_bad.v:118:9: Input/output/inout does not appear in port list: 'x'
-  118 |   input x;
+%Error: t/t_inst_port_complex_bad.v:119:4: Port name conflicts with parameter (IEEE 1800-2023 23.2.2): 'T'
+  119 |   .T(x)
+      |    ^
+%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:125:13: Unsupported: Ref port expression with select or member access
+  125 |   ref .p(arr[1])
+      |             ^
+%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:136:11: Unsupported: Ref port expression with select or member access
+  136 |   ref .p(s.f)
+      |           ^
+%Error: t/t_inst_port_complex_bad.v:143:10: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
+  143 |   input .b(y)
+      |          ^
+%Error: t/t_inst_port_complex_bad.v:95:19: Interface port declaration 'bus' doesn't have corresponding port
+                                         : ... Perhaps intended an interface instantiation but are missing parenthesis (IEEE 1800-2023 25.3)?
+   95 |   bad_nansi_if.mp bus;
+      |                   ^~~
+%Error: t/t_inst_port_complex_bad.v:121:9: Input/output/inout does not appear in port list: 'x'
+  121 |   input x;
       |         ^
 %Error: t/t_inst_port_complex_bad.v:79:9: Input/output/inout does not appear in port list: 'b'
    79 |   input b;

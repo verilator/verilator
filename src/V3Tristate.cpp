@@ -504,12 +504,10 @@ class TristateVisitor final : public TristateBaseVisitor {
         AstNodeExpr* m_enRhsp;  // Procedural enable value matching m_enLhsp
         VStrength m_strength;  // Drive strength of the assignment/procedural write
         AstDelay* m_delayp;  // Explicit delay on the continuous assignment
-        int m_selLsb;  // Constant LHS AstSel LSB, or -1 if whole/non-constant
-        int m_selWidth;  // Constant LHS AstSel width, or -1 if whole/non-constant
         RefStrength(AstNodeVarRef* varrefp, AstNodeAssign* assignp,
                     const AstNodeProcedure* procedurep, AstNodeExpr* enLhsp,
                     AstNodeVarRef* enVarrefp, AstNodeExpr* enRhsp, VStrength strength,
-                    AstDelay* delayp, int selLsb, int selWidth)
+                    AstDelay* delayp)
             : m_varrefp{varrefp}
             , m_assignp{assignp}
             , m_procedurep{procedurep}
@@ -517,9 +515,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             , m_enVarrefp{enVarrefp}
             , m_enRhsp{enRhsp}
             , m_strength{strength}
-            , m_delayp{delayp}
-            , m_selLsb{selLsb}
-            , m_selWidth{selWidth} {}
+            , m_delayp{delayp} {}
     };
     struct PortAlias final {
         AstVar* m_port1p = nullptr;  // Canonical module inout port variable
@@ -644,10 +640,6 @@ class TristateVisitor final : public TristateBaseVisitor {
     std::unordered_map<const AstVar*, AstVarRef*>
         m_aliasTriLhs;  // Emitted tristate assign LHS for aliased non-IO nets
     std::unordered_set<const AstVar*> m_allAliasedVars;  // Rewritten vars across modules
-    // Map: proxy inout port -> bitmask of bits driven inside its module (when partial)
-    std::unordered_map<const AstVar*, V3Number> m_portDrivenMasks;
-    int m_curLhsSelLsb = -1;  // Constant LHS AstSel LSB enclosing current varref, or -1
-    int m_curLhsSelWidth = -1;  // Constant LHS AstSel width enclosing current varref, or -1
 
     // STATS
     VDouble0 m_statTriSigs;  // stat tracking
@@ -808,34 +800,6 @@ class TristateVisitor final : public TristateBaseVisitor {
                 = resultp ? static_cast<AstNodeExpr*>(new AstConcat{fl, partp, resultp}) : partp;
         }
         return resultp;
-    }
-    static bool maskHasAnyBit(const V3Number& mask, int lsb, int width) {
-        for (int b = lsb; b < lsb + width && b < mask.width(); ++b) {
-            if (mask.bitIs1(b)) return true;
-        }
-        return false;
-    }
-    void emitDrivenOutPieces(AstNodeExpr* lhsp, AstVar* outVarp, AstVar* enVarp,
-                             const V3Number& mask, int lsb, bool inDeclProcessing) {
-        if (!maskHasAnyBit(mask, lsb, lhsp->width())) {
-            VL_DO_DANGLING(lhsp->deleteTree(), lhsp);
-            return;
-        }
-        if (AstConcat* const concatp = VN_CAST(lhsp, Concat)) {
-            AstNodeExpr* const rExprp = concatp->rhsp()->unlinkFrBack();
-            AstNodeExpr* const lExprp = concatp->lhsp()->unlinkFrBack();
-            const int rW = rExprp->width();
-            VL_DO_DANGLING(concatp->deleteTree(), concatp);
-            emitDrivenOutPieces(rExprp, outVarp, enVarp, mask, lsb, inDeclProcessing);
-            emitDrivenOutPieces(lExprp, outVarp, enVarp, mask, lsb + rW, inDeclProcessing);
-            return;
-        }
-        if (inDeclProcessing) TristatePinVisitor{lhsp, m_tgraph, true};
-        FileLine* const fl = lhsp->fileline();
-        AstVarRef* const outRefp = new AstVarRef{fl, outVarp, VAccess::READ};
-        outRefp->user1p(new AstVarRef{fl, enVarp, VAccess::READ});
-        AstNodeExpr* const rhsp = new AstSel{fl, outRefp, lsb, lhsp->width()};
-        m_modp->addStmtsp(new AstAlways{new AstAssignW{fl, lhsp, rhsp}});
     }
     //######################################################################
     // Rewrite local references of lowered slice, concat, and port aliases
@@ -1253,7 +1217,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         for (AstNode* const stmtp : modp->stmtspList()) {
             if (AstAlias* const aliasp = VN_CAST(stmtp, Alias)) {
                 const AstVar* const proxyp = aliasp->portProxyVarp();
-                if (proxyp && (proxyp->isRef() || proxyp->isConstRef())) continue;
+                if (proxyp && proxyp->isRef()) continue;
                 bool needsLower = false;
                 std::vector<const AstVar*> vars;
                 std::vector<SlicePiece> prevPieces;
@@ -1516,7 +1480,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         return LhsProjection{newLhsp, newVarrefp, enp};
     }
 
-    void mapInsertLhsVarRef(AstNodeVarRef* nodep, int selLsb = -1, int selWidth = -1) {
+    void mapInsertLhsVarRef(AstNodeVarRef* nodep) {
         UINFO(9, "    mapInsertLhsVarRef " << nodep);
         AstVar* const keyp = nodep->varp();
         const auto pair = m_lhsmap.emplace(keyp, nullptr);
@@ -1539,8 +1503,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             enRhsp = projection.m_enp;
         }
         pair.first->second->push_back(RefStrength{nodep, m_assignp, procedurep, enLhsp, enVarrefp,
-                                                  enRhsp, m_currentStrength, m_currentDelayp,
-                                                  selLsb, selWidth});
+                                                  enRhsp, m_currentStrength, m_currentDelayp});
     }
 
     AstNodeExpr* newEnableDeposit(AstSel* selp, AstNodeExpr* enp) {
@@ -1711,25 +1674,6 @@ class TristateVisitor final : public TristateBaseVisitor {
             const std::map<AstVar*, RefStrengthVec*>::iterator it = m_lhsmap.find(varp);
             if (it == m_lhsmap.end()) continue;
             AstVar* const invarp = it->first;
-            if (invarp->isInout() && invarp->isPortProxy() && !m_varAux(invarp).pullp
-                && !hasPerBitPulls(invarp)) {
-                V3Number mask{invarp, invarp->width(), 0};
-                bool exact = true;
-                for (const RefStrength& rs : *it->second) {
-                    if (rs.m_selLsb >= 0 && rs.m_selWidth >= 0) {
-                        for (int b = rs.m_selLsb;
-                             b < rs.m_selLsb + rs.m_selWidth && b < invarp->width(); ++b) {
-                            mask.setBit(b, '1');
-                        }
-                        continue;
-                    }
-                    exact = false;
-                    break;
-                }
-                if (exact && !mask.isEqAllOnes()) {
-                    m_portDrivenMasks.emplace(invarp, std::move(mask));
-                }
-            }
             RefStrengthVec* refsp = it->second;
             // Figure out if this var needs tristate expanded.
             if (m_tgraph.isTristate(invarp)) {
@@ -2509,28 +2453,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                     UINFOTREE(9, newp, "", "assign-sel");
                     m_tgraph.didProcess(nodep);
                 }
-                {
-                    VL_RESTORER(m_curLhsSelLsb);
-                    VL_RESTORER(m_curLhsSelWidth);
-                    const AstConst* const lsbp = VN_CAST(nodep->lsbp(), Const);
-                    if (lsbp && !lsbp->num().isFourState() && lsbp->toSInt() >= 0) {
-                        m_curLhsSelLsb = m_curLhsSelLsb >= 0 ? m_curLhsSelLsb + lsbp->toSInt()
-                                                             : lsbp->toSInt();
-                        m_curLhsSelWidth
-                            = m_curLhsSelWidth >= 0 ? m_curLhsSelWidth : nodep->widthConst();
-                    } else {
-                        m_curLhsSelLsb = -1;
-                        m_curLhsSelWidth = -1;
-                    }
-                    iterateAndNextNull(nodep->fromp());
-                }
-                {
-                    VL_RESTORER(m_curLhsSelLsb);
-                    VL_RESTORER(m_curLhsSelWidth);
-                    m_curLhsSelLsb = -1;
-                    m_curLhsSelWidth = -1;
-                    iterateAndNextNull(nodep->lsbp());
-                }
+                iterateChildren(nodep);
             } else {
                 iterateChildren(nodep);
                 UINFO(9, dbgState() << nodep);
@@ -2847,7 +2770,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     }
     void visit(AstAlias* nodep) override {
         const AstVar* const proxyp = nodep->portProxyVarp();
-        if (proxyp && (proxyp->isRef() || proxyp->isConstRef())) return;
+        if (proxyp && proxyp->isRef()) return;
         VL_RESTORER(m_alhs);
         VL_RESTORER(m_inAlias);
         m_inAlias = true;
@@ -3154,7 +3077,6 @@ class TristateVisitor final : public TristateBaseVisitor {
 
             // Create new output pin
             const AstAssignW* outAssignp = nullptr;  // If reconnected, the related assignment
-            AstNode* outAssignStmtp = nullptr;  // Enclosing AstAlways for outAssignp
             AstPin* outpinp = nullptr;
             AstVar* const outModVarp = m_varAux(nodep->modVarp()).outVarp;
             if (!outModVarp) {
@@ -3174,11 +3096,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                 outpinp->user2Or(U2_BOTH);  // don't iterate the pin later
                 nodep->addNextHere(outpinp);
                 // Simplify
-                const auto maskIt = m_portDrivenMasks.find(nodep->modVarp());
-                const bool pruneOutConcat
-                    = maskIt != m_portDrivenMasks.end() && VN_IS(outexprp, Concat);
-                if (inDeclProcessing
-                    && !pruneOutConcat) {  // Not an input that was a converted tristate
+                if (inDeclProcessing) {  // Not an input that was a converted tristate
                     // The pin is an input, but we need an output
                     // The if() above is needed because the Visitor is
                     // simple, it will flip ArraySel's and such, but if the
@@ -3189,11 +3107,6 @@ class TristateVisitor final : public TristateBaseVisitor {
                 UINFOTREE(9, outpinp, "", "pin-opr");
                 outAssignp = V3Inst::pinReconnectSimple(outpinp, m_cellp,
                                                         true);  // Note may change outpinp->exprp()
-                if (outAssignp) {
-                    outAssignStmtp = m_cellp->nextp();
-                    UASSERT_OBJ(VN_IS(outAssignStmtp, Always), outAssignp,
-                                "Expected enclosing AstAlways from pinReconnectSimple");
-                }
                 UINFOTREE(9, outpinp, "", "pin-out");
                 UINFOTREE(9, outAssignp, "", "pin-oas");
                 // Must still iterate the outAssignp, as need to build output equation
@@ -3240,25 +3153,17 @@ class TristateVisitor final : public TristateBaseVisitor {
                 }
             }
             if (exprrefp) {
-                const auto maskIt = m_portDrivenMasks.find(nodep->modVarp());
-                if (outAssignp && maskIt != m_portDrivenMasks.end()
-                    && VN_IS(outAssignp->lhsp(), Concat)) {
-                    emitDrivenOutPieces(outAssignp->lhsp()->unlinkFrBack(), exprrefp->varp(),
-                                        enVarp, maskIt->second, 0, inDeclProcessing);
-                    VL_DO_DANGLING(pushDeletep(outAssignStmtp->unlinkFrBack()), outAssignStmtp);
-                } else {
-                    UINFO(9, "outref " << exprrefp);
-                    // Mark as now tristated; iteration will pick it up from there
-                    exprrefp->user1p(new AstVarRef{nodep->fileline(), enVarp, VAccess::READ});
-                    if (!outAssignp) {
-                        mapInsertLhsVarRef(exprrefp);  // insertTristates will convert
-                        //                     // to a varref to the __out# variable
-                    }  // else the assignment deals with the connection
+                UINFO(9, "outref " << exprrefp);
+                // Mark as now tristated; iteration will pick it up from there
+                exprrefp->user1p(new AstVarRef{nodep->fileline(), enVarp, VAccess::READ});
+                if (!outAssignp) {
+                    mapInsertLhsVarRef(exprrefp);  // insertTristates will convert
+                    //                     // to a varref to the __out# variable
+                }  // else the assignment deals with the connection
 
-                    // Propagate any pullups/pulldowns upwards if necessary
-                    propagatePulls(exprrefp, m_varAux(nodep->modVarp()));
-                    if (outAssignp) propagatePulls(outAssignp->lhsp(), m_varAux(nodep->modVarp()));
-                }
+                // Propagate any pullups/pulldowns upwards if necessary
+                propagatePulls(exprrefp, m_varAux(nodep->modVarp()));
+                if (outAssignp) propagatePulls(outAssignp->lhsp(), m_varAux(nodep->modVarp()));
             }
             // Don't need to visit the created assigns, as it was added at
             // the end of the next links and normal iterateChild recursion
@@ -3306,7 +3211,7 @@ class TristateVisitor final : public TristateBaseVisitor {
                 }
                 UASSERT_OBJ(!nodep->access().isRW(), nodep, "Tristate unexpected on R/W access");
                 m_tgraph.didProcess(nodep);
-                mapInsertLhsVarRef(nodep, m_curLhsSelLsb, m_curLhsSelWidth);
+                mapInsertLhsVarRef(nodep);
             } else if (nodep->access().isReadOnly()
                        // Not already processed, nor varref from visit(AstPin) creation
                        && !nodep->user1p()

@@ -4976,7 +4976,6 @@ bool AstVar::isSigPublic() const {
            && !isIfaceRef();
 }
 AstVar* AstVar::portProxyOf(const AstNodeExpr* exprp) {
-    if (const AstSel* const selp = VN_CAST(exprp, Sel)) exprp = selp->fromp();
     const AstVarRef* const refp = VN_CAST(exprp, VarRef);
     return (refp && refp->varp() && refp->varp()->isPortProxy()) ? refp->varp() : nullptr;
 }

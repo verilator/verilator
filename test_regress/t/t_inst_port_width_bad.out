@@ -1,37 +1,20 @@
-%Error: t/t_inst_port_width_bad.v:184:16: Ref port expression must be a variable reference (IEEE 1800-2023 23.2.2.2)
-                                        : ... note: In instance 'wrap_const_ref_param.u'
-  184 |   const ref .p(P)
-      |                ^
-        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
-%Error: t/t_inst_port_width_bad.v:161:11: Assigning to const ref variable: 'x'
-                                        : ... note: In instance 'wrap_const_ref_write.u2'
-  161 |   initial x = 1;
-      |           ^
-%Error: t/t_inst_port_width_bad.v:154:11: Assigning to const ref variable: 'x'
-                                        : ... note: In instance 'wrap_const_ref_write.u1'
-  154 |   initial x = 1;
-      |           ^
-%Error-UNSUPPORTED: t/t_inst_port_width_bad.v:116:3: Unsupported: Overlapping input ports sharing internal signal: 'aa'
+%Error-UNSUPPORTED: t/t_inst_port_width_bad.v:106:3: Unsupported: Overlapping input ports sharing internal signal: 'aa'
                                                    : ... note: In instance 'wrap_same_input.u'
-  116 |   aa
+  106 |   aa
       |   ^~
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Error-UNSUPPORTED: t/t_inst_port_width_bad.v:178:12: Unsupported: Overlapping input ports sharing internal signal: 'u'
+%Error-UNSUPPORTED: t/t_inst_port_width_bad.v:147:12: Unsupported: Overlapping input ports sharing internal signal: 'u'
                                                     : ... note: In instance 'unsup_overlap_uunion_het'
-  178 |   input .q(u.arr[0])
+  147 |   input .q(u.arr[0])
       |            ^
-%Error-UNSUPPORTED: t/t_inst_port_width_bad.v:145:12: Unsupported: Overlapping input ports sharing internal signal: 'u'
+%Error-UNSUPPORTED: t/t_inst_port_width_bad.v:135:12: Unsupported: Overlapping input ports sharing internal signal: 'u'
                                                     : ... note: In instance 'unsup_overlap_uunion'
-  145 |   input .q(u.g)
+  135 |   input .q(u.g)
       |            ^
-%Error-UNSUPPORTED: t/t_inst_port_width_bad.v:133:12: Unsupported: Overlapping input ports sharing internal signal: 's'
+%Error-UNSUPPORTED: t/t_inst_port_width_bad.v:123:12: Unsupported: Overlapping input ports sharing internal signal: 's'
                                                     : ... note: In instance 'unsup_overlap_ustruct'
-  133 |   input .q(s.f)
+  123 |   input .q(s.f)
       |            ^
-%Error: t/t_inst_port_width_bad.v:105:12: Inout port connection 'aio' requires constant selection indices (IEEE 1800-2023 23.3.3, 10.2, A.8.5).
-                                        : ... note: In instance 'bad_mix_dyn'
-  105 |   .aio({ai[idx], ao}),
-      |            ^~~
 %Error-UNSUPPORTED: t/t_inst_port_width_bad.v:96:7: Unsupported: Overlapping input ports sharing internal signal: 'arr'
                                                   : ... note: In instance 'unsup_overlap_arr'
    96 |   .p2(arr[0]),
@@ -40,6 +23,7 @@
                                        : ... note: In instance 'bad_in_param'
    89 |   input .p(P)
       |            ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
 %Error-UNSUPPORTED: t/t_inst_port_width_bad.v:80:7: Unsupported: Overlapping input ports sharing internal signal: 'bb'
                                                   : ... note: In instance 'unsup_overlap_input'
    80 |   .p2(bb[7:2]),

@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: t/t_inst_port_complex_alias_unsup.v:24:12: Unsupported: Aliased port connected to VARXREF 'd'
+                                                             : ... note: In instance 't'
+   24 |     .a(ifc.d),
+      |            ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to

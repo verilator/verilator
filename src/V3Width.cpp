@@ -439,12 +439,6 @@ class WidthVisitor final : public VNVisitor {
     };
     std::unordered_map<const AstVar*, std::vector<PortInRange>>
         m_portInRanges;  // Driven bit ranges from inbound port expressions in current module
-    std::unordered_map<const AstVar*, int>
-        m_mixedPortOffsets;  // Accumulated LSB offset per mixed-direction port proxy
-    std::unordered_set<const AstVar*>
-        m_failedPortProxies;  // Port proxies whose bridge failed lvalue checks
-    std::unordered_set<const AstVar*>
-        m_constRefVars;  // Local targets aliased to const ref port proxies in current module
     std::unordered_map<const AstNodeDType*, AstNodeDType*>
         m_derivedDTypeps;  // Maps from a two-state dtype to a four-state counterpart
 
@@ -1745,21 +1739,6 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
-    void patchMixedPortSel(AstSel* selp, int leafWidth) {
-        const AstVarRef* const proxyRefp = VN_CAST(selp->fromp(), VarRef);
-        UASSERT_OBJ(proxyRefp, selp, "Expected VarRef under mixed-port AstSel");
-        AstVar* const proxyVarp = proxyRefp->varp();
-        UASSERT_OBJ(proxyVarp->isPortProxy(), selp, "Expected port proxy under mixed-port AstSel");
-        int& offset = m_mixedPortOffsets[proxyVarp];
-        AstNode* const oldLsbp = selp->lsbp();
-        oldLsbp->replaceWith(new AstConst{selp->fileline(), static_cast<uint32_t>(offset)});
-        VL_DO_DANGLING(pushDeletep(oldLsbp), oldLsbp);
-        selp->widthConst(leafWidth);
-        selp->dtypeSetBitOrLogicSized(leafWidth, VSigning::UNSIGNED,
-                                      proxyRefp->isFourstateOrNoDtype());
-        offset += leafWidth;
-    }
-
     bool checkPortExprLValueRecurse(AstNodeExpr* exprp, const AstVar* portVarp, VAccess access,
                                     bool checkOverlap, int selLsb, int selWidth,
                                     std::vector<PortInSel>& sels, bool& failed) {
@@ -1932,20 +1911,12 @@ class WidthVisitor final : public VNVisitor {
     }
     void visit(AstAlias* nodep) override {
         AstVar* const proxyVarp = nodep->portProxyVarp();
-        const bool isRefPort = proxyVarp && (proxyVarp->isRef() || proxyVarp->isConstRef());
+        const bool isRefPort = proxyVarp && proxyVarp->isRef();
         const bool isInoutPort = proxyVarp && proxyVarp->isInout();
         if (!nodep->didWidthAndSet()) {
             VL_RESTORER(m_inAlias);
             m_inAlias = true;
-            if (AstSel* const selp = isInoutPort ? VN_CAST(nodep->itemsp(), Sel) : nullptr) {
-                AstNodeExpr* const targetp = VN_CAST(selp->nextp(), NodeExpr);
-                UASSERT_OBJ(targetp, selp, "Expected target expression in inout port alias");
-                userIterateAndNext(targetp, WidthVP{SELF, BOTH}.p());
-                patchMixedPortSel(selp, targetp->width());
-                userIterate(selp, WidthVP{SELF, BOTH}.p());
-            } else {
-                userIterateAndNext(nodep->itemsp(), WidthVP{SELF, BOTH}.p());
-            }
+            userIterateAndNext(nodep->itemsp(), WidthVP{SELF, BOTH}.p());
         }
 
         AstNodeExpr* const firstItemp = nodep->itemsp();
@@ -1956,7 +1927,6 @@ class WidthVisitor final : public VNVisitor {
             bool failed = false;
             if (!checkPortExprLValueRecurse(targetp, proxyVarp, VAccess::READWRITE, false, 0, -1,
                                             sels, failed)) {
-                m_failedPortProxies.insert(proxyVarp);
                 VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
                 return;
             }
@@ -4676,9 +4646,7 @@ class WidthVisitor final : public VNVisitor {
         }
         // UINFOTREE(9, nodep, "", "VRout");
         if (nodep->access().isWriteOrRW()) nodep->varp()->icoMaybeWritten(true);
-        if (nodep->access().isWriteOrRW()
-            && (nodep->varp()->direction() == VDirection::CONSTREF
-                || m_constRefVars.count(nodep->varp()))) {
+        if (nodep->access().isWriteOrRW() && nodep->varp()->direction() == VDirection::CONSTREF) {
             nodep->v3error("Assigning to const ref variable: " << nodep->prettyNameQ());
         } else if (nodep->access().isWriteOrRW() && nodep->varp()->isInput()
                    && !nodep->varp()->isFuncLocal() && nodep->varp()->isReadOnly()
@@ -8244,16 +8212,6 @@ class WidthVisitor final : public VNVisitor {
         assertAtStatement(nodep);
         {
             // UINFOTREE(1, nodep, "", "assin:");
-            if (const AstAssignW* const awp = VN_CAST(nodep, AssignW)) {
-                if (AstSel* const selp = VN_CAST(awp->lhsp(), Sel)) {
-                    if (AstVar::portProxyOf(selp)) {
-                        userIterateAndNext(awp->rhsp(), WidthVP{SELF, BOTH}.p());
-                        UASSERT_OBJ(awp->rhsp()->dtypep(), awp,
-                                    "How can port expr RHS be untyped?");
-                        patchMixedPortSel(selp, awp->rhsp()->width());
-                    }
-                }
-            }
             {
                 VL_RESTORER(m_writerp);
                 m_writerp = nodep;
@@ -8265,12 +8223,8 @@ class WidthVisitor final : public VNVisitor {
                     bool failed = false;
                     if (!checkPortExprLValueRecurse(awp->lhsp(), proxyVarp, VAccess::WRITE, true,
                                                     0, -1, sels, failed)) {
-                        m_failedPortProxies.insert(proxyVarp);
                         VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
                         return;
-                    }
-                    if (AstSel* const selp = VN_CAST(awp->rhsp(), Sel)) {
-                        patchMixedPortSel(selp, awp->lhsp()->width());
                     }
                 }
             }
@@ -9919,32 +9873,12 @@ class WidthVisitor final : public VNVisitor {
             VL_RESTORER_COPY(m_insideTempNames);
             VL_RESTORER_COPY(m_impureTempNames);
             VL_RESTORER_CLEAR(m_portInRanges);
-            VL_RESTORER_CLEAR(m_mixedPortOffsets);
-            VL_RESTORER_CLEAR(m_failedPortProxies);
-            VL_RESTORER_CLEAR(m_constRefVars);
             VL_RESTORER(m_modep);
             m_modep = nodep;
             // Collect local variables for ASSIGNIN hierarchical reference check
             m_curModVars.clear();
             nodep->foreach([this](const AstVar* varp) { m_curModVars.insert(varp); });
-            for (const AstNode* const stmtp : nodep->stmtspList()) {
-                if (const AstAlias* const aliasp = VN_CAST(stmtp, Alias)) {
-                    const AstVar* const proxyVarp = aliasp->portProxyVarp();
-                    if (proxyVarp && proxyVarp->isConstRef()) {
-                        if (const AstVarRef* const targetRefp
-                            = VN_CAST(aliasp->itemsp()->nextp(), VarRef)) {
-                            m_constRefVars.insert(targetRefp->varp());
-                        }
-                    }
-                }
-            }
             userIterateChildren(nodep, nullptr);
-            for (const auto& pair : m_mixedPortOffsets) {
-                if (m_failedPortProxies.count(pair.first)) continue;
-                UASSERT_OBJ(pair.second == pair.first->width(), pair.first,
-                            "Mixed port bridge width mismatch: " << pair.second
-                                                                 << " != " << pair.first->width());
-            }
         }
     }
     void visit(AstNode* nodep) override {

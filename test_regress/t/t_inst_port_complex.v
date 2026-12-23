@@ -221,37 +221,6 @@ module nansi_concat_io (
   assign oy = y;
 endmodule
 
-module nansi_mixed_direction #(
-  parameter int W = 4
-) (
-  .aio({ai, ao})
-);
-  input [W-1:0] ai;
-  output [W-1:0] ao;
-  assign ao = ~ai;
-endmodule
-
-module nansi_mixed_3 (
-  .aio({ai, ab, ao})
-);
-  input [1:0] ai;
-  inout [1:0] ab;
-  output [1:0] ao;
-  wire [1:0] ab;
-  assign ao = ai ^ ab;
-endmodule
-
-module nansi_mixed_sel (
-  {a[1:0], b[1:0]},
-  .y(y)
-);
-  input [1:0] a;
-  output [1:0] b;
-  output [1:0] y;
-  assign b = ~a;
-  assign y = a;
-endmodule
-
 module nansi_multisel (
   arr[1][1:0],
   .y(y)
@@ -259,19 +228,6 @@ module nansi_multisel (
   input [1:0] arr [0:1];
   output [1:0] y;
   assign y = arr[1][1:0];
-endmodule
-
-module nansi_mixed_4 (
-  .aio({a_in, b_io, c_out, d_in}),
-  .obs_io(obs_io)
-);
-  input [2:0] a_in;
-  inout wire [1:0] b_io;
-  output [1:0] c_out;
-  input [1:0] d_in;
-  output [1:0] obs_io;
-  assign c_out = a_in[1:0] ^ d_in;
-  assign obs_io = b_io;
 endmodule
 
 module nansi_same_output (
@@ -356,23 +312,6 @@ module nansi_ref_port (
     else if (cyc == 5) `checkh(rvar, 32'hEF01)
   end
   assign obs = rvar;
-endmodule
-
-module ansi_const_ref_port (
-  const ref .crp(crvar),
-  output int obs
-);
-  int crvar;
-  assign obs = crvar + 1;
-endmodule
-
-module nansi_const_ref_port (
-  .crp(crvar),
-  obs
-);
-  const ref int crvar;
-  output int obs;
-  assign obs = crvar + 2;
 endmodule
 
 typedef struct {
@@ -675,34 +614,6 @@ module t (
     .obs(cio_obs)
   );
 
-  // Mixed-direction ports
-  logic [5:0] mix_in = 6'h0;
-  wire [5:0] mix_out;
-  nansi_mixed_direction #(
-    .W(6)
-  ) u_mixed (
-    .aio({mix_in, mix_out})
-  );
-
-  logic [1:0] m3_in = 2'b0;
-  logic [1:0] m3_io_drv = 2'b0;
-  wire [1:0] m3_io = m3_io_drv;
-  wire [1:0] m3_out;
-  nansi_mixed_3 u_mixed_3 (
-    .aio({m3_in, m3_io, m3_out})
-  );
-
-  logic [2:0] m4_a = 3'd0;
-  logic [1:0] m4_b_drv = 2'd0;
-  wire [1:0] m4_b = m4_b_drv;
-  wire [1:0] m4_c;
-  logic [1:0] m4_d = 2'd0;
-  wire [1:0] m4_obs_io;
-  nansi_mixed_4 u_mixed_4 (
-    .aio({m4_a, m4_b, m4_c, m4_d}),
-    .obs_io(m4_obs_io)
-  );
-
   wire [3:0] so_o1;
   wire [3:0] so_o2;
   nansi_same_output u_same_out (
@@ -717,13 +628,6 @@ module t (
   nansi_tri1_wire_mix u_tri_wire_mix (
     .p({mtw_tri, mtw_wire}),
     .obs(mtw_obs)
-  );
-
-  logic [1:0] ms_in = 2'b10;
-  wire [1:0] ms_out, ms_y;
-  nansi_mixed_sel u_mixed_sel (
-    {ms_in, ms_out},
-    ms_y
   );
 
   logic [1:0] mms_in = 2'b01;
@@ -774,17 +678,6 @@ module t (
     .clk(clk),
     .cyc(cyc),
     .obs(nref_obs)
-  );
-
-  int acref_obs;
-  ansi_const_ref_port u_ansi_cref (
-    .crp(aref_v),
-    .obs(acref_obs)
-  );
-  int ncref_obs;
-  nansi_const_ref_port u_nansi_cref (
-    .crp(nref_v),
-    .obs(ncref_obs)
   );
 
   logic [3:0] us_lo [2];
@@ -871,12 +764,6 @@ module t (
     vs_dlo <= cyc[3:0];
     vs_dhi <= cyc[3:0] ^ 4'h7;
     cio_drv <= {cyc[3:0], cyc[3:0] ^ 4'hF};
-    mix_in <= cyc[5:0] ^ 6'h2A;
-    m3_in <= cyc[1:0];
-    m3_io_drv <= cyc[3:2];
-    m4_a <= cyc[2:0] ^ 3'd5;
-    m4_b_drv <= cyc[2:1];
-    m4_d <= cyc[3:2] ^ 2'd1;
 
     if (cyc == 0) begin
       // Drive a=0 -> b
@@ -983,10 +870,6 @@ module t (
       `checkh(u_rename_collide.x, 4'h3)
       `checkh(vs_obs, {vs_hi, vs_lo})
       `checkh(cio_obs, cio_p)
-      `checkh(mix_out, ~mix_in)
-      `checkh(m3_out, m3_in ^ m3_io_drv)
-      `checkh(m4_c, m4_a[1:0] ^ m4_d)
-      `checkh(m4_obs_io, m4_b_drv)
       `checkh(so_o1, nr_a)
       `checkh(so_o2, nr_a)
       `checkh(mtw_obs, 4'b1100)
@@ -1007,8 +890,6 @@ module t (
       `checkh(pr319_obs, {4'hB, 3'h5})
       `checkh(iod_w1, iod_w2)
       `checkh(ni_out, cyc + 3)
-      `checkh(ms_out, ~ms_in)
-      `checkh(ms_y, ms_in)
       `checkh(mms_y, mms_in)
       `checkh(rc_obs, 4'h9)
       `checkh(vts_obs, 4'hF)
@@ -1017,14 +898,12 @@ module t (
     if (cyc == 2) begin
       `checkh(aref_v, 32'h1234)
       `checkh(aref_obs, 32'h1234)
-      `checkh(acref_obs, 32'h1235)
       `checkh(ais_lo, 2'b01)
       `checkh(ais_obs_hi, 2'b10)
     end
     if (cyc == 3) begin
       `checkh(nref_v, 32'hABCD)
       `checkh(nref_obs, 32'hABCD)
-      `checkh(ncref_obs, 32'hABCF)
       `checkh(us_of, nr_a ^ nr_a ^ (nr_a ^ 4'h3))
       `checkh(us_og, nr_b ^ nr_b ^ (nr_b ^ 4'hC))
     end
