@@ -2354,7 +2354,6 @@ class ConstraintExprVisitor final : public VNVisitor {
             }
         }
 
-        AstBegin* initp;
         AstVar* genVarp;
         AstNodeModule* genModp = nullptr;
         if (m_inlineInitBlockp) {
@@ -2366,10 +2365,8 @@ class ConstraintExprVisitor final : public VNVisitor {
             // (possibly just-resolved-this-call) size, rather than freezing it at
             // construction time. Its generator is a function-local var referenced
             // directly, with no module qualifier (genModp stays null).
-            initp = m_inlineInitBlockp;
             genVarp = m_genp;
         } else {
-            initp = newInitBlockp(VN_AS(m_memberMap.findMember(m_classp, "new"), NodeFTask));
             genVarp = SmtUtil::getRandomGenerator(m_classp);
             UASSERT_OBJ(genVarp, nodep, "No generator variable");
             genModp = VN_AS(genVarp->user2p(), NodeModule);
@@ -2392,11 +2389,14 @@ class ConstraintExprVisitor final : public VNVisitor {
         // distinctness must instead become a constraint expression, which needs an element
         // count known at verilation time
         const bool wantExpr = m_wantSingle || (hasStateArray && !hasDynArray);
-        std::string elementsFmt;
-        AstNodeExpr* elementsp = nullptr;  // Arguments of elementsFmt
-        std::set<std::string> elementVars;  // Solver variables named in elementsFmt
-        uint32_t elementCount = 0;
-        uint64_t exprElemWidth = 0;  // Element width in elementsFmt, once elementCount is set
+        struct Elements final {
+            std::string m_fmt;  // SMT text of the elements
+            AstNodeExpr* m_argsp = nullptr;  // Arguments of m_fmt
+            std::set<std::string> m_vars;  // Solver variables named in m_fmt
+            uint32_t m_count = 0;  // Number of elements
+        };
+        // By element width, as the solver only compares values of the same width
+        std::map<uint64_t, Elements> widthElements;
         for (AstNodeExpr* const itemp : nodep->rangespList()) {
             if (AstVarRef* const varRefp = VN_CAST(itemp, VarRef)) {
                 AstVar* const varp = varRefp->varp();
@@ -2441,12 +2441,12 @@ class ConstraintExprVisitor final : public VNVisitor {
                     continue;
                 }
 
-                const bool isState = isStateArray(varRefp);
-                if (isState && !subp->isIntegralOrPacked()) {
+                if (!subp->isIntegralOrPacked()) {
                     nodep->v3warn(CONSTRAINTIGN, "Unsupported: Unique constraint on "
                                                      << dtypep->prettyDTypeName(false));
                     continue;
                 }
+                const bool isState = isStateArray(varRefp);
                 if (isState && !wantExpr) {
                     varRefp->v3warn(CONSTRAINTIGN,
                                     "Unsupported: Unique constraint on non-random array "
@@ -2461,44 +2461,36 @@ class ConstraintExprVisitor final : public VNVisitor {
                                   "inside conditional constraint");
                     continue;
                 }
-                // The solver only compares values of the same width
-                if (wantExpr && elementCount && elemWidth != exprElemWidth) {
-                    varRefp->v3warn(
-                        CONSTRAINTIGN,
-                        "Unique constraint on static array "
-                            << varp->prettyNameQ() << " ignored (element width " << elemWidth
-                            << " differs from width " << exprElemWidth
-                            << " of other arrays in the group; IEEE 1800-2023 18.5.4)");
-                    continue;
-                }
-                exprElemWidth = elemWidth;
-
                 if (isState) {
+                    Elements& elements = widthElements[elemWidth];
                     for (uint32_t i = 0; i < staticSize; ++i) {
-                        elementsFmt += " %s";
+                        elements.m_fmt += " %s";
                         AstArraySel* const selp
                             = new AstArraySel{fl, varRefp->cloneTree(false), static_cast<int>(i)};
-                        elementsp = AstNode::addNext(elementsp, getConstFormat(selp));
+                        elements.m_argsp
+                            = AstNode::addNext(elements.m_argsp, getConstFormat(selp));
                     }
-                    elementCount += staticSize;
+                    elements.m_count += staticSize;
                     continue;
                 }
 
-                // A with{}-block's own registration must use the per-instance
-                // m_inlineWrittenVars (fresh for each ConstraintExprVisitor pass), not
-                // the permanent, compile-time-once AstVar::user3() -- otherwise a
-                // unique{} target that isn't itself size-constrained (so the two-phase
-                // solve's manual refresh loop doesn't cover it) never gets write_var'd
-                // again on the second pass, once the class generator copy in between
-                // has dropped its first-pass registration. This mirrors the general
-                // (non-unique) write_var dedup a few hundred lines up, which already
-                // makes exactly this distinction.
-                const bool alreadyWritten = m_inlineInitBlockp
-                                                ? m_inlineWrittenVars.count(varp->name()) > 0
-                                                : varp->user3();
-                if (!alreadyWritten) {
-                    varp->user3(true);  // Solver owns it; __VBasicRand must not overwrite
-                    if (m_inlineInitBlockp) m_inlineWrittenVars.insert(varp->name());
+                // Not only once per AstVar::user3(), as each class using the array, and each
+                // pass over a with{}-block, may have a generator that does not have it yet
+                std::set<std::string>& writtenVars
+                    = m_inlineInitBlockp ? m_inlineWrittenVars : m_writtenVars;
+                if (writtenVars.insert(varp->name()).second) {
+                    AstBegin* initp = m_inlineInitBlockp;
+                    if (!initp) {
+                        varp->user3(true);  // Solver owns it; __VBasicRand must not overwrite
+                        // Other constraints rely on user3() for an inherited array too, so
+                        // register it for all classes, unless this new() may still resize it
+                        AstClass* const declClassp = VN_CAST(varModp, Class);
+                        const bool inBase
+                            = staticSize && AstClass::isClassExtendedFrom(m_classp, declClassp);
+                        initp = newInitBlockp(
+                            VN_AS(m_memberMap.findMember(inBase ? declClassp : m_classp, "new"),
+                                  NodeFTask));
+                    }
                     // Convert to C string
                     AstNodeExpr* const varnamep = new AstCExpr{
                         fl, AstCExpr::Pure{}, "\"" + varp->name() + "\"", varp->width()};
@@ -2527,15 +2519,16 @@ class ConstraintExprVisitor final : public VNVisitor {
                 }
 
                 if (wantExpr) {
-                    elementVars.insert(varp->name());
+                    Elements& elements = widthElements[elemWidth];
+                    elements.m_vars.insert(varp->name());
                     for (uint32_t i = 0; i < staticSize; ++i) {
-                        elementsFmt += " (select " + varp->name() + " #x";
+                        elements.m_fmt += " (select " + varp->name() + " #x";
                         for (int shift = 28; shift >= 0; shift -= 4) {
-                            elementsFmt += "0123456789abcdef"[(i >> shift) & 0xf];
+                            elements.m_fmt += "0123456789abcdef"[(i >> shift) & 0xf];
                         }
-                        elementsFmt += ')';
+                        elements.m_fmt += ')';
                     }
-                    elementCount += staticSize;
+                    elements.m_count += staticSize;
                     continue;
                 }
 
@@ -2548,13 +2541,29 @@ class ConstraintExprVisitor final : public VNVisitor {
             }
         }
         ++(*m_uniqueConstraintIdp);
-        // Fewer than two elements are trivially distinct
-        if (elementCount >= 2) {
+        if (widthElements.size() > 1) {
+            nodep->v3warn(CONSTRAINTIGN, "Unique constraint on arrays with different element "
+                                         "widths; only elements of the same width are compared "
+                                         "(IEEE 1800-2023 18.5.4)");
+        }
+        std::string distinctFmt;
+        AstNodeExpr* distinctArgsp = nullptr;
+        for (auto& it : widthElements) {
+            Elements& elements = it.second;
+            // Fewer than two elements are trivially distinct
+            if (elements.m_count < 2) {
+                if (elements.m_argsp) elements.m_argsp->deleteTree();
+                continue;
+            }
+            distinctFmt += " (distinct" + elements.m_fmt + ")";
+            distinctArgsp = AstNode::addNextNull(distinctArgsp, elements.m_argsp);
             // Visited outside any constraint expression, so m_constraintVarsp is not set:
             // add to the fold's names directly
-            m_constraintVars.insert(elementVars.begin(), elementVars.end());
-            AstSFormatF* const newp
-                = new AstSFormatF{fl, "(__Vbv (distinct" + elementsFmt + "))", false, elementsp};
+            m_constraintVars.insert(elements.m_vars.begin(), elements.m_vars.end());
+        }
+        if (!distinctFmt.empty()) {
+            AstSFormatF* const newp = new AstSFormatF{fl, "(__Vbv (and true" + distinctFmt + "))",
+                                                      false, distinctArgsp};
             AstConstraintExpr* const exprp = new AstConstraintExpr{fl, newp};
             nodep->replaceWith(exprp);
             // Iterated next (AstNode::iterateAndNext), and takes over the recorded names
@@ -2562,7 +2571,6 @@ class ConstraintExprVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
             return;
         }
-        if (elementsp) VL_DO_DANGLING(elementsp->deleteTree(), elementsp);
         if (setupStmtsp) nodep->addHereThisAsNext(setupStmtsp);
         nodep->unlinkFrBack();
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
