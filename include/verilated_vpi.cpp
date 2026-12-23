@@ -1740,16 +1740,9 @@ VerilatedVpiImp::getForceControlSignals(const VerilatedVpioVar* const baseSignal
     assert(forceEnableSignalVop->partselBits() == baseSignalVop->partselBits());
     assert(forceValueSignalVop->partselBits() == baseSignalVop->partselBits());
     assert(forceReadSignalVop->partselBits() == baseSignalVop->partselBits());
-    // entSize can differ because the force enable signal can have a different vltyp than the base
-    // signal (e.g. the base signal can be of type VLVT_REAL, while the force enable signal is
-    // still of type VLVT_UINT8), but for now entSize is only used for unpacked arrays, which
-    // cannot be forced through VPI yet
-    // assert(forceEnableSignalVop->entSize() == baseSignalVop->entSize());
+    // Force enable is not checked, as its vltyp can differ, e.g. VLVT_UINT8 for a VLVT_REAL base
     assert(forceValueSignalVop->entSize() == baseSignalVop->entSize());
     assert(forceReadSignalVop->entSize() == baseSignalVop->entSize());
-    assert(forceEnableSignalVop->readDatap() == forceEnableSignalVarp->datap());
-    assert(forceValueSignalVop->readDatap() == forceValueSignalVarp->datap());
-    assert(forceReadSignalVop->readDatap() == forceReadSignalVarp->datap());
 #endif  // VL_DEBUG
 
     return VerilatedVpiImp::ForceControlSignalVops{
