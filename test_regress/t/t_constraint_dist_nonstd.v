@@ -307,7 +307,169 @@ class WithRand;
   }
 endclass
 
+class SoftImplZero;
+  rand bit [7:0] y;
+  bit [7:0] st = 1;
+  constraint c {
+    soft y > 3 -> st dist {0 := 0};
+    y == 9;
+  }
+endclass
+
+typedef enum int unsigned {W_ONE = 1} w_one_e;
+typedef enum bit [99:0] {W_HIGH = 100'h1_0000_0000_0000_0000_0000} w_high_e;
+
+class ScaledWeight;
+  rand bit [63:0] x;
+  rand bit [7:0] y;
+  rand byte b;
+  rand Mixed m;
+  bit [63:0] w = 64'h8000_0000_0000_0000;
+  constraint c_full {
+    x dist {
+      [64'd0 : 64'hFFFF_FFFF_FFFF_FFFF] := W_ONE
+    };
+  }
+  constraint c_high {
+    y dist {
+      8'd5 := W_HIGH
+    };
+  }
+  constraint c_byte {
+    b dist {
+      [-8'sd128 : 8'sd127] := 1 + 0
+    };
+  }
+  constraint c_runtime {
+    m.nf dist {
+      [0 : 1] := w,
+      9 := 1
+    };
+  }
+  function new();
+    m = new;
+  endfunction
+endclass
+
+class Leaf;
+  bit [7:0] y;
+endclass
+
+class LeafHolder;
+  rand bit [3:0] d;
+  Leaf h;
+endclass
+
+class TernaryNull;
+  rand LeafHolder m;
+  constraint c {
+    (m.h != null ? m.h.y : 8'd0) dist {
+      8'd0 := 1
+    };
+  }
+  function new();
+    m = new;
+  endfunction
+endclass
+
+class SoftRandRange;
+  rand Mixed m;
+  rand uint lo, hi;
+  constraint c {
+    soft m.nf dist {
+      [lo : hi] :/ 1
+    };
+  }
+  function new();
+    m = new;
+  endfunction
+endclass
+
+class DeepGuards;
+  rand bit r;
+  int s;
+  int mode;
+  // verilog_format: off
+  constraint c {
+    if (mode == 0) s dist {0 := 1};
+    else if (mode == 1) s dist {1 := 1};
+    else if (mode == 2) s dist {2 := 1};
+    else if (mode == 3) s dist {3 := 1};
+    else if (mode == 4) s dist {4 := 1};
+    else if (mode == 5) s dist {5 := 1};
+    else if (mode == 6) s dist {6 := 1};
+    else if (mode == 7) s dist {7 := 1};
+    else if (mode == 8) s dist {8 := 1};
+    else if (mode == 9) s dist {9 := 1};
+    else if (mode == 10) s dist {10 := 1};
+    else if (mode == 11) s dist {11 := 1};
+    else if (mode == 12) s dist {12 := 1};
+    else if (mode == 13) s dist {13 := 1};
+    else if (mode == 14) s dist {14 := 1};
+    else if (mode == 15) s dist {15 := 1};
+    else if (mode == 16) s dist {16 := 1};
+  }
+  // verilog_format: on
+endclass
+
+class MixedLowering;
+  rand bit r;
+  int s = 1;
+  constraint c_hard {
+    s dist {
+      1 := 1
+    };
+  }
+  constraint c_soft {
+    if (r) {
+      soft s dist {1 := 1};
+    }
+  }
+endclass
+
+class ImpureOwner;
+  rand bit r;
+  Mixed o = new;
+  int calls;
+  function Mixed get();
+    ++calls;
+    return o;
+  endfunction
+  constraint c {
+    soft get().nf dist {
+      5 := 0
+    };
+  }
+endclass
+
+class SoftNullHandle;
+  rand bit r;
+  Mixed m;
+  constraint c {
+    soft m.nf dist {
+      5 := 1
+    };
+  }
+endclass
+
 // verilator lint_on NONSTD
+
+class RandIndexMember;
+  rand bit [1:0] idx;
+  Mixed objs[4];
+  constraint c {
+    objs[idx].nf dist {
+      5 := 1,
+      6 := 1
+    };
+  }
+  function new();
+    foreach (objs[i]) begin
+      objs[i] = new;
+      objs[i].nf = (i == 1) ? 5 : (i == 3) ? 6 : 7;
+    end
+  endfunction
+endclass
 
 module t;
   int ok;
@@ -562,6 +724,103 @@ module t;
       wr.x = 7;
       ok = wr.randomize();
       `checkd(ok, 1);
+    end
+
+    // A soft implication whose dist holds for no value is dropped.
+    begin
+      automatic SoftImplZero sz = new;
+      ok = sz.randomize();
+      `checkd(ok, 1);
+      `checkd(sz.y, 9);
+    end
+
+    // A nonzero weight keeps its values in the set, whatever the range size or width.
+    begin
+      automatic ScaledWeight sw = new;
+      sw.x.rand_mode(0);
+      sw.y.rand_mode(0);
+      sw.b.rand_mode(0);
+      sw.x = 42;
+      sw.y = 5;
+      sw.b = -3;
+      sw.m.nf = 1;
+      ok = sw.randomize();
+      `checkd(ok, 1);
+      `checkd(sw.x, 42);
+      `checkd(sw.y, 5);
+      `checkd(sw.b, -3);
+      `checkd(sw.m.nf, 1);
+    end
+
+    // A member the value reads only past its own null check is not required.
+    begin
+      automatic TernaryNull tn = new;
+      ok = tn.randomize();
+      `checkd(ok, 1);
+      tn.m.h = new;
+      tn.m.h.y = 5;
+      ok = tn.randomize();
+      `checkd(ok, 0);
+      tn.m.h.y = 0;
+      ok = tn.randomize();
+      `checkd(ok, 1);
+    end
+
+    // A soft dist on state still constrains its random bounds.
+    begin
+      automatic SoftRandRange sr = new;
+      sr.m.nf = 37;
+      for (int i = 0; i < 12; ++i) begin
+        ok = sr.randomize();
+        `checkd(ok, 1);
+        `checkd(sr.m.nf, 37);
+        `checkd(sr.lo <= 37 && 37 <= sr.hi, 1);
+      end
+    end
+
+    // A dist deep in an else-if chain holds.
+    begin
+      automatic DeepGuards dg = new;
+      dg.mode = 15;
+      dg.s = 15;
+      ok = dg.randomize();
+      `checkd(ok, 1);
+      `checkd(dg.s, 15);
+      dg.mode = 16;
+      dg.s = 16;
+      ok = dg.randomize();
+      `checkd(ok, 1);
+      `checkd(dg.s, 16);
+    end
+
+    // A variable that one dist leaves to the solver keeps every other dist on it.
+    begin
+      automatic MixedLowering ml = new;
+      for (int i = 0; i < 20; ++i) begin
+        ok = ml.randomize();
+        `checkd(ok, 1);
+        `checkd(ml.s, 1);
+      end
+    end
+
+    // A soft dist reached through a call holds or is dropped.
+    begin
+      automatic ImpureOwner io = new;
+      ok = io.randomize();
+      `checkd(ok, 1);
+    end
+
+    // A soft dist through a null handle is dropped.
+    begin
+      automatic SoftNullHandle sn = new;
+      ok = sn.randomize();
+      `checkd(ok, 1);
+    end
+
+    // A rand index below a member select is a random variable of the dist.
+    begin
+      automatic RandIndexMember ri = new;
+      void'(ri.randomize());
     end
 
     $write("*-* All Finished *-*\n");

@@ -30,4 +30,7 @@
 %Warning-CONSTRAINTIGN: t/t_constraint_red_arr_unsup.v:35:16: Unsupported: Array reduction constraint on dynamic array inside array or struct
    35 |     a + sc.arr.and() == 10;
       |                ^~~
+%Warning-CONSTRAINTIGN: t/t_constraint_red_arr_unsup.v:51:12: Unsupported: Array reduction constraint on dynamic array inside array or struct
+   51 |     m.objs.sum() with (item.v) dist {
+      |            ^~~
 %Error: Exiting due to
