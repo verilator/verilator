@@ -165,6 +165,7 @@ class ConstraintExprVisitor final : public VNVisitor {
     std::set<std::string>& m_writtenVars;  // Track which variable paths have write_var generated
                                            // (shared across all constraints)
     std::set<std::string> m_inlineWrittenVars;  // Per-instance tracking for inline constraints
+    std::set<const AstVar*> m_uniqueWrittenVars;  // Arrays registered by class-level uniques
     VInsertionSet<AstVar*>* m_sizeConstrainedArraysp = nullptr;  // Arrays with size constraints
     AstNodeExpr* m_conditionp = nullptr;  // Condition under which current expression is defined
                                           // (nullptr == always defined)
@@ -2476,9 +2477,10 @@ class ConstraintExprVisitor final : public VNVisitor {
 
                 // Not only once per AstVar::user3(), as each class using the array, and each
                 // pass over a with{}-block, may have a generator that does not have it yet
-                std::set<std::string>& writtenVars
-                    = m_inlineInitBlockp ? m_inlineWrittenVars : m_writtenVars;
-                if (writtenVars.insert(varp->name()).second) {
+                const bool firstUse = m_inlineInitBlockp
+                                          ? m_inlineWrittenVars.insert(varp->name()).second
+                                          : m_uniqueWrittenVars.insert(varp).second;
+                if (firstUse) {
                     AstBegin* initp = m_inlineInitBlockp;
                     if (!initp) {
                         varp->user3(true);  // Solver owns it; __VBasicRand must not overwrite

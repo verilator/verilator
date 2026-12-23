@@ -245,6 +245,17 @@ class HidesBase extends HiddenBase;
   constraint c {foreach (arr[i]) arr[i] == 10;}
 endclass
 
+// A random array with the name of a random array of the base class
+class RandHiddenBase;
+  rand bit [1:0] r[2];
+  constraint c_base {unique {r};}
+endclass
+
+class RandHidesBase extends RandHiddenBase;
+  rand bit [1:0] r[3];
+  constraint c {unique {r};}
+endclass
+
 typedef struct {
   rand bit [3:0] a;
   rand bit [3:0] b;
@@ -651,6 +662,15 @@ module t;
         `checkd(hb.arr[0], 4'd10);
         `checkd(hb.arr[1], 4'd10);
         `checkd(hb.base_unchanged(), 1'b1);
+      end
+    end
+
+    begin
+      automatic RandHidesBase rh = new;
+      repeat (20) begin
+        ok = rh.randomize();
+        `checkd(ok, 1);
+        foreach (rh.r[i]) foreach (rh.r[j]) if (i != j) `checkh(rh.r[i] == rh.r[j], 1'b0);
       end
     end
 
