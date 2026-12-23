@@ -335,13 +335,13 @@ class CaseVisitor final : public VNVisitor {
         return fullyCovered;  // enum is fully covered
     }
 
-    // Check and warn if case items are not complete over all possible values.
+    // Check and warn if case items are not complete over all possible values, unless 'noWarn'.
     // Returns true iff the case items cover all values of the case expression.
-    bool checkExhaustivePacked(AstCase* nodep) {
+    bool checkExhaustivePacked(AstCase* nodep, const bool noWarn) {
         const uint32_t numCases = 1UL << nodep->exprp()->width();
         for (uint32_t i = 0; i < numCases; ++i) {
             if (m_caseDetails.records[i].itemp) continue;  // Covered case
-            if (!nodep->unique0Pragma()) {
+            if (!noWarn && !nodep->unique0Pragma()) {
                 nodep->v3warn(CASEINCOMPLETE,
                               "Case values incompletely covered (example pattern 0x" << std::hex
                                                                                      << i << ")");
@@ -469,10 +469,12 @@ class CaseVisitor final : public VNVisitor {
             if (const AstEnumDType* const enump = getEnumCompletionCheckDType(nodep)) {
                 // Only checks enum values are covered, not all bit patterns of the case expression
                 const bool exhaustiveOverEnum = checkExhaustiveEnum(nodep, enump);
-                m_caseDetails.exhaustiveOverEnumOnly = exhaustiveOverEnum;
+                // Naming every encoding is exhaustive over all values, not only enum values
+                m_caseDetails.exhaustiveOverEnumOnly
+                    = exhaustiveOverEnum && !checkExhaustivePacked(nodep, true);
                 m_caseDetails.exhaustive = exhaustiveOverEnum;
             } else {
-                m_caseDetails.exhaustive = checkExhaustivePacked(nodep);
+                m_caseDetails.exhaustive = checkExhaustivePacked(nodep, false);
             }
         }
 
@@ -1284,7 +1286,9 @@ class CaseVisitor final : public VNVisitor {
         // it can be removed. Otherwise insert the assertion after the case statement.
         if (AstNode* const stmtp = nodep->notParallelp()) {
             stmtp->unlinkFrBackWithNext();
-            if (m_caseDetailsValid && m_caseDetails.exhaustive && m_caseDetails.noOverlaps) {
+            // Enum-only exhaustiveness does not prove out-of-enum values cannot reach the case
+            if (m_caseDetailsValid && m_caseDetails.exhaustive
+                && !m_caseDetails.exhaustiveOverEnumOnly && m_caseDetails.noOverlaps) {
                 ++m_stats.provenAssertions;
                 VL_DO_DANGLING(stmtp->deleteTree(), stmtp);
             } else {
