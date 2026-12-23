@@ -171,13 +171,10 @@ public:
     // METHODS
     EData* datap() const VL_PURE { return m_datap; }
     constexpr std::size_t stride() const VL_PURE { return N_Stride; }
-    operator bool() const VL_PURE { return m_datap; }
+    explicit operator bool() const VL_PURE { return m_datap; }
     EData& operator[](size_t index) const VL_PURE { return m_datap[index * N_Stride]; }
-    WXDataOutP operator+(size_t index) const VL_PURE {
-        return WXDataOutP(m_datap + index * N_Stride);
-    }
-    WXDataOutP operator+(int index) const VL_PURE {
-        return WXDataOutP(m_datap + index * N_Stride);
+    WXDataOutP operator+(ptrdiff_t index) const VL_PURE {
+        return WXDataOutP(m_datap + index * static_cast<std::ptrdiff_t>(N_Stride));
     }
 };
 static_assert(sizeof(WXDataOutP<>) == sizeof(EData*), "WXDataOutP should be a single pointer");
@@ -222,12 +219,11 @@ public:
     // METHODS
     const EData* datap() const VL_PURE { return m_datap; }
     constexpr std::size_t stride() const VL_PURE { return N_Stride; }
-    operator bool() const VL_PURE { return m_datap; }
+    explicit operator bool() const VL_PURE { return m_datap; }
     const EData& operator[](size_t index) const VL_PURE { return m_datap[index * N_Stride]; }
-    WXDataInP operator+(size_t index) const VL_PURE {
-        return WXDataInP(m_datap + index * N_Stride);
+    WXDataInP operator+(ptrdiff_t index) const VL_PURE {
+        return WXDataInP(m_datap + index * static_cast<std::ptrdiff_t>(N_Stride));
     }
-    WXDataInP operator+(int index) const VL_PURE { return WXDataInP(m_datap + index * N_Stride); }
 };
 static_assert(sizeof(WXDataInP<>) == sizeof(EData*), "WXDataInP should be a single pointer");
 
@@ -253,13 +249,10 @@ public:
 
     EData* datap() const VL_PURE { return m_datap; }
     std::size_t stride() const VL_PURE { return m_stride; }
-    operator bool() const VL_PURE { return m_datap; }
+    explicit operator bool() const VL_PURE { return m_datap; }
     EData& operator[](size_t index) const VL_PURE { return m_datap[index * m_stride]; }
-    WDataAnyOutP operator+(size_t index) const VL_PURE {
-        return WDataAnyOutP(m_datap + index * m_stride, m_stride);
-    }
-    WDataAnyOutP operator+(int index) const VL_PURE {
-        return WDataAnyOutP(m_datap + index * m_stride, m_stride);
+    WDataAnyOutP operator+(ptrdiff_t index) const VL_PURE {
+        return WDataAnyOutP(m_datap + index * static_cast<std::ptrdiff_t>(m_stride), m_stride);
     }
 };
 
@@ -291,19 +284,14 @@ public:
 
     const EData* datap() const VL_PURE { return m_datap; }
     std::size_t stride() const VL_PURE { return m_stride; }
-    operator bool() const VL_PURE { return m_datap; }
+    explicit operator bool() const VL_PURE { return m_datap; }
     const EData& operator[](size_t index) const VL_PURE { return m_datap[index * m_stride]; }
-    WDataAnyInP operator+(size_t index) const VL_PURE {
-        return WDataAnyInP(m_datap + index * m_stride, m_stride);
-    }
-    WDataAnyInP operator+(int index) const VL_PURE {
-        return WDataAnyInP(m_datap + index * m_stride, m_stride);
+    WDataAnyInP operator+(ptrdiff_t index) const VL_PURE {
+        return WDataAnyInP(m_datap + index * static_cast<std::ptrdiff_t>(m_stride), m_stride);
     }
 };
 
-// Trait checking whether type may be used as an input data pointer
-template <typename, typename = void>
-struct VlIsInputDataP : std::false_type {};
+// Data pointer traits
 
 // clang-format off
 #define _vl_TRAIT_EXPECT(pred) typename std::enable_if<pred>::type
@@ -316,29 +304,39 @@ struct VlIsInputDataP : std::false_type {};
     ))
 
 #define _vl_TT typename std::decay<T>::type
-#define _vl_TC typename std::add_const<_vl_TT>::type
-#define _vl_TV std::declval<_vl_TT>()
-#define _vl_TCV std::declval<_vl_TC>()
+#define _vl_TREF typename std::add_lvalue_reference<_vl_TT>::type
+#define _vl_TCREF typename std::add_lvalue_reference<typename std::add_const<_vl_TT>::type>::type
+#define _vl_TV std::declval<_vl_TREF>()
+#define _vl_TCV std::declval<_vl_TCREF>()
 
 template<typename...>
 using VlVoidT = void;
+
+
+// Trait checking whether type may be used as an input data pointer
+template <typename, typename = void>
+struct VlIsInputDataP : std::false_type {};
 
 template <typename T>
 struct VlIsInputDataP<
     T, VlVoidT<
         _vl_TRAIT_EXPECT((std::is_pointer<decltype(_vl_TCV.datap())>::value)),
-        _vl_TRAIT_EXPECT_EXPR(*_vl_TCV.datap(), EData),
+        _vl_TRAIT_EXPECT((std::is_convertible<decltype(_vl_TCV.datap()), const EData*>::value)),
         _vl_TRAIT_EXPECT_EXPR(_vl_TCV.stride(), std::size_t),
-        _vl_TRAIT_EXPECT_EXPR(_vl_TCV + static_cast<size_t>(1), T),
-        _vl_TRAIT_EXPECT_EXPR(_vl_TCV + static_cast<int>(1), T),
         _vl_TRAIT_EXPECT_EXPR(_vl_TCV[static_cast<size_t>(1)], EData),
-        _vl_TRAIT_EXPECT((std::is_convertible<_vl_TC, bool>::value)),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV[static_cast<int>(1)], EData),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV[static_cast<uint32_t>(1)], EData),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV + static_cast<size_t>(1), _vl_TT),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV + static_cast<int>(1), _vl_TT),
+        _vl_TRAIT_EXPECT_EXPR((_vl_TCV ? true : false), bool),
+        _vl_TRAIT_EXPECT((std::is_convertible<_vl_TCREF, _vl_TT>::value)),
         decltype(_vl_TV = _vl_TCV)
     >
 > : std::true_type {};
 #undef _vl_TCV
 #undef _vl_TV
-#undef _vl_TC
+#undef _vl_TCREF
+#undef _vl_TREF
 #undef _vl_TT
 #undef _vl_TRAIT_EXPECT_EXPR
 #undef _vl_TRAIT_EXPECT
