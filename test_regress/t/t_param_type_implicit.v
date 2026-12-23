@@ -10,21 +10,13 @@
 // verilog_format: on
 
 // A type parameter value declaring an enumeration or structure type, also before any other
-// declaration of the module, and in a generate block, and a type declared in an expression
+// declaration of the module, and in a generate block
 
 module sub #(
     parameter type T = int
 ) ();
   T v;
 endmodule
-
-class cls #(
-    type T = int
-);
-  static function int width();
-    return $bits(T);
-  endfunction
-endclass
 
 class hold #(
     type T = int
@@ -137,14 +129,6 @@ module t;
     `checkd(int'(u_after.v.last()), 6);
     `checkd($bits(gen.u_gen.v), 5);
     `checkd(int'(gen.u_gen.v.first()), 9);
-    // Of a system function, assigned, and of a class type parameter
-    `checkd($bits(struct packed {bit a;}), 1);
-    begin
-      int n;
-      n = $bits(struct packed {bit [4:0] a;}) + 1;
-      `checkd(n, 6);
-    end
-    `checkd(cls#(struct packed {bit [6:0] a;})::width(), 7);
     $write("*-* All Finished *-*\n");
     $finish;
   end

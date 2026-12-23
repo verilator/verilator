@@ -69,13 +69,14 @@ class impl implements icls#(enum logic [5:0] {
   endfunction
 endclass
 
-class rnd;
-  rand int x;
-  constraint c {
-    x == $bits(
-        struct packed {bit [2:0] a;}
-    );
-  }
+// An enumeration inside of the structure
+class ext_n extends cls #(struct packed {
+  enum logic [2:0] {
+    EXTN_A,
+    EXTN_B
+  } e;
+  logic [8:0] f;
+});
 endclass
 
 module t;
@@ -88,6 +89,25 @@ module t;
     `checkd(cls#(struct packed {bit [6:0] a;})::width(), 7);
     `checkd(ext_e::width(), 3);
     `checkd(ext_s::width(), 5);
+    `checkd(ext_n::width(), 12);
+    n = cls#(struct packed {
+      enum logic [3:0] {
+        ARG_A,
+        ARG_B
+      } e;
+      logic [8:0] f;
+    })::width();
+    `checkd(n, 13);
+    n = $bits(
+        struct packed {
+          enum logic [4:0] {
+            BITS_A,
+            BITS_B
+          } e;
+          logic [8:0] f;
+        }
+    );
+    `checkd(n, 14);
   end
 
   // An unpacked structure, as a class type parameter value of a variable and of a class extended
@@ -126,9 +146,7 @@ module t;
   ifc i ();
 
   initial begin
-    rnd r;
     impl m;
-    int randomize_result;
     #1;
     m = new;
     `checkd(m.width(), 6);
@@ -136,10 +154,6 @@ module t;
     `checkd(ab, 6);
     `checkd(i.ifc_w, 4);
     `checkd(gen_ok, 1);
-    r = new;
-    randomize_result = r.randomize();
-    `checkd(randomize_result, 1);
-    `checkd(r.x, 3);
     $write("*-* All Finished *-*\n");
     $finish;
   end

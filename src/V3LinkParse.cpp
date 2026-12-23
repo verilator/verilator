@@ -406,8 +406,7 @@ class LinkParseVisitor final : public VNVisitor {
         cleanFileline(nodep);
         UINFO(9, "VAR " << nodep);
         VL_RESTORER(m_implAbovep);
-        // The type of a function return variable is needed outside of its function
-        if (!nodep->isFuncReturn()) m_implAbovep = nodep;
+        m_implAbovep = nodep;
         const AstClass* const classp = VN_CAST(m_modp, Class);
         if (classp && classp->isCovergroup() && nodep->isClassMember() && !nodep->isFuncLocal()
             && (nodep->declDirection().isRef() || nodep->declDirection().isConstRef())) {
@@ -812,8 +811,13 @@ class LinkParseVisitor final : public VNVisitor {
                     forp->addItemsp(defp);
                 } else if (AstNodeModule* const modp = VN_CAST(m_implAbovep, NodeModule)) {
                     modp->addStmtsp(defp);
+                } else if (AstNodeFTask* const ftaskp = VN_CAST(m_implAbovep, NodeFTask)) {
+                    ftaskp->addDeclsp(defp);
+                } else if (VN_AS(m_implAbovep, Var)->isFuncReturn()) {
+                    // The type a function returns is needed outside of the function
+                    m_ftaskp->addNextHere(defp);
                 } else {
-                    // Right after the variable or function that needed it
+                    // Right after the variable that needed it
                     m_implAbovep->addNextHere(defp);
                 }
                 iterate(defp);  // As may be in a list that was already iterated

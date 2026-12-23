@@ -36,6 +36,12 @@ class C #(
   endfunction
 endclass
 
+module sub #(
+    parameter type T = int
+) ();
+  T v;
+endmodule
+
 int unrelated;
 
 // A covergroup in a class extending a class given such a type
@@ -323,6 +329,195 @@ module m_extends_first;
   end
 endmodule
 
+// Enumeration names are of the generate or procedural block that declares the type
+module m_enum_names;
+  if (1) begin : gen_a
+    sub #(
+        .T(enum logic [1:0] {
+          GEN_A,
+          GEN_B
+        })
+    ) u ();
+    initial begin
+      `checkd($bits(u.v), 2);
+      `checkd(GEN_B, 1);
+    end
+  end
+  if (1) begin : gen_b
+    sub #(
+        .T(enum logic [3:0] {
+          GEN_B,
+          GEN_A
+        })
+    ) u ();
+    initial begin
+      `checkd($bits(u.v), 4);
+      `checkd(GEN_B, 0);
+    end
+  end
+  initial begin
+    int w;
+    begin
+      w = C#(enum logic [14:0] {
+        BLK_A,
+        BLK_B
+      })::width();
+      `checkd(w, 15);
+      `checkd(BLK_B, 1);
+    end
+    begin
+      w = C#(enum logic [15:0] {
+        BLK_B,
+        BLK_A
+      })::width();
+      `checkd(w, 16);
+      `checkd(BLK_B, 0);
+    end
+  end
+endmodule
+
+// In the control of a generate loop, which is outside of the generate blocks
+module m_loop_control;
+  int last;
+  for (genvar i = 0; i < $bits(struct packed {logic [6:0] f;}); ++i) begin : g
+    if (i == 6) assign last = i;
+  end
+  initial begin
+    #1;
+    `checkd(last, 6);
+  end
+endmodule
+
+// In a fork also declaring a typedef, and in a fork that outlives its task
+module m_fork;
+  initial begin
+    int w;
+    int wt;
+    fork
+      typedef logic [13:0] forked_t;
+      w = $bits(struct packed {logic [11:0] f;});
+      wt = $bits(forked_t);
+    join
+    `checkd(w, 12);
+    `checkd(wt, 14);
+  end
+
+  int later;
+  task automatic fork_later(int arg);
+    fork
+      localparam int W = 3;
+      int from_arg = arg;
+      enum logic [1:0] {
+        LATER_A,
+        LATER_B
+      } e = LATER_B;
+      begin
+        #1;
+        later = from_arg + int'(e) + $bits(struct packed {logic [W-1:0] f;});
+      end
+    join_none
+    arg = 100;
+  endtask
+  initial begin
+    fork_later(20);
+    #2;
+    `checkd(later, 24);
+  end
+endmodule
+
+// In the body of a function or task, naming what it declares (IEEE 1800-2023 23.9)
+module m_ftask;
+  localparam int K = 5;
+  typedef logic [8:0] my_t;
+
+  function automatic int shadow();
+    localparam int K = 3;
+    typedef logic [2:0] my_t;
+    return 10 * $bits(struct packed {bit [K-1:0] a;}) + $bits(struct packed {my_t a;});
+  endfunction
+  localparam int SHADOW = shadow();
+
+  function automatic int recurse(int n);
+    localparam int ONLY = 3;
+    int w;
+    w = C#(struct packed {bit [ONLY-1:0] a;})::width();
+    return n == 0 ? w : w + recurse(n - 1);
+  endfunction
+
+  task static delayed(output int w);
+    localparam int K = 3;
+    #1;
+    w = $bits(struct packed {bit [K-1:0] a;});
+  endtask
+
+  // Each function has its own enumeration names
+  function automatic int names_a();
+    return 10 * $bits(
+        enum logic [1:0] {
+          FN_A,
+          FN_B
+        }
+    ) + int'(FN_B);
+  endfunction
+  function automatic int names_b();
+    return 10 * $bits(
+        enum logic [2:0] {
+          FN_B,
+          FN_A
+        }
+    ) + int'(FN_B);
+  endfunction
+
+  // The return value and an argument also declare a type
+  // verilog_format: off
+  function automatic struct packed {logic [K-1:0] a;} result(
+      input struct packed {logic [K+1:0] a;} arg);
+    localparam int W = 3;
+    result.a = K'($bits(arg) + $bits(struct packed {bit [W-1:0] a;}));
+  endfunction
+  // verilog_format: on
+  function automatic enum logic [2:0] {RET_A, RET_B} result_enum();
+    return RET_B;
+  endfunction
+
+  initial begin
+    int w;
+    `checkd(shadow(), 33);
+    `checkd(SHADOW, 33);
+    `checkd(recurse(3), 12);
+    delayed(w);
+    `checkd(w, 3);
+    `checkd(names_a(), 21);
+    `checkd(names_b(), 30);
+    `checkd(result(0), 10);
+    `checkd($bits(result(0)), 5);
+    `checkd(result_enum(), RET_B);
+  end
+endmodule
+
+// In class methods, also declared out of the class
+class M;
+  localparam int K = 5;
+  int w;
+  function new();
+    localparam int K = 6;
+    w = $bits(struct packed {bit [K-1:0] a;});
+  endfunction
+  static function int s();
+    localparam int K = 4;
+    return $bits(struct packed {bit [K-1:0] a;});
+  endfunction
+  extern function int f();
+  extern task tk();
+endclass
+function int M::f();
+  localparam int K = 3;
+  return $bits(struct packed {bit [K-1:0] a;});
+endfunction
+task M::tk();
+  w = $bits(struct packed {bit [K-1:0] a;});
+endtask
+
 module t;
   int unrelated;
   class F extends pk::C #(struct packed {
@@ -345,10 +540,15 @@ module t;
   m_after_ptype u_after_ptype ();
   m_extends_param u_extends_param ();
   m_extends_first u_extends_first ();
+  m_enum_names u_enum_names ();
+  m_loop_control u_loop_control ();
+  m_fork u_fork ();
+  m_ftask u_ftask ();
 
   initial begin
     D d;
     G gi;
+    M m;
     #1;
     `checkd(u_shadow.g.w, 3);
     `checkd(u_shadow.g.wt, 3);
@@ -399,6 +599,13 @@ module t;
     `checkd(F::width(), 3);
     gi = new;
     `checkd(gi.w(), 3);
+    m = new;
+    `checkd(m.w, 6);
+    `checkd(M::s(), 4);
+    `checkd(m.f(), 3);
+    m.tk();
+    `checkd(m.w, 5);
+    #4;
     $write("*-* All Finished *-*\n");
     $finish;
   end
