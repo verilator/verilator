@@ -452,6 +452,54 @@ class SoftNullHandle;
   }
 endclass
 
+class RealWeight;
+  rand bit r;
+  int s;
+  real wr = 1.5;
+  constraint c {
+    s dist {
+      0 := wr,
+      1 := 1
+    };
+  }
+endclass
+
+class InheritBase;
+  rand bit [3:0] r;
+  int s = 1;
+  constraint c_base {
+    if (r > 7) {
+      soft s dist {6 := 1};
+    }
+  }
+endclass
+
+class InheritCheck extends InheritBase;
+  constraint c_child {
+    s dist {
+      1 := 1
+    };
+  }
+endclass
+
+class CheckBase;
+  rand bit [3:0] r;
+  int s = 1;
+  constraint c_base {
+    s dist {
+      1 := 1
+    };
+  }
+endclass
+
+class InheritFallback extends CheckBase;
+  constraint c_child {
+    if (r > 7) {
+      soft s dist {6 := 1};
+    }
+  }
+endclass
+
 // verilator lint_on NONSTD
 
 class RandIndexMember;
@@ -817,10 +865,29 @@ module t;
       `checkd(ok, 1);
     end
 
-    // A rand index below a member select is a random variable of the dist.
+    // A variable that a dist in a base or derived class leaves to the solver keeps every other
+    // dist on it.
     begin
+      automatic InheritCheck ic = new;
+      automatic InheritFallback ifb = new;
+      automatic InheritBase ib = ic;
+      for (int i = 0; i < 20; ++i) begin
+        ok = ib.randomize();
+        `checkd(ok, 1);
+        `checkd(ic.s, 1);
+        ok = ifb.randomize();
+        `checkd(ok, 1);
+        `checkd(ifb.s, 1);
+      end
+    end
+
+    // A rand index below a member select is a random variable of the dist, so -Wpedantic does not
+    // report it, and a real weight does not stop the build. The calls are built, not run.
+    if ($test$plusargs("never_set")) begin
       automatic RandIndexMember ri = new;
+      automatic RealWeight rw = new;
       void'(ri.randomize());
+      void'(rw.randomize());
     end
 
     $write("*-* All Finished *-*\n");

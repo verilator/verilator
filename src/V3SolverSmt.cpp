@@ -3166,8 +3166,11 @@ class SolverSmtLowering final : public V3SolverLowering {
     std::set<std::string> m_writtenVars;  // Track write_var calls per class to avoid duplicates
     std::map<AstClass*, VInsertionSet<AstVar*>> m_sizeConstrainedArrays;  // Per-class arrays
     uint32_t m_uniqueConstraintId = 0;  // current ID of unique call
-    // Non-rand variables that some dist of the class being lowered solves for
-    std::unordered_set<const AstVar*> m_solvedDistVarps;
+    // Per class family (its base-most class), the classes with constraint blocks
+    std::unordered_map<const AstClass*, std::vector<AstClass*>> m_familyClassps;
+    // Per class family, the non-rand variables that some dist of the family solves for
+    std::unordered_map<const AstClass*, std::unordered_set<const AstVar*>> m_solvedDistVars;
+    std::unordered_set<const AstVar*>* m_solvedDistVarsp = nullptr;  // Of the class lowered
 
     // METHODS
     AstVar* getStaticRandModeVar(AstClass* const classp) {
@@ -3684,10 +3687,12 @@ class SolverSmtLowering final : public V3SolverLowering {
         AstNodeExpr* unionExprp = nullptr;
         for (const auto& bucket : buckets) {
             AstNodeExpr* termp = newDistMembershipTerm(distp, bucket.rangep);
-            // A weight that is zero only at runtime excludes the bucket's values too. It is
-            // tested at its own width, as scaling or extending it can wrap to zero.
+            // A weight that is zero only at runtime excludes the bucket's values too. An integral
+            // weight is tested at its own width, as scaling or extending it can wrap to zero.
             if (!VN_IS(bucket.itemWeightp, Const)) {
-                AstNodeExpr* const weightp = bucket.itemWeightp->cloneTreePure(false);
+                AstNodeExpr* const weightp = bucket.itemWeightp->isDouble()
+                                                 ? bucket.weightExprp->cloneTreePure(false)
+                                                 : bucket.itemWeightp->cloneTreePure(false);
                 AstNeq* const nzp = new AstNeq{
                     fl, weightp, new AstConst{fl, AstConst::WidthedValue{}, weightp->width(), 0}};
                 // A weight is read before the solve, so only the value can be random
@@ -3810,7 +3815,8 @@ class SolverSmtLowering final : public V3SolverLowering {
     }
     // The conditions enclosing a dist
     struct DistGuards final {
-        // Most conditions one check copies, so that the copies grow linearly with the dists
+        // Most guard and null-handle conditions one check copies; each null-handle condition
+        // reads the handles before it, so the copies stay linear in the constraint's size
         static constexpr size_t MAX_STATE_CONDS = 16;
         std::vector<std::pair<AstNodeExpr*, bool>> stateConds;  // With the branch taken
         bool random = false;  // A condition reads a random variable
@@ -3848,39 +3854,47 @@ class SolverSmtLowering final : public V3SolverLowering {
         return varps;
     }
     // Whether a dist with a value without a random variable keeps the lowering for random
-    // values: a value reading a random variable below its top, as an index or an argument; a
-    // real value or weight, which reports it as unsupported; a dist or guard reading a value
-    // that may depend on the solve; a soft dist under a random guard, which a constraint if
-    // makes hard; a dist under more conditions than a check copies; a dist reading a variable
-    // that such a dist solves for, so that no check reads a value the solve then overwrites
-    bool keepsRandomLowering(AstDist* distp, bool soft, const DistGuards& guards) const {
-        if (DistRandomValueVisitor::reads(distp->exprp()) || distp->exprp()->isDouble()
-            || distp->exists([](const AstDistItem* itemp) { return itemp->weightp()->isDouble(); })
-            || readsSolvedValue(distp) || guards.solvedValue || (soft && guards.random)
-            || guards.stateConds.size() > DistGuards::MAX_STATE_CONDS) {
-            return true;
-        }
+    // values for a reason of its own: a value reading a random variable below its top, as an
+    // index or an argument; a real value or weight, which reports it as unsupported; a dist or
+    // guard reading a value that may depend on the solve; a soft dist under a random guard, which
+    // a constraint if makes hard; a dist needing more guard and null-handle conditions than a
+    // check copies
+    static bool keepsRandomLowering(AstDist* distp, bool soft, const DistGuards& guards) {
+        return DistRandomValueVisitor::reads(distp->exprp()) || distp->exprp()->isDouble()
+               || distp->exists(
+                   [](const AstDistItem* itemp) { return itemp->weightp()->isDouble(); })
+               || readsSolvedValue(distp) || guards.solvedValue || (soft && guards.random)
+               || guards.stateConds.size() + DistMemberReadVisitor::reads(distp->exprp()).size()
+                      > DistGuards::MAX_STATE_CONDS;
+    }
+    // Whether the value reads a variable that a dist of the class family solves for, so that no
+    // check reads a value the solve then overwrites
+    bool readsSolvedDistVar(AstDist* distp) const {
         for (const AstVar* const varp : nonRandVars(distp->exprp())) {
-            if (m_solvedDistVarps.count(varp)) return true;
+            if (m_solvedDistVarsp->count(varp)) return true;
         }
         return false;
     }
-    // Add the variables of each dist that keeps the lowering for random values to
-    // m_solvedDistVarps; changedr is set when any is new
-    void collectSolvedDistVars(AstNodeConstraintItem* itemsp, const DistGuards& guards,
-                               bool& changedr) {
+    // A dist with a value without a random variable, in a class family
+    struct FamilyDist final {
+        std::vector<const AstVar*> varps;  // Non-rand variables the value reads
+        bool keepsRandom;  // Keeps the lowering for random values
+    };
+    // Add each dist of itemsp with a value without a random variable to distsr
+    void collectFamilyDists(AstNodeConstraintItem* itemsp, const DistGuards& guards,
+                            std::vector<FamilyDist>& distsr) {
         for (AstNodeConstraintItem* const itemp : VNList<AstNodeConstraintItem>{itemsp}) {
             if (AstConstraintIf* const cifp = VN_CAST(itemp, ConstraintIf)) {
                 DistGuards inner = guards;
                 inner.add(cifp->condp(), true);
-                collectSolvedDistVars(cifp->thensp(), inner, changedr);
+                collectFamilyDists(cifp->thensp(), inner, distsr);
                 inner = guards;
                 inner.add(cifp->condp(), false);
-                collectSolvedDistVars(cifp->elsesp(), inner, changedr);
+                collectFamilyDists(cifp->elsesp(), inner, distsr);
                 continue;
             }
             if (AstConstraintForeach* const cfep = VN_CAST(itemp, ConstraintForeach)) {
-                collectSolvedDistVars(cfep->bodyp(), guards, changedr);
+                collectFamilyDists(cfep->bodyp(), guards, distsr);
                 continue;
             }
             AstConstraintExpr* const constrExprp = VN_CAST(itemp, ConstraintExpr);
@@ -3894,12 +3908,39 @@ class SolverSmtLowering final : public V3SolverLowering {
                 exprp = logIfp->rhsp();
             }
             AstDist* const distp = VN_CAST(exprp, Dist);
-            if (!distp || distp->exprp()->user1()
-                || !keepsRandomLowering(distp, inner.soft, inner)) {
-                continue;
+            if (!distp || distp->exprp()->user1()) continue;
+            distsr.push_back(
+                {nonRandVars(distp->exprp()), keepsRandomLowering(distp, inner.soft, inner)});
+        }
+    }
+    // Fill *m_solvedDistVarsp with the variables of each dist of the class family of rootp that
+    // keeps the lowering for random values, then of each dist reading one of them. Each dist is
+    // visited once, when the first of its variables is added.
+    void collectSolvedDistVars(const AstClass* rootp) {
+        std::vector<FamilyDist> dists;
+        for (AstClass* const classp : m_familyClassps[rootp]) {
+            for (AstNode* const stmtp : classp->memberspList()) {
+                if (AstConstraint* const constrp = VN_CAST(stmtp, Constraint)) {
+                    collectFamilyDists(constrp->itemsp(), DistGuards{}, dists);
+                }
             }
-            for (const AstVar* const varp : nonRandVars(distp->exprp())) {
-                changedr |= m_solvedDistVarps.insert(varp).second;
+        }
+        std::unordered_map<const AstVar*, std::vector<size_t>> readersOf;
+        std::vector<size_t> pending;  // Dists keeping the lowering, variables not yet added
+        for (size_t i = 0; i < dists.size(); ++i) {
+            for (const AstVar* const varp : dists[i].varps) readersOf[varp].push_back(i);
+            if (dists[i].keepsRandom) pending.push_back(i);
+        }
+        while (!pending.empty()) {
+            const size_t i = pending.back();
+            pending.pop_back();
+            for (const AstVar* const varp : dists[i].varps) {
+                if (!m_solvedDistVarsp->insert(varp).second) continue;
+                for (const size_t j : readersOf[varp]) {
+                    if (dists[j].keepsRandom) continue;
+                    dists[j].keepsRandom = true;
+                    pending.push_back(j);
+                }
             }
         }
     }
@@ -3973,7 +4014,9 @@ class SolverSmtLowering final : public V3SolverLowering {
             std::vector<DistBucket> buckets = collectDistBuckets(distp);
 
             const bool soft = constrExprp->isSoft() || guards.soft;
-            if (keepsRandomLowering(distp, soft, guards)) distp->exprp()->user1(true);
+            if (keepsRandomLowering(distp, soft, guards) || readsSolvedDistVar(distp)) {
+                distp->exprp()->user1(true);
+            }
             // Without a random variable only the value can be checked
             if (!distp->exprp()->user1()) {
                 if (v3Global.opt.pedantic()) {
@@ -4297,7 +4340,10 @@ public:
     ~SolverSmtLowering() override = default;
 
     // V3SolverLowering
-    void prepareClass(AstClass* classp) override { createRandomGenerator(classp); }
+    void prepareClass(AstClass* classp) override {
+        createRandomGenerator(classp);
+        m_familyClassps[classp->baseMostClassp()].push_back(classp);
+    }
     void startClass(AstClass*) override {
         m_writtenVars.clear();  // Each class has its own set of written variables
     }
@@ -4356,15 +4402,14 @@ public:
             // Phase 1: Process all constraints (create tasks, run ConstraintExprVisitor)
             // Setup task refs are NOT added to setupAllTaskp here -- done in phase 2
             AstTask* const prepareArraysTaskp = createPrepareConstrainedArraysTask(nodep);
-            // Every dist reading a variable one dist solves for is lowered alike
-            m_solvedDistVarps.clear();
-            bool changed = true;
-            while (changed) {
-                changed = false;
-                nodep->foreachMember([&](AstClass*, AstConstraint* const constrp) {
-                    collectSolvedDistVars(constrp->itemsp(), DistGuards{}, changed);
-                });
-            }
+            // Every dist reading a variable that one dist of the class family solves for is
+            // lowered alike. The set is taken once per family, before any class of it is lowered,
+            // as a base class's constraints are lowered once for all its derived classes.
+            const AstClass* const rootp = nodep->baseMostClassp();
+            const auto familyIt
+                = m_solvedDistVars.emplace(rootp, std::unordered_set<const AstVar*>{});
+            m_solvedDistVarsp = &familyIt.first->second;
+            if (familyIt.second) collectSolvedDistVars(rootp);
             nodep->foreachMember([&](AstClass* const classp, AstConstraint* const constrp) {
                 AstTask* taskp = VN_AS(constrp->user2p(), Task);
                 if (!taskp) {
