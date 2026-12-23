@@ -1,0 +1,45 @@
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:40:14: Unsupported: Tristate aliased net in interface: 'b'
+                                                : ... note: In instance 't.u_up'
+   40 |   wire [7:0] b;
+      |              ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:31:23: Unsupported: Aliased port connected to VARREF 'var_a'
+                                                : ... note: In instance 't.u_var_wrap'
+   31 |   dir_alias u_var (.a(var_a), .b(var_b));
+      |                       ^~~~~
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:55:25: Unsupported: Aliased port connected to ADD
+                                                : ... note: In instance 't'
+   55 |   dir_alias u_dir (.a(x + 8'd1), .b(y));
+      |                         ^
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:56:43: Unsupported: Aliased port connected to ADD
+                                                : ... note: In instance 't'
+   56 |   dir_alias u_dir_rhs (.a({x[7:4], x[3:0] + 4'd1}), .b(y_rhs));
+      |                                           ^
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:57:35: Unsupported: Aliased port connected to ADD
+                                                : ... note: In instance 't'
+   57 |   dir_alias u_dir_lhs (.a({x[7:4] + 4'd1, x[3:0]}), .b(y_lhs));
+      |                                   ^
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:58:33: Unsupported: Aliased port connected to VARREF 'v'
+                                                : ... note: In instance 't'
+   58 |   dir_alias u_pkg (.a(x), .b(p::v));
+      |                                 ^
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:59:31: Unsupported: Aliased port connected to VARREF 'unit_v'
+                                                : ... note: In instance 't'
+   59 |   dir_alias u_unit (.a(x), .b(unit_v));
+      |                               ^~~~~~
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:62:32: Unsupported: Aliased ports connected to incompatible net types 'triand' and 'trior'
+                                                : ... note: In instance 't'
+   62 |   dir_alias u_mix (.a(mix_a), .b(mix_b));
+      |                                ^
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:48:22: Unsupported: Primary IO port in alias: 'pb'
+   48 |     inout wire [7:0] pb,
+      |                      ^~
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:65:16: Unsupported: Hierarchical reference to aliased net: 'b'
+                                                : ... note: In instance 't'
+   65 |   assign u_sub.b[1] = 1'b1;
+      |                ^
+%Error-UNSUPPORTED: t/t_alias_port_unsup.v:35:12: Unsupported: Hierarchical reference to aliased net: 'up_b'
+                                                : ... note: In instance 't.u_up'
+   35 |   assign t.up_b[0] = 1'b1;
+      |            ^~~~
+%Error: Exiting due to

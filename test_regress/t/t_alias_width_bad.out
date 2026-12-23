@@ -3,4 +3,24 @@
    18 |   alias a = b;
       |             ^
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_alias_width_bad.v:22:20: Incompatible data types of nets used for net alias. First operand has the type 'logic[6:0]', other has 'logic[5:0]'
+                                   : ... note: In instance 't'
+   22 |   alias c[6:0] = {d, e};
+      |                    ^
+%Error: t/t_alias_width_bad.v:26:14: Alias select out of range (IEEE 1800-2023 10.11).
+                                   : ... note: In instance 't'
+   26 |   alias oor_a[5:2] = oor_b;
+      |              ^
+%Error: t/t_alias_width_bad.v:28:14: Alias select out of range (IEEE 1800-2023 10.11).
+                                   : ... note: In instance 't'
+   28 |   alias oor_c[3:0] = oor_b;
+      |              ^
+%Error: t/t_alias_width_bad.v:30:14: Alias select out of range (IEEE 1800-2023 10.11).
+                                   : ... note: In instance 't'
+   30 |   alias oor_a[7:6] = oor_d;
+      |              ^
+%Error: t/t_alias_width_bad.v:32:14: Alias select out of range (IEEE 1800-2023 10.11).
+                                   : ... note: In instance 't'
+   32 |   alias oor_a[6] = oor_e;
+      |              ^
 %Error: Exiting due to

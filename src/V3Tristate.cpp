@@ -21,6 +21,23 @@
 // In detail:
 //
 // Over each module, from child to parent:
+//   Validate all net AstAlias statements for net-type compatibility and self or
+//   duplicate direct bit-pair intervals (IEEE 1800-2023 10.11), and lower those
+//   involving slices, concatenations, or ports (plus bare internal aliases
+//   transitively sharing those nets) before graphing:
+//     - Propagate slice endpoints across aligned slice pairs to partition each
+//       touched net into atomic cut intervals, union aligned intervals into
+//       equivalence classes, and choose one "canonical" representative slice per
+//       class (IO before internal, lower declaration rank, then lower LSB).
+//     - Rewrite references to non-canonical slices into canonical slices/concats,
+//       delete fully merged child port pins, and record port-to-port mappings
+//       for parent modules. Non-net or incompatible-net-type port connections,
+//       primary IO rewrites, and AstVarXRefs to rewritten nets are reported as
+//       UNSUPPORTED.
+//     - After tristate insertion, emit continuous "shadow" assigns from canonical
+//       slices back to rewritten internal nets so their values remain observable.
+//     - Standalone bare internal aliases remain for V3LinkDot::linkDotScope
+//       after validation.
 //   Build a graph, connecting signals together so we can propagate tristates
 //     Variable becomes tristate with
 //       VAR->isInout
@@ -455,6 +472,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     //   *::user1p              -> pointer to output enable __en expressions
     //   *::user2               -> int - visit and diagnostic flags, see U2_ enum
     //   AstVar::user3p         -> See AuxAstVar via m_varAux
+    //   AstNodeModule::user3p  -> PortAlias vector via m_modPortAliases
     // See TristateGraph:
     //   AstVar::user4p         -> TristateVertex* for variable being built
     //   AstStmt::user4p        -> TristateVertex* for this statement
@@ -498,6 +516,77 @@ class TristateVisitor final : public TristateBaseVisitor {
             , m_enRhsp{enRhsp}
             , m_strength{strength}
             , m_delayp{delayp} {}
+    };
+    struct PortAlias final {
+        AstVar* m_port1p = nullptr;  // Canonical module inout port variable
+        AstVar* m_port2p = nullptr;  // Aliased module inout port variable
+        int m_lsb1 = 0;  // LSB bit offset within m_port1p
+        int m_lsb2 = 0;  // LSB bit offset within m_port2p
+        int m_width = 0;  // Aliased slice width in bits
+    };
+    struct SlicePiece final {
+        AstVar* m_varp = nullptr;  // Target variable for this bit slice
+        int m_lsb = 0;  // LSB bit offset within m_varp
+        int m_width = 0;  // Slice width in bits
+    };
+    struct SlicePair final {
+        AstAlias* m_aliasp = nullptr;  // Source AstAlias, or nullptr for child port aliases
+        SlicePiece m_a;  // First aligned variable slice
+        SlicePiece m_b;  // Second aligned variable slice
+    };
+    struct AliasMapping final {
+        SlicePiece m_local;  // Local variable slice being replaced
+        SlicePiece m_canon;  // Canonical variable slice it maps to
+    };
+    struct CutEdge final {
+        size_t m_dstVar;  // Destination variable index
+        int m_srcLsb;  // Source slice LSB
+        int m_srcEnd;  // Source slice exclusive MSB
+        int m_dstLsb;  // Destination slice LSB
+    };
+    struct CutEdgeTree final {
+        std::vector<CutEdge> m_edges;  // Edges sorted by m_srcLsb
+        std::vector<int> m_maxEnd;  // Maximum m_srcEnd in subtree
+
+        void buildNodeRecurse(size_t node, size_t l, size_t r) {
+            if (l + 1 == r) {
+                m_maxEnd[node] = m_edges[l].m_srcEnd;
+                return;
+            }
+            const size_t mid = l + (r - l) / 2;
+            buildNodeRecurse(node * 2, l, mid);
+            buildNodeRecurse(node * 2 + 1, mid, r);
+            m_maxEnd[node] = std::max(m_maxEnd[node * 2], m_maxEnd[node * 2 + 1]);
+        }
+        static bool cmpEdgeLsb(const CutEdge& a, const CutEdge& b) {
+            return a.m_srcLsb < b.m_srcLsb;
+        }
+        void build() {
+            UASSERT(!m_edges.empty(), "Empty cut edge tree");
+            std::stable_sort(m_edges.begin(), m_edges.end(), cmpEdgeLsb);
+            m_maxEnd.resize(4 * m_edges.size());
+            buildNodeRecurse(1, 0, m_edges.size());
+        }
+        void propagateNodeRecurse(size_t node, size_t l, size_t r, int pos,
+                                  std::vector<std::set<int>>& cuts,
+                                  std::vector<std::pair<size_t, int>>& worklist) const {
+            if (m_edges[l].m_srcLsb >= pos || m_maxEnd[node] <= pos) return;
+            if (l + 1 == r) {
+                const CutEdge& edge = m_edges[l];
+                const int dstPos = edge.m_dstLsb + (pos - edge.m_srcLsb);
+                if (cuts[edge.m_dstVar].emplace(dstPos).second) {
+                    worklist.emplace_back(edge.m_dstVar, dstPos);
+                }
+                return;
+            }
+            const size_t mid = l + (r - l) / 2;
+            propagateNodeRecurse(node * 2, l, mid, pos, cuts, worklist);
+            propagateNodeRecurse(node * 2 + 1, mid, r, pos, cuts, worklist);
+        }
+        void propagate(int pos, std::vector<std::set<int>>& cuts,
+                       std::vector<std::pair<size_t, int>>& worklist) const {
+            propagateNodeRecurse(1, 0, m_edges.size(), pos, cuts, worklist);
+        }
     };
     struct LhsProjection final {
         AstNodeExpr* m_lhsp;  // LHS giving the enable assign
@@ -543,6 +632,14 @@ class TristateVisitor final : public TristateBaseVisitor {
     TristateGraph m_tgraph;  // Logic graph
     // Map: interface AstVar* -> list of per-module (enVarp, outVarp) contribution pairs
     std::map<AstVar*, std::vector<std::pair<AstVar*, AstVar*>>> m_ifaceContribs;
+    // Propagated child port-to-port alias slices, keyed by child module
+    VNUser3Allocator<AstNodeModule, std::vector<PortAlias>> m_modPortAliases;
+    // Ordered aliased variables and their canonical slice mappings in current module
+    std::vector<std::pair<AstVar*, std::vector<AliasMapping>>> m_aliasEntries;
+    std::unordered_map<const AstVar*, size_t> m_aliasMap;  // Index in m_aliasEntries
+    std::unordered_map<const AstVar*, AstVarRef*>
+        m_aliasTriLhs;  // Emitted tristate assign LHS for aliased non-IO nets
+    std::unordered_set<const AstVar*> m_allAliasedVars;  // Rewritten vars across modules
 
     // STATS
     VDouble0 m_statTriSigs;  // stat tracking
@@ -593,6 +690,647 @@ class TristateVisitor final : public TristateBaseVisitor {
             break;
         }
         return nullptr;
+    }
+    static VVarType canonicalNetType(const AstVar* varp) {
+        return varp->varType() == VVarType::TRIWIRE ? VVarType{VVarType::WIRE} : varp->varType();
+    }
+    static bool extractSliceRangeRecurse(AstNodeExpr* exprp, int lsb, int width,
+                                         std::vector<SlicePiece>& outPieces,
+                                         AstNodeExpr*& badNodep,
+                                         const std::unordered_map<const AstVar*, size_t>* localVars
+                                         = nullptr) {
+        if (lsb >= 0 && width >= 0 && width <= exprp->width() - lsb) {
+            if (AstVarRef* const refp = VN_CAST(exprp, VarRef)) {
+                if (!localVars || (localVars->count(refp->varp()) && refp->varp()->isNet())) {
+                    outPieces.push_back(SlicePiece{refp->varp(), lsb, width});
+                    return true;
+                }
+            }
+            if (const AstConcat* const concatp = VN_CAST(exprp, Concat)) {
+                const int rhsW = concatp->rhsp()->width();
+                const int end = lsb + width;
+                bool ok = true;
+                if (lsb < rhsW) {
+                    const int takeR = std::min(end, rhsW) - lsb;
+                    ok = extractSliceRangeRecurse(concatp->rhsp(), lsb, takeR, outPieces, badNodep,
+                                                  localVars);
+                }
+                if (ok && end > rhsW) {
+                    const int loL = std::max(lsb, rhsW);
+                    ok = extractSliceRangeRecurse(concatp->lhsp(), loL - rhsW, end - loL,
+                                                  outPieces, badNodep, localVars);
+                }
+                return ok;
+            }
+            if (AstSel* const selp = VN_CAST(exprp, Sel)) {
+                const AstConst* const lsbp = VN_CAST(selp->lsbp(), Const);
+                if (lsbp && !lsbp->num().isFourState()) {
+                    const int selLsb = lsbp->toSInt();
+                    if (selLsb >= 0 && selp->widthConst() <= selp->fromp()->width() - selLsb) {
+                        return extractSliceRangeRecurse(selp->fromp(), selLsb + lsb, width,
+                                                        outPieces, badNodep, localVars);
+                    }
+                }
+            }
+        }
+        badNodep = exprp;
+        return false;
+    }
+    static void appendAlignedSlicePairs(const std::vector<SlicePiece>& a,
+                                        const std::vector<SlicePiece>& b, AstAlias* aliasp,
+                                        std::vector<SlicePair>& out) {
+        size_t ia = 0;
+        size_t ib = 0;
+        int offA = 0;
+        int offB = 0;
+        while (ia < a.size() && ib < b.size()) {
+            const int step = std::min(a[ia].m_width - offA, b[ib].m_width - offB);
+            out.push_back(SlicePair{aliasp, SlicePiece{a[ia].m_varp, a[ia].m_lsb + offA, step},
+                                    SlicePiece{b[ib].m_varp, b[ib].m_lsb + offB, step}});
+            offA += step;
+            offB += step;
+            if (offA == a[ia].m_width) {
+                ++ia;
+                offA = 0;
+            }
+            if (offB == b[ib].m_width) {
+                ++ib;
+                offB = 0;
+            }
+        }
+        UASSERT(ia == a.size(), "Left alias slice width mismatch");
+        UASSERT(ib == b.size(), "Right alias slice width mismatch");
+    }
+    static void warnBadPortAliasExpr(AstNodeExpr* badNodep) {
+        UASSERT(badNodep, "Missing bad node for port alias warning");
+        badNodep->v3warn(E_UNSUPPORTED,
+                         "Unsupported: Aliased port connected to " << badNodep->prettyTypeNameQ());
+    }
+    static AstNodeExpr* makeSliceExpr(FileLine* fl, const SlicePiece& p, VAccess access) {
+        AstVarRef* const refp = new AstVarRef{fl, p.m_varp, access};
+        if (p.m_lsb == 0 && p.m_width == p.m_varp->width()) return refp;
+        return new AstSel{fl, refp, new AstConst{fl, static_cast<uint32_t>(p.m_lsb)}, p.m_width};
+    }
+    static bool cmpAliasEnd(int pos, const AliasMapping& m) {
+        return pos < m.m_local.m_lsb + m.m_local.m_width;
+    }
+    AstNodeExpr* buildCanonicalExpr(FileLine* fl, AstVar* varp, int lsb, int width,
+                                    VAccess access) const {
+        const auto it = m_aliasMap.find(varp);
+        UASSERT_OBJ(it != m_aliasMap.end(), varp, "Missing alias map entry");
+        const std::vector<AliasMapping>& mappings = m_aliasEntries[it->second].second;
+        std::vector<SlicePiece> pieces;
+        const int end = lsb + width;
+        auto mit = std::upper_bound(mappings.begin(), mappings.end(), lsb, cmpAliasEnd);
+        for (; mit != mappings.end() && mit->m_local.m_lsb < end; ++mit) {
+            const int mEnd = mit->m_local.m_lsb + mit->m_local.m_width;
+            const int lo = std::max(mit->m_local.m_lsb, lsb);
+            const int len = std::min(mEnd, end) - lo;
+            const int canonLsb = mit->m_canon.m_lsb + (lo - mit->m_local.m_lsb);
+            pieces.push_back(SlicePiece{mit->m_canon.m_varp, canonLsb, len});
+        }
+        if (pieces.size() == 1 && pieces[0].m_varp == varp && pieces[0].m_lsb == lsb) {
+            UASSERT_OBJ(pieces[0].m_width == width, varp, "Canonical slice width mismatch");
+            return nullptr;
+        }
+        AstNodeExpr* resultp = nullptr;
+        for (const SlicePiece& piece : pieces) {
+            AstNodeExpr* const partp = makeSliceExpr(fl, piece, access);
+            resultp
+                = resultp ? static_cast<AstNodeExpr*>(new AstConcat{fl, partp, resultp}) : partp;
+        }
+        return resultp;
+    }
+    //######################################################################
+    // Rewrite local references of lowered slice, concat, and port aliases
+    // to their canonical variable slices, splitting concatenated pulls.
+    class TristateAliasRewriteVisitor final : public VNVisitor {
+        TristateVisitor& m_tri;  // Owning TristateVisitor with alias mappings
+
+        void visit(AstSel* nodep) override {
+            const AstVarRef* const refp = VN_CAST(nodep->fromp(), VarRef);
+            const AstConst* const lsbp = VN_CAST(nodep->lsbp(), Const);
+            if (!refp || !lsbp || lsbp->num().isFourState()
+                || !m_tri.m_aliasMap.count(refp->varp()) || lsbp->toSInt() < 0
+                || nodep->widthConst() > refp->varp()->width() - lsbp->toSInt()) {
+                iterateChildren(nodep);
+                return;
+            }
+            AstNodeExpr* const newp
+                = m_tri.buildCanonicalExpr(nodep->fileline(), refp->varp(), lsbp->toSInt(),
+                                           nodep->widthConst(), refp->access());
+            if (!newp) return;
+            if (refp->access().isReadOnly()) newp->dtypeFrom(nodep);
+            nodep->replaceWith(newp);
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+        }
+        void visit(AstVarRef* nodep) override {
+            if (!m_tri.m_aliasMap.count(nodep->varp())) return;
+            AstNodeExpr* const newp = m_tri.buildCanonicalExpr(
+                nodep->fileline(), nodep->varp(), 0, nodep->varp()->width(), nodep->access());
+            if (nodep->access().isReadOnly()) newp->dtypeFrom(nodep);
+            nodep->replaceWith(newp);
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+        }
+        void splitPullConcatRecurse(AstPull* pullp, AstNodeExpr* lhsp, int dir) {
+            if (AstConcat* const concatp = VN_CAST(lhsp, Concat)) {
+                AstNodeExpr* const lExprp = concatp->lhsp()->unlinkFrBack();
+                AstNodeExpr* const rExprp = concatp->rhsp()->unlinkFrBack();
+                splitPullConcatRecurse(pullp, lExprp, dir);
+                splitPullConcatRecurse(pullp, rExprp, dir);
+                VL_DO_DANGLING(pushDeletep(concatp), concatp);
+                return;
+            }
+            pullp->addNextHere(new AstPull{pullp->fileline(), lhsp, dir != 0});
+        }
+        void visit(AstPull* nodep) override {
+            iterateChildren(nodep);
+            if (!VN_IS(nodep->lhsp(), Concat)) return;
+            AstNodeExpr* const lhsp = nodep->lhsp()->unlinkFrBack();
+            splitPullConcatRecurse(nodep, lhsp, nodep->direction());
+            VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+        }
+        void visit(AstNode* nodep) override { iterateChildren(nodep); }
+
+    public:
+        TristateAliasRewriteVisitor(TristateVisitor& tri, AstNodeModule* modp)
+            : m_tri{tri} {
+            iterate(modp);
+        }
+    };
+    //######################################################################
+    // Report hierarchical references in any direction to alias-rewritten nets.
+    class TristateAliasXRefCheckVisitor final : public VNVisitorConst {
+        const std::unordered_set<const AstVar*>& m_aliasedVars;  // Rewritten alias vars
+
+        void visit(AstVarXRef* nodep) override {
+            if (m_aliasedVars.count(nodep->varp())) {
+                nodep->v3warn(E_UNSUPPORTED, "Unsupported: Hierarchical reference to aliased net: "
+                                                 << nodep->prettyNameQ());
+            }
+        }
+        void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+
+    public:
+        TristateAliasXRefCheckVisitor(const std::unordered_set<const AstVar*>& aliasedVars,
+                                      AstNetlist* netlistp)
+            : m_aliasedVars{aliasedVars} {
+            iterateConst(netlistp);
+        }
+    };
+    static void validateAliasPairs(const std::vector<SlicePair>& aliasPairs) {
+        if (aliasPairs.empty()) return;
+        struct OffsetPairKey final {
+            size_t m_idLo;  // Lower deterministic variable ID
+            size_t m_idHi;  // Higher deterministic variable ID
+            int m_offset;  // lsbHi - lsbLo along aligned bit pairs
+            bool operator==(const OffsetPairKey& o) const {
+                return m_idLo == o.m_idLo && m_idHi == o.m_idHi && m_offset == o.m_offset;
+            }
+        };
+        struct OffsetPairHash final {
+            size_t operator()(const OffsetPairKey& k) const {
+                static constexpr size_t HASH_MIX = 0x9e3779b9;
+                size_t h = std::hash<size_t>{}(k.m_idLo);
+                h ^= std::hash<size_t>{}(k.m_idHi) + HASH_MIX + (h << 6) + (h >> 2);
+                h ^= std::hash<int>{}(k.m_offset) + HASH_MIX + (h << 6) + (h >> 2);
+                return h;
+            }
+        };
+        std::unordered_map<const AstVar*, size_t> varIds;
+        std::unordered_map<OffsetPairKey, std::map<int, int>, OffsetPairHash> seenIntervals;
+        std::unordered_set<const AstAlias*> reportedType;
+        std::unordered_set<const AstAlias*> reportedDup;
+        for (const SlicePair& sp : aliasPairs) {
+            UASSERT_OBJ(sp.m_aliasp, sp.m_a.m_varp, "Missing source alias node");
+            const VVarType typeA = canonicalNetType(sp.m_a.m_varp);
+            const VVarType typeB = canonicalNetType(sp.m_b.m_varp);
+            if (typeA != typeB) {
+                if (reportedType.emplace(sp.m_aliasp).second) {
+                    sp.m_aliasp->v3error("Incompatible net types used for net alias"
+                                         " (IEEE 1800-2023 10.11): '"
+                                         << VString::downcase(typeA.ascii()) << "' and '"
+                                         << VString::downcase(typeB.ascii()) << "'.");
+                }
+                continue;
+            }
+            const size_t idA = varIds.emplace(sp.m_a.m_varp, varIds.size()).first->second;
+            const size_t idB = varIds.emplace(sp.m_b.m_varp, varIds.size()).first->second;
+            size_t idLo = idA;
+            size_t idHi = idB;
+            int lsbLo = sp.m_a.m_lsb;
+            int lsbHi = sp.m_b.m_lsb;
+            if (idB < idA || (idB == idA && sp.m_b.m_lsb < sp.m_a.m_lsb)) {
+                idLo = idB;
+                idHi = idA;
+                lsbLo = sp.m_b.m_lsb;
+                lsbHi = sp.m_a.m_lsb;
+            }
+            bool isDup = (idLo == idHi && lsbLo == lsbHi);
+            if (!isDup) {
+                std::map<int, int>& intervals
+                    = seenIntervals[OffsetPairKey{idLo, idHi, lsbHi - lsbLo}];
+                int lo = lsbLo;
+                int hi = lsbLo + sp.m_a.m_width;
+                auto it = intervals.upper_bound(lo);
+                isDup = (it != intervals.begin() && std::prev(it)->second > lo)
+                        || (it != intervals.end() && it->first < hi);
+                if (it != intervals.begin()) {
+                    const auto prev = std::prev(it);
+                    if (prev->second >= lo) {
+                        lo = prev->first;
+                        hi = std::max(hi, prev->second);
+                        intervals.erase(prev);
+                    }
+                }
+                while (it != intervals.end() && it->first <= hi) {
+                    hi = std::max(hi, it->second);
+                    it = intervals.erase(it);
+                }
+                intervals.emplace_hint(it, lo, hi);
+            }
+            if (isDup && reportedDup.emplace(sp.m_aliasp).second) {
+                sp.m_aliasp->v3error("Alias is specified more than once (IEEE 1800-2023 10.11): "
+                                     << sp.m_a.m_varp->prettyNameQ());
+            }
+        }
+    }
+    void collectCellAliasPairs(const std::vector<AstCell*>& cells,
+                               std::unordered_map<const AstVar*, size_t>& declRank,
+                               size_t& nextRank, std::vector<SlicePair>& slicePairs) {
+        for (AstCell* const cellp : cells) {
+            UASSERT_OBJ(!cellp->rangep(), cellp, "Arrayed cell should be expanded in V3Param");
+            std::unordered_map<const AstVar*, AstPin*> pinByPort;
+            for (AstPin* const pinp : cellp->pinspList()) {
+                if (pinp->modVarp()) pinByPort.emplace(pinp->modVarp(), pinp);
+            }
+            std::unordered_map<AstPin*, int> mergedBits;
+            std::vector<AstPin*> deletePins;
+            for (const PortAlias& pa : m_modPortAliases(cellp->modp())) {
+                const auto it2 = pinByPort.find(pa.m_port2p);
+                AstPin* const pin2p = it2 != pinByPort.end() ? it2->second : nullptr;
+                if (!pin2p || !pin2p->exprp()) continue;
+                std::vector<SlicePiece> pieces1;
+                std::vector<SlicePiece> pieces2;
+                AstNodeExpr* badNodep = nullptr;
+                const bool ok2
+                    = extractSliceRangeRecurse(VN_AS(pin2p->exprp(), NodeExpr), pa.m_lsb2,
+                                               pa.m_width, pieces2, badNodep, &declRank);
+                const auto it1 = pinByPort.find(pa.m_port1p);
+                AstPin* const pin1p = it1 != pinByPort.end() ? it1->second : nullptr;
+                UASSERT_OBJ(pin1p, cellp, "Missing linked pin for aliased port");
+                if (ok2 && !pin1p->exprp()) {
+                    AstVar* const ucVarp = getCreateUnconnVarp(pin1p, pa.m_port1p->dtypep(),
+                                                               pa.m_port1p->varType());
+                    declRank.emplace(ucVarp, nextRank++);
+                    const VAccess acc = pa.m_port1p->declDirection().isWritable() ? VAccess::WRITE
+                                                                                  : VAccess::READ;
+                    pin1p->exprp(new AstVarRef{pin1p->fileline(), ucVarp, acc});
+                }
+                if (!ok2
+                    || !extractSliceRangeRecurse(VN_AS(pin1p->exprp(), NodeExpr), pa.m_lsb1,
+                                                 pa.m_width, pieces1, badNodep, &declRank)) {
+                    warnBadPortAliasExpr(badNodep);
+                    continue;
+                }
+                std::vector<SlicePair> portPairs;
+                appendAlignedSlicePairs(pieces1, pieces2, nullptr, portPairs);
+                bool typeMismatch = false;
+                for (const SlicePair& sp : portPairs) {
+                    const VVarType typeA = canonicalNetType(sp.m_a.m_varp);
+                    const VVarType typeB = canonicalNetType(sp.m_b.m_varp);
+                    if (typeA != typeB) {
+                        pin2p->v3warn(
+                            E_UNSUPPORTED,
+                            "Unsupported: Aliased ports connected to incompatible net types '"
+                                << VString::downcase(typeA.ascii()) << "' and '"
+                                << VString::downcase(typeB.ascii()) << "'");
+                        typeMismatch = true;
+                        break;
+                    }
+                }
+                if (typeMismatch) continue;
+                slicePairs.insert(slicePairs.end(), portPairs.begin(), portPairs.end());
+                if ((mergedBits[pin2p] += pa.m_width) == pin2p->modVarp()->width()) {
+                    deletePins.push_back(pin2p);
+                }
+            }
+            for (AstPin* const pinp : deletePins) {
+                VL_DO_DANGLING(pushDeletep(pinp->unlinkFrBack()), pinp);
+            }
+        }
+    }
+    static std::vector<std::vector<int>>
+    computeAliasCutSegments(const std::vector<AstVar*>& vars,
+                            const std::unordered_map<const AstVar*, size_t>& varToIdx,
+                            const std::vector<SlicePair>& slicePairs) {
+        const size_t numVars = vars.size();
+        std::vector<CutEdgeTree> edgeTrees(numVars);
+        std::vector<std::set<int>> cuts(numVars);
+        std::vector<std::pair<size_t, int>> worklist;
+        for (size_t v = 0; v < numVars; ++v) {
+            cuts[v].emplace(0);
+            cuts[v].emplace(vars[v]->width());
+        }
+        const auto addSliceCuts = [&](const SlicePiece& sp, size_t v) {
+            if (cuts[v].emplace(sp.m_lsb).second) worklist.emplace_back(v, sp.m_lsb);
+            const int end = sp.m_lsb + sp.m_width;
+            if (cuts[v].emplace(end).second) worklist.emplace_back(v, end);
+        };
+        for (const SlicePair& sp : slicePairs) {
+            const size_t idxA = varToIdx.at(sp.m_a.m_varp);
+            const size_t idxB = varToIdx.at(sp.m_b.m_varp);
+            edgeTrees[idxA].m_edges.push_back(
+                CutEdge{idxB, sp.m_a.m_lsb, sp.m_a.m_lsb + sp.m_a.m_width, sp.m_b.m_lsb});
+            edgeTrees[idxB].m_edges.push_back(
+                CutEdge{idxA, sp.m_b.m_lsb, sp.m_b.m_lsb + sp.m_b.m_width, sp.m_a.m_lsb});
+            addSliceCuts(sp.m_a, idxA);
+            addSliceCuts(sp.m_b, idxB);
+        }
+        for (CutEdgeTree& tree : edgeTrees) tree.build();
+        for (size_t wi = 0; wi < worklist.size(); ++wi) {
+            const size_t v = worklist[wi].first;
+            const int pos = worklist[wi].second;
+            edgeTrees[v].propagate(pos, cuts, worklist);
+        }
+        std::vector<std::vector<int>> cutVec(numVars);
+        for (size_t v = 0; v < numVars; ++v) {
+            cutVec[v].assign(cuts[v].begin(), cuts[v].end());
+            UASSERT_OBJ(cutVec[v].size() >= 2, vars[v], "Aliased variable has no segments");
+        }
+        return cutVec;
+    }
+    void solveAliasCanonicals(AstNodeModule* modp, const std::vector<SlicePair>& slicePairs,
+                              const std::unordered_map<const AstVar*, size_t>& declRank) {
+        if (slicePairs.empty()) return;
+        std::vector<AstVar*> vars;
+        std::unordered_map<const AstVar*, size_t> varToIdx;
+        const auto addVar = [&](AstVar* varp) {
+            const auto empl = varToIdx.emplace(varp, vars.size());
+            if (empl.second) {
+                UASSERT_OBJ(declRank.count(varp), varp, "Aliased var missing declaration rank");
+                vars.push_back(varp);
+            }
+        };
+        for (const SlicePair& sp : slicePairs) {
+            addVar(sp.m_a.m_varp);
+            addVar(sp.m_b.m_varp);
+        }
+        const std::vector<std::vector<int>> cutVec
+            = computeAliasCutSegments(vars, varToIdx, slicePairs);
+        const size_t numVars = vars.size();
+        std::vector<size_t> varSegBase(numVars);
+        size_t totalSegs = 0;
+        for (size_t v = 0; v < numVars; ++v) {
+            varSegBase[v] = totalSegs;
+            totalSegs += cutVec[v].size() - 1;
+        }
+        std::vector<size_t> ufParent(totalSegs);
+        std::vector<AstVar*> segVar(totalSegs);
+        std::vector<int> segLsb(totalSegs);
+        std::vector<int> segWidth(totalSegs);
+        for (size_t v = 0; v < numVars; ++v) {
+            const std::vector<int>& cv = cutVec[v];
+            const size_t base = varSegBase[v];
+            for (size_t s = 0; s + 1 < cv.size(); ++s) {
+                const size_t id = base + s;
+                ufParent[id] = id;
+                segVar[id] = vars[v];
+                segLsb[id] = cv[s];
+                segWidth[id] = cv[s + 1] - cv[s];
+            }
+        }
+        const auto ufFind = [&](size_t x) {
+            while (ufParent[x] != x) x = ufParent[x] = ufParent[ufParent[x]];
+            return x;
+        };
+        for (const SlicePair& sp : slicePairs) {
+            const size_t idxA = varToIdx.at(sp.m_a.m_varp);
+            const size_t idxB = varToIdx.at(sp.m_b.m_varp);
+            const std::vector<int>& cvA = cutVec[idxA];
+            const std::vector<int>& cvB = cutVec[idxB];
+            const auto itA = std::lower_bound(cvA.begin(), cvA.end(), sp.m_a.m_lsb);
+            const auto itB = std::lower_bound(cvB.begin(), cvB.end(), sp.m_b.m_lsb);
+            UASSERT_OBJ(itA != cvA.end(), sp.m_a.m_varp, "Missing cut for left alias slice LSB");
+            UASSERT_OBJ(*itA == sp.m_a.m_lsb, sp.m_a.m_varp,
+                        "Unaligned cut for left alias slice LSB");
+            UASSERT_OBJ(itB != cvB.end(), sp.m_b.m_varp, "Missing cut for right alias slice LSB");
+            UASSERT_OBJ(*itB == sp.m_b.m_lsb, sp.m_b.m_varp,
+                        "Unaligned cut for right alias slice LSB");
+            size_t segA = varSegBase[idxA] + static_cast<size_t>(itA - cvA.begin());
+            size_t segB = varSegBase[idxB] + static_cast<size_t>(itB - cvB.begin());
+            int done = 0;
+            while (done < sp.m_a.m_width) {
+                UASSERT_OBJ(segWidth[segA] == segWidth[segB], sp.m_a.m_varp,
+                            "Aligned alias segments have mismatched widths");
+                const size_t ra = ufFind(segA);
+                const size_t rb = ufFind(segB);
+                if (ra != rb) ufParent[rb] = ra;
+                done += segWidth[segA];
+                ++segA;
+                ++segB;
+            }
+            UASSERT_OBJ(done == sp.m_a.m_width, sp.m_a.m_varp,
+                        "Alias slice width mismatch after cuts");
+        }
+        std::vector<size_t> rootCanon(totalSegs, totalSegs);
+        for (size_t i = 0; i < totalSegs; ++i) {
+            const size_t r = ufFind(i);
+            const size_t b = rootCanon[r];
+            if (b == totalSegs) {
+                rootCanon[r] = i;
+                continue;
+            }
+            const AstVar* const candp = segVar[i];
+            const AstVar* const bestp = segVar[b];
+            const bool better = candp->isIO() != bestp->isIO() ? candp->isIO()
+                                : declRank.at(candp) != declRank.at(bestp)
+                                    ? declRank.at(candp) < declRank.at(bestp)
+                                    : segLsb[i] < segLsb[b];
+            if (better) rootCanon[r] = i;
+        }
+        std::vector<PortAlias> modPorts;
+        for (size_t v = 0; v < numVars; ++v) {
+            AstVar* const varp = vars[v];
+            const size_t base = varSegBase[v];
+            const size_t nSegs = cutVec[v].size() - 1;
+            bool anyRewritten = false;
+            std::vector<AliasMapping> mappings;
+            for (size_t s = 0; s < nSegs; ++s) {
+                const size_t id = base + s;
+                const size_t canonId = rootCanon[ufFind(id)];
+                AstVar* const canonVarp = segVar[canonId];
+                const int localLsb = segLsb[id];
+                const int canonLsb = segLsb[canonId];
+                const int segW = segWidth[id];
+                if (canonVarp != varp || canonLsb != localLsb) anyRewritten = true;
+                if (!mappings.empty() && mappings.back().m_canon.m_varp == canonVarp
+                    && mappings.back().m_canon.m_lsb + mappings.back().m_canon.m_width
+                           == canonLsb) {
+                    mappings.back().m_local.m_width += segW;
+                    mappings.back().m_canon.m_width += segW;
+                } else {
+                    mappings.push_back(AliasMapping{SlicePiece{varp, localLsb, segW},
+                                                    SlicePiece{canonVarp, canonLsb, segW}});
+                }
+            }
+            if (!anyRewritten) continue;
+            if (varp->isPrimaryIO()) {
+                varp->v3warn(E_UNSUPPORTED,
+                             "Unsupported: Primary IO port in alias: " << varp->prettyNameQ());
+                continue;
+            }
+            if (varp->isIO()) {
+                for (const AliasMapping& m : mappings) {
+                    UASSERT_OBJ(m.m_canon.m_varp->isIO(), varp,
+                                "IO port alias canonical must be IO");
+                    if (m.m_canon.m_varp != varp || m.m_canon.m_lsb != m.m_local.m_lsb) {
+                        modPorts.push_back(PortAlias{m.m_canon.m_varp, varp, m.m_canon.m_lsb,
+                                                     m.m_local.m_lsb, m.m_local.m_width});
+                    }
+                }
+            }
+            m_aliasMap.emplace(varp, m_aliasEntries.size());
+            m_aliasEntries.emplace_back(varp, std::move(mappings));
+            m_allAliasedVars.insert(varp);
+        }
+        if (!modPorts.empty()) m_modPortAliases(modp) = std::move(modPorts);
+    }
+    void prepareAliases(AstNodeModule* modp) {
+        struct DeferredAlias final {
+            AstAlias* m_aliasp;  // Bare internal alias kept unlowered unless linked
+            std::vector<const AstVar*> m_vars;  // Variables referenced by m_aliasp
+            std::vector<SlicePair> m_pairs;  // Aligned slice pairs for m_aliasp
+        };
+        std::vector<AstAlias*> aliases;
+        std::vector<DeferredAlias> deferred;
+        std::vector<SlicePair> allAliasPairs;
+        std::vector<SlicePair> slicePairs;
+        std::unordered_set<const AstVar*> activeVars;
+        std::vector<const AstVar*> worklist;
+        std::vector<AstCell*> cells;
+        std::unordered_map<const AstVar*, size_t> declRank;
+        size_t nextRank = 0;
+        const auto markActive = [&](const AstVar* vp) {
+            if (activeVars.emplace(vp).second) worklist.push_back(vp);
+        };
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            if (AstAlias* const aliasp = VN_CAST(stmtp, Alias)) {
+                bool needsLower = false;
+                std::vector<const AstVar*> vars;
+                std::vector<SlicePiece> prevPieces;
+                std::vector<SlicePair> aliasPairs;
+                for (AstNode* const itemp : aliasp->itemspList()) {
+                    AstNodeExpr* const exprp = VN_AS(itemp, NodeExpr);
+                    if (!VN_IS(exprp, VarRef)) needsLower = true;
+                    std::vector<SlicePiece> pieces;
+                    AstNodeExpr* badNodep = nullptr;
+                    const bool ok
+                        = extractSliceRangeRecurse(exprp, 0, exprp->width(), pieces, badNodep);
+                    UASSERT_OBJ(ok, badNodep, "Unexpected net alias operand");
+                    for (const SlicePiece& piece : pieces) {
+                        UASSERT_OBJ(piece.m_varp->isNet(), piece.m_varp, "Non-net alias operand");
+                        if (piece.m_varp->direction().isAny()) needsLower = true;
+                        vars.push_back(piece.m_varp);
+                    }
+                    if (!prevPieces.empty()) {
+                        appendAlignedSlicePairs(prevPieces, pieces, aliasp, aliasPairs);
+                    }
+                    prevPieces = std::move(pieces);
+                }
+                allAliasPairs.insert(allAliasPairs.end(), aliasPairs.begin(), aliasPairs.end());
+                if (needsLower) {
+                    aliases.push_back(aliasp);
+                    slicePairs.insert(slicePairs.end(), aliasPairs.begin(), aliasPairs.end());
+                    for (const AstVar* const vp : vars) markActive(vp);
+                } else {
+                    deferred.push_back(
+                        DeferredAlias{aliasp, std::move(vars), std::move(aliasPairs)});
+                }
+            } else if (AstCell* const cellp = VN_CAST(stmtp, Cell)) {
+                if (cellp->modp()->user3p()) cells.push_back(cellp);
+            } else if (const AstVar* const varp = VN_CAST(stmtp, Var)) {
+                declRank.emplace(varp, nextRank++);
+            }
+        }
+        validateAliasPairs(allAliasPairs);
+        if (aliases.empty() && cells.empty()) return;
+
+        std::vector<SlicePair> cellPairs;
+        collectCellAliasPairs(cells, declRank, nextRank, cellPairs);
+        if (!deferred.empty()) {
+            std::unordered_map<const AstVar*, std::vector<size_t>> varToDeferred;
+            for (size_t i = 0; i < deferred.size(); ++i) {
+                for (const AstVar* const vp : deferred[i].m_vars) {
+                    varToDeferred[vp].push_back(i);
+                }
+            }
+            for (const SlicePair& sp : cellPairs) {
+                markActive(sp.m_a.m_varp);
+                markActive(sp.m_b.m_varp);
+            }
+            std::vector<bool> lowered(deferred.size(), false);
+            for (size_t wi = 0; wi < worklist.size(); ++wi) {
+                const auto it = varToDeferred.find(worklist[wi]);
+                if (it == varToDeferred.end()) continue;
+                for (const size_t idx : it->second) {
+                    if (lowered[idx]) continue;
+                    lowered[idx] = true;
+                    const DeferredAlias& def = deferred[idx];
+                    slicePairs.insert(slicePairs.end(), def.m_pairs.begin(), def.m_pairs.end());
+                    aliases.push_back(def.m_aliasp);
+                    for (const AstVar* const vp : def.m_vars) markActive(vp);
+                }
+            }  // LCOV_EXCL_LINE -- gcov artifact on loop closing brace
+        }
+        slicePairs.insert(slicePairs.end(), cellPairs.begin(), cellPairs.end());
+        solveAliasCanonicals(modp, slicePairs, declRank);
+        for (AstAlias* const aliasp : aliases) {
+            VL_DO_DANGLING(pushDeletep(aliasp->unlinkFrBack()), aliasp);
+        }
+        for (const auto& entry : m_aliasEntries) {
+            AstVar* const varp = entry.first;
+            if (!varp->isPullup() && !varp->isPulldown()) continue;
+            varp->addNextHere(new AstPull{varp->fileline(),
+                                          new AstVarRef{varp->fileline(), varp, VAccess::WRITE},
+                                          varp->isPullup()});
+        }
+        if (!m_aliasEntries.empty()) TristateAliasRewriteVisitor{*this, modp};
+    }
+    void emitAliasShadows(AstNodeModule* modp) {
+        for (const auto& entry : m_aliasEntries) {
+            AstVar* const varp = entry.first;
+            if (varp->isIO()) continue;
+            FileLine* const fl = varp->fileline();
+            AstVar* triTmpp = nullptr;
+            if (m_tgraph.isTristate(varp)) {
+                if (VN_IS(modp, Iface)) {
+                    varp->v3warn(E_UNSUPPORTED, "Unsupported: Tristate aliased net in interface: "
+                                                    << varp->prettyNameQ());
+                    continue;
+                }
+                const auto triIt = m_aliasTriLhs.find(varp);
+                UASSERT_OBJ(triIt != m_aliasTriLhs.end(), varp,
+                            "Missing tristate assign LHS for aliased net");
+                triTmpp = getCreateUnconnVarp(varp, varp->dtypep());
+                AstVarRef* const oldp = triIt->second;
+                oldp->replaceWith(new AstVarRef{oldp->fileline(), triTmpp, VAccess::WRITE});
+                VL_DO_DANGLING(pushDeletep(oldp), oldp);
+            }
+            for (const AliasMapping& m : entry.second) {
+                const bool self = m.m_canon.m_varp == varp && m.m_canon.m_lsb == m.m_local.m_lsb;
+                if (!self || triTmpp) {
+                    const SlicePiece src
+                        = self ? SlicePiece{triTmpp, m.m_local.m_lsb, m.m_local.m_width}
+                               : m.m_canon;
+                    AstAssignW* const shadowAssp
+                        = new AstAssignW{fl, makeSliceExpr(fl, m.m_local, VAccess::WRITE),
+                                         makeSliceExpr(fl, src, VAccess::READ)};
+                    shadowAssp->user2Or(U2_BOTH);
+                    modp->addStmtsp(new AstAlways{shadowAssp});
+                }
+            }
+        }
     }
     AstNodeExpr* getEnp(AstNode* nodep) {
         if (nodep->user1p()) {
@@ -718,8 +1456,9 @@ class TristateVisitor final : public TristateBaseVisitor {
         }
         return m_varAux(invarp).outVarp;
     }
-    AstVar* getCreateUnconnVarp(AstNode* fromp, AstNodeDType* dtypep) {
-        AstVar* const newp = new AstVar{fromp->fileline(), VVarType::MODULETEMP,
+    AstVar* getCreateUnconnVarp(AstNode* fromp, AstNodeDType* dtypep,
+                                VVarType varType = VVarType::MODULETEMP) {
+        AstVar* const newp = new AstVar{fromp->fileline(), varType,
                                         "__Vtriunconn" + cvtToStr(m_unique++), dtypep};
         UINFO(9, "       newunc " << newp);
         modAddStmtp(newp, newp);
@@ -1376,8 +2115,11 @@ class TristateVisitor final : public TristateBaseVisitor {
         }
 
         // __out (child) or <in> (parent) = drive-value expression
-        AstAssignW* const assp = new AstAssignW{
-            lhsp->fileline(), new AstVarRef{lhsp->fileline(), lhsp, VAccess::WRITE}, orp};
+        AstVarRef* const lhsRefp = new AstVarRef{lhsp->fileline(), lhsp, VAccess::WRITE};
+        AstAssignW* const assp = new AstAssignW{lhsp->fileline(), lhsRefp, orp};
+        if (!isIfaceTri && !invarp->isIO() && m_aliasMap.count(invarp)) {
+            m_aliasTriLhs.emplace(invarp, lhsRefp);
+        }
         assp->user2Or(U2_BOTH);  // Don't process further; already resolved
         UINFOTREE(9, assp, "", "lhsp-eqn");
         nodep->addStmtsp(new AstAlways{assp});
@@ -2458,14 +3200,9 @@ class TristateVisitor final : public TristateBaseVisitor {
             if (nodep->access().isWriteOrRW() && m_tgraph.isTristate(nodep->varp())) {
                 UINFO(9, "     Ref-to-lvalue " << nodep);
                 if (m_inAlias) {
-                    if (nodep->varp()->direction().isAny()) {
-                        nodep->v3warn(E_UNSUPPORTED, "Unsupported: Port as alias argument: "
-                                                         << nodep->prettyNameQ());
-                    } else {
-                        nodep->v3warn(E_UNSUPPORTED,
-                                      "Unsupported: Tristate variable referenced in alias: "
-                                          << nodep->prettyNameQ());
-                    }
+                    nodep->v3warn(E_UNSUPPORTED,
+                                  "Unsupported: Tristate variable referenced in alias: "
+                                      << nodep->prettyNameQ());
                     return;
                 }
                 UASSERT_OBJ(!nodep->access().isRW(), nodep, "Tristate unexpected on R/W access");
@@ -2503,7 +3240,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             if (nodep->user2() & U2_GRAPHING) return;  // Already processed
             nodep->user2Or(U2_GRAPHING);
 
-            if (nodep->isPulldown() || nodep->isPullup()) {
+            if ((nodep->isPulldown() || nodep->isPullup()) && !m_aliasMap.count(nodep)) {
                 AstNode* const newp = new AstPull{
                     nodep->fileline(), new AstVarRef{nodep->fileline(), nodep, VAccess::WRITE},
                     nodep->isPullup()};
@@ -2540,6 +3277,9 @@ class TristateVisitor final : public TristateBaseVisitor {
         VL_RESTORER_CLEAR(m_assigns);
         VL_RESTORER_CLEAR(m_assignEnps);
         VL_RESTORER_CLEAR(m_proceduralEnables);
+        VL_RESTORER_CLEAR(m_aliasEntries);
+        VL_RESTORER_CLEAR(m_aliasMap);
+        VL_RESTORER_CLEAR(m_aliasTriLhs);
         // Not preserved, needs pointer instead: TristateGraph origTgraph = m_tgraph;
         UASSERT_OBJ(m_tgraph.empty(), nodep, "Unsupported: NodeModule under NodeModule");
 
@@ -2549,6 +3289,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         m_unique = 0;
         m_logicp = nullptr;
         m_modp = nodep;
+        prepareAliases(nodep);
         // Walk the graph, finding all variables and tristate constructs
         m_graphing = true;
         UINFO(9, dbgState() << "graphing mod " << nodep);
@@ -2571,6 +3312,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         // Insert new logic for all tristates
         insertTristates(nodep);
         insertProceduralEnableAssignments(nodep);
+        emitAliasShadows(nodep);
 
         for (auto& assignEnp : m_assignEnps) {
             VL_DO_DANGLING(assignEnp.second->deleteTree(), assignEnp.second);
@@ -2687,6 +3429,7 @@ public:
         m_processedIfaces = true;
         // Then the rest in the historical order; interfaces are skipped (already done).
         iterateChildrenBackwardsConst(netlistp);
+        if (!m_allAliasedVars.empty()) TristateAliasXRefCheckVisitor{m_allAliasedVars, netlistp};
 
         // Combine interface tristate contributions after all modules processed
         combineIfaceContribs();

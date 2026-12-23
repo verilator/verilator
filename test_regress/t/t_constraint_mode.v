@@ -4,6 +4,30 @@
 // SPDX-FileCopyrightText: 2023 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+
+// Alias array element `elem` to `item` and check constraint_mode is shared through both handles
+`define check_alias(elem) \
+    elem.broken.constraint_mode(0); \
+    /* External item should still have constraint_mode set to 1 */ \
+    elem = item; \
+    `checkd(elem.broken.constraint_mode(), 1); \
+    result = elem.randomize(); \
+    `checkd(result, 0); \
+    /* Setting constraint_mode through array element propagates to external item */ \
+    elem.broken.constraint_mode(0); \
+    `checkd(item.broken.constraint_mode(), 0); \
+    result = item.randomize(); \
+    `checkd(result, 1); \
+    /* Setting constraint_mode through external item propagates to array element */ \
+    item.broken.constraint_mode(1); \
+    `checkd(elem.broken.constraint_mode(), 1); \
+    result = elem.randomize(); \
+    `checkd(result, 0);
+// verilog_format: on
+
 class Foo;
   rand int x;
 endclass
@@ -60,7 +84,16 @@ class Qux extends Bar;
   endfunction
 endclass
 
+class item_t;
+  rand logic [3:0] value;
+  constraint rule { value == 1; }
+  constraint broken { value == 2; }
+endclass
+
 module t;
+  item_t item = new;
+  int result = 0;
+
   initial begin
     automatic logic[1:0] ok = 0;
     automatic int res;
@@ -92,7 +125,45 @@ module t;
        if (qux.z != 100) $stop;
     end
     if (ok != 2'b11) $stop;
+  end
 
+  initial begin
+    item_t rows[int][];
+    automatic int bank = 7;
+    rows[bank] = new[1];
+    rows[bank][0] = new;
+    `check_alias(rows[bank][0])
+  end
+
+  initial begin
+    item_t fixed[2];
+    automatic int i = 1;
+    fixed[i] = new;
+    `check_alias(fixed[i])
+  end
+
+  initial begin
+    item_t queue[$];
+    automatic item_t temp = new;
+    queue.push_back(temp);
+    `check_alias(queue[0])
+  end
+
+  initial begin
+    item_t assoc[string];
+    assoc["x"] = new;
+    `check_alias(assoc["x"])
+  end
+
+  initial begin
+    item_t wild[*];
+    automatic int i = 1;
+    wild[i] = new;
+    `check_alias(wild[i])
+  end
+
+  initial begin
+    #1;
     $write("*-* All Finished *-*\n");
     $finish;
   end
