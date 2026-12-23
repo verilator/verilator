@@ -19,21 +19,21 @@ static void testCovergroupStridedWide() {
     const EData loWords[WORDS] = {0xfffffffeU, 0x00000001U, 0x01234567U};
     const EData hiWords[WORDS] = {0x00000001U, 0x00000002U, 0x01234567U};
 
-    Vl4Wide<WORDS> boundsLo{};
+    VlWide<WORDS> boundsLo{};
     Vl4Wide<WORDS> boundsHi{};
     for (uint32_t i = 0; i < WORDS; ++i) {
-        boundsLo.aval_mut()[i] = loWords[i];
+        boundsLo[i] = loWords[i];
         boundsHi.aval_mut()[i] = hiWords[i];
-        boundsLo.bval_mut()[i] = 0xa5a5a5a5U;
         boundsHi.bval_mut()[i] = 0x5a5a5a5aU;
     }
 
     VlCoverpointT<1> point;
     point.init("point", 1, 0);
     point.valueType(95, false);
-    point.sizedRangeW(boundsLo.aval(), boundsHi.aval());
+    const VlWide<WORDS>& constBoundsLo = boundsLo;
+    point.sizedRangeW(constBoundsLo, boundsHi.aval());
     for (uint32_t i = 0; i < WORDS; ++i) {
-        boundsLo.aval_mut()[i] = 0U;
+        boundsLo[i] = 0U;
         boundsHi.aval_mut()[i] = 0U;
     }
     point.withBegin(VlCovBinGrouping::Fixed, 2);
@@ -50,11 +50,11 @@ static void testCovergroupStridedWide() {
     for (uint32_t i = 0; i < WORDS; ++i) {
         TEST_CHECK_HEX_EQ(keptLo.aval()[i], loWords[i]);
         TEST_CHECK_HEX_EQ(keptHi.aval()[i], hiWords[i]);
+    }
+    TEST_CHECK_NZ(point.withRunW(WDataAnyOutP{keptLo.aval_mut()}, keptHi.aval()));
+    for (uint32_t i = 0; i < WORDS; ++i) {
         TEST_CHECK_HEX_EQ(keptLo.bval()[i], 0xccccccccU);
         TEST_CHECK_HEX_EQ(keptHi.bval()[i], 0x33333333U);
-    }
-    TEST_CHECK_NZ(point.withRunW(keptLo.aval(), keptHi.aval()));
-    for (uint32_t i = 0; i < WORDS; ++i) {
         keptLo.aval_mut()[i] = 0U;
         keptHi.aval_mut()[i] = 0U;
     }
@@ -123,6 +123,81 @@ static void testCovergroupStridedWide() {
 
 static_assert(VlIsVlWide<VlWide<3>>::value, "VlWide uses contiguous word storage");
 static_assert(!VlIsVlWide<Vl4Wide<3>>::value, "Vl4Wide uses interleaved four-state storage");
+static_assert(!VlIsInputDataP<EData*>::value, "raw pointers are not wide input views");
+static_assert(!std::is_constructible<WDataAnyOutP, WXDataInP<>>::value,
+              "read-only handles are not wide outputs");
+
+class StructuralWideInP final {
+    const EData* m_datap;
+
+public:
+    explicit StructuralWideInP(const EData* datap)
+        : m_datap{datap} {}
+    const EData* datap() const { return m_datap; }
+    size_t stride() const { return 1; }
+    explicit operator bool() const { return m_datap; }
+    const EData& operator[](size_t index) const { return m_datap[index]; }
+    StructuralWideInP operator+(ptrdiff_t index) const {
+        return StructuralWideInP{m_datap + index};
+    }
+};
+static_assert(VlIsInputDataP<StructuralWideInP>::value,
+              "structural wide input fulfils the input-view contract");
+
+static void testWideSourceCompatibility() {
+    constexpr int kWords = 3;
+    const VlWide<kWords> lhs{{0xffffffffU, 1U, 2U}};
+    Vl4Wide<kWords> rhs{};
+    VlWide<kWords> sum{};
+    for (size_t i = 0; i < kWords; ++i) {
+        rhs.aval_mut()[i] = static_cast<EData>(i + 2U);
+        rhs.bval_mut()[i] = 0xa5a5005aU ^ static_cast<EData>(i);
+    }
+
+    auto sumHandle = VL_ADD_W(kWords, sum, lhs, rhs.aval_mut());
+    static_assert(std::is_same<decltype(sumHandle), WXDataOutP<>>::value,
+                  "contiguous output keeps its handle type");
+    TEST_CHECK_EQ(sumHandle.datap(), sum.data());
+    TEST_CHECK_HEX_EQ(sum[0], 1U);
+    TEST_CHECK_HEX_EQ(sum[1], 5U);
+    TEST_CHECK_HEX_EQ(sum[2], 6U);
+
+    VlWide<kWords> bracedSum{};
+    VL_ADD_W(kWords, {bracedSum}, {lhs}, rhs.aval());
+    TEST_CHECK_NZ(bracedSum == sum);
+    const auto bracedHandle = bracedSum.aval_mut();
+    VL_SUB_W(kWords, {bracedHandle}, {sumHandle}, rhs.aval());
+    TEST_CHECK_NZ(bracedSum == lhs);
+
+    Vl4Wide<kWords> chained{};
+    for (size_t i = 0; i < kWords; ++i)
+        chained.bval_mut()[i] = 0x5a5aa5a5U + static_cast<EData>(i);
+    const WXDataOutP<> chainedInput = sumHandle;
+#ifndef VL_NO_LEGACY
+    static_assert(std::is_same<decltype(chainedInput), const WDataOutP>::value,
+                  "legacy output handle aliases the contiguous handle");
+#endif
+    auto chainedHandle = VL_SUB_W(kWords, chained.aval_mut(), chainedInput, rhs.aval());
+    static_assert(std::is_same<decltype(chainedHandle), WXDataOutP<2>>::value,
+                  "strided output keeps its handle type");
+    TEST_CHECK_EQ(chainedHandle.datap(), chained.aval_mut().datap());
+    for (size_t i = 0; i < kWords; ++i) {
+        TEST_CHECK_HEX_EQ(chained.aval()[i], lhs[i]);
+        TEST_CHECK_HEX_EQ(chained.bval()[i], 0x5a5aa5a5U + static_cast<EData>(i));
+        TEST_CHECK_HEX_EQ(rhs.bval()[i], 0xa5a5005aU ^ static_cast<EData>(i));
+    }
+
+    const StructuralWideInP structural{lhs.data()};
+    VlWide<kWords> xored{};
+    VL_XOR_W(kWords, xored, structural, VlWide<kWords>{{2U, 3U, 4U}});
+    TEST_CHECK_HEX_EQ(xored[0], 0xfffffffdU);
+    TEST_CHECK_HEX_EQ(xored[1], 2U);
+    TEST_CHECK_HEX_EQ(xored[2], 6U);
+
+    VlWide<kWords> anyValue{{3U, 1U, 0U}};
+    const WDataAnyOutP anyOutput{anyValue};
+    TEST_CHECK_EQ(VL_ITOR_D_W(72, anyOutput), 4294967299.0);
+}
 
 static EData strideBvalSentinel(size_t index) {
     return 0xa5a5005aU ^ (static_cast<EData>(index) * 0x01020304U);
@@ -671,6 +746,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    testWideSourceCompatibility();
     testStrideArithmetic();
     testStrideDataMovement();
     testStrideConstants();

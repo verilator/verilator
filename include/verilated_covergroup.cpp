@@ -1238,10 +1238,10 @@ bool VlCoverpoint::transitionSample(uint32_t seq, QData value) {
     // As words, for two stores per sample; matches() compares a value of one word directly
     VlWide<VL_WQ_WORDS_E> words;
     VL_SET_WQ(words, value);
-    return transitionSampleWAny(seq, words);
+    return transitionSampleW(seq, words);
 }
 
-bool VlCoverpoint::transitionSampleWAny(uint32_t seq, WDataAnyInP valuep) {
+bool VlCoverpoint::transitionSampleW(uint32_t seq, WDataAnyInP valuep) {
     Transition& sequence = m_transitions[seq];
     // A partial match grows by a value its next item holds, and completes once every item has
     // held one; a value the first item holds also starts a partial match

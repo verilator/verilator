@@ -227,6 +227,60 @@ public:
 };
 static_assert(sizeof(WXDataInP<>) == sizeof(EData*), "WXDataInP should be a single pointer");
 
+template <typename, typename = void>
+struct VlIsInputDataP : std::false_type {};
+
+// Data pointer traits
+
+// clang-format off
+#define _vl_TRAIT_EXPECT(pred) typename std::enable_if<pred>::type
+#define _vl_TRAIT_EXPECT_EXPR(expr, exprType) \
+    _vl_TRAIT_EXPECT(( \
+        std::is_same< \
+            typename std::decay<decltype(expr)>::type, \
+            exprType \
+        >::value \
+    ))
+
+#define _vl_TT typename std::decay<T>::type
+#define _vl_TREF typename std::add_lvalue_reference<_vl_TT>::type
+#define _vl_TCREF \
+    typename std::add_lvalue_reference< \
+        typename std::add_const<typename std::remove_reference<T>::type>::type \
+    >::type
+#define _vl_TV std::declval<_vl_TREF>()
+#define _vl_TCV std::declval<_vl_TCREF>()
+
+template<typename...>
+using VlVoidT = void;
+
+
+// Trait checking whether type may be used as an input data pointer
+template <typename T>
+struct VlIsInputDataP<
+    T, VlVoidT<
+        _vl_TRAIT_EXPECT((std::is_pointer<decltype(_vl_TCV.datap())>::value)),
+        _vl_TRAIT_EXPECT((std::is_convertible<decltype(_vl_TCV.datap()), const EData*>::value)),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV.stride(), std::size_t),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV[static_cast<size_t>(1)], EData),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV[static_cast<int>(1)], EData),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV[static_cast<uint32_t>(1)], EData),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV + static_cast<size_t>(1), _vl_TT),
+        _vl_TRAIT_EXPECT_EXPR(_vl_TCV + static_cast<int>(1), _vl_TT),
+        _vl_TRAIT_EXPECT_EXPR((_vl_TCV ? true : false), bool),
+        _vl_TRAIT_EXPECT((std::is_convertible<_vl_TCREF, _vl_TT>::value)),
+        decltype(_vl_TV = _vl_TCV)
+    >
+> : std::true_type {};
+#undef _vl_TCV
+#undef _vl_TV
+#undef _vl_TCREF
+#undef _vl_TREF
+#undef _vl_TT
+#undef _vl_TRAIT_EXPECT_EXPR
+#undef _vl_TRAIT_EXPECT
+// clang-format on
+
 class WDataAnyOutP final {
     EData* m_datap;  // The backing store
     std::size_t m_stride;  // Stride to a next word
@@ -272,14 +326,14 @@ public:
     // cppcheck-suppress noExplicitConstructor
     /* implicit */ WDataAnyInP(const VlWide<N_Words>& data) VL_PURE : m_datap{data.data()},
                                                                       m_stride{1} {}
-    template <std::size_t N_Stride>
+    template <typename T,
+              typename std::enable_if<
+                  !std::is_same<typename std::decay<T>::type, WDataAnyInP>::value, int>::type
+              = 0,
+              typename std::enable_if<VlIsInputDataP<T>::value, int>::type = 0>
     // cppcheck-suppress noExplicitConstructor
-    /* implicit */ WDataAnyInP(WXDataInP<N_Stride> data) VL_PURE : m_datap{data.datap()},
-                                                                   m_stride{N_Stride} {}
-    template <std::size_t N_Stride>
-    // cppcheck-suppress noExplicitConstructor
-    /* implicit */ WDataAnyInP(WXDataOutP<N_Stride> data) VL_PURE : m_datap{data.datap()},
-                                                                    m_stride{N_Stride} {}
+    /* implicit */ WDataAnyInP(const T& data) VL_PURE : m_datap{data.datap()},
+                                                        m_stride{data.stride()} {}
     WDataAnyInP& operator=(const WDataAnyInP& other) VL_PURE = default;
 
     const EData* datap() const VL_PURE { return m_datap; }
@@ -290,57 +344,6 @@ public:
         return WDataAnyInP(m_datap + index * static_cast<std::ptrdiff_t>(m_stride), m_stride);
     }
 };
-
-// Data pointer traits
-
-// clang-format off
-#define _vl_TRAIT_EXPECT(pred) typename std::enable_if<pred>::type
-#define _vl_TRAIT_EXPECT_EXPR(expr, exprType) \
-    _vl_TRAIT_EXPECT(( \
-        std::is_same< \
-            typename std::decay<decltype(expr)>::type, \
-            exprType \
-        >::value \
-    ))
-
-#define _vl_TT typename std::decay<T>::type
-#define _vl_TREF typename std::add_lvalue_reference<_vl_TT>::type
-#define _vl_TCREF typename std::add_lvalue_reference<typename std::add_const<_vl_TT>::type>::type
-#define _vl_TV std::declval<_vl_TREF>()
-#define _vl_TCV std::declval<_vl_TCREF>()
-
-template<typename...>
-using VlVoidT = void;
-
-
-// Trait checking whether type may be used as an input data pointer
-template <typename, typename = void>
-struct VlIsInputDataP : std::false_type {};
-
-template <typename T>
-struct VlIsInputDataP<
-    T, VlVoidT<
-        _vl_TRAIT_EXPECT((std::is_pointer<decltype(_vl_TCV.datap())>::value)),
-        _vl_TRAIT_EXPECT((std::is_convertible<decltype(_vl_TCV.datap()), const EData*>::value)),
-        _vl_TRAIT_EXPECT_EXPR(_vl_TCV.stride(), std::size_t),
-        _vl_TRAIT_EXPECT_EXPR(_vl_TCV[static_cast<size_t>(1)], EData),
-        _vl_TRAIT_EXPECT_EXPR(_vl_TCV[static_cast<int>(1)], EData),
-        _vl_TRAIT_EXPECT_EXPR(_vl_TCV[static_cast<uint32_t>(1)], EData),
-        _vl_TRAIT_EXPECT_EXPR(_vl_TCV + static_cast<size_t>(1), _vl_TT),
-        _vl_TRAIT_EXPECT_EXPR(_vl_TCV + static_cast<int>(1), _vl_TT),
-        _vl_TRAIT_EXPECT_EXPR((_vl_TCV ? true : false), bool),
-        _vl_TRAIT_EXPECT((std::is_convertible<_vl_TCREF, _vl_TT>::value)),
-        decltype(_vl_TV = _vl_TCV)
-    >
-> : std::true_type {};
-#undef _vl_TCV
-#undef _vl_TV
-#undef _vl_TCREF
-#undef _vl_TREF
-#undef _vl_TT
-#undef _vl_TRAIT_EXPECT_EXPR
-#undef _vl_TRAIT_EXPECT
-// clang-format on
 
 #define _vl_CHECK_DATAIN_P(type) \
     static_assert(VlIsInputDataP<type>::value, "Input data pointer does not fulfil requirements")
@@ -419,6 +422,40 @@ struct VlIsVlWide : public std::false_type {};
 template <std::size_t N_Words>
 struct VlIsVlWide<VlWide<N_Words>> : public std::true_type {};
 
+template <std::size_t N_Stride>
+inline WXDataInP<N_Stride> _vl_data_in(const WXDataInP<N_Stride>& data) VL_PURE {
+    return data;
+}
+template <std::size_t N_Stride>
+inline WXDataInP<N_Stride> _vl_data_in(const WXDataOutP<N_Stride>& data) VL_PURE {
+    return data;
+}
+template <typename T, typename std::enable_if<VlIsInputDataP<T>::value, int>::type = 0>
+inline WDataAnyInP _vl_data_in(const T& data) VL_PURE {
+    _vl_CHECK_DATAIN_P(T);
+    return WDataAnyInP{data};
+}
+template <std::size_t N_Words>
+inline WXDataInP<> _vl_data_in(const VlWide<N_Words>& data) VL_PURE {
+    return data;
+}
+
+template <std::size_t N_Stride>
+inline WXDataOutP<N_Stride> _vl_data_out(WXDataOutP<N_Stride> data) VL_PURE {
+    return data;
+}
+template <std::size_t N_Words>
+inline WXDataOutP<> _vl_data_out(VlWide<N_Words>& data) VL_PURE {
+    return data;
+}
+template <typename T,
+          typename std::enable_if<std::is_same<typename std::decay<T>::type, WDataAnyOutP>::value,
+                                  int>::type
+          = 0>
+inline WDataAnyOutP _vl_data_out(T&& data) VL_PURE {
+    return std::forward<T>(data);
+}
+
 // Opaque handles to backing store of a VlWide, These are used to pass the
 // backing store to runtime functions without having to template all the
 // runtime functions on the VlWide template patameters. They created via
@@ -429,8 +466,8 @@ struct VlIsVlWide<VlWide<N_Words>> : public std::true_type {};
 // it is necessary to implement the runtime functions. They are still only
 // a single pointer underneath, so they will be passed in registers.
 
-template <std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline int _vl_cmp_w(int words, WXDataInP<N_StrideLeft> lwp, WXDataInP<N_StrideRight> rwp) VL_PURE;
+template <typename T_Left = WXDataInP<>, typename T_Right = WXDataInP<>>
+inline int _vl_cmp_w(int words, const T_Left& lhs, const T_Right& rhs) VL_PURE;
 
 template <std::size_t N_Words>
 bool VlWide<N_Words>::operator<(const VlWide<N_Words>& rhs) const VL_PURE {

@@ -141,7 +141,7 @@ extern void _vl_vsss_based(WDataAnyOutP owp, int obits, int baseLog2, const char
 
 extern IData VL_FGETS_IXI(int obits, void* destp, IData fpi) VL_MT_SAFE;
 extern IData _vl_fgets_ixi(int obits, WDataAnyOutP destination, IData fpi) VL_MT_SAFE;
-inline IData VL_FGETS_IXI(int obits, WXDataOutP<> destination, IData fpi) VL_MT_SAFE {
+inline IData VL_FGETS_IXI(int obits, WDataAnyOutP destination, IData fpi) VL_MT_SAFE {
     return _vl_fgets_ixi(obits, destination, fpi);
 }
 template <std::size_t N_Words>
@@ -237,38 +237,25 @@ extern const char* vl_mc_scan_plusargs(const char* prefixp) VL_MT_SAFE;  // PLIi
 
 // Create two 32-bit words from quadword
 // VLWide is always at least 2 words; does not clean upper bits
-template <typename T_Destination>
-inline T_Destination _vl_set_wq(T_Destination owp, QData data) VL_PURE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_SET_WQ(T_Out&& out, QData data) VL_PURE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     owp[0] = static_cast<IData>(data);
     owp[1] = static_cast<IData>(data >> VL_EDATASIZE);
     return owp;
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_SET_WQ(WXDataOutP<N_Stride> owp, QData data) VL_PURE {
-    return _vl_set_wq(owp, data);
-}
-inline WDataAnyOutP VL_SET_WQ(WDataAnyOutP owp, QData data) VL_PURE {
-    return _vl_set_wq(owp, data);
-}
-template <std::size_t N_Words>
-inline WXDataOutP<> VL_SET_WQ(VlWide<N_Words>& owp, QData data) VL_PURE {
-    return VL_SET_WQ(owp.aval_mut(), data);
-}
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_SET_WI(WXDataOutP<N_Stride> owp, IData data) VL_PURE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_SET_WI(T_Out&& out, IData data) VL_PURE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     owp[0] = static_cast<IData>(data);
     owp[1] = 0;
     return owp;
 }
-template <typename T_Source>
-inline QData _vl_set_qw(T_Source lwp) VL_PURE {
+template <typename T_In = WXDataInP<>>
+inline QData VL_SET_QW(const T_In& lhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     return (static_cast<QData>(lwp[1]) << VL_EDATASIZE) | static_cast<QData>(lwp[0]);
 }
-template <std::size_t N_Stride>
-inline QData VL_SET_QW(WXDataInP<N_Stride> lwp) VL_PURE {
-    return _vl_set_qw(lwp);
-}
-inline QData VL_SET_QW(WDataAnyInP lwp) VL_PURE { return _vl_set_qw(lwp); }
 #define VL_SET_QII(ld, rd) ((static_cast<QData>(ld) << 32ULL) | static_cast<QData>(rd))
 
 // Return FILE* from IData
@@ -410,8 +397,9 @@ VL_CVT_UNPACK_TO_UNPACK(const VlUnpacked<T, N_Depth>& from) VL_MT_SAFE {
 }
 
 // Masked match functions
-template <std::size_t N_Stride>
-inline IData VL_MATCHMASKED_I(int, IData lhs, WXDataInP<N_Stride> matchp) VL_PURE {
+template <typename T_Match = WXDataInP<>>
+inline IData VL_MATCHMASKED_I(int, IData lhs, const T_Match& match) VL_PURE {
+    const auto matchp = _vl_data_in(match);
     size_t i = 0;
     while (true) {
         const IData mask = matchp[i * 2];
@@ -421,8 +409,9 @@ inline IData VL_MATCHMASKED_I(int, IData lhs, WXDataInP<N_Stride> matchp) VL_PUR
     }
     return i;
 }
-template <std::size_t N_Stride>
-inline IData VL_MATCHMASKED_Q(int, QData lhs, WXDataInP<N_Stride> matchp) VL_PURE {
+template <typename T_Match = WXDataInP<>>
+inline IData VL_MATCHMASKED_Q(int, QData lhs, const T_Match& match) VL_PURE {
+    const auto matchp = _vl_data_in(match);
     size_t i = 0;
     while (true) {
         const QData mask = VL_SET_QW(matchp + i * 4);
@@ -432,9 +421,10 @@ inline IData VL_MATCHMASKED_Q(int, QData lhs, WXDataInP<N_Stride> matchp) VL_PUR
     }
     return i;
 }
-template <std::size_t N_StrideLeft, std::size_t N_StrideMatch>
-inline IData VL_MATCHMASKED_W(int lbits, WXDataInP<N_StrideLeft> lhsp,
-                              WXDataInP<N_StrideMatch> matchp) VL_MT_SAFE {
+template <typename T_Left = WXDataInP<>, typename T_Match = WXDataInP<>>
+inline IData VL_MATCHMASKED_W(int lbits, const T_Left& lhs, const T_Match& match) VL_MT_SAFE {
+    const auto lhsp = _vl_data_in(lhs);
+    const auto matchp = _vl_data_in(match);
     const int iwords = VL_WORDS_I(lbits);
     size_t i = 0;
     while (true) {
@@ -568,54 +558,44 @@ std::string vl_timescaled_double(double value, const char* format = "%0.0f%s") V
 //===================================================================
 // SETTING OPERATORS
 
-template <typename T_Destination>
-VL_ATTR_ALWINLINE T_Destination _vl_memset_zero_w(T_Destination owp, int words) VL_MT_SAFE {
-    while (words) {
-        --words;
-        owp[words] = 0;
+template <typename T_Out = const WXDataOutP<>&>
+VL_ATTR_ALWINLINE auto VL_MEMSET_ZERO_W(T_Out&& out, int words) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    if (owp.stride() == 1) {
+        std::memset(owp.datap(), 0, words * sizeof(EData));
+    } else {
+        while (words) {
+            --words;
+            owp[words] = 0;
+        }
     }
     return owp;
 }
-template <std::size_t N_Stride>
-VL_ATTR_ALWINLINE WXDataOutP<N_Stride> VL_MEMSET_ZERO_W(WXDataOutP<N_Stride> owp,
-                                                        int words) VL_MT_SAFE {
-    return _vl_memset_zero_w(owp, words);
-}
-template <>
-VL_ATTR_ALWINLINE WXDataOutP<1> VL_MEMSET_ZERO_W(WXDataOutP<1> owp, int words) VL_MT_SAFE {
-    std::memset(owp.datap(), 0, words * sizeof(EData));
-    return owp;
-}
-inline WDataAnyOutP VL_MEMSET_ZERO_W(WDataAnyOutP owp, int words) VL_MT_SAFE {
-    return _vl_memset_zero_w(owp, words);
-}
-template <std::size_t N_Stride>
-VL_ATTR_ALWINLINE WXDataOutP<N_Stride> VL_MEMSET_ONES_W(WXDataOutP<N_Stride> owp,
-                                                        int words) VL_MT_SAFE {
-    while (words) {
-        --words;
-        owp[words] = 0xffffffff;
+template <typename T_Out = const WXDataOutP<>&>
+VL_ATTR_ALWINLINE auto VL_MEMSET_ONES_W(T_Out&& out, int words) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    if (owp.stride() == 1) {
+        std::memset(owp.datap(), 0xff, words * sizeof(EData));
+    } else {
+        while (words) {
+            --words;
+            owp[words] = 0xffffffff;
+        }
     }
     return owp;
 }
-template <>
-VL_ATTR_ALWINLINE WXDataOutP<1> VL_MEMSET_ONES_W(WXDataOutP<1> owp, int words) VL_MT_SAFE {
-    std::memset(owp.datap(), 0xff, words * sizeof(EData));
-    return owp;
-}
-template <std::size_t N_StrideOut, std::size_t N_StrideIn>
-VL_ATTR_ALWINLINE WXDataOutP<N_StrideOut>
-VL_MEMCPY_W(WXDataOutP<N_StrideOut> owp, WXDataInP<N_StrideIn> iwp, int words) VL_MT_SAFE {
-    while (words) {
-        --words;
-        owp[words] = iwp[words];
+template <typename T_Out = const WXDataOutP<>&, typename T_In = WXDataInP<>>
+VL_ATTR_ALWINLINE auto VL_MEMCPY_W(T_Out&& out, const T_In& in, int words) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto iwp = _vl_data_in(in);
+    if (owp.stride() == 1 && iwp.stride() == 1) {
+        std::memcpy(owp.datap(), iwp.datap(), words * sizeof(EData));
+    } else {
+        while (words) {
+            --words;
+            owp[words] = iwp[words];
+        }
     }
-    return owp;
-}
-template <>
-VL_ATTR_ALWINLINE WXDataOutP<1> VL_MEMCPY_W(WXDataOutP<1> owp, WXDataInP<1> iwp,
-                                            int words) VL_MT_SAFE {
-    std::memcpy(owp.datap(), iwp.datap(), words * sizeof(EData));
     return owp;
 }
 
@@ -626,40 +606,29 @@ VL_ATTR_ALWINLINE WXDataOutP<1> VL_MEMCPY_W(WXDataOutP<1> owp, WXDataInP<1> iwp,
 
 // EMIT_RULE: VL_ASSIGNCLEAN:  oclean=clean; obits==lbits;
 #define VL_ASSIGNCLEAN_W(obits, owp, lwp) VL_CLEAN_WW((obits), (owp), (lwp))
-template <typename T_Destination>
-inline T_Destination _vl_clean_inplace_w_impl(int obits, T_Destination owp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto _vl_clean_inplace_w(int obits, T_Out&& out) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     const int words = VL_WORDS_I(obits);
     owp[words - 1] &= VL_MASK_E(obits);
     return owp;
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> _vl_clean_inplace_w(int obits, WXDataOutP<N_Stride> owp) VL_MT_SAFE {
-    return _vl_clean_inplace_w_impl(obits, owp);
-}
-inline WDataAnyOutP _vl_clean_inplace_w(int obits, WDataAnyOutP owp) VL_MT_SAFE {
-    return _vl_clean_inplace_w_impl(obits, owp);
-}
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_CLEAN_WW(int obits, WXDataOutP<N_StrideOut> owp,
-                                           WXDataInP<N_StrideLeft> const lwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_CLEAN_WW(int obits, T_Out&& out, const T_Left& lhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     const int words = VL_WORDS_I(obits);
     VL_MEMCPY_W(owp, lwp, words - 1);
     owp[words - 1] = lwp[words - 1] & VL_MASK_E(obits);
     return owp;
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_ZERO_W(int obits, WXDataOutP<N_Stride> owp) VL_MT_SAFE {
-    return VL_MEMSET_ZERO_W(owp, VL_WORDS_I(obits));
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_ZERO_W(int obits, T_Out&& out) VL_MT_SAFE {
+    return VL_MEMSET_ZERO_W(std::forward<T_Out>(out), VL_WORDS_I(obits));
 }
-inline WDataAnyOutP VL_ZERO_W(int obits, WDataAnyOutP owp) VL_MT_SAFE {
-    return VL_MEMSET_ZERO_W(owp, VL_WORDS_I(obits));
-}
-template <std::size_t N_Words>
-inline WXDataOutP<> VL_ZERO_W(int obits, VlWide<N_Words>& owp) VL_MT_SAFE {
-    return VL_ZERO_W(obits, owp.aval_mut());
-}
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_ALLONES_W(int obits, WXDataOutP<N_Stride> owp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_ALLONES_W(int obits, T_Out&& out) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     const int words = VL_WORDS_I(obits);
     VL_MEMSET_ONES_W(owp, words - 1);
     owp[words - 1] = VL_MASK_E(obits);
@@ -669,25 +638,9 @@ inline WXDataOutP<N_Stride> VL_ALLONES_W(int obits, WXDataOutP<N_Stride> owp) VL
 // EMIT_RULE: VL_ASSIGN:  oclean=rclean; obits==lbits;
 // For now, we always have a clean rhs.
 // Note: If a ASSIGN isn't clean, use VL_ASSIGNCLEAN instead to do the same thing.
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_ASSIGN_W(int obits, WXDataOutP<N_StrideOut> owp,
-                                           WXDataInP<N_StrideLeft> const lwp) VL_MT_SAFE {
-    return VL_MEMCPY_W(owp, lwp, VL_WORDS_I(obits));
-}
-template <std::size_t N_WordsOut, std::size_t N_WordsLeft>
-inline WXDataOutP<> VL_ASSIGN_W(int obits, VlWide<N_WordsOut>& o,
-                                const VlWide<N_WordsLeft>& lhs) VL_MT_SAFE {
-    return VL_ASSIGN_W(obits, o.aval_mut(), lhs.aval());
-}
-template <std::size_t N_Words, std::size_t N_Stride>
-inline WXDataOutP<> VL_ASSIGN_W(int obits, VlWide<N_Words>& o,
-                                WXDataInP<N_Stride> lhs) VL_MT_SAFE {
-    return VL_ASSIGN_W(obits, o.aval_mut(), lhs);
-}
-template <std::size_t N_Stride, std::size_t N_Words>
-inline WXDataOutP<N_Stride> VL_ASSIGN_W(int obits, WXDataOutP<N_Stride> o,
-                                        const VlWide<N_Words>& lhs) VL_MT_SAFE {
-    return VL_ASSIGN_W(obits, o, lhs.aval());
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_ASSIGN_W(int obits, T_Out&& out, const T_Left& lhs) VL_MT_SAFE {
+    return VL_MEMCPY_W(std::forward<T_Out>(out), lhs, VL_WORDS_I(obits));
 }
 
 // EMIT_RULE: VL_ASSIGNBIT:  rclean=clean;
@@ -703,22 +656,12 @@ inline void VL_ASSIGNBIT_II(int bit, IData& lhsr, IData rhs) VL_PURE {
 inline void VL_ASSIGNBIT_QI(int bit, QData& lhsr, QData rhs) VL_PURE {
     lhsr = ((lhsr & ~(1ULL << VL_BITBIT_Q(bit))) | (static_cast<QData>(rhs) << VL_BITBIT_Q(bit)));
 }
-template <typename T_Destination>
-inline void _vl_assignbit_wi(int bit, T_Destination owp, IData rhs) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline void VL_ASSIGNBIT_WI(int bit, T_Out&& out, IData rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     const EData orig = owp[VL_BITWORD_E(bit)];
     owp[VL_BITWORD_E(bit)] = ((orig & ~(VL_EUL(1) << VL_BITBIT_E(bit)))
                               | (static_cast<EData>(rhs) << VL_BITBIT_E(bit)));
-}
-template <std::size_t N_Stride>
-inline void VL_ASSIGNBIT_WI(int bit, WXDataOutP<N_Stride> owp, IData rhs) VL_MT_SAFE {
-    _vl_assignbit_wi(bit, owp, rhs);
-}
-inline void VL_ASSIGNBIT_WI(int bit, WDataAnyOutP owp, IData rhs) VL_MT_SAFE {
-    _vl_assignbit_wi(bit, owp, rhs);
-}
-template <std::size_t N_Words>
-inline void VL_ASSIGNBIT_WI(int bit, VlWide<N_Words>& owp, IData rhs) VL_MT_SAFE {
-    VL_ASSIGNBIT_WI(bit, owp.aval_mut(), rhs);
 }
 // Alternative form that is an instruction faster when rhs is constant one.
 inline void VL_ASSIGNBIT_IO(int bit, CData& lhsr) VL_PURE {
@@ -733,14 +676,11 @@ inline void VL_ASSIGNBIT_IO(int bit, IData& lhsr) VL_PURE {
 inline void VL_ASSIGNBIT_QO(int bit, QData& lhsr) VL_PURE {
     lhsr = (lhsr | (1ULL << VL_BITBIT_Q(bit)));
 }
-template <std::size_t N_Stride>
-inline void VL_ASSIGNBIT_WO(int bit, WXDataOutP<N_Stride> owp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline void VL_ASSIGNBIT_WO(int bit, T_Out&& out) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     const EData orig = owp[VL_BITWORD_E(bit)];
     owp[VL_BITWORD_E(bit)] = (orig | (VL_EUL(1) << VL_BITBIT_E(bit)));
-}
-template <std::size_t N_Words>
-inline void VL_ASSIGNBIT_WO(int bit, VlWide<N_Words>& owp) VL_MT_SAFE {
-    VL_ASSIGNBIT_WO(bit, owp.aval_mut());
 }
 
 //===================================================================
@@ -867,24 +807,25 @@ inline void VL_ASSIGNBIT_WO(int bit, VlWide<N_Words>& owp) VL_MT_SAFE {
 #define VL_EXTEND_QI(obits, lbits, lhs) (static_cast<QData>(lhs))
 #define VL_EXTEND_QQ(obits, lbits, lhs) ((lhs))
 
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_EXTEND_WI(int obits, int, WXDataOutP<N_Stride> owp,
-                                         IData ld) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_EXTEND_WI(int obits, int, T_Out&& out, IData ld) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     // Note for extracts that obits != lbits
     owp[0] = ld;
     VL_MEMSET_ZERO_W(owp + 1, VL_WORDS_I(obits) - 1);
     return owp;
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_EXTEND_WQ(int obits, int, WXDataOutP<N_Stride> owp,
-                                         QData ld) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_EXTEND_WQ(int obits, int, T_Out&& out, QData ld) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_SET_WQ(owp, ld);
     VL_MEMSET_ZERO_W(owp + VL_WQ_WORDS_E, VL_WORDS_I(obits) - VL_WQ_WORDS_E);
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_EXTEND_WW(int obits, int lbits, WXDataOutP<N_StrideOut> owp,
-                                            WXDataInP<N_StrideLeft> const lwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_EXTEND_WW(int obits, int lbits, T_Out&& out, const T_Left& lhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     const int lwords = VL_WORDS_I(lbits);
     VL_PREFETCH_RD(lwp.datap());
     VL_MEMSET_ZERO_W(owp + lwords, VL_WORDS_I(obits) - lwords);
@@ -903,9 +844,9 @@ inline QData VL_EXTENDS_QQ(int, int lbits, QData lhs) VL_PURE {
     return VL_EXTENDSIGN_Q(lbits, lhs) | lhs;
 }
 
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_EXTENDS_WI(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                          IData ld) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_EXTENDS_WI(int obits, int lbits, T_Out&& out, IData ld) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     owp[0] = ld;
     if (VL_SIGN_E(lbits, owp[0])) {
         owp[0] |= ~VL_MASK_E(lbits);
@@ -915,9 +856,9 @@ inline WXDataOutP<N_Stride> VL_EXTENDS_WI(int obits, int lbits, WXDataOutP<N_Str
     }
     return owp;
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_EXTENDS_WQ(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                          QData ld) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_EXTENDS_WQ(int obits, int lbits, T_Out&& out, QData ld) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_SET_WQ(owp, ld);
     if (VL_SIGN_E(lbits, owp[1])) {
         owp[1] |= ~VL_MASK_E(lbits);
@@ -927,9 +868,10 @@ inline WXDataOutP<N_Stride> VL_EXTENDS_WQ(int obits, int lbits, WXDataOutP<N_Str
     }
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_EXTENDS_WW(int obits, int lbits, WXDataOutP<N_StrideOut> owp,
-                                             WXDataInP<N_StrideLeft> const lwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_EXTENDS_WW(int obits, int lbits, T_Out&& out, const T_Left& lhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     const int lwords = VL_WORDS_I(lbits);
     VL_PREFETCH_RD(lwp.datap());
     owp[lwords - 1] = lwp[lwords - 1];
@@ -948,8 +890,9 @@ inline WXDataOutP<N_StrideOut> VL_EXTENDS_WW(int obits, int lbits, WXDataOutP<N_
 // EMIT_RULE: VL_REDAND:  oclean=clean; lclean==clean; obits=1;
 #define VL_REDAND_II(lbits, lhs) ((lhs) == VL_MASK_I(lbits))
 #define VL_REDAND_IQ(lbits, lhs) ((lhs) == VL_MASK_Q(lbits))
-template <std::size_t N_Stride>
-inline IData VL_REDAND_IW(int lbits, WXDataInP<N_Stride> const lwp) VL_PURE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_REDAND_IW(int lbits, const T_Left& lhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     const int words = VL_WORDS_I(lbits);
     EData combine = lwp[0];
     for (int i = 1; i < words - 1; ++i) combine &= lwp[i];
@@ -961,8 +904,9 @@ inline IData VL_REDAND_IW(int lbits, WXDataInP<N_Stride> const lwp) VL_PURE {
 // EMIT_RULE: VL_REDOR:  oclean=clean; lclean==clean; obits=1;
 #define VL_REDOR_I(lhs) ((lhs) != 0)
 #define VL_REDOR_Q(lhs) ((lhs) != 0)
-template <std::size_t N_Stride>
-inline IData VL_REDOR_W(int words, WXDataInP<N_Stride> const lwp) VL_PURE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_REDOR_W(int words, const T_Left& lhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     EData equal = 0;
     for (int i = 0; i < words; ++i) equal |= lwp[i];
     return (equal != 0);
@@ -1029,8 +973,9 @@ inline IData VL_REDXOR_64(QData r) VL_PURE {
     return static_cast<IData>(r);
 #endif
 }
-template <std::size_t N_Stride>
-inline IData VL_REDXOR_W(int words, WXDataInP<N_Stride> const lwp) VL_PURE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_REDXOR_W(int words, const T_Left& lhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     EData r = lwp[0];
     for (int i = 1; i < words; ++i) r ^= lwp[i];
     return VL_REDXOR_32(r);
@@ -1056,8 +1001,9 @@ inline IData VL_COUNTONES_Q(QData lhs) VL_PURE {
 #endif
 }
 #define VL_COUNTONES_E VL_COUNTONES_I
-template <std::size_t N_Stride>
-inline IData VL_COUNTONES_W(int words, WXDataInP<N_Stride> const lwp) VL_PURE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_COUNTONES_W(int words, const T_Left& lhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     EData r = 0;
     for (int i = 0; i < words; ++i) r += VL_COUNTONES_E(lwp[i]);
     return r;
@@ -1078,9 +1024,10 @@ inline IData VL_COUNTBITS_Q(int lbits, QData lhs, IData ctrl0, IData ctrl1, IDat
            + VL_COUNTBITS_I(lbits - 32, static_cast<IData>(lhs >> 32), ctrl0, ctrl1, ctrl2);
 }
 #define VL_COUNTBITS_E VL_COUNTBITS_I
-template <std::size_t N_Stride>
-inline IData VL_COUNTBITS_W(int lbits, int words, WXDataInP<N_Stride> const lwp, IData ctrl0,
-                            IData ctrl1, IData ctrl2) VL_MT_SAFE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_COUNTBITS_W(int lbits, int words, const T_Left& lhs, IData ctrl0, IData ctrl1,
+                            IData ctrl2) VL_MT_SAFE {
+    const auto lwp = _vl_data_in(lhs);
     EData r = 0;
     for (int i = 0; i < words; ++i) {
         const IData wordLbits = (i == words - 1) ? lbits - i * VL_EDATASIZE : VL_EDATASIZE;
@@ -1097,8 +1044,9 @@ inline IData VL_ONEHOT_Q(QData lhs) VL_PURE {
     const QData y = lhs - 1;
     return y < (lhs ^ y);
 }
-template <std::size_t N_Stride>
-inline IData VL_ONEHOT_W(int words, WXDataInP<N_Stride> const lwp) VL_PURE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_ONEHOT_W(int words, const T_Left& lhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     EData one = 0;
     for (int i = 0; (i < words); ++i) {
         if (lwp[i]) {
@@ -1112,8 +1060,9 @@ inline IData VL_ONEHOT_W(int words, WXDataInP<N_Stride> const lwp) VL_PURE {
 
 inline IData VL_ONEHOT0_I(IData lhs) VL_PURE { return ((lhs & (lhs - 1)) == 0); }
 inline IData VL_ONEHOT0_Q(QData lhs) VL_PURE { return ((lhs & (lhs - 1)) == 0); }
-template <std::size_t N_Stride>
-inline IData VL_ONEHOT0_W(int words, WXDataInP<N_Stride> const lwp) VL_PURE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_ONEHOT0_W(int words, const T_Left& lhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     bool one = false;
     for (int i = 0; (i < words); ++i) {
         if (lwp[i]) {
@@ -1141,8 +1090,9 @@ inline IData VL_CLOG2_Q(QData lhs) VL_PURE {
     for (; lhs != 0; ++shifts) lhs = lhs >> 1ULL;
     return shifts;
 }
-template <std::size_t N_Stride>
-inline IData VL_CLOG2_W(int words, WXDataInP<N_Stride> const lwp) VL_PURE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_CLOG2_W(int words, const T_Left& lhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     const EData adjust = (VL_COUNTONES_W(words, lwp) == 1) ? 0 : 1;
     for (int i = words - 1; i >= 0; --i) {
         if (VL_UNLIKELY(lwp[i])) {  // Shorter worst case if predict not taken
@@ -1178,61 +1128,63 @@ inline IData VL_MOSTSETBITP1_Q(QData lhs) VL_PURE {
               : VL_MOSTSETBITP1_I(static_cast<IData>(lhs));
 #endif
 }
-template <typename T_Source>
-inline IData _vl_mostsetbitp1_w_impl(int words, T_Source lwp) VL_PURE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_MOSTSETBITP1_W(int words, const T_Left& lhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     for (int i = words - 1; i >= 0; --i) {
         // Shorter worst case if predict not taken
         if (VL_UNLIKELY(lwp[i])) return i * VL_EDATASIZE + VL_MOSTSETBITP1_I(lwp[i]);
     }
     return 0;
 }
-template <std::size_t N_Stride>
-inline IData VL_MOSTSETBITP1_W(int words, WXDataInP<N_Stride> lwp) VL_PURE {
-    return _vl_mostsetbitp1_w_impl(words, lwp);
-}
-inline IData VL_MOSTSETBITP1_W(int words, WDataAnyInP lwp) VL_PURE {
-    return _vl_mostsetbitp1_w_impl(words, lwp);
-}
 
 //===================================================================
 // SIMPLE LOGICAL OPERATORS
 
 // EMIT_RULE: VL_AND:  oclean=lclean||rclean; obits=lbits; lbits==rbits;
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_AND_W(int words, WXDataOutP<N_StrideOut> owp,
-                                        WXDataInP<N_StrideLeft> const lwp,
-                                        WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_AND_W(int words, T_Out&& out, const T_Left& lhs, const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     for (int i = 0; (i < words); ++i) owp[i] = (lwp[i] & rwp[i]);
     return owp;
 }
 // EMIT_RULE: VL_OR:   oclean=lclean&&rclean; obits=lbits; lbits==rbits;
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_OR_W(int words, WXDataOutP<N_StrideOut> owp,
-                                       WXDataInP<N_StrideLeft> const lwp,
-                                       WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_OR_W(int words, T_Out&& out, const T_Left& lhs, const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     for (int i = 0; (i < words); ++i) owp[i] = (lwp[i] | rwp[i]);
     return owp;
 }
 // EMIT_RULE: VL_CHANGEXOR:  oclean=1; obits=32; lbits==rbits;
-template <std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline IData VL_CHANGEXOR_W(int words, WXDataInP<N_StrideLeft> const lwp,
-                            WXDataInP<N_StrideRight> const rwp) VL_PURE {
+template <typename T_Left = WXDataInP<>, typename T_Right = WXDataInP<>>
+inline IData VL_CHANGEXOR_W(int words, const T_Left& lhs, const T_Right& rhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     IData od = 0;
     for (int i = 0; (i < words); ++i) od |= (lwp[i] ^ rwp[i]);
     return od;
 }
 // EMIT_RULE: VL_XOR:  oclean=lclean&&rclean; obits=lbits; lbits==rbits;
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_XOR_W(int words, WXDataOutP<N_StrideOut> owp,
-                                        WXDataInP<N_StrideLeft> const lwp,
-                                        WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_XOR_W(int words, T_Out&& out, const T_Left& lhs, const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     for (int i = 0; (i < words); ++i) owp[i] = (lwp[i] ^ rwp[i]);
     return owp;
 }
 // EMIT_RULE: VL_NOT:  oclean=dirty; obits=lbits;
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_NOT_W(int words, WXDataOutP<N_StrideOut> owp,
-                                        WXDataInP<N_StrideLeft> const lwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_In = WXDataInP<>>
+inline auto VL_NOT_W(int words, T_Out&& out, const T_In& in) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(in);
     for (int i = 0; i < words; ++i) owp[i] = ~(lwp[i]);
     return owp;
 }
@@ -1254,27 +1206,28 @@ inline WXDataOutP<N_StrideOut> VL_NOT_W(int words, WXDataOutP<N_StrideOut> owp,
 #define VL_GTE_W(words, lwp, rwp) (_vl_cmp_w(words, lwp, rwp) >= 0)
 
 // Output clean, <lhs> AND <rhs> MUST BE CLEAN
-template <std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline IData VL_EQ_W(int words, WXDataInP<N_StrideLeft> const lwp,
-                     WXDataInP<N_StrideRight> const rwp) VL_PURE {
+template <typename T_Left = WXDataInP<>, typename T_Right = WXDataInP<>>
+inline IData VL_EQ_W(int words, const T_Left& lhs, const T_Right& rhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     EData nequal = 0;
     for (int i = 0; (i < words); ++i) nequal |= (lwp[i] ^ rwp[i]);
     return (nequal == 0);
 }
 
-template <std::size_t N_Words, std::size_t N_Stride>
-inline IData VL_EQ_W(int words, WXDataInP<N_Stride> const rwp,
-                     const VlQueue<VlWide<N_Words>>& q) VL_PURE {
-    return VL_EQ_R(words, q, rwp);
+template <std::size_t N_Words, typename T_Right = WXDataInP<>>
+inline IData VL_EQ_W(int words, const T_Right& rhs, const VlQueue<VlWide<N_Words>>& q) VL_PURE {
+    return VL_EQ_R(words, q, rhs);
 }
 
-template <typename T, std::size_t N_Stride>
-inline IData VL_EQ_W(int words, WXDataInP<N_Stride> const rwp, VlQueue<T> q) VL_PURE {
-    return VL_EQ_R(words, q, rwp);
+template <typename T, typename T_Right = WXDataInP<>>
+inline IData VL_EQ_W(int words, const T_Right& rhs, VlQueue<T> q) VL_PURE {
+    return VL_EQ_R(words, q, rhs);
 }
 
-template <typename T, std::size_t N_Stride>
-inline IData VL_EQ_R(int words, VlQueue<T> q, WXDataInP<N_Stride> const rwp) VL_PURE {
+template <typename T, typename T_Right = WXDataInP<>>
+inline IData VL_EQ_R(int words, VlQueue<T> q, const T_Right& rhs) VL_PURE {
+    const auto rwp = _vl_data_in(rhs);
     EData nequal = 0;
     const int wordsInQ = q.size() * sizeof(T) / sizeof(IData) - 1;
     if (wordsInQ + 1 != words) return false;
@@ -1308,9 +1261,9 @@ inline IData VL_EQ_R(int words, VlQueue<T> q, WXDataInP<N_Stride> const rwp) VL_
     return (nequal == 0);
 }
 
-template <std::size_t N_Words, std::size_t N_Stride>
-inline IData VL_EQ_R(int words, const VlQueue<VlWide<N_Words>>& q,
-                     WXDataInP<N_Stride> const rwp) VL_PURE {
+template <std::size_t N_Words, typename T_Right = WXDataInP<>>
+inline IData VL_EQ_R(int words, const VlQueue<VlWide<N_Words>>& q, const T_Right& rhs) VL_PURE {
+    const auto rwp = _vl_data_in(rhs);
     EData nequal = 0;
     if ((q.size() * N_Words) != words) { return false; }
     int count = 0;
@@ -1325,9 +1278,10 @@ inline IData VL_EQ_R(int words, const VlQueue<VlWide<N_Words>>& q,
 }
 
 // Internal usage
-template <std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline int _vl_cmp_w(int words, WXDataInP<N_StrideLeft> const lwp,
-                     WXDataInP<N_StrideRight> const rwp) VL_PURE {
+template <typename T_Left, typename T_Right>
+inline int _vl_cmp_w(int words, const T_Left& lhs, const T_Right& rhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     for (int i = words - 1; i >= 0; --i) {
         if (lwp[i] > rwp[i]) return 1;
         if (lwp[i] < rwp[i]) return -1;
@@ -1386,9 +1340,10 @@ inline IData VL_LTES_IQQ(int lbits, QData lhs, QData rhs) VL_PURE {
     return lhs_signed <= rhs_signed;
 }
 
-template <std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline int _vl_cmps_w(int lbits, WXDataInP<N_StrideLeft> const lwp,
-                      WXDataInP<N_StrideRight> const rwp) VL_PURE {
+template <typename T_Left = WXDataInP<>, typename T_Right = WXDataInP<>>
+inline int _vl_cmps_w(int lbits, const T_Left& lhs, const T_Right& rhs) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     const int words = VL_WORDS_I(lbits);
     int i = words - 1;
     // We need to flip sense if negative comparison
@@ -1407,8 +1362,10 @@ inline int _vl_cmps_w(int lbits, WXDataInP<N_StrideLeft> const lwp,
 // Expressions
 
 // Output NOT clean
-template <typename T_Destination, typename T_Source>
-inline T_Destination _vl_negate_w(int words, T_Destination owp, T_Source lwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_In = WXDataInP<>>
+inline auto VL_NEGATE_W(int words, T_Out&& out, const T_In& in) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(in);
     EData carry = 1;
     for (int i = 0; i < words; ++i) {
         owp[i] = ~lwp[i] + carry;
@@ -1416,18 +1373,9 @@ inline T_Destination _vl_negate_w(int words, T_Destination owp, T_Source lwp) VL
     }
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_NEGATE_W(int words, WXDataOutP<N_StrideOut> owp,
-                                           WXDataInP<N_StrideLeft> lwp) VL_MT_SAFE {
-    return _vl_negate_w(words, owp, lwp);
-}
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_NEGATE_W(int words, WXDataOutP<N_Stride> owp,
-                                        WDataAnyInP lwp) VL_MT_SAFE {
-    return _vl_negate_w(words, owp, lwp);
-}
-template <std::size_t N_Stride>
-inline void VL_NEGATE_INPLACE_W(int words, WXDataOutP<N_Stride> owp_lwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline void VL_NEGATE_INPLACE_W(int words, T_Out&& out) VL_MT_SAFE {
+    const auto owp_lwp = _vl_data_out(std::forward<T_Out>(out));
     EData carry = 1;
     for (int i = 0; i < words; ++i) {
         const EData word = ~owp_lwp[i] + carry;
@@ -1441,19 +1389,12 @@ inline void VL_NEGATE_INPLACE_W(int words, WXDataOutP<N_Stride> owp_lwp) VL_MT_S
 // EMIT_RULE: VL_MODDIV: oclean=dirty; lclean==clean; rclean==clean;
 inline IData VL_DIV_III(int /*lbits*/, IData lhs, IData rhs) { return (rhs == 0) ? 0 : lhs / rhs; }
 inline QData VL_DIV_QQQ(int /*lbits*/, QData lhs, QData rhs) { return (rhs == 0) ? 0 : lhs / rhs; }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> _vl_moddiv_w_return(int lbits, WXDataOutP<N_Stride> owp,
-                                                WDataAnyInP lwp, WDataAnyInP rwp,
-                                                bool is_modulus) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto _vl_moddiv_w_return(int lbits, T_Out&& out, WDataAnyInP lwp, WDataAnyInP rwp,
+                                bool is_modulus) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     _vl_moddiv_w(lbits, owp, lwp, rwp, is_modulus);
     return owp;
-}
-template <std::size_t N_Words>
-inline WXDataOutP<> _vl_moddiv_w_return(int lbits, VlWide<N_Words>& owp, WDataAnyInP lwp,
-                                        WDataAnyInP rwp, bool is_modulus) VL_MT_SAFE {
-    const WXDataOutP<> outwp = owp.aval_mut();
-    _vl_moddiv_w(lbits, outwp, lwp, rwp, is_modulus);
-    return outwp;
 }
 #define VL_DIV_WWW(lbits, owp, lwp, rwp) (_vl_moddiv_w_return(lbits, owp, lwp, rwp, 0))
 inline IData VL_MODDIV_III(int /*lbits*/, IData lhs, IData rhs) {
@@ -1464,10 +1405,12 @@ inline QData VL_MODDIV_QQQ(int /*lbits*/, QData lhs, QData rhs) {
 }
 #define VL_MODDIV_WWW(lbits, owp, lwp, rwp) (_vl_moddiv_w_return(lbits, owp, lwp, rwp, 1))
 
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_ADD_W(int words, WXDataOutP<N_StrideOut> owp,
-                                        WXDataInP<N_StrideLeft> const lwp,
-                                        WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_ADD_W(int words, T_Out&& out, const T_Left& lhs, const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     QData carry = 0;
     for (int i = 0; i < words; ++i) {
         carry = carry + static_cast<QData>(lwp[i]) + static_cast<QData>(rwp[i]);
@@ -1477,10 +1420,12 @@ inline WXDataOutP<N_StrideOut> VL_ADD_W(int words, WXDataOutP<N_StrideOut> owp,
     // Last output word is dirty
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_SUB_W(int words, WXDataOutP<N_StrideOut> owp,
-                                        WXDataInP<N_StrideLeft> const lwp,
-                                        WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_SUB_W(int words, T_Out&& out, const T_Left& lhs, const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     QData carry = 0;
     for (int i = 0; i < words; ++i) {
         carry = (carry + static_cast<QData>(lwp[i])
@@ -1493,10 +1438,12 @@ inline WXDataOutP<N_StrideOut> VL_SUB_W(int words, WXDataOutP<N_StrideOut> owp,
     return owp;
 }
 
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_MUL_W(int words, WXDataOutP<N_StrideOut> owp,
-                                        WXDataInP<N_StrideLeft> const lwp,
-                                        WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_MUL_W(int words, T_Out&& out, const T_Left& lhs, const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     for (int i = 0; i < words; ++i) owp[i] = 0;
     for (int lword = 0; lword < words; ++lword) {
         for (int rword = 0; rword < words; ++rword) {
@@ -1524,12 +1471,11 @@ inline QData VL_MULS_QQQ(int lbits, QData lhs, QData rhs) VL_PURE {
     return static_cast<uint64_t>(lhs_signed) * static_cast<uint64_t>(rhs_signed);
 }
 
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_MULS_WWW(int lbits, WXDataOutP<N_StrideOut> owp,
-                                           WXDataInP<N_StrideLeft> lwp,
-                                           WXDataInP<N_StrideRight> rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_MULS_WWW(int lbits, T_Out&& out, const T_Left& lhs, const T_Right& rhs) VL_MT_SAFE {
     // Two's-complement signed and unsigned products have the same low lbits.
-    return VL_MUL_W(VL_WORDS_I(lbits), owp, lwp, rwp);
+    return VL_MUL_W(VL_WORDS_I(lbits), std::forward<T_Out>(out), lhs, rhs);
 }
 
 inline IData VL_DIVS_III(int lbits, IData lhs, IData rhs) VL_PURE {
@@ -1563,10 +1509,13 @@ inline QData VL_MODDIVS_QQQ(int lbits, QData lhs, QData rhs) VL_PURE {
     return lhs_signed % rhs_signed;
 }
 
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_DIVS_WWW(int lbits, WXDataOutP<N_StrideOut> owp,
-                                           WXDataInP<N_StrideLeft> lwp,
-                                           WXDataInP<N_StrideRight> rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_DIVS_WWW(int lbits, T_Out&& out, const T_Left& lhsIn,
+                        const T_Right& rhsIn) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhsIn);
+    const auto rwp = _vl_data_in(rhsIn);
     const int lwords = VL_WORDS_I(lbits);
     const EData lsign = VL_SIGN_E(lbits, lwp[lwords - 1]);
     const EData rsign = VL_SIGN_E(lbits, rwp[lwords - 1]);
@@ -1585,10 +1534,13 @@ inline WXDataOutP<N_StrideOut> VL_DIVS_WWW(int lbits, WXDataOutP<N_StrideOut> ow
     }
     return VL_DIV_WWW(lbits, owp, lhs, rhs);
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_MODDIVS_WWW(int lbits, WXDataOutP<N_StrideOut> owp,
-                                              WXDataInP<N_StrideLeft> lwp,
-                                              WXDataInP<N_StrideRight> rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_MODDIVS_WWW(int lbits, T_Out&& out, const T_Left& lhsIn,
+                           const T_Right& rhsIn) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhsIn);
+    const auto rwp = _vl_data_in(rhsIn);
     const int lwords = VL_WORDS_I(lbits);
     const EData lsign = VL_SIGN_E(lbits, lwp[lwords - 1]);
     const EData rsign = VL_SIGN_E(lbits, rwp[lwords - 1]);
@@ -1636,10 +1588,13 @@ inline QData VL_POW_QQQ(int, int, int rbits, QData lhs, QData rhs) VL_PURE {
     }
     return out;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_POW_WWW(int obits, int lbits, int rbits,
-                                          WXDataOutP<N_StrideOut> owp, WXDataInP<N_StrideLeft> lwp,
-                                          WXDataInP<N_StrideRight> rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_POW_WWW(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                       const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     // obits==lbits, rbits can be different
     const int owords = VL_WORDS_I(obits);
     VL_DEBUG_IFDEF(assert(owords <= VL_MULS_MAX_WORDS););
@@ -1655,23 +1610,23 @@ inline WXDataOutP<N_StrideOut> VL_POW_WWW(int obits, int lbits, int rbits,
             VL_MUL_W(owords, powstore.aval_mut(), lastpowstore.aval(), lastpowstore.aval());
         }
         if (VL_BITISSET_W(rwp, bit)) {
-            VL_ASSIGN_W(obits, lastoutstore.aval_mut(), WXDataInP<N_StrideOut>{owp});
+            VL_ASSIGN_W(obits, lastoutstore.aval_mut(), owp);
             VL_MUL_W(owords, owp, lastoutstore.aval(), powstore.aval());
         }
     }
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_POW_WWQ(int obits, int lbits, int rbits,
-                                          WXDataOutP<N_StrideOut> owp, WXDataInP<N_StrideLeft> lwp,
-                                          QData rhs) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_POW_WWQ(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                       QData rhs) VL_MT_SAFE {
     VlWide<VL_WQ_WORDS_E> rhsw;
     VL_SET_WQ(rhsw.aval_mut(), rhs);
-    return VL_POW_WWW(obits, lbits, rbits, owp, lwp, rhsw.aval());
+    return VL_POW_WWW(obits, lbits, rbits, std::forward<T_Out>(out), lhs, rhsw.aval());
 }
-template <std::size_t N_Stride>
+template <typename T_Right = WXDataInP<>>
 inline QData VL_POW_QQW(int obits, int lbits, int rbits, QData lhs,
-                        WXDataInP<N_Stride> rwp) VL_MT_SAFE {
+                        const T_Right& rhs) VL_MT_SAFE {
+    const auto rwp = _vl_data_in(rhs);
     const int rwords = VL_WORDS_I(rbits);
     EData rnz = rwp[0];
     for (int w = 1; w < rwords; ++w) rnz |= rwp[w];
@@ -1728,11 +1683,13 @@ inline QData VL_POWSS_QQQ(int obits, int, int rbits, QData lhs, QData rhs, bool 
     }
     return VL_POW_QQQ(obits, rbits, rbits, lhs, rhs);
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut>
-VL_POWSS_WWW(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-             WXDataInP<N_StrideLeft> lwp, WXDataInP<N_StrideRight> rwp, bool lsign,
-             bool rsign) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_POWSS_WWW(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                         const T_Right& rhs, bool lsign, bool rsign) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     // obits==lbits, rbits can be different
     if (rsign && VL_SIGN_W(rbits, rwp)) {
         const int words = VL_WORDS_I(obits);
@@ -1754,17 +1711,18 @@ VL_POWSS_WWW(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
     }
     return VL_POW_WWW(obits, lbits, rbits, owp, lwp, rwp);
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut>
-VL_POWSS_WWQ(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-             WXDataInP<N_StrideLeft> lwp, QData rhs, bool lsign, bool rsign) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_POWSS_WWQ(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                         QData rhs, bool lsign, bool rsign) VL_MT_SAFE {
     VlWide<VL_WQ_WORDS_E> rhsw;
     VL_SET_WQ(rhsw.aval_mut(), rhs);
-    return VL_POWSS_WWW(obits, lbits, rbits, owp, lwp, rhsw.aval(), lsign, rsign);
+    return VL_POWSS_WWW(obits, lbits, rbits, std::forward<T_Out>(out), lhs, rhsw.aval(), lsign,
+                        rsign);
 }
-template <std::size_t N_Stride>
-inline QData VL_POWSS_QQW(int obits, int lbits, int rbits, QData lhs, WXDataInP<N_Stride> rwp,
+template <typename T_Right = WXDataInP<>>
+inline QData VL_POWSS_QQW(int obits, int lbits, int rbits, QData lhs, const T_Right& rhs,
                           bool lsign, bool rsign) VL_MT_SAFE {
+    const auto rwp = _vl_data_in(rhs);
     if (rsign && VL_SIGN_W(rbits, rwp)) {
         if (lhs == 0) return 0;
         if (lhs == 1) return 1;
@@ -1802,9 +1760,9 @@ inline void _vl_insert_QQ(QData& lhsr, QData ld, int hbit, int lbit, int rbits) 
     const QData insmask = (VL_MASK_Q(hbit - lbit + 1)) << lbit;
     lhsr = (lhsr & ~insmask) | ((ld << lbit) & (insmask & cleanmask));
 }
-template <std::size_t N_Stride>
-inline void _vl_insert_WI(WXDataOutP<N_Stride> iowp, IData ld, int hbit, int lbit,
-                          int rbits = 0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline void _vl_insert_WI(T_Out&& out, IData ld, int hbit, int lbit, int rbits = 0) VL_MT_SAFE {
+    const auto iowp = _vl_data_out(std::forward<T_Out>(out));
     // Insert value ld into iowp at bit slice [hbit:lbit]. iowp is rbits wide.
     const int hoffset = VL_BITBIT_E(hbit);
     const int loffset = VL_BITBIT_E(lbit);
@@ -1838,16 +1796,12 @@ inline void _vl_insert_WI(WXDataOutP<N_Stride> iowp, IData ld, int hbit, int lbi
         }
     }
 }
-template <std::size_t N_Words>
-inline void _vl_insert_WI(VlWide<N_Words>& iowp, IData ld, int hbit, int lbit,
-                          int rbits = 0) VL_MT_SAFE {
-    _vl_insert_WI(iowp.aval_mut(), ld, hbit, lbit, rbits);
-}
 
 // Copy bits from lwp[hbit:lbit] to low bits of lhsr. rbits is real width of lshr
-template <std::size_t N_Stride>
-inline void _vl_insert_IW(IData& lhsr, WXDataInP<N_Stride> const lwp, int hbit, int lbit,
+template <typename T_In = WXDataInP<>>
+inline void _vl_insert_IW(IData& lhsr, const T_In& lhs, int hbit, int lbit,
                           int rbits = 0) VL_MT_SAFE {
+    const auto lwp = _vl_data_in(lhs);
     const int hoffset = VL_BITBIT_E(hbit);
     const int loffset = VL_BITBIT_E(lbit);
     const int hword = VL_BITWORD_E(hbit);
@@ -1867,9 +1821,11 @@ inline void _vl_insert_IW(IData& lhsr, WXDataInP<N_Stride> const lwp, int hbit, 
 
 // INTERNAL: Stuff large LHS bit 0++ into OUTPUT at specified offset
 // lwp may be "dirty"
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline void _vl_insert_WW(WXDataOutP<N_StrideOut> iowp, WXDataInP<N_StrideLeft> const lwp,
-                          int hbit, int lbit, int rbits = 0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline void _vl_insert_WW(T_Out&& out, const T_Left& lhs, int hbit, int lbit,
+                          int rbits = 0) VL_MT_SAFE {
+    const auto iowp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     const int hoffset = VL_BITBIT_E(hbit);
     const int loffset = VL_BITBIT_E(lbit);
     const int roffset = VL_BITBIT_E(rbits);
@@ -1923,28 +1879,12 @@ inline void _vl_insert_WW(WXDataOutP<N_StrideOut> iowp, WXDataInP<N_StrideLeft> 
         }
     }
 }
-template <std::size_t N_Stride, std::size_t N_Words>
-inline void _vl_insert_WW(WXDataOutP<N_Stride> iowp, const VlWide<N_Words>& lwp, int hbit,
-                          int lbit, int rbits = 0) VL_MT_SAFE {
-    _vl_insert_WW(iowp, lwp.aval(), hbit, lbit, rbits);
-}
-template <std::size_t N_Words, std::size_t N_Stride>
-inline void _vl_insert_WW(VlWide<N_Words>& iowp, WXDataInP<N_Stride> lwp, int hbit, int lbit,
-                          int rbits = 0) VL_MT_SAFE {
-    _vl_insert_WW(iowp.aval_mut(), lwp, hbit, lbit, rbits);
-}
-template <std::size_t N_WordsOut, std::size_t N_WordsLeft>
-inline void _vl_insert_WW(VlWide<N_WordsOut>& iowp, const VlWide<N_WordsLeft>& lwp, int hbit,
-                          int lbit, int rbits = 0) VL_MT_SAFE {
-    _vl_insert_WW(iowp.aval_mut(), lwp.aval(), hbit, lbit, rbits);
-}
 
-template <std::size_t N_Stride>
-inline void _vl_insert_WQ(WXDataOutP<N_Stride> iowp, QData ld, int hbit, int lbit,
-                          int rbits = 0) VL_MT_SAFE {
-    VlWide<VL_WQ_WORDS_E> lwp;
-    VL_SET_WQ(lwp.aval_mut(), ld);
-    _vl_insert_WW(iowp, lwp.aval(), hbit, lbit, rbits);
+template <typename T_Out = const WXDataOutP<>&>
+inline void _vl_insert_WQ(T_Out&& out, QData ld, int hbit, int lbit, int rbits = 0) VL_MT_SAFE {
+    VlWide<VL_WQ_WORDS_E> lhs;
+    VL_SET_WQ(lhs, ld);
+    _vl_insert_WW(std::forward<T_Out>(out), lhs, hbit, lbit, rbits);
 }
 
 // EMIT_RULE: VL_REPLICATE:  oclean=clean>width32, dirty<=width32; lclean=clean; rclean==clean;
@@ -1968,9 +1908,9 @@ inline QData VL_REPLICATE_QII(int lbits, IData ld, IData rep) VL_PURE {
     }
     return returndata;
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_REPLICATE_WII(int lbits, WXDataOutP<N_Stride> owp, IData ld,
-                                             IData rep) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_REPLICATE_WII(int lbits, T_Out&& out, IData ld, IData rep) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     owp[0] = ld;
     // Zeroing all words isn't strictly needed but allows compiler to know
     // it does not need to preserve data in word(s) not being written
@@ -1980,9 +1920,9 @@ inline WXDataOutP<N_Stride> VL_REPLICATE_WII(int lbits, WXDataOutP<N_Stride> owp
     }
     return owp;
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_REPLICATE_WQI(int lbits, WXDataOutP<N_Stride> owp, QData ld,
-                                             IData rep) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_REPLICATE_WQI(int lbits, T_Out&& out, QData ld, IData rep) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_SET_WQ(owp, ld);
     // Zeroing all words isn't strictly needed but allows compiler to know
     // it does not need to preserve data in word(s) not being written
@@ -1992,10 +1932,10 @@ inline WXDataOutP<N_Stride> VL_REPLICATE_WQI(int lbits, WXDataOutP<N_Stride> owp
     }
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_REPLICATE_WWI(int lbits, WXDataOutP<N_StrideOut> owp,
-                                                WXDataInP<N_StrideLeft> const lwp,
-                                                IData rep) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_REPLICATE_WWI(int lbits, T_Out&& out, const T_Left& lhs, IData rep) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     for (unsigned i = 0; i < VL_WORDS_I(static_cast<unsigned>(lbits)); ++i) owp[i] = lwp[i];
     // Zeroing all words isn't strictly needed but allows compiler to know
     // it does not need to preserve data in word(s) not being written
@@ -2131,7 +2071,7 @@ inline void VL_STREAMR_RII(int lbits, VlQueue<VlWide<N_Words>>& q, IData ld,
                            IData rd_log2) VL_PURE {
     q.clear();
     VlWide<N_Words> value;
-    VL_SET_WI(value.aval_mut(), ld);
+    VL_SET_WI(value, ld);
     q.push_back(value);
 }
 
@@ -2212,9 +2152,10 @@ inline void VL_STREAMR_RQI(int lbits, VlQueue<VlWide<N_Words>>& q, QData ld,
     q.push_back(value);
 }
 
-template <typename T, std::size_t N_Stride>
-inline void VL_STREAMR_RWI(int lbits, int queueBits, VlQueue<T>& q, WXDataInP<N_Stride> const lwp,
+template <typename T, typename T_In = WXDataInP<>>
+inline void VL_STREAMR_RWI(int lbits, int queueBits, VlQueue<T>& q, const T_In& lhs,
                            IData rd_log2) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     q.clear();  // Empty the queue first
     if (queueBits != 8 * static_cast<int>(sizeof(T))) {
         // Elements narrower than their storage type, push MSB first
@@ -2251,9 +2192,10 @@ inline void VL_STREAMR_RWI(int lbits, int queueBits, VlQueue<T>& q, WXDataInP<N_
     }
 }
 
-template <std::size_t N_Words, std::size_t N_Stride>
-inline void VL_STREAMR_RWI(int lbits, int queueBits, VlQueue<VlWide<N_Words>>& q,
-                           WXDataInP<N_Stride> const lwp, IData rd_log2) VL_PURE {
+template <std::size_t N_Words, typename T_In = WXDataInP<>>
+inline void VL_STREAMR_RWI(int lbits, int queueBits, VlQueue<VlWide<N_Words>>& q, const T_In& lhs,
+                           IData rd_log2) VL_PURE {
+    const auto lwp = _vl_data_in(lhs);
     q.clear();  // Empty the queue first
     const int numWords = VL_BITWORD_E(lbits);
     VlWide<N_Words> value;
@@ -2516,10 +2458,10 @@ inline QData VL_STREAML_QQI(int lbits, QData ld, IData rd) VL_PURE {
     return ret;
 }
 
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_STREAML_WWI(int lbits, WXDataOutP<N_StrideOut> owp,
-                                              WXDataInP<N_StrideLeft> const lwp,
-                                              IData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_STREAML_WWI(int lbits, T_Out&& out, const T_Left& lhs, IData rd) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     VL_ZERO_W(lbits, owp);
     // Slice size should never exceed the lhs width
     const int ssize = (rd < static_cast<IData>(lbits)) ? rd : (static_cast<IData>(lbits));
@@ -2537,9 +2479,10 @@ inline WXDataOutP<N_StrideOut> VL_STREAML_WWI(int lbits, WXDataOutP<N_StrideOut>
     return owp;
 }
 
-template <typename T, std::size_t N_Stride>
-inline void VL_STREAML_RWI(int lbits, int queueBits, VlQueue<T>& q, WXDataInP<N_Stride> const lwp,
+template <typename T, typename T_In = WXDataInP<>>
+inline void VL_STREAML_RWI(int lbits, int queueBits, VlQueue<T>& q, const T_In& lhs,
                            IData rd) VL_MT_SAFE {
+    const auto lwp = _vl_data_in(lhs);
     const bool needsMask = sizeof(T) < 4;
     VL_CONSTEXPR_CXX17 int numBitsInT = 8 * sizeof(T);
     VL_CONSTEXPR_CXX17 int mask = VL_MASK_I(numBitsInT * needsMask);
@@ -2569,9 +2512,10 @@ inline void VL_STREAML_RWI(int lbits, int queueBits, VlQueue<T>& q, WXDataInP<N_
     }
 }
 
-template <std::size_t N_Words, std::size_t N_Stride>
-inline void VL_STREAML_RWI(int lbits, int queueBits, VlQueue<VlWide<N_Words>>& q,
-                           WXDataInP<N_Stride> const lwp, IData rd) VL_MT_SAFE {
+template <std::size_t N_Words, typename T_In = WXDataInP<>>
+inline void VL_STREAML_RWI(int lbits, int queueBits, VlQueue<VlWide<N_Words>>& q, const T_In& lhs,
+                           IData rd) VL_MT_SAFE {
+    const auto lwp = _vl_data_in(lhs);
     VL_CONSTEXPR_CXX17 int numBitsInT = 4 * N_Words * 8;
     const int ibits = lbits;  // Padding the destination must not extend source reads
     if (lbits < queueBits) lbits = queueBits;  // If queue is larger than the rhs
@@ -2608,9 +2552,9 @@ inline T_Ret _vl_pack_r(int obits, int lbits, const VlQueue<T_Elem>& q) {
     }
     return ret;
 }
-template <typename T_Elem, std::size_t N_Stride>
-inline WXDataOutP<N_Stride> _vl_pack_w_r(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                         const VlQueue<T_Elem>& q) {
+template <typename T_Elem, typename T_Out = const WXDataOutP<>&>
+inline auto _vl_pack_w_r(int obits, int lbits, T_Out&& out, const VlQueue<T_Elem>& q) {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_MEMSET_ZERO_W(owp, VL_WORDS_I(obits));
     for (int i = 0; i < q.size() && i * lbits < obits; ++i) {
         const int lsb = obits - (i + 1) * lbits;
@@ -2716,10 +2660,22 @@ template <typename T_Wide>
 inline IData VL_PACK_I_RW(int obits, int lbits, const VlQueue<T_Wide>& q) {
     return VL_SEL_IWII(lbits, vl_wide_input(q.at(0)), lbits - obits, obits) & VL_MASK_I(obits);
 }
+template <std::size_t N_Words, typename T_Wide>
+inline IData VL_PACK_I_RW(int obits, int lbits, const VlQueue<T_Wide>& q) {
+    using T_WideBase = typename std::remove_cv<T_Wide>::type;
+    static_assert(N_Words == T_WideBase::Words, "Explicit word count must match element type");
+    return VL_PACK_I_RW<T_Wide>(obits, lbits, q);
+}
 
 template <typename T_Wide>
 inline QData VL_PACK_Q_RW(int obits, int lbits, const VlQueue<T_Wide>& q) {
     return VL_SEL_QWII(lbits, vl_wide_input(q.at(0)), lbits - obits, obits) & VL_MASK_Q(obits);
+}
+template <std::size_t N_Words, typename T_Wide>
+inline QData VL_PACK_Q_RW(int obits, int lbits, const VlQueue<T_Wide>& q) {
+    using T_WideBase = typename std::remove_cv<T_Wide>::type;
+    static_assert(N_Words == T_WideBase::Words, "Explicit word count must match element type");
+    return VL_PACK_Q_RW<T_Wide>(obits, lbits, q);
 }
 
 template <std::size_t N_Depth>
@@ -2729,57 +2685,56 @@ inline QData VL_PACK_Q_UQ(int /*obits*/, int lbits, const VlUnpacked<QData, N_De
     return ret;
 }
 
-template <typename T, std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_PACK_W_RI(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                         const VlQueue<T>& q) {
-    return _vl_pack_w_r(obits, lbits, owp, q);
+template <typename T, typename T_Out = const WXDataOutP<>&>
+inline auto VL_PACK_W_RI(int obits, int lbits, T_Out&& out, const VlQueue<T>& q) {
+    return _vl_pack_w_r(obits, lbits, std::forward<T_Out>(out), q);
 }
 
-template <std::size_t N_Depth, std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_PACK_W_UI(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                         const VlUnpacked<CData, N_Depth>& q) {
+template <std::size_t N_Depth, typename T_Out = const WXDataOutP<>&>
+inline auto VL_PACK_W_UI(int obits, int lbits, T_Out&& out, const VlUnpacked<CData, N_Depth>& q) {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_MEMSET_ZERO_W(owp, VL_WORDS_I(obits));
     for (size_t i = 0; i < N_Depth; ++i)
         _vl_insert_WI(owp, q[N_Depth - 1 - i], i * lbits + lbits - 1, i * lbits);
     return owp;
 }
 
-template <std::size_t N_Depth, std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_PACK_W_UI(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                         const VlUnpacked<SData, N_Depth>& q) {
+template <std::size_t N_Depth, typename T_Out = const WXDataOutP<>&>
+inline auto VL_PACK_W_UI(int obits, int lbits, T_Out&& out, const VlUnpacked<SData, N_Depth>& q) {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_MEMSET_ZERO_W(owp, VL_WORDS_I(obits));
     for (size_t i = 0; i < N_Depth; ++i)
         _vl_insert_WI(owp, q[N_Depth - 1 - i], i * lbits + lbits - 1, i * lbits);
     return owp;
 }
 
-template <std::size_t N_Depth, std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_PACK_W_UI(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                         const VlUnpacked<IData, N_Depth>& q) {
+template <std::size_t N_Depth, typename T_Out = const WXDataOutP<>&>
+inline auto VL_PACK_W_UI(int obits, int lbits, T_Out&& out, const VlUnpacked<IData, N_Depth>& q) {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_MEMSET_ZERO_W(owp, VL_WORDS_I(obits));
     for (size_t i = 0; i < N_Depth; ++i)
         _vl_insert_WI(owp, q[N_Depth - 1 - i], i * lbits + lbits - 1, i * lbits);
     return owp;
 }
 
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_PACK_W_RQ(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                         const VlQueue<QData>& q) {
-    return _vl_pack_w_r(obits, lbits, owp, q);
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_PACK_W_RQ(int obits, int lbits, T_Out&& out, const VlQueue<QData>& q) {
+    return _vl_pack_w_r(obits, lbits, std::forward<T_Out>(out), q);
 }
 
-template <std::size_t N_Depth, std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_PACK_W_UQ(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                         const VlUnpacked<QData, N_Depth>& q) {
+template <std::size_t N_Depth, typename T_Out = const WXDataOutP<>&>
+inline auto VL_PACK_W_UQ(int obits, int lbits, T_Out&& out, const VlUnpacked<QData, N_Depth>& q) {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_MEMSET_ZERO_W(owp, VL_WORDS_I(obits));
     for (size_t i = 0; i < N_Depth; ++i)
         _vl_insert_WQ(owp, q[N_Depth - 1 - i], i * lbits + lbits - 1, i * lbits);
     return owp;
 }
 
-template <typename T_Wide, std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_PACK_W_RW(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                         const VlQueue<T_Wide>& q) {
+template <typename T_Wide, typename T_Out = const WXDataOutP<>&>
+inline auto VL_PACK_W_RW(int obits, int lbits, T_Out&& out, const VlQueue<T_Wide>& q) {
+    using T_WideBase = typename std::remove_cv<T_Wide>::type;
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_MEMSET_ZERO_W(owp, VL_WORDS_I(obits));
     for (int i = 0; i < q.size() && i * lbits < obits; ++i) {
         const int lsb = obits - (i + 1) * lbits;
@@ -2787,17 +2742,24 @@ inline WXDataOutP<N_Stride> VL_PACK_W_RW(int obits, int lbits, WXDataOutP<N_Stri
         if (lsb >= 0) {
             _vl_insert_WW(owp, elem, lsb + lbits - 1, lsb);
         } else {
-            VlWide<T_Wide::Words> upper;
-            VL_SEL_WWII(lbits + lsb, lbits, upper.aval_mut(), elem, -lsb, lbits + lsb);
-            _vl_insert_WW(owp, upper.aval(), lsb + lbits - 1, 0);
+            VlWide<T_WideBase::Words> upper;
+            VL_SEL_WWII(lbits + lsb, lbits, upper, elem, -lsb, lbits + lsb);
+            _vl_insert_WW(owp, upper, lsb + lbits - 1, 0);
         }
     }
     return owp;
 }
 
-template <std::size_t N_Depth, typename T_Wide, std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_PACK_W_UW(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                         const VlUnpacked<T_Wide, N_Depth>& q) {
+template <std::size_t N_Words, typename T_Out = const WXDataOutP<>&, typename T_Wide>
+inline auto VL_PACK_W_RW(int obits, int lbits, T_Out&& out, const VlQueue<T_Wide>& q) {
+    using T_WideBase = typename std::remove_cv<T_Wide>::type;
+    static_assert(N_Words == T_WideBase::Words, "Explicit word count must match element type");
+    return VL_PACK_W_RW<T_Wide>(obits, lbits, std::forward<T_Out>(out), q);
+}
+
+template <std::size_t N_Depth, typename T_Wide, typename T_Out = const WXDataOutP<>&>
+inline auto VL_PACK_W_UW(int obits, int lbits, T_Out&& out, const VlUnpacked<T_Wide, N_Depth>& q) {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_MEMSET_ZERO_W(owp, VL_WORDS_I(obits));
     if (VL_UNLIKELY(obits < q.size() * lbits)) return owp;  // Though is illegal for q to be larger
     const int offset = obits - q.size() * lbits;
@@ -2806,6 +2768,14 @@ inline WXDataOutP<N_Stride> VL_PACK_W_UW(int obits, int lbits, WXDataOutP<N_Stri
                       i * lbits + offset);
     }
     return owp;
+}
+
+template <std::size_t N_Depth, std::size_t N_Words, typename T_Out = const WXDataOutP<>&,
+          typename T_Wide>
+inline auto VL_PACK_W_UW(int obits, int lbits, T_Out&& out, const VlUnpacked<T_Wide, N_Depth>& q) {
+    using T_WideBase = typename std::remove_cv<T_Wide>::type;
+    static_assert(N_Words == T_WideBase::Words, "Explicit word count must match element type");
+    return VL_PACK_W_UW<N_Depth, T_Wide>(obits, lbits, std::forward<T_Out>(out), q);
 }
 
 // Because concats are common and wide, it's valuable to always have a clean output.
@@ -2823,85 +2793,92 @@ inline WXDataOutP<N_Stride> VL_PACK_W_UW(int obits, int lbits, WXDataOutP<N_Stri
 #define VL_CONCAT_QQQ(obits, lbits, rbits, ld, rd) \
     (static_cast<QData>(ld) << (rbits) | static_cast<QData>(rd))
 
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONCAT_WII(int obits, int lbits, int rbits,
-                                          WXDataOutP<N_Stride> owp, IData ld,
-                                          IData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONCAT_WII(int obits, int lbits, int rbits, T_Out&& out, IData ld,
+                          IData rd) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     owp[0] = rd;
     VL_MEMSET_ZERO_W(owp + 1, VL_WORDS_I(obits) - 1);
     _vl_insert_WI(owp, ld, rbits + lbits - 1, rbits);
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut>
-VL_CONCAT_WWI(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-              WXDataInP<N_StrideLeft> const lwp, IData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_CONCAT_WWI(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                          IData rd) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     owp[0] = rd;
     VL_MEMSET_ZERO_W(owp + 1, VL_WORDS_I(obits) - 1);
     _vl_insert_WW(owp, lwp, rbits + lbits - 1, rbits);
     return owp;
 }
 
-template <std::size_t N_StrideOut, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_CONCAT_WIW(int obits, int lbits, int rbits,
-                                             WXDataOutP<N_StrideOut> owp, IData ld,
-                                             WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Right = WXDataInP<>>
+inline auto VL_CONCAT_WIW(int obits, int lbits, int rbits, T_Out&& out, IData ld,
+                          const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto rwp = _vl_data_in(rhs);
     const int rwords = VL_WORDS_I(rbits);
     VL_MEMCPY_W(owp, rwp, rwords);
     VL_MEMSET_ZERO_W(owp + rwords, VL_WORDS_I(obits) - rwords);
     _vl_insert_WI(owp, ld, rbits + lbits - 1, rbits);
     return owp;
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONCAT_WIQ(int obits, int lbits, int rbits,
-                                          WXDataOutP<N_Stride> owp, IData ld,
-                                          QData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONCAT_WIQ(int obits, int lbits, int rbits, T_Out&& out, IData ld,
+                          QData rd) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_SET_WQ(owp, rd);
     VL_MEMSET_ZERO_W(owp + VL_WQ_WORDS_E, VL_WORDS_I(obits) - VL_WQ_WORDS_E);
     _vl_insert_WI(owp, ld, rbits + lbits - 1, rbits);
     return owp;
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONCAT_WQI(int obits, int lbits, int rbits,
-                                          WXDataOutP<N_Stride> owp, QData ld,
-                                          IData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONCAT_WQI(int obits, int lbits, int rbits, T_Out&& out, QData ld,
+                          IData rd) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     owp[0] = rd;
     VL_MEMSET_ZERO_W(owp + 1, VL_WORDS_I(obits) - 1);
     _vl_insert_WQ(owp, ld, rbits + lbits - 1, rbits);
     return owp;
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONCAT_WQQ(int obits, int lbits, int rbits,
-                                          WXDataOutP<N_Stride> owp, QData ld,
-                                          QData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONCAT_WQQ(int obits, int lbits, int rbits, T_Out&& out, QData ld,
+                          QData rd) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     VL_SET_WQ(owp, rd);
     VL_MEMSET_ZERO_W(owp + VL_WQ_WORDS_E, VL_WORDS_I(obits) - VL_WQ_WORDS_E);
     _vl_insert_WQ(owp, ld, rbits + lbits - 1, rbits);
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut>
-VL_CONCAT_WWQ(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-              WXDataInP<N_StrideLeft> const lwp, QData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_CONCAT_WWQ(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                          QData rd) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     VL_SET_WQ(owp, rd);
     VL_MEMSET_ZERO_W(owp + VL_WQ_WORDS_E, VL_WORDS_I(obits) - VL_WQ_WORDS_E);
     _vl_insert_WW(owp, lwp, rbits + lbits - 1, rbits);
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut> VL_CONCAT_WQW(int obits, int lbits, int rbits,
-                                             WXDataOutP<N_StrideOut> owp, QData ld,
-                                             WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Right = WXDataInP<>>
+inline auto VL_CONCAT_WQW(int obits, int lbits, int rbits, T_Out&& out, QData ld,
+                          const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto rwp = _vl_data_in(rhs);
     const int rwords = VL_WORDS_I(rbits);
     VL_MEMCPY_W(owp, rwp, rwords);
     VL_MEMSET_ZERO_W(owp + rwords, VL_WORDS_I(obits) - rwords);
     _vl_insert_WQ(owp, ld, rbits + lbits - 1, rbits);
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut>
-VL_CONCAT_WWW(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-              WXDataInP<N_StrideLeft> const lwp, WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_CONCAT_WWW(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                          const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     const int rwords = VL_WORDS_I(rbits);
     VL_MEMCPY_W(owp, rwp, rwords);
     VL_MEMSET_ZERO_W(owp + rwords, VL_WORDS_I(obits) - rwords);
@@ -2914,9 +2891,9 @@ VL_CONCAT_WWW(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
 
 // Static shift, used by internal functions
 // The output is the same as the input - it overlaps!
-template <std::size_t N_Stride>
-inline void _vl_shiftl_inplace_w(int obits, WXDataOutP<N_Stride> iowp,
-                                 IData rd /*1 or 4*/) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline void _vl_shiftl_inplace_w(int obits, T_Out&& out, IData rd /*1 or 4*/) VL_MT_SAFE {
+    const auto iowp = _vl_data_out(std::forward<T_Out>(out));
     const int words = VL_WORDS_I(obits);
     const EData linsmask = VL_MASK_E(rd);
     for (int i = words - 1; i >= 1; --i) {
@@ -2948,10 +2925,11 @@ inline QData VL_SHIFTL_QQQ(int obits, int, int, QData lhs, QData rhs) VL_MT_SAFE
     if (VL_UNLIKELY(rhs >= VL_QUADSIZE)) return 0;
     return VL_CLEAN_QQ(obits, obits, lhs << rhs);
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_SHIFTL_WWI(int obits, int, int, WXDataOutP<N_StrideOut> owp,
-                                             WXDataInP<N_StrideLeft> const lwp,
-                                             IData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_SHIFTL_WWI(int obits, int, int, T_Out&& out, const T_Left& lhs,
+                          IData rd) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     const int word_shift = VL_BITWORD_E(rd);
     const int bit_shift = VL_BITBIT_E(rd);
     if (rd >= static_cast<IData>(obits)) {  // rd may be huge with MSB set
@@ -2965,10 +2943,13 @@ inline WXDataOutP<N_StrideOut> VL_SHIFTL_WWI(int obits, int, int, WXDataOutP<N_S
     }
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut>
-VL_SHIFTL_WWW(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-              WXDataInP<N_StrideLeft> const lwp, WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_SHIFTL_WWW(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                          const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) {
         if (VL_UNLIKELY(rwp[i])) {  // Huge shift 1>>32 or more
             return VL_ZERO_W(obits, owp);
@@ -2976,17 +2957,16 @@ VL_SHIFTL_WWW(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
     }
     return VL_SHIFTL_WWI(obits, lbits, 32, owp, lwp, rwp[0]);
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut>
-VL_SHIFTL_WWQ(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-              WXDataInP<N_StrideLeft> const lwp, QData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_SHIFTL_WWQ(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                          QData rd) VL_MT_SAFE {
     VlWide<VL_WQ_WORDS_E> rwp;
     VL_SET_WQ(rwp.aval_mut(), rd);
-    return VL_SHIFTL_WWW(obits, lbits, rbits, owp, lwp, rwp.aval());
+    return VL_SHIFTL_WWW(obits, lbits, rbits, std::forward<T_Out>(out), lhs, rwp);
 }
-template <std::size_t N_Stride>
-inline IData VL_SHIFTL_IIW(int obits, int, int rbits, IData lhs,
-                           WXDataInP<N_Stride> const rwp) VL_MT_SAFE {
+template <typename T_Right = WXDataInP<>>
+inline IData VL_SHIFTL_IIW(int obits, int, int rbits, IData lhs, const T_Right& rhs) VL_MT_SAFE {
+    const auto rwp = _vl_data_in(rhs);
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) {
         if (VL_UNLIKELY(rwp[i])) {  // Huge shift 1>>32 or more
             return 0;
@@ -2994,9 +2974,9 @@ inline IData VL_SHIFTL_IIW(int obits, int, int rbits, IData lhs,
     }
     return VL_SHIFTL_III(obits, obits, 32, lhs, rwp[0]);
 }
-template <std::size_t N_Stride>
-inline QData VL_SHIFTL_QQW(int obits, int, int rbits, QData lhs,
-                           WXDataInP<N_Stride> const rwp) VL_MT_SAFE {
+template <typename T_Right = WXDataInP<>>
+inline QData VL_SHIFTL_QQW(int obits, int, int rbits, QData lhs, const T_Right& rhs) VL_MT_SAFE {
+    const auto rwp = _vl_data_in(rhs);
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) {
         if (VL_UNLIKELY(rwp[i])) {  // Huge shift 1>>32 or more
             return 0;
@@ -3025,10 +3005,11 @@ inline QData VL_SHIFTR_QQQ(int /*obits*/, int, int, QData lhs, QData rhs) VL_PUR
     if (VL_UNLIKELY(rhs >= VL_QUADSIZE)) return 0;
     return lhs >> rhs;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_SHIFTR_WWI(int obits, int, int, WXDataOutP<N_StrideOut> owp,
-                                             WXDataInP<N_StrideLeft> const lwp,
-                                             IData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_SHIFTR_WWI(int obits, int, int, T_Out&& out, const T_Left& lhs,
+                          IData rd) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     const int word_shift = VL_BITWORD_E(rd);  // Maybe 0
     const int bit_shift = VL_BITBIT_E(rd);
     if (rd >= static_cast<IData>(obits)) {  // rd may be huge with MSB set
@@ -3051,10 +3032,13 @@ inline WXDataOutP<N_StrideOut> VL_SHIFTR_WWI(int obits, int, int, WXDataOutP<N_S
     }
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut>
-VL_SHIFTR_WWW(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-              WXDataInP<N_StrideLeft> const lwp, WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_SHIFTR_WWW(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                          const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) {
         if (VL_UNLIKELY(rwp[i])) {  // Huge shift 1>>32 or more
             return VL_ZERO_W(obits, owp);
@@ -3062,26 +3046,25 @@ VL_SHIFTR_WWW(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
     }
     return VL_SHIFTR_WWI(obits, lbits, 32, owp, lwp, rwp[0]);
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut>
-VL_SHIFTR_WWQ(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-              WXDataInP<N_StrideLeft> const lwp, QData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_SHIFTR_WWQ(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                          QData rd) VL_MT_SAFE {
     VlWide<VL_WQ_WORDS_E> rwp;
     VL_SET_WQ(rwp.aval_mut(), rd);
-    return VL_SHIFTR_WWW(obits, lbits, rbits, owp, lwp, rwp.aval());
+    return VL_SHIFTR_WWW(obits, lbits, rbits, std::forward<T_Out>(out), lhs, rwp);
 }
 
-template <std::size_t N_Stride>
-inline IData VL_SHIFTR_IIW(int obits, int, int rbits, IData lhs,
-                           WXDataInP<N_Stride> const rwp) VL_PURE {
+template <typename T_Right = WXDataInP<>>
+inline IData VL_SHIFTR_IIW(int obits, int, int rbits, IData lhs, const T_Right& rhs) VL_PURE {
+    const auto rwp = _vl_data_in(rhs);
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) {
         if (VL_UNLIKELY(rwp[i])) return 0;  // Huge shift 1>>32 or more
     }
     return VL_SHIFTR_III(obits, obits, 32, lhs, rwp[0]);
 }
-template <std::size_t N_Stride>
-inline QData VL_SHIFTR_QQW(int obits, int, int rbits, QData lhs,
-                           WXDataInP<N_Stride> const rwp) VL_PURE {
+template <typename T_Right = WXDataInP<>>
+inline QData VL_SHIFTR_QQW(int obits, int, int rbits, QData lhs, const T_Right& rhs) VL_PURE {
+    const auto rwp = _vl_data_in(rhs);
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) {
         if (VL_UNLIKELY(rwp[i])) return 0;  // Huge shift 1>>32 or more
     }
@@ -3108,10 +3091,11 @@ inline QData VL_SHIFTRS_QQI(int obits, int lbits, int, QData lhs, IData rhs) VL_
 inline IData VL_SHIFTRS_IQI(int obits, int lbits, int rbits, QData lhs, IData rhs) VL_PURE {
     return static_cast<IData>(VL_SHIFTRS_QQI(obits, lbits, rbits, lhs, rhs));
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut>
-VL_SHIFTRS_WWI(int obits, int lbits, int, WXDataOutP<N_StrideOut> owp,
-               WXDataInP<N_StrideLeft> const lwp, IData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_SHIFTRS_WWI(int obits, int lbits, int, T_Out&& out, const T_Left& lhs,
+                           IData rd) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     const int word_shift = VL_BITWORD_E(rd);
     const int bit_shift = VL_BITBIT_E(rd);
     const int lmsw = VL_WORDS_I(obits) - 1;
@@ -3142,10 +3126,13 @@ VL_SHIFTRS_WWI(int obits, int lbits, int, WXDataOutP<N_StrideOut> owp,
     }
     return owp;
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft, std::size_t N_StrideRight>
-inline WXDataOutP<N_StrideOut>
-VL_SHIFTRS_WWW(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-               WXDataInP<N_StrideLeft> const lwp, WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>,
+          typename T_Right = WXDataInP<>>
+inline auto VL_SHIFTRS_WWW(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                           const T_Right& rhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
+    const auto rwp = _vl_data_in(rhs);
     EData overshift = 0;  // Huge shift 1>>32 or more
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) overshift |= rwp[i];
     if (VL_UNLIKELY(overshift || rwp[0] >= static_cast<IData>(obits))) {
@@ -3160,17 +3147,17 @@ VL_SHIFTRS_WWW(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
     }
     return VL_SHIFTRS_WWI(obits, lbits, 32, owp, lwp, rwp[0]);
 }
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut>
-VL_SHIFTRS_WWQ(int obits, int lbits, int rbits, WXDataOutP<N_StrideOut> owp,
-               WXDataInP<N_StrideLeft> const lwp, QData rd) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_SHIFTRS_WWQ(int obits, int lbits, int rbits, T_Out&& out, const T_Left& lhs,
+                           QData rd) VL_MT_SAFE {
     VlWide<VL_WQ_WORDS_E> rwp;
     VL_SET_WQ(rwp.aval_mut(), rd);
-    return VL_SHIFTRS_WWW(obits, lbits, rbits, owp, lwp, rwp.aval());
+    return VL_SHIFTRS_WWW(obits, lbits, rbits, std::forward<T_Out>(out), lhs, rwp);
 }
-template <std::size_t N_Stride>
+template <typename T_Right = WXDataInP<>>
 inline IData VL_SHIFTRS_IIW(int obits, int lbits, int rbits, IData lhs,
-                            WXDataInP<N_Stride> const rwp) VL_PURE {
+                            const T_Right& rhs) VL_PURE {
+    const auto rwp = _vl_data_in(rhs);
     EData overshift = 0;  // Huge shift 1>>32 or more
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) overshift |= rwp[i];
     if (VL_UNLIKELY(overshift || rwp[0] >= static_cast<IData>(lbits))) {
@@ -3179,9 +3166,10 @@ inline IData VL_SHIFTRS_IIW(int obits, int lbits, int rbits, IData lhs,
     }
     return VL_SHIFTRS_III(obits, lbits, 32, lhs, rwp[0]);
 }
-template <std::size_t N_Stride>
+template <typename T_Right = WXDataInP<>>
 inline QData VL_SHIFTRS_QQW(int obits, int lbits, int rbits, QData lhs,
-                            WXDataInP<N_Stride> const rwp) VL_PURE {
+                            const T_Right& rhs) VL_PURE {
+    const auto rwp = _vl_data_in(rhs);
     EData overshift = 0;  // Huge shift 1>>32 or more
     for (int i = 1; i < VL_WORDS_I(rbits); ++i) overshift |= rwp[i];
     if (VL_UNLIKELY(overshift || rwp[0] >= static_cast<IData>(lbits))) {
@@ -3210,18 +3198,15 @@ inline QData VL_SHIFTRS_QQQ(int obits, int lbits, int rbits, QData lhs, QData rh
 #define VL_BITSEL_QQII(lbits, lhs, rhs) ((lhs) >> (rhs))
 #define VL_BITSEL_IQII(lbits, lhs, rhs) (static_cast<IData>((lhs) >> (rhs)))
 
-template <std::size_t N_Stride>
-inline IData VL_BITSEL_IWII(int lbits, WXDataInP<N_Stride> const lwp, IData rd) VL_MT_SAFE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_BITSEL_IWII(int lbits, const T_Left& lhs, IData rd) VL_MT_SAFE {
+    const auto lwp = _vl_data_in(lhs);
     const int word = VL_BITWORD_E(rd);
     if (VL_UNLIKELY(rd > static_cast<IData>(lbits))) {
         return ~0;  // Spec says you can go outside the range of a array.  Don't coredump if so.
         // We return all 1's as that's more likely to find bugs (?) than 0's.
     }
     return (lwp[word] >> VL_BITBIT_E(rd));
-}
-template <std::size_t N_Words>
-inline IData VL_BITSEL_IWII(int lbits, const VlWide<N_Words>& lwp, IData rd) VL_MT_SAFE {
-    return VL_BITSEL_IWII(lbits, lwp.aval(), rd);
 }
 
 // EMIT_RULE: VL_RANGE:  oclean=lclean;  out=dirty
@@ -3266,9 +3251,9 @@ inline IData VL_SEL_IRII(int lbits, const VlQueue<VlWide<N_Words>>& lhs, IData l
     return val;
 }
 
-template <std::size_t N_Stride>
-inline IData VL_SEL_IWII(int lbits, WXDataInP<N_Stride> const lwp, IData lsb,
-                         IData width) VL_MT_SAFE {
+template <typename T_Left = WXDataInP<>>
+inline IData VL_SEL_IWII(int lbits, const T_Left& lhs, IData lsb, IData width) VL_MT_SAFE {
+    const auto lwp = _vl_data_in(lhs);
     const int msb = lsb + width - 1;
     if (VL_UNLIKELY(msb >= lbits)) {
         return ~0;  // Spec says you can go outside the range of a array.  Don't coredump if so.
@@ -3280,15 +3265,10 @@ inline IData VL_SEL_IWII(int lbits, WXDataInP<N_Stride> const lwp, IData lsb,
     const int nbitsfromlow = VL_EDATASIZE - VL_BITBIT_E(lsb);  // bits that come from low word
     return ((lwp[VL_BITWORD_E(msb)] << nbitsfromlow) | VL_BITRSHIFT_W(lwp, lsb));
 }
-template <std::size_t N_Words>
-inline IData VL_SEL_IWII(int lbits, const VlWide<N_Words>& lwp, IData lsb,
-                         IData width) VL_MT_SAFE {
-    return VL_SEL_IWII(lbits, lwp.aval(), lsb, width);
-}
 
-template <std::size_t N_Stride>
-inline QData VL_SEL_QWII(int lbits, WXDataInP<N_Stride> const lwp, IData lsb,
-                         IData width) VL_MT_SAFE {
+template <typename T_Left = WXDataInP<>>
+inline QData VL_SEL_QWII(int lbits, const T_Left& lhs, IData lsb, IData width) VL_MT_SAFE {
+    const auto lwp = _vl_data_in(lhs);
     const int msb = lsb + width - 1;
     if (VL_UNLIKELY(msb > lbits)) {
         return ~0;  // Spec says you can go outside the range of a array.  Don't coredump if so.
@@ -3310,17 +3290,18 @@ inline QData VL_SEL_QWII(int lbits, WXDataInP<N_Stride> const lwp, IData lsb,
     return (hi << (nbitsfromlow + VL_EDATASIZE)) | (mid << nbitsfromlow) | lo;
 }
 
-template <std::size_t N_StrideOut, std::size_t N_StrideLeft>
-inline WXDataOutP<N_StrideOut> VL_SEL_WWII(int obits, int lbits, WXDataOutP<N_StrideOut> owp,
-                                           WXDataInP<N_StrideLeft> const lwp, IData lsb,
-                                           IData width) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Left = WXDataInP<>>
+inline auto VL_SEL_WWII(int obits, int lbits, T_Out&& out, const T_Left& lhs, IData lsb,
+                        IData width) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
+    const auto lwp = _vl_data_in(lhs);
     const int msb = lsb + width - 1;
     const int word_shift = VL_BITWORD_E(lsb);
     if (VL_UNLIKELY(msb > lbits)) {  // Outside bounds,
         for (int i = 0; i < VL_WORDS_I(obits) - 1; ++i) owp[i] = ~0;
         owp[VL_WORDS_I(obits) - 1] = VL_MASK_E(obits);
     } else if (VL_BITBIT_E(lsb) == 0) {
-        if VL_CONSTEXPR_CXX17 (N_StrideOut == 1 && N_StrideLeft == 1) {
+        if (owp.stride() == 1 && lwp.stride() == 1) {
             // Just a word extract use a memmove (should never overlap, but same speed as memcpy)
             std::memmove(owp.datap(), lwp.datap() + word_shift, VL_WORDS_I(obits) * sizeof(EData));
         } else {
@@ -3342,23 +3323,6 @@ inline WXDataOutP<N_StrideOut> VL_SEL_WWII(int obits, int lbits, WXDataOutP<N_St
         for (int i = words; i < VL_WORDS_I(obits); ++i) owp[i] = 0;
     }
     return owp;
-}
-template <std::size_t N_Words, std::size_t N_Stride>
-inline WXDataOutP<> VL_SEL_WWII(int obits, int lbits, VlWide<N_Words>& owp,
-                                WXDataInP<N_Stride> const lwp, IData lsb, IData width) VL_MT_SAFE {
-    return VL_SEL_WWII(obits, lbits, owp.aval_mut(), lwp, lsb, width);
-}
-template <std::size_t N_Stride, std::size_t N_Words>
-inline WXDataOutP<N_Stride> VL_SEL_WWII(int obits, int lbits, WXDataOutP<N_Stride> owp,
-                                        const VlWide<N_Words>& lwp, IData lsb,
-                                        IData width) VL_MT_SAFE {
-    return VL_SEL_WWII(obits, lbits, owp, lwp.aval(), lsb, width);
-}
-template <std::size_t N_WordsOut, std::size_t N_WordsLeft>
-inline WXDataOutP<> VL_SEL_WWII(int obits, int lbits, VlWide<N_WordsOut>& owp,
-                                const VlWide<N_WordsLeft>& lwp, IData lsb,
-                                IData width) VL_MT_SAFE {
-    return VL_SEL_WWII(obits, lbits, owp.aval_mut(), lwp.aval(), lsb, width);
 }
 
 template <typename T>
@@ -3628,8 +3592,9 @@ inline void VL_UNPACK_RQ_Q(int lbits, int rbits, VlQueue<QData>& q, QData from) 
     for (size_t i = 0; i < size; ++i) q.atWrite(size - 1 - i) = (from >> (i * lbits)) & mask;
 }
 
-template <std::size_t N_Stride>
-inline void VL_UNPACK_RI_W(int lbits, int rbits, VlQueue<CData>& q, WXDataInP<N_Stride> rwp) {
+template <typename T_In = WXDataInP<>>
+inline void VL_UNPACK_RI_W(int lbits, int rbits, VlQueue<CData>& q, const T_In& in) {
+    const auto rwp = _vl_data_in(in);
     const int size = (rbits + lbits - 1) / lbits;
     q.renew(size);
     const IData mask = VL_MASK_I(lbits);
@@ -3642,8 +3607,9 @@ inline void VL_UNPACK_RI_W(int lbits, int rbits, VlQueue<CData>& q, WXDataInP<N_
     }
 }
 
-template <std::size_t N_Stride>
-inline void VL_UNPACK_RI_W(int lbits, int rbits, VlQueue<SData>& q, WXDataInP<N_Stride> rwp) {
+template <typename T_In = WXDataInP<>>
+inline void VL_UNPACK_RI_W(int lbits, int rbits, VlQueue<SData>& q, const T_In& in) {
+    const auto rwp = _vl_data_in(in);
     const int size = (rbits + lbits - 1) / lbits;
     q.renew(size);
     const IData mask = VL_MASK_I(lbits);
@@ -3656,8 +3622,9 @@ inline void VL_UNPACK_RI_W(int lbits, int rbits, VlQueue<SData>& q, WXDataInP<N_
     }
 }
 
-template <std::size_t N_Stride>
-inline void VL_UNPACK_RI_W(int lbits, int rbits, VlQueue<IData>& q, WXDataInP<N_Stride> rwp) {
+template <typename T_In = WXDataInP<>>
+inline void VL_UNPACK_RI_W(int lbits, int rbits, VlQueue<IData>& q, const T_In& in) {
+    const auto rwp = _vl_data_in(in);
     const int size = (rbits + lbits - 1) / lbits;
     q.renew(size);
     const IData mask = VL_MASK_I(lbits);
@@ -3670,8 +3637,9 @@ inline void VL_UNPACK_RI_W(int lbits, int rbits, VlQueue<IData>& q, WXDataInP<N_
     }
 }
 
-template <std::size_t N_Stride>
-inline void VL_UNPACK_RQ_W(int lbits, int rbits, VlQueue<QData>& q, WXDataInP<N_Stride> rwp) {
+template <typename T_In = WXDataInP<>>
+inline void VL_UNPACK_RQ_W(int lbits, int rbits, VlQueue<QData>& q, const T_In& in) {
+    const auto rwp = _vl_data_in(in);
     const int size = (rbits + lbits - 1) / lbits;
     q.renew(size);
     const QData mask = VL_MASK_Q(lbits);
@@ -3684,9 +3652,9 @@ inline void VL_UNPACK_RQ_W(int lbits, int rbits, VlQueue<QData>& q, WXDataInP<N_
     }
 }
 
-template <std::size_t N_Words, std::size_t N_Stride>
-inline void VL_UNPACK_RW_W(int lbits, int rbits, VlQueue<VlWide<N_Words>>& q,
-                           WXDataInP<N_Stride> rwp) {
+template <std::size_t N_Words, typename T_In = WXDataInP<>>
+inline void VL_UNPACK_RW_W(int lbits, int rbits, VlQueue<VlWide<N_Words>>& q, const T_In& in) {
+    const auto rwp = _vl_data_in(in);
     const int size = (rbits + lbits - 1) / lbits;
     q.renew(size);
     for (size_t i = 0; i < size; ++i) {
@@ -3761,71 +3729,79 @@ inline void VL_UNPACK_UQ_Q(int lbits, int /*rbits*/, VlUnpacked<QData, N_Depth>&
     for (size_t i = 0; i < N_Depth; ++i) q[i] = (from >> ((N_Depth - 1 - i) * lbits)) & mask;
 }
 
-template <typename T_Sub, std::size_t N_Sub, std::size_t N_Depth, std::size_t N_Stride>
+template <typename T_Sub, std::size_t N_Sub, std::size_t N_Depth, typename T_In = WXDataInP<>>
 inline void VL_UNPACK_UI_W(const int lbits, const int rbits,
-                           VlUnpacked<VlUnpacked<T_Sub, N_Sub>, N_Depth>& q,
-                           WXDataInP<N_Stride> rwp, const int bit_offset = 0) {
+                           VlUnpacked<VlUnpacked<T_Sub, N_Sub>, N_Depth>& q, const T_In& in,
+                           const int bit_offset = 0) {
+    const auto rwp = _vl_data_in(in);
     const int sub_bits = VlUnpackedElements<VlUnpacked<T_Sub, N_Sub>>::count * lbits;
     for (size_t i = 0; i < N_Depth; ++i) {
         VL_UNPACK_UI_W(lbits, rbits, q[i], rwp, bit_offset + (N_Depth - 1 - i) * sub_bits);
     }
 }
 
-template <typename T_Sub, std::size_t N_Sub, std::size_t N_Depth, std::size_t N_Stride>
+template <typename T_Sub, std::size_t N_Sub, std::size_t N_Depth, typename T_In = WXDataInP<>>
 inline void VL_UNPACK_UQ_W(const int lbits, const int rbits,
-                           VlUnpacked<VlUnpacked<T_Sub, N_Sub>, N_Depth>& q,
-                           WXDataInP<N_Stride> rwp, const int bit_offset = 0) {
+                           VlUnpacked<VlUnpacked<T_Sub, N_Sub>, N_Depth>& q, const T_In& in,
+                           const int bit_offset = 0) {
+    const auto rwp = _vl_data_in(in);
     const int sub_bits = VlUnpackedElements<VlUnpacked<T_Sub, N_Sub>>::count * lbits;
     for (size_t i = 0; i < N_Depth; ++i) {
         VL_UNPACK_UQ_W(lbits, rbits, q[i], rwp, bit_offset + (N_Depth - 1 - i) * sub_bits);
     }
 }
 
-template <typename T_Sub, std::size_t N_Sub, std::size_t N_Depth, std::size_t N_Stride>
+template <typename T_Sub, std::size_t N_Sub, std::size_t N_Depth, typename T_In = WXDataInP<>>
 inline void VL_UNPACK_UW_W(const int lbits, const int rbits,
-                           VlUnpacked<VlUnpacked<T_Sub, N_Sub>, N_Depth>& q,
-                           WXDataInP<N_Stride> rwp, const int bit_offset = 0) {
+                           VlUnpacked<VlUnpacked<T_Sub, N_Sub>, N_Depth>& q, const T_In& in,
+                           const int bit_offset = 0) {
+    const auto rwp = _vl_data_in(in);
     const int sub_bits = VlUnpackedElements<VlUnpacked<T_Sub, N_Sub>>::count * lbits;
     for (size_t i = 0; i < N_Depth; ++i) {
         VL_UNPACK_UW_W(lbits, rbits, q[i], rwp, bit_offset + (N_Depth - 1 - i) * sub_bits);
     }
 }
 
-template <std::size_t N_Depth, std::size_t N_Stride>
-inline void VL_UNPACK_UI_W(int lbits, int rbits, VlUnpacked<CData, N_Depth>& q,
-                           WXDataInP<N_Stride> rwp, const int bit_offset = 0) {
+template <std::size_t N_Depth, typename T_In = WXDataInP<>>
+inline void VL_UNPACK_UI_W(int lbits, int rbits, VlUnpacked<CData, N_Depth>& q, const T_In& in,
+                           const int bit_offset = 0) {
+    const auto rwp = _vl_data_in(in);
     const IData mask = VL_MASK_I(lbits);
     for (size_t i = 0; i < N_Depth; ++i)
         q[i] = VL_SEL_IWII(rbits, rwp, bit_offset + (N_Depth - 1 - i) * lbits, lbits) & mask;
 }
 
-template <std::size_t N_Depth, std::size_t N_Stride>
-inline void VL_UNPACK_UI_W(int lbits, int rbits, VlUnpacked<SData, N_Depth>& q,
-                           WXDataInP<N_Stride> rwp, const int bit_offset = 0) {
+template <std::size_t N_Depth, typename T_In = WXDataInP<>>
+inline void VL_UNPACK_UI_W(int lbits, int rbits, VlUnpacked<SData, N_Depth>& q, const T_In& in,
+                           const int bit_offset = 0) {
+    const auto rwp = _vl_data_in(in);
     const IData mask = VL_MASK_I(lbits);
     for (size_t i = 0; i < N_Depth; ++i)
         q[i] = VL_SEL_IWII(rbits, rwp, bit_offset + (N_Depth - 1 - i) * lbits, lbits) & mask;
 }
 
-template <std::size_t N_Depth, std::size_t N_Stride>
-inline void VL_UNPACK_UI_W(int lbits, int rbits, VlUnpacked<IData, N_Depth>& q,
-                           WXDataInP<N_Stride> rwp, const int bit_offset = 0) {
+template <std::size_t N_Depth, typename T_In = WXDataInP<>>
+inline void VL_UNPACK_UI_W(int lbits, int rbits, VlUnpacked<IData, N_Depth>& q, const T_In& in,
+                           const int bit_offset = 0) {
+    const auto rwp = _vl_data_in(in);
     const IData mask = VL_MASK_I(lbits);
     for (size_t i = 0; i < N_Depth; ++i)
         q[i] = VL_SEL_IWII(rbits, rwp, bit_offset + (N_Depth - 1 - i) * lbits, lbits) & mask;
 }
 
-template <std::size_t N_Depth, std::size_t N_Stride>
-inline void VL_UNPACK_UQ_W(int lbits, int rbits, VlUnpacked<QData, N_Depth>& q,
-                           WXDataInP<N_Stride> rwp, const int bit_offset = 0) {
+template <std::size_t N_Depth, typename T_In = WXDataInP<>>
+inline void VL_UNPACK_UQ_W(int lbits, int rbits, VlUnpacked<QData, N_Depth>& q, const T_In& in,
+                           const int bit_offset = 0) {
+    const auto rwp = _vl_data_in(in);
     const QData mask = VL_MASK_Q(lbits);
     for (size_t i = 0; i < N_Depth; ++i)
         q[i] = VL_SEL_QWII(rbits, rwp, bit_offset + (N_Depth - 1 - i) * lbits, lbits) & mask;
 }
 
-template <std::size_t N_Depth, std::size_t N_Words, std::size_t N_Stride>
+template <std::size_t N_Depth, std::size_t N_Words, typename T_In = WXDataInP<>>
 inline void VL_UNPACK_UW_W(int lbits, int rbits, VlUnpacked<VlWide<N_Words>, N_Depth>& q,
-                           WXDataInP<N_Stride> rwp, const int bit_offset = 0) {
+                           const T_In& in, const int bit_offset = 0) {
+    const auto rwp = _vl_data_in(in);
     for (size_t i = 0; i < N_Depth; ++i)
         VL_SEL_WWII(lbits, rbits, q[i], rwp, bit_offset + (N_Depth - 1 - i) * lbits, lbits);
 }
@@ -3852,9 +3828,9 @@ inline QData VL_RTOIROUND_Q_D(double lhs) VL_PURE {
 inline IData VL_RTOIROUND_I_D(double lhs) VL_PURE {
     return static_cast<IData>(VL_RTOIROUND_Q_D(lhs));
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_RTOIROUND_W_D(int obits, WXDataOutP<N_Stride> owp,
-                                             double lhs) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_RTOIROUND_W_D(int obits, T_Out&& out, double lhs) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     // IEEE format: [63]=sign [62:52]=exp+1023 [51:0]=mantissa
     // This does not need to support subnormals as they are sub-integral
     lhs = VL_ROUND(lhs);
@@ -3893,35 +3869,18 @@ inline void VL_ASSIGNSEL_QQ(int rbits, int obits, int lsb, QData& lhsr, QData rh
 }
 // inline void VL_ASSIGNSEL_IIIW(int obits, int lsb, IData& lhsr, WXDataInP<> const rwp)
 // VL_MT_SAFE { Illegal, as lhs width >= rhs width
-template <std::size_t N_Stride>
-inline void VL_ASSIGNSEL_WI(int rbits, int obits, int lsb, WXDataOutP<N_Stride> iowp,
-                            IData rhs) VL_MT_SAFE {
-    _vl_insert_WI(iowp, rhs, lsb + obits - 1, lsb, rbits);
+template <typename T_Out = const WXDataOutP<>&>
+inline void VL_ASSIGNSEL_WI(int rbits, int obits, int lsb, T_Out&& out, IData rhs) VL_MT_SAFE {
+    _vl_insert_WI(std::forward<T_Out>(out), rhs, lsb + obits - 1, lsb, rbits);
 }
-template <std::size_t N_Words>
-inline void VL_ASSIGNSEL_WI(int rbits, int obits, int lsb, VlWide<N_Words>& iowp,
-                            IData rhs) VL_MT_SAFE {
-    VL_ASSIGNSEL_WI(rbits, obits, lsb, iowp.aval_mut(), rhs);
+template <typename T_Out = const WXDataOutP<>&>
+inline void VL_ASSIGNSEL_WQ(int rbits, int obits, int lsb, T_Out&& out, QData rhs) VL_MT_SAFE {
+    _vl_insert_WQ(std::forward<T_Out>(out), rhs, lsb + obits - 1, lsb, rbits);
 }
-template <std::size_t N_Stride>
-inline void VL_ASSIGNSEL_WQ(int rbits, int obits, int lsb, WXDataOutP<N_Stride> iowp,
-                            QData rhs) VL_MT_SAFE {
-    _vl_insert_WQ(iowp, rhs, lsb + obits - 1, lsb, rbits);
-}
-template <std::size_t N_Words>
-inline void VL_ASSIGNSEL_WQ(int rbits, int obits, int lsb, VlWide<N_Words>& iowp,
-                            QData rhs) VL_MT_SAFE {
-    VL_ASSIGNSEL_WQ(rbits, obits, lsb, iowp.aval_mut(), rhs);
-}
-template <std::size_t N_StrideOut, std::size_t N_StrideRight>
-inline void VL_ASSIGNSEL_WW(int rbits, int obits, int lsb, WXDataOutP<N_StrideOut> iowp,
-                            WXDataInP<N_StrideRight> const rwp) VL_MT_SAFE {
-    _vl_insert_WW(iowp, rwp, lsb + obits - 1, lsb, rbits);
-}
-template <std::size_t N_WordsOut, std::size_t N_WordsRight>
-inline void VL_ASSIGNSEL_WW(int rbits, int obits, int lsb, VlWide<N_WordsOut>& iowp,
-                            const VlWide<N_WordsRight>& rwp) VL_MT_SAFE {
-    VL_ASSIGNSEL_WW(rbits, obits, lsb, iowp.aval_mut(), rwp.aval());
+template <typename T_Out = const WXDataOutP<>&, typename T_Right = WXDataInP<>>
+inline void VL_ASSIGNSEL_WW(int rbits, int obits, int lsb, T_Out&& out,
+                            const T_Right& rhs) VL_MT_SAFE {
+    _vl_insert_WW(std::forward<T_Out>(out), rhs, lsb + obits - 1, lsb, rbits);
 }
 
 //====================================================
@@ -3960,54 +3919,50 @@ inline void VL_SELASSIGN_QQ(int rbits, int obits, QData& lhsr, QData rhs, int ro
     _vl_insert_QQ(lhsr, rhs >> roffset, obits - 1, 0, rbits);
 }
 
-template <std::size_t N_Stride>
-inline void VL_SELASSIGN_IW(int rbits, int obits, CData& lhsr, WXDataInP<N_Stride> const rhs,
+template <typename T_Right = WXDataInP<>>
+inline void VL_SELASSIGN_IW(int rbits, int obits, CData& lhsr, const T_Right& rhs,
                             int roffset) VL_MT_SAFE {
+    const auto rwp = _vl_data_in(rhs);
     IData l = static_cast<IData>(lhsr);
-    _vl_insert_IW(l, rhs, roffset + obits - 1, roffset, rbits);
+    _vl_insert_IW(l, rwp, roffset + obits - 1, roffset, rbits);
     lhsr = static_cast<CData>(l);
 }
-template <std::size_t N_Stride>
-inline void VL_SELASSIGN_IW(int rbits, int obits, SData& lhsr, WXDataInP<N_Stride> const rhs,
+template <typename T_Right = WXDataInP<>>
+inline void VL_SELASSIGN_IW(int rbits, int obits, SData& lhsr, const T_Right& rhs,
                             int roffset) VL_MT_SAFE {
+    const auto rwp = _vl_data_in(rhs);
     IData l = static_cast<IData>(lhsr);
-    _vl_insert_IW(l, rhs, roffset + obits - 1, roffset, rbits);
+    _vl_insert_IW(l, rwp, roffset + obits - 1, roffset, rbits);
     lhsr = static_cast<SData>(l);
 }
-template <std::size_t N_Stride>
-inline void VL_SELASSIGN_IW(int rbits, int obits, IData& lhsr, WXDataInP<N_Stride> const rhs,
+template <typename T_Right = WXDataInP<>>
+inline void VL_SELASSIGN_IW(int rbits, int obits, IData& lhsr, const T_Right& rhs,
                             int roffset) VL_MT_SAFE {
-    _vl_insert_IW(lhsr, rhs, roffset + obits - 1, roffset, rbits);
+    const auto rwp = _vl_data_in(rhs);
+    _vl_insert_IW(lhsr, rwp, roffset + obits - 1, roffset, rbits);
 }
-template <typename T, std::size_t N_Words>
-inline void VL_SELASSIGN_IW(int rbits, int obits, T& lhsr, const VlWide<N_Words>& rhs,
+template <typename T_Right = WXDataInP<>>
+inline void VL_SELASSIGN_QW(int rbits, int obits, QData& lhsr, const T_Right& rhs,
                             int roffset) VL_MT_SAFE {
-    VL_SELASSIGN_IW(rbits, obits, lhsr, rhs.aval(), roffset);
-}
-template <std::size_t N_Stride>
-inline void VL_SELASSIGN_QW(int rbits, int obits, QData& lhsr, WXDataInP<N_Stride> const rhs,
-                            int roffset) VL_MT_SAFE {
+    const auto rwp = _vl_data_in(rhs);
     // assert VL_QDATASIZE >= rbits > VL_IDATASIZE;
     IData low = static_cast<IData>(lhsr);
     IData high = static_cast<IData>(lhsr >> VL_IDATASIZE);
     if (obits <= VL_IDATASIZE) {
-        _vl_insert_IW(low, rhs, obits + roffset - 1, roffset, VL_IDATASIZE);
+        _vl_insert_IW(low, rwp, obits + roffset - 1, roffset, VL_IDATASIZE);
     } else {
-        _vl_insert_IW(low, rhs, roffset + VL_IDATASIZE - 1, roffset, VL_IDATASIZE);
-        _vl_insert_IW(high, rhs, roffset + obits - 1, roffset + VL_IDATASIZE,
+        _vl_insert_IW(low, rwp, roffset + VL_IDATASIZE - 1, roffset, VL_IDATASIZE);
+        _vl_insert_IW(high, rwp, roffset + obits - 1, roffset + VL_IDATASIZE,
                       rbits - VL_IDATASIZE);
     }
     lhsr = (static_cast<QData>(high) << VL_IDATASIZE) | low;
 }
-template <std::size_t N_Words>
-inline void VL_SELASSIGN_QW(int rbits, int obits, QData& lhsr, const VlWide<N_Words>& rhs,
-                            int roffset) VL_MT_SAFE {
-    VL_SELASSIGN_QW(rbits, obits, lhsr, rhs.aval(), roffset);
-}
 
-template <std::size_t N_StrideOut, std::size_t N_StrideRight>
-inline void VL_SELASSIGN_WW(int rbits, int obits, WXDataOutP<N_StrideOut> iowp,
-                            WXDataInP<N_StrideRight> const rwp, int roffset) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&, typename T_Right = WXDataInP<>>
+inline void VL_SELASSIGN_WW(int rbits, int obits, T_Out&& out, const T_Right& rhs,
+                            int roffset) VL_MT_SAFE {
+    const auto iowp = _vl_data_out(std::forward<T_Out>(out));
+    const auto rwp = _vl_data_in(rhs);
     // assert rbits > VL_QDATASIZE
     const int wordoff = roffset / VL_EDATASIZE;
     const int lsb = roffset & VL_SIZEBITS_E;
@@ -4024,23 +3979,19 @@ inline void VL_SELASSIGN_WW(int rbits, int obits, WXDataOutP<N_StrideOut> iowp,
     _vl_insert_WW(iowp, rwp + static_cast<size_t>(wordoff + (lsb != 0)), upperbits + obits - 1,
                   upperbits, rbits);
 }
-template <std::size_t N_WordsOut, std::size_t N_WordsRight>
-inline void VL_SELASSIGN_WW(int rbits, int obits, VlWide<N_WordsOut>& iowp,
-                            const VlWide<N_WordsRight>& rwp, int roffset) VL_MT_SAFE {
-    VL_SELASSIGN_WW(rbits, obits, iowp.aval_mut(), rwp.aval(), roffset);
-}
 
 //======================================================================
 // Triops
 
 // This must be a macro in order for short-circuiting of the values to work.
 #define VL_COND_WIWW(obits, owp, cond, w1p, w2p) \
-    VL_MEMCPY_W(owp, (cond) ? (w1p) : (w2p), VL_WORDS_I(obits))
+    ((cond) ? VL_MEMCPY_W((owp), (w1p), VL_WORDS_I(obits)) \
+            : VL_MEMCPY_W((owp), (w2p), VL_WORDS_I(obits)))
 
 //======================================================================
 // Constification
 
-// VL_CONST_W_#X(int obits, WXDataOutP<> owp, IData data0, .... IData data(#-1))
+// VL_CONST_W_#X(int obits, wide-output, IData data0, .... IData data(#-1))
 // Sets wide vector words to specified constant words.
 // These macros are used when o might represent more words then are given as constants,
 // hence all upper words must be zeroed.
@@ -4051,120 +4002,128 @@ inline void VL_SELASSIGN_WW(int rbits, int obits, VlWide<N_WordsOut>& iowp,
     return o
 
 // clang-format off
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONST_W_1X(int obits, WXDataOutP<N_Stride> o, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONST_W_1X(int obits, T_Out&& out, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     o[0] = d0;
     VL_C_END_(obits, 1);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONST_W_2X(int obits, WXDataOutP<N_Stride> o, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONST_W_2X(int obits, T_Out&& out, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     o[0] = d0;  o[1] = d1;
     VL_C_END_(obits, 2);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONST_W_3X(int obits, WXDataOutP<N_Stride> o, EData d2, EData d1,
-                                      EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONST_W_3X(int obits, T_Out&& out, EData d2, EData d1,
+                          EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     o[0] = d0;  o[1] = d1;  o[2] = d2;
     VL_C_END_(obits, 3);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONST_W_4X(int obits, WXDataOutP<N_Stride> o,
-                                      EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONST_W_4X(int obits, T_Out&& out,
+                          EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     o[0] = d0;  o[1] = d1;  o[2] = d2;  o[3] = d3;
     VL_C_END_(obits, 4);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONST_W_5X(int obits, WXDataOutP<N_Stride> o,
-                                      EData d4,
-                                      EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONST_W_5X(int obits, T_Out&& out, EData d4,
+                          EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     o[0] = d0;  o[1] = d1;  o[2] = d2;  o[3] = d3;
     o[4] = d4;
     VL_C_END_(obits, 5);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONST_W_6X(int obits, WXDataOutP<N_Stride> o,
-                                      EData d5, EData d4,
-                                      EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONST_W_6X(int obits, T_Out&& out, EData d5, EData d4,
+                          EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     o[0] = d0;  o[1] = d1;  o[2] = d2;  o[3] = d3;
     o[4] = d4;  o[5] = d5;
     VL_C_END_(obits, 6);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONST_W_7X(int obits, WXDataOutP<N_Stride> o,
-                                      EData d6, EData d5, EData d4,
-                                      EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONST_W_7X(int obits, T_Out&& out, EData d6, EData d5, EData d4,
+                          EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     o[0] = d0;  o[1] = d1;  o[2] = d2;  o[3] = d3;
     o[4] = d4;  o[5] = d5;  o[6] = d6;
     VL_C_END_(obits, 7);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONST_W_8X(int obits, WXDataOutP<N_Stride> o,
-                                      EData d7, EData d6, EData d5, EData d4,
-                                      EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONST_W_8X(int obits, T_Out&& out,
+                          EData d7, EData d6, EData d5, EData d4,
+                          EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     o[0] = d0;  o[1] = d1;  o[2] = d2;  o[3] = d3;
     o[4] = d4;  o[5] = d5;  o[6] = d6;  o[7] = d7;
     VL_C_END_(obits, 8);
 }
 //
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONSTHI_W_1X(int obits, int lsb, WXDataOutP<N_Stride> o,
-                                        EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONSTHI_W_1X(int obits, int lsb, T_Out&& out, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     const auto ohi = o + VL_WORDS_I(lsb);
     ohi[0] = d0;
     VL_C_END_(obits, VL_WORDS_I(lsb) + 1);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONSTHI_W_2X(int obits, int lsb, WXDataOutP<N_Stride> o,
-                                        EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONSTHI_W_2X(int obits, int lsb, T_Out&& out, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     const auto ohi = o + VL_WORDS_I(lsb);
     ohi[0] = d0;  ohi[1] = d1;
     VL_C_END_(obits, VL_WORDS_I(lsb) + 2);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONSTHI_W_3X(int obits, int lsb, WXDataOutP<N_Stride> o,
-                                        EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONSTHI_W_3X(int obits, int lsb, T_Out&& out, EData d2, EData d1,
+                            EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     const auto ohi = o + VL_WORDS_I(lsb);
     ohi[0] = d0;  ohi[1] = d1;  ohi[2] = d2;
     VL_C_END_(obits, VL_WORDS_I(lsb) + 3);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONSTHI_W_4X(int obits, int lsb, WXDataOutP<N_Stride> o,
-                                        EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONSTHI_W_4X(int obits, int lsb, T_Out&& out,
+                            EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     const auto ohi = o + VL_WORDS_I(lsb);
     ohi[0] = d0;  ohi[1] = d1;  ohi[2] = d2;  ohi[3] = d3;
     VL_C_END_(obits, VL_WORDS_I(lsb) + 4);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONSTHI_W_5X(int obits, int lsb, WXDataOutP<N_Stride> o,
-                                        EData d4,
-                                        EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONSTHI_W_5X(int obits, int lsb, T_Out&& out, EData d4,
+                            EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     const auto ohi = o + VL_WORDS_I(lsb);
     ohi[0] = d0;  ohi[1] = d1;  ohi[2] = d2;  ohi[3] = d3;
     ohi[4] = d4;
     VL_C_END_(obits, VL_WORDS_I(lsb) + 5);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONSTHI_W_6X(int obits, int lsb, WXDataOutP<N_Stride> o,
-                                        EData d5, EData d4,
-                                        EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONSTHI_W_6X(int obits, int lsb, T_Out&& out, EData d5, EData d4,
+                            EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     const auto ohi = o + VL_WORDS_I(lsb);
     ohi[0] = d0;  ohi[1] = d1;  ohi[2] = d2;  ohi[3] = d3;
     ohi[4] = d4;  ohi[5] = d5;
     VL_C_END_(obits, VL_WORDS_I(lsb) + 6);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONSTHI_W_7X(int obits, int lsb, WXDataOutP<N_Stride> o,
-                                        EData d6, EData d5, EData d4,
-                                        EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONSTHI_W_7X(int obits, int lsb, T_Out&& out, EData d6, EData d5, EData d4,
+                            EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     const auto ohi = o + VL_WORDS_I(lsb);
     ohi[0] = d0;  ohi[1] = d1;  ohi[2] = d2;  ohi[3] = d3;
     ohi[4] = d4;  ohi[5] = d5;  ohi[6] = d6;
     VL_C_END_(obits, VL_WORDS_I(lsb) + 7);
 }
-template <std::size_t N_Stride>
-inline WXDataOutP<N_Stride> VL_CONSTHI_W_8X(int obits, int lsb, WXDataOutP<N_Stride> o,
-                                        EData d7, EData d6, EData d5, EData d4,
-                                        EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline auto VL_CONSTHI_W_8X(int obits, int lsb, T_Out&& out,
+                            EData d7, EData d6, EData d5, EData d4,
+                            EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto o = _vl_data_out(std::forward<T_Out>(out));
     const auto ohi = o + VL_WORDS_I(lsb);
     ohi[0] = d0;  ohi[1] = d1;  ohi[2] = d2;  ohi[3] = d3;
     ohi[4] = d4;  ohi[5] = d5;  ohi[6] = d6;  ohi[7] = d7;
@@ -4174,10 +4133,11 @@ inline WXDataOutP<N_Stride> VL_CONSTHI_W_8X(int obits, int lsb, WXDataOutP<N_Str
 #undef VL_C_END_
 
 // Partial constant, lower words of vector wider than 8*32, starting at bit number lsb
-template <std::size_t N_Stride>
-inline void VL_CONSTLO_W_8X(int lsb, WXDataOutP<N_Stride> obase,
-                                   EData d7, EData d6, EData d5, EData d4,
-                                   EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline void VL_CONSTLO_W_8X(int lsb, T_Out&& out,
+                            EData d7, EData d6, EData d5, EData d4,
+                            EData d3, EData d2, EData d1, EData d0) VL_MT_SAFE {
+    const auto obase = _vl_data_out(std::forward<T_Out>(out));
     const auto o = obase + VL_WORDS_I(lsb);
     o[0] = d0; o[1] = d1; o[2] = d2; o[3] = d3; o[4] = d4; o[5] = d5; o[6] = d6; o[7] = d7;
 }
@@ -4228,14 +4188,22 @@ inline std::string VL_CVT_PACK_STR_NQ(QData lhs) VL_PURE {
     return VL_CVT_PACK_STR_NW(VL_WQ_WORDS_E, lw.aval());
 }
 // Insert a queue element into a wide value
-template <typename T>
-inline void _vl_insert_W_elem(WXDataOutP<> owp, T ld, int hbit, int lbit) VL_MT_SAFE {
-    _vl_insert_WQ(owp, ld, hbit, lbit);
+template <typename T, typename T_Out = const WXDataOutP<>&,
+          typename std::enable_if<!VlIsInputDataP<typename std::decay<T>::type>::value, int>::type
+          = 0>
+inline void _vl_insert_W_elem(T_Out&& out, T ld, int hbit, int lbit) VL_MT_SAFE {
+    _vl_insert_WQ(std::forward<T_Out>(out), ld, hbit, lbit);
 }
-template <std::size_t N_Words>
-inline void _vl_insert_W_elem(WXDataOutP<> owp, const VlWide<N_Words>& ld, int hbit,
+template <
+    typename T_In, typename T_Out = const WXDataOutP<>&,
+    typename std::enable_if<VlIsInputDataP<typename std::decay<T_In>::type>::value, int>::type = 0>
+inline void _vl_insert_W_elem(T_Out&& out, const T_In& in, int hbit, int lbit) VL_MT_SAFE {
+    _vl_insert_WW(std::forward<T_Out>(out), in, hbit, lbit);
+}
+template <std::size_t N_Words, typename T_Out = const WXDataOutP<>&>
+inline void _vl_insert_W_elem(T_Out&& out, const VlWide<N_Words>& ld, int hbit,
                               int lbit) VL_MT_SAFE {
-    _vl_insert_WW(owp, ld.aval(), hbit, lbit);
+    _vl_insert_WW(std::forward<T_Out>(out), ld, hbit, lbit);
 }
 // Convert the stream of a queue or dynamic array to a string, '<<' if rd is nonzero
 template <typename T, size_t N_MaxSize>
@@ -4316,7 +4284,9 @@ extern void VL_TIMEFORMAT_IINI(bool hasUnits, int units, bool hasPrecision, int 
                                bool hasSuffix, const std::string& suffix, bool hasWidth, int width,
                                VerilatedContext* contextp) VL_MT_SAFE;
 extern IData _vl_valueplusargs_inw(int rbits, const std::string& ld, WDataAnyOutP rwp) VL_MT_SAFE;
-inline IData VL_VALUEPLUSARGS_INW(int rbits, const std::string& ld, WXDataOutP<> rwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline IData VL_VALUEPLUSARGS_INW(int rbits, const std::string& ld, T_Out&& out) VL_MT_SAFE {
+    const auto rwp = _vl_data_out(std::forward<T_Out>(out));
     return _vl_valueplusargs_inw(rbits, ld, rwp);
 }
 // Four-state $value$plusargs parsing is not yet supported. When adding it, MUST preserve

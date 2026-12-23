@@ -125,7 +125,6 @@ class VlCoverpoint VL_NOT_FINAL : public VlCoverpointIf {
         bool matches(uint32_t item, WDataAnyInP valuep) const;  // Whether item 'item' holds it
     };
     std::vector<Transition> m_transitions;  // In transitionAdd() order
-    bool transitionSampleWAny(uint32_t seq, WDataAnyInP valuep);
     friend class VlCoverCrossDyn;
 
 protected:
@@ -271,12 +270,7 @@ public:
     // supported.  When adding support, update sampling to inspect bval and break partial
     // matches that rely on known values.
     bool transitionSample(uint32_t seq, QData value);
-    bool transitionSampleW(uint32_t seq, WXDataInP<> valuep) {
-        return transitionSampleWAny(seq, valuep);
-    }
-    bool transitionSampleW(uint32_t seq, WXDataInP<2> valuep) {
-        return transitionSampleWAny(seq, valuep);
-    }
+    bool transitionSampleW(uint32_t seq, WDataAnyInP valuep);
     // incrementBin (Normal bin: count + hit-list append) lives in VlCoverpointT<MaxHits>,
     // where MaxHits is the gen-time max per-sample bin overlap.
 

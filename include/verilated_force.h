@@ -260,8 +260,8 @@ private:
         for (const auto& entry : m_entries) val = applyEntry(val, entry);
     }
 
-    template <std::size_t N_StrideIn, std::size_t N_StrideOut>
-    void readSel(int lbits, WXDataInP<N_StrideIn> valp, WXDataOutP<N_StrideOut> reswp, int lsb,
+    template <typename T_In = WXDataInP<>, std::size_t N_StrideOut>
+    void readSel(int lbits, const T_In& valp, WXDataOutP<N_StrideOut> reswp, int lsb,
                  int width) const {
         VL_SEL_WWII(width, lbits, reswp, valp, lsb, width);
         const int msb = lsb + width - 1;
@@ -323,43 +323,33 @@ public:
         return result;
     }
 
-    template <std::size_t N_Stride>
-    IData readSelI(int lbits, WXDataInP<N_Stride> valp, int lsb, int width) const {
+    template <typename T_In = WXDataInP<>>
+    IData readSelI(int lbits, const T_In& val, int lsb, int width) const {
+        const auto valp = _vl_data_in(val);
         IData result;
         readSel(lbits, valp, WXDataOutP<>::external(reinterpret_cast<EData*>(&result)), lsb,
                 width);
         result &= VL_MASK_I(width);
         return result;
     }
-    template <std::size_t N_Words>
-    IData readSelI(int lbits, const VlWide<N_Words>& val, int lsb, int width) const {
-        return readSelI(lbits, val.aval(), lsb, width);
-    }
 
-    template <std::size_t N_Stride>
-    QData readSelQ(int lbits, WXDataInP<N_Stride> valp, int lsb, int width) const {
+    template <typename T_In = WXDataInP<>>
+    QData readSelQ(int lbits, const T_In& val, int lsb, int width) const {
+        const auto valp = _vl_data_in(val);
         QData result;
         readSel(lbits, valp, WXDataOutP<>::external(reinterpret_cast<EData*>(&result)), lsb,
                 width);
         result &= VL_MASK_Q(width);
         return result;
     }
-    template <std::size_t N_Words>
-    QData readSelQ(int lbits, const VlWide<N_Words>& val, int lsb, int width) const {
-        return readSelQ(lbits, val.aval(), lsb, width);
-    }
 
-    template <std::size_t N_Words, std::size_t N_Stride>
-    VlWide<N_Words> readSelW(int lbits, WXDataInP<N_Stride> valp, int lsb, int width) const {
+    template <std::size_t N_Words, typename T_In = WXDataInP<>>
+    VlWide<N_Words> readSelW(int lbits, const T_In& val, int lsb, int width) const {
+        const auto valp = _vl_data_in(val);
         VlWide<N_Words> result;
         readSel(lbits, valp, result.aval_mut(), lsb, width);
         result[N_Words - 1] &= VL_MASK_E(width);
         return result;
-    }
-    template <std::size_t N_WordsOut, std::size_t N_WordsIn>
-    VlWide<N_WordsOut> readSelW(int lbits, const VlWide<N_WordsIn>& val, int lsb,
-                                int width) const {
-        return readSelW<N_WordsOut>(lbits, val.aval(), lsb, width);
     }
 
     void addForce(int lsb, int msb, const void* rhsDatap, int rhsLsb) {
