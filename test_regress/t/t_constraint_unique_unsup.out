@@ -1,14 +1,18 @@
-%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:18:7: Unsupported: Unique constraint on dynamically sized array inside conditional constraint
-   18 |       unique {q};
+%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:19:7: Unsupported: Unique constraint on dynamically sized array inside conditional constraint
+   19 |       unique {q};
       |       ^~~~~~
                         ... For warning description see https://verilator.org/warn/CONSTRAINTIGN?v=latest
                         ... Use "/* verilator lint_off CONSTRAINTIGN */" and lint_on around source to disable this message.
-%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:22:31: Unsupported: Unique constraint on bit[3:0]
+%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:23:31: Unsupported: Unique constraint on bit[3:0]
                                                            : ... note: In instance 't'
-   22 |   constraint scalar_vs_array {unique {x, arr};}
+   23 |   constraint scalar_vs_array {unique {x, arr};}
       |                               ^~~~~~
-%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:24:30: Unsupported: Unique constraint on string$[0:1]
+%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:25:30: Unsupported: Unique constraint on string$[0:1]
                                                            : ... note: In instance 't'
-   24 |   constraint nonrand_string {unique {s};}
+   25 |   constraint nonrand_string {unique {s};}
       |                              ^~~~~~
+%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:27:27: Unsupported: Unique constraint on both a non-random array and a dynamically sized array
+                                                           : ... note: In instance 't'
+   27 |   constraint nonrand_dyn {unique {q, k};}
+      |                           ^~~~~~
 %Error: Exiting due to

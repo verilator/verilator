@@ -85,8 +85,6 @@ public:
     std::string name() const { return m_name; }
     int width() const { return m_width; }
     int dimension() const { return m_dimension; }
-    // True for an array whose elements never move relative to the array
-    virtual bool isFixedSize() const { return false; }
     virtual void* datap(int /*idx*/) const { return m_datap; }
     std::uint32_t randModeIdx() const { return m_randModeIdx; }
     bool randModeIdxNone() const { return randModeIdx() == std::numeric_limits<unsigned>::max(); }
@@ -98,9 +96,9 @@ public:
     // for scalars, "(select arr idx...)" for array element j). Used by BSAT
     // to query/re-assert one whole element's value, not a single bit.
     virtual void emitElement(std::ostream& s, int j) const;
-    // Emit the current runtime value of element j as an SMT bit-vector literal (#b...).
-    // Used to pin a var to its existing value.
-    virtual void emitConcreteValue(std::ostream& s, int j = 0) const;
+    // Emit the current runtime value as an SMT bit-vector literal (#b...).
+    // Used by randomize(null) to pin a var to its existing value.
+    virtual void emitConcreteValue(std::ostream& s) const;
     virtual int totalWidth() const;
     mutable std::shared_ptr<const ArrayInfoMap> m_arrVarsRefp;
     void setArrayInfo(const std::shared_ptr<const ArrayInfoMap>& arrVarsRefp) const {
@@ -135,15 +133,6 @@ struct VlRandomAssocKeyWidths<VlAssocArray<T_Key, T_Value>> final {
         VlRandomAssocKeyWidths<T_Value>::push(widths);
     }
 };
-// True if T holds no dynamically sized array at any level
-template <typename T>
-struct VlRandomIsFixedSize final {
-    static constexpr bool value = !std::is_class<T>::value || VlIsVlWide<T>::value;
-};
-template <typename T, std::size_t N_Depth>
-struct VlRandomIsFixedSize<VlUnpacked<T, N_Depth>> final {
-    static constexpr bool value = VlRandomIsFixedSize<T>::value;
-};
 template <typename T>
 class VlRandomArrayVarTemplate final : public VlRandomVar {
     // Static key widths per level for the empty-array declaration fallback
@@ -154,7 +143,6 @@ public:
                              std::uint32_t randModeIdx, const std::vector<size_t>& idxWidths = {})
         : VlRandomVar{name, width, datap, dimension, randModeIdx}
         , m_fallbackIdxWidths{idxWidths} {}
-    bool isFixedSize() const override { return VlRandomIsFixedSize<T>::value; }
     void* datap(int idx) const override {
         const std::string indexed_name = elementKey(name(), idx);
         const auto it = m_arrVarsRefp->find(indexed_name);

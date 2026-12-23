@@ -101,6 +101,36 @@ class NonRandAndRand;
   constraint c {unique {r, k};}
 endclass
 
+class NonRandAndRandGuarded;
+  bit [1:0] k[2];
+  rand bit [1:0] r[2];
+  rand bit sel;
+  constraint c {
+    if (sel) {
+      unique {r, k};
+    }
+  }
+endclass
+
+// No random variables at all
+class OnlyNonRand;
+  bit [64:0] wide[1:3];
+  bit [3:0] one[1];
+  constraint c {
+    unique {wide};
+    unique {one};
+  }
+endclass
+
+class NonRandAndUnrelated;
+  bit [3:0] fixed[3];
+  rand bit [1:0] x;
+  constraint c {
+    unique {fixed};
+    x != 3;
+  }
+endclass
+
 // Arrays with the name of a random array of this class, which need not be unique
 class SameNameOther;
   rand bit [3:0] arr[$];
@@ -320,6 +350,77 @@ module t;
         `checkd(a.r[0] + a.r[1], 2'd1);  // 2 and 3
         `checkd(a.r[0][1] & a.r[1][1], 1'b1);
       end
+    end
+
+    // The random elements avoid the values the other array has at each call
+    begin
+      automatic NonRandAndRand a = new;
+      for (int i = 0; i < 10; ++i) begin
+        a.k = i[0] ? '{2, 3} : '{0, 1};
+        ok = a.randomize();
+        `checkd(ok, 1);
+        `checkd(a.r[0][1], !i[0]);
+        `checkd(a.r[1][1], !i[0]);
+        `checkd(a.r[0] != a.r[1], 1'b1);
+        `checkd(a.k[0], i[0] ? 2'd2 : 2'd0);
+        `checkd(a.k[1], i[0] ? 2'd3 : 2'd1);
+      end
+      // No random values can make the group unique
+      a.k = '{1, 1};
+      ok = a.randomize();
+      `checkd(ok, 0);
+      `checkd(a.k[0], 2'd1);
+      `checkd(a.k[1], 2'd1);
+    end
+
+    // Under a condition, elements are unique across all arrays of the group
+    begin
+      automatic NonRandAndRandGuarded g = new;
+      g.k = '{0, 2};
+      for (int i = 0; i < 10; ++i) begin
+        ok = g.randomize() with {sel == 1;};
+        `checkd(ok, 1);
+        `checkd(g.r[0][0] & g.r[1][0], 1'b1);  // 1 and 3
+        `checkd(g.r[0] != g.r[1], 1'b1);
+      end
+      ok = g.randomize() with {
+        sel == 1;
+        r[0] == 2;
+      };
+      `checkd(ok, 0);
+      ok = g.randomize() with {
+        sel == 0;
+        r[0] == 2;
+      };
+      `checkd(ok, 1);
+    end
+
+    // Current values that clash make randomize() fail, without any random variable
+    begin
+      automatic OnlyNonRand o = new;
+      o.wide = '{65'h1_00000000_00000000, 65'h0, 65'h1};
+      ok = o.randomize();
+      `checkd(ok, 1);
+      o.wide[3] = 65'h1_00000000_00000000;
+      ok = o.randomize();
+      `checkd(ok, 0);
+      `checkh(o.wide[1], 65'h1_00000000_00000000);
+      `checkh(o.wide[2], 65'h0);
+      `checkh(o.wide[3], 65'h1_00000000_00000000);
+    end
+
+    // An unrelated random variable takes each of its legal values
+    begin
+      automatic NonRandAndUnrelated u = new;
+      int count[4];
+      u.fixed = '{1, 2, 3};
+      repeat (300) begin
+        ok = u.randomize();
+        `checkd(ok, 1);
+        ++count[u.x];
+      end
+      for (int i = 0; i < 3; ++i) `checkd(count[i] > 50, 1'b1);
+      `checkd(count[3], 0);
     end
 
     // Random arrays with the names of such arrays are randomized
