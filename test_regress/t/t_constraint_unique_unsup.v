@@ -11,6 +11,7 @@ class C;
   rand bit sel;
   string s[2];
   bit [3:0] k[2];
+  rand bit [7:0] wide[2];
 
   constraint sz {q.size() == 3;}
   // A container sized at run time has no element count to guard on
@@ -23,8 +24,15 @@ class C;
   constraint scalar_vs_array {unique {x, arr};}
   // Only integral elements are supported in an array that is not random
   constraint nonrand_string {unique {s};}
-  // A container sized at run time cannot share a group with a non-random array
+  // A non-random array is ignored in a group with a container sized at run time
   constraint nonrand_dyn {unique {q, k};}
+  // Elements must have the same width to be compared with each other
+  constraint nonrand_width {unique {k, wide};}
+  constraint cond_width {
+    if (sel) {
+      unique {wide, arr};
+    }
+  }
 endclass
 
 module t;

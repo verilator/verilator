@@ -112,6 +112,40 @@ class NonRandAndRandGuarded;
   }
 endclass
 
+// The non-random array is ignored; elements are unique across the other arrays
+class NonRandAndQueue;
+  bit [2:0] k[2];
+  rand bit [2:0] q[$];
+  rand bit [2:0] r[4];
+  constraint c_size {q.size() == 4;}
+  /* verilator lint_off CONSTRAINTIGN */
+  constraint c {unique {q, k, r};}
+  /* verilator lint_on CONSTRAINTIGN */
+endclass
+
+// The array whose width differs from the first one is ignored
+class WidthsGuarded;
+  rand bit [1:0] r[4];
+  rand bit [7:0] s[2];
+  rand bit sel;
+  /* verilator lint_off CONSTRAINTIGN */
+  constraint c {
+    if (sel) {
+      unique {r, s};
+    }
+  }
+  /* verilator lint_on CONSTRAINTIGN */
+endclass
+
+class WidthsNonRand;
+  bit [7:0] k[2];
+  rand bit [1:0] r[2];
+  rand bit [7:0] s[2];
+  /* verilator lint_off CONSTRAINTIGN */
+  constraint c {unique {k, r, s};}
+  /* verilator lint_on CONSTRAINTIGN */
+endclass
+
 // No random variables at all
 class OnlyNonRand;
   bit [64:0] wide[1:3];
@@ -393,6 +427,49 @@ module t;
         r[0] == 2;
       };
       `checkd(ok, 1);
+    end
+
+    // Eight distinct 3-bit values are a permutation of 0..7
+    begin
+      automatic NonRandAndQueue m = new;
+      bit [7:0] seen;
+      m.k = '{1, 1};
+      repeat (10) begin
+        ok = m.randomize();
+        `checkd(ok, 1);
+        `checkd(m.q.size(), 4);
+        seen = 0;
+        foreach (m.q[i]) seen[m.q[i]] = 1;
+        foreach (m.r[i]) seen[m.r[i]] = 1;
+        `checkh(seen, 8'hff);
+        `checkd(m.k[0], 3'd1);
+        `checkd(m.k[1], 3'd1);
+      end
+      ok = m.randomize() with {q[0] == q[1];};
+      `checkd(ok, 0);
+    end
+
+    // Arrays of the first array's width are unique, others are unconstrained
+    begin
+      automatic WidthsGuarded w = new;
+      automatic WidthsNonRand n = new;
+      repeat (10) begin
+        ok = w.randomize() with {sel == 1;};
+        `checkd(ok, 1);
+        foreach (w.r[i]) foreach (w.r[j]) if (i != j) `checkh(w.r[i] == w.r[j], 1'b0);
+      end
+      ok = w.randomize() with {
+        sel == 1;
+        s[0] == s[1];
+      };
+      `checkd(ok, 1);
+      n.k = '{8'h12, 8'h34};
+      ok = n.randomize() with {r[0] == r[1];};
+      `checkd(ok, 1);
+      `checkh(n.k[0], 8'h12);
+      `checkh(n.k[1], 8'h34);
+      ok = n.randomize() with {s[0] == 8'h34;};
+      `checkd(ok, 0);
     end
 
     // Current values that clash make randomize() fail, without any random variable

@@ -2353,12 +2353,6 @@ class ConstraintExprVisitor final : public VNVisitor {
                 if (dynDTypeSupported(varRefp->varp()->dtypep()->skipRefp())) hasDynArray = true;
             }
         }
-        if (hasStateArray && hasDynArray) {
-            nodep->v3warn(CONSTRAINTIGN, "Unsupported: Unique constraint on both a non-random "
-                                         "array and a dynamically sized array");
-            VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
-            return;
-        }
 
         AstBegin* initp;
         AstVar* genVarp;
@@ -2397,11 +2391,12 @@ class ConstraintExprVisitor final : public VNVisitor {
         // Under a condition, or to hold the current values of a non-random array, the
         // distinctness must instead become a constraint expression, which needs an element
         // count known at verilation time
-        const bool wantExpr = m_wantSingle || hasStateArray;
+        const bool wantExpr = m_wantSingle || (hasStateArray && !hasDynArray);
         std::string elementsFmt;
         AstNodeExpr* elementsp = nullptr;  // Arguments of elementsFmt
         std::set<std::string> elementVars;  // Solver variables named in elementsFmt
         uint32_t elementCount = 0;
+        uint64_t exprElemWidth = 0;  // Element width in elementsFmt, once elementCount is set
         for (AstNodeExpr* const itemp : nodep->rangespList()) {
             if (AstVarRef* const varRefp = VN_CAST(itemp, VarRef)) {
                 AstVar* const varp = varRefp->varp();
@@ -2446,12 +2441,39 @@ class ConstraintExprVisitor final : public VNVisitor {
                     continue;
                 }
 
-                if (isStateArray(varRefp)) {
-                    if (!subp->isIntegralOrPacked()) {
-                        nodep->v3warn(CONSTRAINTIGN, "Unsupported: Unique constraint on "
-                                                         << dtypep->prettyDTypeName(false));
-                        continue;
-                    }
+                const bool isState = isStateArray(varRefp);
+                if (isState && !subp->isIntegralOrPacked()) {
+                    nodep->v3warn(CONSTRAINTIGN, "Unsupported: Unique constraint on "
+                                                     << dtypep->prettyDTypeName(false));
+                    continue;
+                }
+                if (isState && !wantExpr) {
+                    varRefp->v3warn(CONSTRAINTIGN,
+                                    "Unsupported: Unique constraint on non-random array "
+                                        << varp->prettyNameQ()
+                                        << " together with a dynamically sized array; ignoring "
+                                        << varp->prettyNameQ());
+                    continue;
+                }
+                if (m_wantSingle && !staticSize) {
+                    nodep->v3warn(CONSTRAINTIGN,
+                                  "Unsupported: Unique constraint on dynamically sized array "
+                                  "inside conditional constraint");
+                    continue;
+                }
+                // The solver only compares values of the same width
+                if (wantExpr && elementCount && elemWidth != exprElemWidth) {
+                    varRefp->v3warn(
+                        CONSTRAINTIGN,
+                        "Unique constraint on static array "
+                            << varp->prettyNameQ() << " ignored (element width " << elemWidth
+                            << " differs from width " << exprElemWidth
+                            << " of other arrays in the group; IEEE 1800-2023 18.5.4)");
+                    continue;
+                }
+                exprElemWidth = elemWidth;
+
+                if (isState) {
                     for (uint32_t i = 0; i < staticSize; ++i) {
                         elementsFmt += " %s";
                         AstArraySel* const selp
@@ -2459,13 +2481,6 @@ class ConstraintExprVisitor final : public VNVisitor {
                         elementsp = AstNode::addNext(elementsp, getConstFormat(selp));
                     }
                     elementCount += staticSize;
-                    continue;
-                }
-
-                if (m_wantSingle && !staticSize) {
-                    nodep->v3warn(CONSTRAINTIGN,
-                                  "Unsupported: Unique constraint on dynamically sized array "
-                                  "inside conditional constraint");
                     continue;
                 }
 

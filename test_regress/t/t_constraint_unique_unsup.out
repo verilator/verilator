@@ -1,18 +1,25 @@
-%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:19:7: Unsupported: Unique constraint on dynamically sized array inside conditional constraint
-   19 |       unique {q};
+%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:20:7: Unsupported: Unique constraint on dynamically sized array inside conditional constraint
+   20 |       unique {q};
       |       ^~~~~~
                         ... For warning description see https://verilator.org/warn/CONSTRAINTIGN?v=latest
                         ... Use "/* verilator lint_off CONSTRAINTIGN */" and lint_on around source to disable this message.
-%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:23:31: Unsupported: Unique constraint on bit[3:0]
+%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:24:31: Unsupported: Unique constraint on bit[3:0]
                                                            : ... note: In instance 't'
-   23 |   constraint scalar_vs_array {unique {x, arr};}
+   24 |   constraint scalar_vs_array {unique {x, arr};}
       |                               ^~~~~~
-%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:25:30: Unsupported: Unique constraint on string$[0:1]
+%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:26:30: Unsupported: Unique constraint on string$[0:1]
                                                            : ... note: In instance 't'
-   25 |   constraint nonrand_string {unique {s};}
+   26 |   constraint nonrand_string {unique {s};}
       |                              ^~~~~~
-%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:27:27: Unsupported: Unique constraint on both a non-random array and a dynamically sized array
+%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:28:38: Unsupported: Unique constraint on non-random array 'k' together with a dynamically sized array; ignoring 'k'
                                                            : ... note: In instance 't'
-   27 |   constraint nonrand_dyn {unique {q, k};}
-      |                           ^~~~~~
+   28 |   constraint nonrand_dyn {unique {q, k};}
+      |                                      ^
+%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:30:40: Unique constraint on static array 'wide' ignored (element width 8 differs from width 4 of other arrays in the group; IEEE 1800-2023 18.5.4)
+                                                           : ... note: In instance 't'
+   30 |   constraint nonrand_width {unique {k, wide};}
+      |                                        ^~~~
+%Warning-CONSTRAINTIGN: t/t_constraint_unique_unsup.v:33:21: Unique constraint on static array 'arr' ignored (element width 4 differs from width 8 of other arrays in the group; IEEE 1800-2023 18.5.4)
+   33 |       unique {wide, arr};
+      |                     ^~~
 %Error: Exiting due to
