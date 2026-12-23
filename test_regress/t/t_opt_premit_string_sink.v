@@ -7,7 +7,6 @@
 // verilog_format: off
 `define stop $stop
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
-`define checks(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
 module t (/*AUTOARG*/
@@ -33,6 +32,7 @@ module t (/*AUTOARG*/
   int cond_hits = 0;
   int with_hits = 0;
   int top_with_hits = 0;
+  int nest_hits = 0;
   str_t pfx = "P";
   state_e st = ST_IDLE;
   state_e st2 = ST_RUN;
@@ -84,6 +84,15 @@ module t (/*AUTOARG*/
       jump_hits <= jump_hits + 1;
     end
 
+    // Conditional nested inside a conditional, each formatting a string.
+    if (cyc == 4) begin
+      $display("outer: %s", st.name());
+      if (st2 == ST_RUN) begin
+        $display("inner: %s", st2.name());
+        nest_hits <= nest_hits + 1;
+      end
+    end
+
     // Condition itself formats a string argument.
     if (($sformatf("%s!", st.name()) == "ST_RUN!") && (cyc == 2)) begin
       $display("cond_ok");
@@ -115,6 +124,7 @@ module t (/*AUTOARG*/
       `checkd(cond_hits, 1)
       `checkd(with_hits, 1)
       `checkd(top_with_hits, 1)
+      `checkd(nest_hits, 1)
       $write("*-* All Finished *-*\n");
       $finish;
     end

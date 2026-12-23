@@ -20,7 +20,8 @@
 //      For each deep expression, assign expression to temporary.
 //      Sink (move into an AstCLocalScope) scalar std::string temporaries
 //      created inside conditional branches or jump blocks (not loops/with
-//      lambdas) so construction/destruction only runs on taken paths.
+//      lambdas) so they are constructed only when that branch or block is
+//      entered, rather than on every call of the function.
 //
 // Each display (independent transformation; here as Premit is a good point)
 //      If autoflush, insert a flush

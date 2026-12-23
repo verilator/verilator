@@ -15,6 +15,6 @@ test.compile(verilator_flags2=["--stats"])
 
 test.execute(expect_filename=test.golden_filename)
 
-test.file_grep(test.stats, r'Optimizations, Prelim string locals sunk\s+(\d+)', 7)
+test.file_grep(test.stats, r'Optimizations, Prelim string locals sunk\s+(\d+)', 9)
 
 test.passes()
