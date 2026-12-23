@@ -329,6 +329,39 @@ module sub_construct_past (
   end
 endmodule
 
+// As sub_construct, with a copy of an unpacked struct holding a bounded queue between the
+// assertions. Copying it may warn about the bound, which may run runtime callbacks.
+module sub_construct_bq_struct (
+  input logic clk,
+  input logic en,
+  input logic [7:0] a,
+  output int fail_cnt
+);
+  typedef struct {
+    int n;
+    int q[$:1];
+  } bq_struct_t;
+  bq_struct_t sa[2];
+  initial begin
+    fail_cnt = 0;
+    sa[0].n = 0;
+    sa[1].n = 0;
+  end
+
+  always @(posedge clk) begin
+    if (en) begin
+      int tmp;
+      tmp = fail_cnt;
+      assert (a != 8'hff)
+      else tmp = tmp + 1;
+      if (tmp == 99) sa[a[0]] = sa[!a[0]];
+      assert (a == 8'h00)
+      else tmp = tmp + 10;
+      fail_cnt <= tmp + sa[a[0]].n;
+    end
+  end
+endmodule
+
 module t (
   input clk
 );
@@ -341,6 +374,7 @@ module t (
   int pass_hoist, fail_hoist, fail_nested, fail_ctl, fail_call, fail_fflush;
   int fail_construct[20];
   int fail_construct_past;
+  int fail_construct_bq_struct;
   int fail_kill;
   int fail_fold;
 
@@ -439,6 +473,12 @@ module t (
     .a(a),
     .fail_cnt(fail_construct_past)
   );
+  sub_construct_bq_struct u_construct_bq_struct (
+    .clk(clk),
+    .en(cyc == 9),
+    .a(a),
+    .fail_cnt(fail_construct_bq_struct)
+  );
 
   // Attempts start at cyc 1 (fails at cyc 3) and cyc 6 (killed before cyc 8)
   sub_hoist_kill u_hoist_kill (
@@ -488,6 +528,7 @@ module t (
         `checkd(fail_construct[k], 11);
       end
       `checkd(fail_construct_past, 11);
+      `checkd(fail_construct_bq_struct, 11);
       `checkd(fail_kill, 1);
       `checkd(fail_fold, 10);
       $write("*-* All Finished *-*\n");

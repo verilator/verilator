@@ -376,6 +376,17 @@ int main(int argc, char** argv) {
     TEST_CHECK_EQ(topp->fail_merge_time, 2);
     resetAsserts(context);
 
+    // Mode 19: building a queue of bounded queues overflows the element bound, which runs
+    // the flush callback.
+    flushState.calls = 0;
+    flushState.armed = true;
+    tick(topp.get(), 19, 0xff, 0xff);
+    flushState.armed = false;
+    TEST_CHECK_NE(flushState.calls, 0);
+    TEST_CHECK_EQ(topp->bq_nested_size, 1);
+    TEST_CHECK_EQ(topp->fail_bq_nested, 1);
+    resetAsserts(context);
+
     Verilated::removeFlushCb(flushDisableAsserts, &flushState);
     topp->final();
 

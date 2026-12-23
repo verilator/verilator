@@ -221,6 +221,46 @@ module sub_cb_bq_assign (
   end
 endmodule
 
+module sub_cb_bq_nested (
+  input logic clk,
+  input logic en,
+  input logic [7:0] a,
+  input logic [7:0] b,
+  output int outer_size,
+  output int fail_cnt
+);
+  typedef int bounded_t[$:1];
+  bounded_t outer[$];
+  int uq[$];
+  initial begin
+    fail_cnt = 0;
+    uq = '{1, 2, 3};
+  end
+
+  // Building a queue of bounded queues from a larger queue applies the element bound, which
+  // warns and may run a flush callback that turns assertions off.
+  always @(posedge clk) begin
+    if (en) begin
+      int tmp;
+      tmp = fail_cnt;
+      assert (a != 8'hff)
+      else begin
+        $write("");
+        tmp = tmp + 1;
+      end
+      // Depending on tmp keeps the assignment between the assertions
+      if (tmp >= 0) outer = '{uq};
+      assert (b != 8'hff)
+      else begin
+        $write("");
+        tmp = tmp + 10;
+      end
+      outer_size <= outer.size();
+      fail_cnt <= tmp;
+    end
+  end
+endmodule
+
 module sub_cb_stop_failoff (
   input logic clk,
   input logic en,
@@ -588,7 +628,9 @@ module t (
   output logic [7:0] exprstmt_a,
   output logic [7:0] exprstmt_b,
   output int fail_merge,
-  output int fail_merge_time
+  output int fail_merge_time,
+  output int bq_nested_size,
+  output int fail_bq_nested
 );
   sub_cb_fflush u_fflush (
     .clk(clk),
@@ -721,5 +763,13 @@ module t (
     .a(a),
     .b(b),
     .fail_cnt(fail_merge_time)
+  );
+  sub_cb_bq_nested u_bq_nested (
+    .clk(clk),
+    .en(mode == 5'd19),
+    .a(a),
+    .b(b),
+    .outer_size(bq_nested_size),
+    .fail_cnt(fail_bq_nested)
   );
 endmodule

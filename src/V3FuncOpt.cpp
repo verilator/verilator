@@ -320,6 +320,8 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     size_t m_coldDisplayTimes = 0;  // Number of $time/$realtime seen in cold AstDisplay arguments
     // Predictions V3Branch will give AstIfs that have none yet
     const V3InstrCount::Predictions& m_predictions;
+    // Data type -> true if it holds a bounded queue (see hasBoundedQueue)
+    std::unordered_map<const AstNodeDType*, bool> m_boundedQueueDTypes;
 
     // METHODS
     bool inCold() const { return m_scopes[m_curScope].coldDepth; }
@@ -393,14 +395,14 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
     // VISITORS
     // Calls are excluded by FuncOptAssertCtlScreenVisitor. Any raw C statement, inline user
     // C, flush/finish/readmem/writemem/warn callback, fork disable, external command,
-    // hardcoded C function, impure hardcoded C method, bounded queue operation, or impure
-    // CExpr could mutate assertion control state or execute another process/callback. So can
-    // anything reaching the user-overridable VL_PRINTF ($display, $printtimescale, $dumpvars,
-    // $stacktrace) or sc_time_stamp/vl_time_stamp64 ($time, $realtime), SystemC port
-    // read()/write(), or a VL_FATAL_MT that continues after a returning user vl_fatal
-    // ($test/$value$plusargs, $sscanf/$fscanf, oversized stream to string). Other VL_FATAL_MT
-    // paths are assumed not to return. Cold $display/$stop are allowed, with a reload after
-    // them.
+    // hardcoded C function, impure hardcoded C method, operation on a value holding a bounded
+    // queue (even as an element or member), or impure CExpr could mutate assertion control
+    // state or execute another process/callback. So can anything reaching the
+    // user-overridable VL_PRINTF ($display, $printtimescale, $dumpvars, $stacktrace) or
+    // sc_time_stamp/vl_time_stamp64 ($time, $realtime), SystemC port read()/write(), or a
+    // VL_FATAL_MT that continues after a returning user vl_fatal ($test/$value$plusargs,
+    // $sscanf/$fscanf, oversized stream to string). Other VL_FATAL_MT paths are assumed not to
+    // return. Cold $display/$stop are allowed, with a reload after them.
     void visit(AstCStmt*) override { m_canHoist = false; }
     void visit(AstCStmtUser*) override { m_canHoist = false; }
     void visit(AstCExprUser*) override { m_canHoist = false; }
@@ -546,15 +548,37 @@ class FuncOptAssertCtlVisitor final : public VNVisitorConst {
         if (!m_canHoist) return;
         visitNode(nodep);
     }
+    // True if a value of the data type holds a bounded queue, possibly as an element or
+    // member. Class handles are not followed: copying one does not copy the object.
+    bool hasBoundedQueue(const AstNodeDType* dtypep) {
+        if (!dtypep) return false;
+        const auto pair = m_boundedQueueDTypes.emplace(dtypep, false);
+        if (!pair.second) return pair.first->second;
+        bool& foundr = pair.first->second;
+        if (const AstQueueDType* const qdtp = VN_CAST(dtypep, QueueDType)) {
+            foundr = qdtp->boundp() || hasBoundedQueue(qdtp->subDTypep());
+        } else if (const AstNodeUOrStructDType* const sdtp = VN_CAST(dtypep, NodeUOrStructDType)) {
+            for (const AstMemberDType* const mdtp : sdtp->memberspList()) {
+                if (hasBoundedQueue(mdtp->subDTypep())) {
+                    foundr = true;
+                    break;
+                }
+            }
+        } else {
+            // Arrays, references, members, enums, etc.; subDType2p is an associative array's
+            // key. AstClassRefDType has no subDTypep
+            foundr = hasBoundedQueue(dtypep->subDTypep()) || hasBoundedQueue(dtypep->subDType2p());
+        }
+        return foundr;
+    }
     void visitNode(AstNode* nodep) {
         // Bounded queue mutations call VlQueue::applyBound -> Verilated::queueBoundError
-        // -> VL_WARN_MT -> Verilated::runFlushCallbacks().
-        if (const AstQueueDType* const qdtp
-            = nodep->dtypep() ? VN_CAST(nodep->dtypep()->skipRefp(), QueueDType) : nullptr) {
-            if (qdtp->boundp()) {
-                m_canHoist = false;
-                return;
-            }
+        // -> VL_WARN_MT -> Verilated::runFlushCallbacks(). A bounded queue may also be built
+        // implicitly as an element or member of the node's value (e.g. a queue of bounded
+        // queues assigned from a queue of unbounded queues).
+        if (hasBoundedQueue(nodep->dtypep())) {
+            m_canHoist = false;
+            return;
         }
         iterateChildrenConst(nodep);
     }
