@@ -1914,13 +1914,21 @@ private:
         checkNodeInfo(nodep, /*display:*/ true);
         iterateChildrenConst(nodep);
         if (m_params) {
-            const AstConst* const textp = fetchConst(nodep->fmtp());
+            const std::string text = fetchConst(nodep->fmtp())->num().toString();
             switch (nodep->displayType()) {
             case VDisplayType::DT_DISPLAY:  // FALLTHRU
-            case VDisplayType::DT_INFO: v3warn(USERINFO, textp->name()); break;
-            case VDisplayType::DT_ERROR: v3warn(USERERROR, textp->name()); break;
-            case VDisplayType::DT_WARNING: v3warn(USERWARN, textp->name()); break;
-            case VDisplayType::DT_FATAL: v3warn(USERFATAL, textp->name()); break;
+            case VDisplayType::DT_INFO:
+                nodep->v3warn(USERINFO, V3Error::s().warnContextNone() << text);
+                break;
+            case VDisplayType::DT_ERROR:
+                nodep->v3warn(USERERROR, V3Error::s().warnContextNone() << text);
+                break;
+            case VDisplayType::DT_WARNING:
+                nodep->v3warn(USERWARN, V3Error::s().warnContextNone() << text);
+                break;
+            case VDisplayType::DT_FATAL:
+                nodep->v3warn(USERFATAL, V3Error::s().warnContextNone() << text);
+                break;
             case VDisplayType::DT_WRITE:  // FALLTHRU
             default: clearOptimizable(nodep, "Unexpected display type");
             }

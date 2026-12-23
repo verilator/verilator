@@ -1,0 +1,31 @@
+// DESCRIPTION: Verilator: Verilog Test module
+//
+// This file ONLY is placed under the Creative Commons Public Domain.
+// SPDX-FileCopyrightText: 2026 Antmicro
+// SPDX-License-Identifier: CC0-1.0
+
+`verilator_config
+
+lint_off -rule USERINFO
+         -file "*t_user_warn.v"
+         -match "*function info 1*"
+
+lint_off -rule USERINFO
+         -file "*t_user_warn.v"
+         -match "*module info 1*"
+
+lint_off -rule USERWARN
+         -file "*t_user_warn.v"
+         -match "*function warning 1*"
+
+lint_off -rule USERWARN
+         -file "*t_user_warn.v"
+         -match "*module warning 1*"
+
+lint_off -rule USERERROR
+         -file "*t_user_warn.v"
+         -match "*module error 1*"
+
+lint_off -rule USERFATAL
+         -file "*t_user_warn.v"
+         -match "*module fatal 1*"

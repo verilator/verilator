@@ -8337,10 +8337,18 @@ class WidthVisitor final : public VNVisitor {
             string text = VString::dequotePercent(nodep->fmtp()->text());
             if (text.empty()) text = "Elaboration system task message (IEEE 1800-2023 20.11)";
             switch (nodep->displayType()) {
-            case VDisplayType::DT_INFO: nodep->v3warn(USERINFO, text); break;
-            case VDisplayType::DT_ERROR: nodep->v3warn(USERERROR, text); break;
-            case VDisplayType::DT_WARNING: nodep->v3warn(USERWARN, text); break;
-            case VDisplayType::DT_FATAL: nodep->v3warn(USERFATAL, text); break;
+            case VDisplayType::DT_INFO:
+                nodep->v3warn(USERINFO, V3Error::s().warnContextNone() << text);
+                break;
+            case VDisplayType::DT_ERROR:
+                nodep->v3warn(USERERROR, V3Error::s().warnContextNone() << text);
+                break;
+            case VDisplayType::DT_WARNING:
+                nodep->v3warn(USERWARN, V3Error::s().warnContextNone() << text);
+                break;
+            case VDisplayType::DT_FATAL:
+                nodep->v3warn(USERFATAL, V3Error::s().warnContextNone() << text);
+                break;
             default: UASSERT_OBJ(false, nodep, "Unexpected elaboration display type");
             }
             VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
