@@ -734,6 +734,18 @@ private:
         // Reference must have been resolved, can delete these
         VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
     }
+    void visit(AstCell* nodep) override {
+        // V3Width reported any missing module, so it was allowed
+        if (VN_IS(nodep->modp(), NotFoundModule)) {
+            VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+            return;
+        }
+        iterateChildren(nodep);
+        editDType(nodep);
+    }
+    void visit(AstNotFoundModule* nodep) override {
+        VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+    }
     void visit(AstNode* nodep) override {
         iterateChildren(nodep);
         editDType(nodep);
