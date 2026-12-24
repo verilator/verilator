@@ -120,8 +120,11 @@ inline void VL_COV_TOGGLE_CHG_ST_Q(const int width, uint32_t* covp, const QData 
     }
 }
 
-inline void VL_COV_TOGGLE_CHG_ST_W(const int width, uint32_t* covp, WDataInP newData,
-                                   WDataInP oldData) {
+template <typename T_New = WXDataInP<>, typename T_Old = WXDataInP<>>
+inline void VL_COV_TOGGLE_CHG_ST_W(const int width, uint32_t* covp, const T_New& newDataArg,
+                                   const T_Old& oldDataArg) {
+    const auto newData = _vl_data_in(newDataArg);
+    const auto oldData = _vl_data_in(oldDataArg);
     for (int i = 0; i < VL_WORDS_I(width); ++i) {
         const EData chgData = newData[i] ^ oldData[i];
         if (chgData) {
@@ -153,8 +156,11 @@ inline void VL_COV_TOGGLE_CHG_MT_Q(const int width, std::atomic<uint32_t>* covp,
     }
 }
 
-inline void VL_COV_TOGGLE_CHG_MT_W(const int width, std::atomic<uint32_t>* covp, WDataInP newData,
-                                   WDataInP oldData) VL_MT_SAFE {
+template <typename T_New = WXDataInP<>, typename T_Old = WXDataInP<>>
+inline void VL_COV_TOGGLE_CHG_MT_W(const int width, std::atomic<uint32_t>* covp,
+                                   const T_New& newDataArg, const T_Old& oldDataArg) VL_MT_SAFE {
+    const auto newData = _vl_data_in(newDataArg);
+    const auto oldData = _vl_data_in(oldDataArg);
     for (int i = 0; i < VL_WORDS_I(width); ++i) {
         const EData chgData = newData[i] ^ oldData[i];
         if (chgData) {

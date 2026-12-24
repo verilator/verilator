@@ -160,14 +160,19 @@ struct VlCoverpoint::ValueData final {
         , m_values{bins} {
         assert(m_bits);
     }
-    static WDataInP view(const Value& value) { return WDataInP::external(value.data()); }
-    static WDataOutP out(Value& value) { return WDataOutP::external(value.data()); }
-    Value read(WDataInP valuep) const {
-        Value result(valuep.datap(), valuep.datap() + m_words);
+    static WXDataInP<> view(const Value& value) { return WXDataInP<>::external(value.data()); }
+    static WXDataOutP<> out(Value& value) { return WXDataOutP<>::external(value.data()); }
+    Value read(WDataAnyInP valuep) const {
+        if (valuep.stride() == 1) return Value{valuep.datap(), valuep.datap() + m_words};
+        Value result(m_words);
+        for (uint32_t i = 0; i < m_words; ++i) result[i] = valuep[i];
         return result;
     }
+    void write(Value& value, WDataAnyInP valuep) const {
+        for (uint32_t i = 0; i < m_words; ++i) value[i] = valuep[i];
+    }
     // Operands have already been cleaned to m_bits.
-    bool less(WDataInP lhs, WDataInP rhs) const {
+    bool less(WDataAnyInP lhs, WDataAnyInP rhs) const {
         if (m_isSigned) {
             const EData leftSign = VL_SIGN_E(m_bits, lhs[m_words - 1]);
             const EData rightSign = VL_SIGN_E(m_bits, rhs[m_words - 1]);
@@ -181,13 +186,25 @@ struct VlCoverpoint::ValueData final {
         return false;
     }
     bool less(const Value& lhs, const Value& rhs) const { return less(view(lhs), view(rhs)); }
-    bool less(WDataInP lhs, const Value& rhs) const { return less(lhs, view(rhs)); }
-    bool less(const Value& lhs, WDataInP rhs) const { return less(view(lhs), rhs); }
+    bool less(WDataAnyInP lhs, const Value& rhs) const { return less(lhs, view(rhs)); }
+    bool less(const Value& lhs, WDataAnyInP rhs) const { return less(view(lhs), rhs); }
     void increment(Value& value) const {
         for (EData& word : value) {
             if (++word) break;
         }
         value.back() &= VL_MASK_E(m_bits);
+    }
+    bool adjacent(const Value& lower, WDataAnyInP upper) const {
+        if (!less(lower, upper)) return false;
+        uint64_t carry = 1;
+        for (uint32_t i = 0; i < m_words; ++i) {
+            const uint64_t sum = static_cast<uint64_t>(lower[i]) + carry;
+            EData word = static_cast<EData>(sum);
+            if (i + 1 == m_words) word &= VL_MASK_E(m_bits);
+            if (word != upper[i]) return false;
+            carry = sum >> VL_EDATASIZE;
+        }
+        return true;
     }
     // Add in m_bits-wide modular arithmetic, which orders correctly within a run of bins
     void add(Value& value, const Value& addend) const {
@@ -203,9 +220,14 @@ struct VlCoverpoint::ValueData final {
         return result;
     }
     // The position of hi after lo, which precedes it
-    Value distance(WDataInP lo, WDataInP hi) const {
+    Value distance(WDataAnyInP lo, WDataAnyInP hi) const {
         Value result{positionWords()};
-        VL_SUB_W(static_cast<int>(m_words), out(result), hi, lo);
+        uint64_t borrow = 0;
+        for (uint32_t i = 0; i < m_words; ++i) {
+            const uint64_t subtrahend = static_cast<uint64_t>(lo[i]) + borrow;
+            result[i] = static_cast<EData>(static_cast<uint64_t>(hi[i]) - subtrahend);
+            borrow = static_cast<uint64_t>(hi[i]) < subtrahend;
+        }
         result[m_words - 1] &= VL_MASK_E(m_bits);
         return result;
     }
@@ -234,9 +256,12 @@ struct VlCoverpoint::ValueData final {
         return m_isSigned ? value ^ VL_BIT_Q(m_bits - 1) : value;
     }
     // Add the number of values lo..hi, lo not after hi, to the position 'total'
-    void countValues(const Value& lo, const Value& hi, Value& total) const {
-        increase(total, distance(view(lo), view(hi)));
+    void countValues(WDataAnyInP lo, WDataAnyInP hi, Value& total) const {
+        increase(total, distance(lo, hi));
         increase(total, toPosition(1));
+    }
+    void countValues(const Value& lo, const Value& hi, Value& total) const {
+        countValues(view(lo), view(hi), total);
     }
     // The decimal value of a bin of a 'with' filter's array of a bin per value, which names it
     std::string valueName(uint32_t bin) const {
@@ -263,7 +288,7 @@ struct VlCoverpoint::ValueData final {
                                 m_isSigned ? VL_VFORMATATTR_SIGNED : VL_VFORMATATTR_UNSIGNED,
                                 static_cast<int>(m_bits), value.data());
     }
-    bool contains(const Range& range, WDataInP value) const {
+    bool contains(const Range& range, WDataAnyInP value) const {
         if (less(value, range.m_lo) || less(range.m_hi, value)) return false;
         if (!range.m_mask.empty()) {
             EData mismatch = 0;
@@ -274,10 +299,12 @@ struct VlCoverpoint::ValueData final {
         }
         return true;
     }
-    const Range* interval(const std::vector<Range>& ranges, uint32_t count, WDataInP value) const {
-        auto it = std::upper_bound(
-            ranges.begin(), ranges.begin() + count, value,
-            [&](WDataInP candidate, const Range& range) { return less(candidate, range.m_lo); });
+    const Range* interval(const std::vector<Range>& ranges, uint32_t count,
+                          WDataAnyInP value) const {
+        auto it = std::upper_bound(ranges.begin(), ranges.begin() + count, value,
+                                   [&](WDataAnyInP candidate, const Range& range) {
+                                       return less(candidate, range.m_lo);
+                                   });
         if (it == ranges.begin()) return nullptr;
         --it;
         return contains(*it, value) ? &*it : nullptr;
@@ -310,25 +337,35 @@ struct VlCoverpoint::ValueData final {
         ranges = std::move(merged);
         return count;
     }
-    bool excluded(WDataInP value) const {
+    bool excluded(WDataAnyInP value) const {
         return interval(m_exclusions, m_regularExclusions, value)
                || std::any_of(m_exclusions.begin() + m_regularExclusions, m_exclusions.end(),
                               [&](const Range& range) { return contains(range, value); });
     }
     // Value bits, unlike wildcard mask bits, flip the sign bit for signed ordering.
-    bool orderBit(const Value& value, uint32_t bit) const {
-        return (VL_BITISSET_W(value, bit) != 0) ^ (m_isSigned && bit == m_bits - 1);
+    bool orderBit(WDataAnyInP value, uint32_t bit) const {
+        return (VL_BITISSET_E(value[VL_BITWORD_E(bit)], bit) != 0)
+               ^ (m_isSigned && bit == m_bits - 1);
     }
+    bool orderBit(const Value& value, uint32_t bit) const { return orderBit(view(value), bit); }
     void setOrderBit(Value& value, uint32_t bit, bool ordered) const {
         VL_ASSIGNBIT_II(bit, value[VL_BITWORD_E(bit)],
                         ordered ^ (m_isSigned && bit == m_bits - 1));
     }
-    bool patternAtLeast(const Range& range, const Value& lower, Value& result) const {
+    bool patternAtLeast(const Range& range, WDataAnyInP lower, Value& result) const {
         if (range.m_mask.empty()) {
-            result = lower;
+            if (result.empty()) {
+                result = read(lower);
+            } else {
+                write(result, lower);
+            }
             return true;
         }
-        result = range.m_lo;
+        if (result.empty()) {
+            result = range.m_lo;
+        } else {
+            write(result, view(range.m_lo));
+        }
         int32_t carry = -1;
         bool greater = false;
         for (uint32_t pos = m_bits; pos > 0;) {
@@ -352,18 +389,19 @@ struct VlCoverpoint::ValueData final {
         }
         return true;
     }
-    bool clip(Range& range, const Value& lo, const Value& hi) const {
-        const Value lower = less(lo, range.m_lo) ? range.m_lo : lo;
-        const Value upper = less(range.m_hi, hi) ? range.m_hi : hi;
+    bool clip(Range& range, WDataAnyInP lo, WDataAnyInP hi) const {
+        const bool clipsHi = less(hi, range.m_hi);
+        const WDataAnyInP lower = less(range.m_lo, lo) ? lo : WDataAnyInP{view(range.m_lo)};
+        const WDataAnyInP upper = clipsHi ? hi : WDataAnyInP{view(range.m_hi)};
         Value first;
         if (less(upper, lower) || !patternAtLeast(range, lower, first) || less(upper, first)) {
             return false;
         }
         range.m_lo = std::move(first);
-        range.m_hi = upper;
+        if (clipsHi) write(range.m_hi, hi);
         return true;
     }
-    bool pattern(WDataInP valuep, WDataInP maskp, WDataInP lop, WDataInP hip,
+    bool pattern(WDataAnyInP valuep, WDataAnyInP maskp, WDataAnyInP lop, WDataAnyInP hip,
                  Range& result) const {
         result = {read(valuep), read(valuep), read(maskp)};
         for (uint32_t i = 0; i < m_words; ++i) {
@@ -385,7 +423,7 @@ struct VlCoverpoint::ValueData final {
             }
         }
         if (contiguous) result.m_mask.clear();
-        return clip(result, read(lop), read(hip));
+        return clip(result, lop, hip);
     }
     Value lastValue(const Range& range) const {
         Range reversed = range;
@@ -397,14 +435,14 @@ struct VlCoverpoint::ValueData final {
         reversed.m_lo.back() &= VL_MASK_E(m_bits);
         lower.back() &= VL_MASK_E(m_bits);
         Value result;
-        const bool found VL_ATTR_UNUSED = patternAtLeast(reversed, lower, result);
+        const bool found VL_ATTR_UNUSED = patternAtLeast(reversed, view(lower), result);
         assert(found);
         for (EData& word : result) word = ~word;
         result.back() &= VL_MASK_E(m_bits);
         return result;
     }
     Search hasValue(uint32_t bin, const Range& range) const;
-    Search intersects(uint32_t bin, const Range& filter) const;
+    Search intersects(uint32_t bin, WDataAnyInP lo, WDataAnyInP hi) const;
     // A bin's values are given in value order by streams: one of its ordered intervals, and one
     // per pattern after them, which may hold values of the intervals or other patterns.  Merged
     // in a heap, the streams give each value once, without searching the bin's other ranges.
@@ -558,12 +596,12 @@ VlCoverpoint::ValueData::Search VlCoverpoint::ValueData::hasValue(uint32_t bin,
     return root ? Search::VALUE : Search::EMPTY;
 }
 
-VlCoverpoint::ValueData::Search VlCoverpoint::ValueData::intersects(uint32_t bin,
-                                                                    const Range& filter) const {
+VlCoverpoint::ValueData::Search VlCoverpoint::ValueData::intersects(uint32_t bin, WDataAnyInP lo,
+                                                                    WDataAnyInP hi) const {
     Search result = Search::EMPTY;
     for (const Range& source : m_values[bin].m_ranges) {
         Range range = source;
-        if (!clip(range, filter.m_lo, filter.m_hi)) continue;
+        if (!clip(range, lo, hi)) continue;
         const Search search = hasValue(bin, range);
         if (search == Search::VALUE) return search;
         if (search != Search::EMPTY) result = search;
@@ -581,7 +619,7 @@ bool VlCoverpoint::ValueData::streamPast(uint32_t bin, Stream& stream, const Val
             if (less(next, range.m_lo)) next = range.m_lo;
             // 'next' is not after the range's last value, which is not after its pattern's last,
             // so the pattern has a value at or after it
-            const bool found VL_ATTR_UNUSED = patternAtLeast(range, next, stream.m_value);
+            const bool found VL_ATTR_UNUSED = patternAtLeast(range, view(next), stream.m_value);
             assert(found);
             // A pattern clipped to a range may have no value left in it
             return !less(range.m_hi, stream.m_value);
@@ -664,8 +702,8 @@ void VlCoverpoint::valueRanges(std::initializer_list<EData> entries) {
     assert(entries.size() % (1 + 2 * words) == 0);
     for (const EData* entryp = entries.begin(); entryp != entries.end(); entryp += 1 + 2 * words) {
         data.m_values[entryp[0]].m_ranges.push_back(
-            {data.read(WDataInP::external(entryp + 1)),
-             data.read(WDataInP::external(entryp + 1 + words)),
+            {data.read(WXDataInP<>::external(entryp + 1)),
+             data.read(WXDataInP<>::external(entryp + 1 + words)),
              {}});
     }
 }
@@ -686,9 +724,9 @@ void VlCoverpoint::valueRuns(std::initializer_list<EData> entries) {
         const uint32_t first = entryp[0];
         const uint32_t count = entryp[1];
         const EData* const valuesp = entryp + HEADER_WORDS;
-        ValueData::Value lo = data.read(WDataInP::external(valuesp));
-        const ValueData::Value span = data.read(WDataInP::external(valuesp + wordsp));
-        const ValueData::Value hi = data.read(WDataInP::external(valuesp + 2 * wordsp));
+        ValueData::Value lo = data.read(WXDataInP<>::external(valuesp));
+        const ValueData::Value span = data.read(WXDataInP<>::external(valuesp + wordsp));
+        const ValueData::Value hi = data.read(WXDataInP<>::external(valuesp + 2 * wordsp));
         // Expand the run into the value range of each of its bins, as valueRanges() gives them:
         // until valueRelease(), valueFinalize() finds the bins exclusions leave without values,
         // and runtime cross selections intersect their filters, from these ranges.  Each bin
@@ -714,9 +752,10 @@ void VlCoverpoint::valuePatterns(std::initializer_list<EData> entries) {
     assert(entries.size() % (1 + 4 * words) == 0);
     for (const EData* entryp = entries.begin(); entryp != entries.end(); entryp += 1 + 4 * words) {
         ValueData::Range range;
-        if (data.pattern(WDataInP::external(entryp + 1), WDataInP::external(entryp + 1 + words),
-                         WDataInP::external(entryp + 1 + 2 * words),
-                         WDataInP::external(entryp + 1 + 3 * words), range)) {
+        if (data.pattern(WXDataInP<>::external(entryp + 1),
+                         WXDataInP<>::external(entryp + 1 + words),
+                         WXDataInP<>::external(entryp + 1 + 2 * words),
+                         WXDataInP<>::external(entryp + 1 + 3 * words), range)) {
             data.m_values[entryp[0]].m_ranges.push_back(std::move(range));
         }
     }
@@ -786,21 +825,21 @@ void VlCoverpoint::valueRelease() {
 
 bool VlCoverpoint::valueExcluded(QData value) const {
     VlWide<VL_WQ_WORDS_E> words;
-    VL_SET_WQ(words, value);
-    return valueExcludedW(words);
+    VL_SET_WQ(words.aval_mut(), value);
+    return valueExcludedW(words.aval());
 }
 
-bool VlCoverpoint::valueExcludedW(WDataInP valuep) const { return m_valuesp->excluded(valuep); }
+bool VlCoverpoint::valueExcludedW(WDataAnyInP valuep) const { return m_valuesp->excluded(valuep); }
 
 void VlCoverpoint::sizedRange(QData lo, QData hi) {
     VlWide<VL_WQ_WORDS_E> low;
     VlWide<VL_WQ_WORDS_E> high;
-    VL_SET_WQ(low, lo);
-    VL_SET_WQ(high, hi);
-    sizedRangeW(low, high);
+    VL_SET_WQ(low.aval_mut(), lo);
+    VL_SET_WQ(high.aval_mut(), hi);
+    sizedRangeW(low.aval(), high.aval());
 }
 
-void VlCoverpoint::sizedRangeW(WDataInP lop, WDataInP hip) {
+void VlCoverpoint::sizedRangeW(WDataAnyInP lop, WDataAnyInP hip) {
     ValueData& data = *m_valuesp;
     assert(!data.less(hip, lop));  // Elements without a coverpoint value are omitted
     data.m_sizedElements.push_back({data.read(lop), data.read(hip), {}});
@@ -969,10 +1008,10 @@ QData VlCoverpoint::withLo() const {
     return ValueData::number(data.m_sizedElements[data.m_with.m_next - 1].m_lo);
 }
 
-void VlCoverpoint::withLoW(WDataOutP valuep) const {
+void VlCoverpoint::withLoW(WDataAnyOutP valuep) const {
     const ValueData& data = *m_valuesp;
     const ValueData::Value& value = data.m_sizedElements[data.m_with.m_next - 1].m_lo;
-    std::copy(value.begin(), value.end(), valuep.datap());
+    for (uint32_t i = 0; i < data.m_words; ++i) valuep[i] = value[i];
 }
 
 QData VlCoverpoint::withHi() const {
@@ -980,37 +1019,31 @@ QData VlCoverpoint::withHi() const {
     return ValueData::number(data.m_sizedElements[data.m_with.m_next - 1].m_hi);
 }
 
-void VlCoverpoint::withHiW(WDataOutP valuep) const {
+void VlCoverpoint::withHiW(WDataAnyOutP valuep) const {
     const ValueData& data = *m_valuesp;
     const ValueData::Value& value = data.m_sizedElements[data.m_with.m_next - 1].m_hi;
-    std::copy(value.begin(), value.end(), valuep.datap());
+    for (uint32_t i = 0; i < data.m_words; ++i) valuep[i] = value[i];
 }
 
 bool VlCoverpoint::withRun(QData lo, QData hi) {
     VlWide<VL_WQ_WORDS_E> low;
     VlWide<VL_WQ_WORDS_E> high;
-    VL_SET_WQ(low, lo);
-    VL_SET_WQ(high, hi);
-    return withRunW(low, high);
+    VL_SET_WQ(low.aval_mut(), lo);
+    VL_SET_WQ(high.aval_mut(), hi);
+    return withRunW(low.aval(), high.aval());
 }
 
-bool VlCoverpoint::withRunW(WDataInP lop, WDataInP hip) {
+bool VlCoverpoint::withRunW(WDataAnyInP lop, WDataAnyInP hip) {
     ValueData& data = *m_valuesp;
     ValueData::With& with = data.m_with;
-    ValueData::Value lo = data.read(lop);
-    ValueData::Value hi = data.read(hip);
     const bool values = with.m_grouping == VlCovBinGrouping::Values;
-    if (values) data.countValues(lo, hi, with.m_values);
+    if (values) data.countValues(lop, hip, with.m_values);
     std::vector<ValueData::Range>& kept = with.m_kept;
-    ValueData::Value next;
-    if (!kept.empty()) {
-        next = kept.back().m_hi;
-        data.increment(next);
-    }
-    if (!kept.empty() && next == lo && data.less(kept.back().m_hi, lo)) {
-        kept.back().m_hi = std::move(hi);  // Continues the last run
+    const bool continues = !kept.empty() && data.adjacent(kept.back().m_hi, lop);
+    if (continues) {
+        data.write(kept.back().m_hi, hip);
     } else {
-        kept.push_back({std::move(lo), std::move(hi), {}});
+        kept.push_back({data.read(lop), data.read(hip), {}});
     }
     // Bins each of a value, or runs of values, beyond the limit have too much memory.  Neither
     // count decreases as values come, so the bins are then ignored.
@@ -1099,8 +1132,8 @@ bool VlCoverpoint::sizedSample(uint32_t sized, QData value, bool enabled) {
     const ValueData::Sized& array = data.m_sized[sized];
     if (array.m_fast.empty() && !array.m_elements.empty()) {  // Positions beyond 64 bits
         VlWide<VL_WQ_WORDS_E> words;
-        VL_SET_WQ(words, value);
-        return sizedSampleW(sized, words, enabled);
+        VL_SET_WQ(words.aval_mut(), value);
+        return sizedSampleW(sized, words.aval(), enabled);
     }
     const uint64_t ordered = data.orderValue(value);
     auto beginIt = array.m_fast.begin();
@@ -1126,17 +1159,18 @@ bool VlCoverpoint::sizedSample(uint32_t sized, QData value, bool enabled) {
     return last != UINT32_MAX;
 }
 
-bool VlCoverpoint::sizedSampleW(uint32_t sized, WDataInP valuep, bool enabled) {
+bool VlCoverpoint::sizedSampleW(uint32_t sized, WDataAnyInP valuep, bool enabled) {
     ValueData& data = *m_valuesp;
     const ValueData::Sized& array = data.m_sized[sized];
     auto beginIt = array.m_elements.begin();
     auto endIt = array.m_elements.end();
     if (array.m_sorted) {
         // Of disjoint runs in value order, only the last one starting by the value may hold it
-        endIt = std::upper_bound(beginIt, endIt, valuep,
-                                 [&](WDataInP candidate, const ValueData::SizedElement& element) {
-                                     return data.less(candidate, element.m_lo);
-                                 });
+        endIt
+            = std::upper_bound(beginIt, endIt, valuep,
+                               [&](WDataAnyInP candidate, const ValueData::SizedElement& element) {
+                                   return data.less(candidate, element.m_lo);
+                               });
         if (endIt != beginIt) beginIt = std::prev(endIt);
     }
     uint32_t last = UINT32_MAX;  // No bin yet; bins index below UINT32_MAX
@@ -1177,7 +1211,7 @@ void VlCoverpoint::transitionTable(std::initializer_list<EData> items) {
 }
 
 VL_ATTR_ALWINLINE
-bool VlCoverpoint::Transition::matches(uint32_t item, WDataInP valuep) const {
+bool VlCoverpoint::Transition::matches(uint32_t item, WDataAnyInP valuep) const {
     // The item's values ascend: binary search them, comparing each from its top word
     uint32_t lo = item ? m_ends[item - 1] : 0;
     uint32_t hi = m_ends[item];
@@ -1207,7 +1241,7 @@ bool VlCoverpoint::transitionSample(uint32_t seq, QData value) {
     return transitionSampleW(seq, words);
 }
 
-bool VlCoverpoint::transitionSampleW(uint32_t seq, WDataInP valuep) {
+bool VlCoverpoint::transitionSampleW(uint32_t seq, WDataAnyInP valuep) {
     Transition& sequence = m_transitions[seq];
     // A partial match grows by a value its next item holds, and completes once every item has
     // held one; a value the first item holds also starts a partial match
@@ -1766,13 +1800,12 @@ class VlCoverCrossDyn::Layout final {
         const uint32_t bin = m_dimensions[m_selectDimension].cpp->m_crossToBin[index];
         return bin >= m_selectFirst && bin < m_selectEnd;
     }
-    void range(WDataInP lop, WDataInP hip) {
+    void range(WDataAnyInP lop, WDataAnyInP hip) {
         const VlCoverpoint* const cpp = m_dimensions[m_selectDimension].cpp;
         const VlCoverpoint::ValueData& data = *cpp->m_valuesp;
-        const VlCoverpoint::ValueData::Range filter{data.read(lop), data.read(hip), {}};
         for (uint32_t i = 0; i < m_allowed.size(); ++i) {
             if (m_allowed[i] || !named(i)) continue;
-            const Search search = data.intersects(cpp->m_crossToBin[i], filter);
+            const Search search = data.intersects(cpp->m_crossToBin[i], lop, hip);
             if (search == Search::VALUE) {
                 m_allowed[i] = true;
             } else if (search != Search::EMPTY) {
@@ -1896,12 +1929,14 @@ void VlCoverCrossDyn::selectDim(uint32_t dim, uint32_t first, uint32_t end, bool
 void VlCoverCrossDyn::selectRange(QData lo, QData hi) {
     VlWide<VL_WQ_WORDS_E> low;
     VlWide<VL_WQ_WORDS_E> high;
-    VL_SET_WQ(low, lo);
-    VL_SET_WQ(high, hi);
-    m_layoutp->range(low, high);
+    VL_SET_WQ(low.aval_mut(), lo);
+    VL_SET_WQ(high.aval_mut(), hi);
+    m_layoutp->range(low.aval(), high.aval());
 }
 
-void VlCoverCrossDyn::selectRangeW(WDataInP lop, WDataInP hip) { m_layoutp->range(lop, hip); }
+void VlCoverCrossDyn::selectRangeW(WDataAnyInP lop, WDataAnyInP hip) {
+    m_layoutp->range(lop, hip);
+}
 
 void VlCoverCrossDyn::selectDimEnd() {
     Layout& data = *m_layoutp;
@@ -2031,10 +2066,11 @@ QData VlCoverCrossDyn::withValue(uint32_t dim) const {
     return VlCoverpoint::ValueData::number(m_layoutp->dimCursor(dim).m_streams.front().m_value);
 }
 
-void VlCoverCrossDyn::withValueW(uint32_t dim, WDataOutP valuep) const {
+void VlCoverCrossDyn::withValueW(uint32_t dim, WDataAnyOutP valuep) const {
     const VlCoverpoint::ValueData::Value& value
         = m_layoutp->dimCursor(dim).m_streams.front().m_value;
-    std::copy(value.begin(), value.end(), valuep.datap());
+    uint32_t index = 0;
+    for (const EData word : value) valuep[index++] = word;
 }
 
 void VlCoverCrossDyn::withTest(bool keep) {

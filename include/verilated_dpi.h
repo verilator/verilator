@@ -42,7 +42,9 @@
 // SETTING OPERATORS
 
 // Convert svBitVecVal to Verilator internal data
-inline void VL_SET_W_SVBV(int obits, WDataOutP owp, const svBitVecVal* lwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline void VL_SET_W_SVBV(int obits, T_Out&& out, const svBitVecVal* lwp) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     const int words = VL_WORDS_I(obits);
     for (int i = 0; i < words - 1; ++i) owp[i] = lwp[i];
     owp[words - 1] = lwp[words - 1] & VL_MASK_I(obits);
@@ -61,19 +63,23 @@ inline void VL_SET_C_SVBV(int obits, CData& out, const svBitVecVal* lwp) VL_MT_S
 }
 
 // Convert Verilator internal data to svBitVecVal
-inline void VL_SET_SVBV_W(int obits, svBitVecVal* owp, const WDataInP lwp) VL_MT_SAFE {
+template <typename T_In = WXDataInP<>>
+inline void VL_SET_SVBV_W(int obits, svBitVecVal* owp, const T_In& in) VL_MT_SAFE {
+    const auto lwp = _vl_data_in(in);
     const int words = VL_WORDS_I(obits);
     for (int i = 0; i < words - 1; ++i) owp[i] = lwp[i];
     owp[words - 1] = lwp[words - 1] & VL_MASK_I(obits);
 }
 inline void VL_SET_SVBV_I(int, svBitVecVal* owp, const IData ld) VL_MT_SAFE { owp[0] = ld; }
 inline void VL_SET_SVBV_Q(int, svBitVecVal* owp, const QData ld) VL_MT_SAFE {
-    VL_SET_WQ(WDataOutP::external(owp), ld);
+    VL_SET_WQ(WXDataOutP<>::external(owp), ld);
 }
 
 // Convert svLogicVecVal to Verilator internal data
 // Note these functions ignore X/Z in svLogicVecVal
-inline void VL_SET_W_SVLV(int obits, WDataOutP owp, const svLogicVecVal* lwp) VL_MT_SAFE {
+template <typename T_Out = const WXDataOutP<>&>
+inline void VL_SET_W_SVLV(int obits, T_Out&& out, const svLogicVecVal* lwp) VL_MT_SAFE {
+    const auto owp = _vl_data_out(std::forward<T_Out>(out));
     const int words = VL_WORDS_I(obits);
     for (int i = 0; i < words - 1; ++i) owp[i] = lwp[i].aval;
     owp[words - 1] = lwp[words - 1].aval & VL_MASK_I(obits);
@@ -93,7 +99,9 @@ inline void VL_SET_C_SVLV(int obits, CData& out, const svLogicVecVal* lwp) VL_MT
 
 // Convert Verilator internal data to svLogicVecVal
 // Note these functions never create X/Z in svLogicVecVal
-inline void VL_SET_SVLV_W(int obits, svLogicVecVal* owp, const WDataInP lwp) VL_MT_SAFE {
+template <typename T_In = WXDataInP<>>
+inline void VL_SET_SVLV_W(int obits, svLogicVecVal* owp, const T_In& in) VL_MT_SAFE {
+    const auto lwp = _vl_data_in(in);
     const int words = VL_WORDS_I(obits);
     for (int i = 0; i < words; ++i) owp[i].bval = 0;
     for (int i = 0; i < words - 1; ++i) owp[i].aval = lwp[i];
@@ -105,7 +113,7 @@ inline void VL_SET_SVLV_I(int, svLogicVecVal* owp, const IData ld) VL_MT_SAFE {
 }
 inline void VL_SET_SVLV_Q(int, svLogicVecVal* owp, const QData ld) VL_MT_SAFE {
     VlWide<2> lwp;
-    VL_SET_WQ(lwp, ld);
+    VL_SET_WQ(lwp.aval_mut(), ld);
     owp[0].aval = lwp[0];
     owp[0].bval = 0;
     owp[1].aval = lwp[1];

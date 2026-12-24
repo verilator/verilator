@@ -4,4 +4,8 @@
 // SPDX-FileCopyrightText: 2026 Antmicro
 // SPDX-License-Identifier: CC0-1.0
 
-module t; endmodule
+covergroup cg;
+endgroup
+
+module t;
+endmodule

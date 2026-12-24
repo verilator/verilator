@@ -564,7 +564,7 @@ protected:
     // duck-typed void emitSData(uint32_t code, SData newval, int bits) = 0;
     // duck-typed void emitIData(uint32_t code, IData newval, int bits) = 0;
     // duck-typed void emitQData(uint32_t code, QData newval, int bits) = 0;
-    // duck-typed void emitWData(uint32_t code, WDataInP newval, int bits) = 0;
+    // duck-typed void emitWData(uint32_t code, WXDataInP<> newval, int bits) = 0;
     // duck-typed void emitDouble(uint32_t code, double newval) = 0;
     // duck-typed void emitX(uint32_t code, int bits) = 0;
 
@@ -574,7 +574,25 @@ protected:
     void fullSData(uint32_t code, SData newval, int bits);
     void fullIData(uint32_t code, IData newval, int bits);
     void fullQData(uint32_t code, QData newval, int bits);
-    void fullWData(uint32_t code, WDataInP newval, int bits);
+    void fullWData(uint32_t code, WXDataInP<> newval, int bits);
+    void fullWDataNormalized(uint32_t code, WXDataInP<> newval, int bits) {
+        fullWData(code, newval, bits);
+    }
+    template <typename T_In>
+    void fullWDataNormalized(uint32_t code, const T_In& newval, int bits) {
+        if (newval.stride() == 1) {
+            fullWData(code, WXDataInP<>::external(newval.datap()), bits);
+            return;
+        }
+        uint32_t* const oldp = m_sigs_oldvalp + code;
+        for (int i = 0; i < VL_WORDS_I(bits); ++i) oldp[i] = newval[i];
+        this->emitWData(code, WXDataInP<>::external(oldp), bits);
+    }
+    template <typename T_In>
+    void fullWData(uint32_t code, const T_In& in, int bits) {
+        const auto newval = _vl_data_in(in);
+        fullWDataNormalized(code, newval, bits);
+    }
     void fullDouble(uint32_t code, double newval);
     void fullEvent(uint32_t code, const VlEventBase* newvalp);
 
@@ -601,7 +619,7 @@ protected:
         const uint64_t diff = old ^ newval;
         if (VL_UNLIKELY(diff)) fullQData(code, newval, bits);
     }
-    VL_ATTR_ALWINLINE void chgWData(uint32_t code, WDataInP newval, int bits) {
+    VL_ATTR_ALWINLINE void chgWData(uint32_t code, WXDataInP<> newval, int bits) {
         const uint32_t* const oldp = m_sigs_oldvalp + code;
         for (int i = 0; i < (bits + 31) / 32; ++i) {
             if (VL_UNLIKELY(oldp[i] ^ newval[i])) {
@@ -609,6 +627,28 @@ protected:
                 return;
             }
         }
+    }
+    VL_ATTR_ALWINLINE void chgWDataNormalized(uint32_t code, WXDataInP<> newval, int bits) {
+        chgWData(code, newval, bits);
+    }
+    template <typename T_In>
+    VL_ATTR_ALWINLINE void chgWDataNormalized(uint32_t code, const T_In& newval, int bits) {
+        if (newval.stride() == 1) {
+            chgWData(code, WXDataInP<>::external(newval.datap()), bits);
+            return;
+        }
+        const uint32_t* const oldp = m_sigs_oldvalp + code;
+        for (int i = 0; i < VL_WORDS_I(bits); ++i) {
+            if (VL_UNLIKELY(oldp[i] ^ newval[i])) {
+                fullWDataNormalized(code, newval, bits);
+                return;
+            }
+        }
+    }
+    template <typename T_In>
+    VL_ATTR_ALWINLINE void chgWData(uint32_t code, const T_In& in, int bits) {
+        const auto newval = _vl_data_in(in);
+        chgWDataNormalized(code, newval, bits);
     }
     VL_ATTR_ALWINLINE void chgEvent(uint32_t code, const VlEventBase* newvalp) {
         if (newvalp->isTriggered()) fullEvent(code, newvalp);
