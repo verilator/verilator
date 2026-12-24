@@ -379,6 +379,35 @@ class LocalEscapedName;
   endfunction
 endclass
 
+// Functions randomizing an object that does not hold the array
+package pkg_func;
+  class Plain;
+    rand bit [3:0] x;
+  endclass
+  function automatic int local_scoped(Plain p, bit [3:0] a, bit [3:0] b);
+    bit [3:0] arr[2] = '{a, b};
+    int ok;
+    ok = p.randomize() with {
+      unique {local::arr};
+      x == 8;
+    };
+    `checkd(arr[0], a);
+    `checkd(arr[1], b);
+    return ok;
+  endfunction
+  function automatic int local_plain(Plain p, bit [3:0] a, bit [3:0] b);
+    bit [3:0] arr[2] = '{a, b};
+    int ok;
+    ok = p.randomize() with {
+      unique {arr};
+      x == 9;
+    };
+    `checkd(arr[0], a);
+    `checkd(arr[1], b);
+    return ok;
+  endfunction
+endpackage
+
 module t;
   initial begin
     int ok;
@@ -834,6 +863,57 @@ module t;
       `checkd(e.x, 4'd5);
       e.set_nested(1, 1);
       ok = e.wider(8'h11, 8'h21);
+      `checkd(ok, 0);
+    end
+
+    // An inline 'unique' on an array outside the randomized object checks its current values
+    begin
+      automatic pkg_func::Plain p = new;
+      pa::Same::arr = '{3, 1};
+      ok = p.randomize() with {
+        unique {pa::Same::arr};
+        x == 6;
+      };
+      `checkd(ok, 1);
+      `checkd(p.x, 4'd6);
+      `checkd(pa::Same::arr == '{3, 1}, 1'b1);
+      pa::Same::arr[1] = 3;
+      ok = p.randomize() with {unique {pa::Same::arr};};
+      `checkd(ok, 0);
+      `checkd(pa::Same::arr == '{3, 3}, 1'b1);
+    end
+
+    begin
+      automatic pkg_func::Plain p = new;
+      pkg::arr = '{2, 0, 3, 1};
+      ok = p.randomize() with {
+        unique {pkg::arr};
+        x == 7;
+      };
+      `checkd(ok, 1);
+      `checkd(p.x, 4'd7);
+      `checkd(pkg::arr == '{2, 0, 3, 1}, 1'b1);
+      pkg::arr[3] = 2;
+      ok = p.randomize() with {unique {pkg::arr};};
+      `checkd(ok, 0);
+      `checkd(pkg::arr == '{2, 0, 3, 2}, 1'b1);
+    end
+
+    begin
+      automatic pkg_func::Plain p = new;
+      ok = pkg_func::local_scoped(p, 1, 2);
+      `checkd(ok, 1);
+      `checkd(p.x, 4'd8);
+      ok = pkg_func::local_scoped(p, 1, 1);
+      `checkd(ok, 0);
+    end
+
+    begin
+      automatic pkg_func::Plain p = new;
+      ok = pkg_func::local_plain(p, 1, 2);
+      `checkd(ok, 1);
+      `checkd(p.x, 4'd9);
+      ok = pkg_func::local_plain(p, 1, 1);
       `checkd(ok, 0);
     end
 
