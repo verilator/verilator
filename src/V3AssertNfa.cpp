@@ -287,15 +287,14 @@ static const char* assertPassOnQuery(bool vacuous) {
 static AstNodeExpr* assertOnCond(FileLine* flp, VAssertType type,
                                  VAssertDirectiveType directiveType) {
     if (!v3Global.opt.assertOn()) { return new AstConst{flp, AstConst::BitFalse{}}; }
-    return new AstCExpr{flp, AstCExpr::Pure{},
-                        V3AssertCommon::assertCtlGetCall("ASSERT_CTL_ON", type, directiveType), 1};
+    return V3AssertCommon::newAssertCtlExpr(
+        flp, V3AssertCommon::assertCtlGetCall("ASSERT_CTL_ON", type, directiveType), 1);
 }
 
 static AstNodeExpr* assertKillGet(FileLine* flp, VAssertType type,
                                   VAssertDirectiveType directiveType) {
-    return new AstCExpr{flp, AstCExpr::Pure{},
-                        V3AssertCommon::assertCtlGetCall("ASSERT_CTL_KILL", type, directiveType),
-                        32};
+    return V3AssertCommon::newAssertCtlExpr(
+        flp, V3AssertCommon::assertCtlGetCall("ASSERT_CTL_KILL", type, directiveType), 32);
 }
 
 static string assertActionControlPrefix(VAssertDirectiveType directiveType) {
@@ -310,12 +309,12 @@ static string assertActionControlPrefix(VAssertDirectiveType directiveType) {
 
 static AstNodeExpr* assertPassOnCond(FileLine* flp, VAssertType type,
                                      VAssertDirectiveType directiveType, bool vacuous) {
-    return new AstCExpr{
-        flp, AstCExpr::Pure{},
+    return V3AssertCommon::newAssertCtlExpr(
+        flp,
         assertActionControlPrefix(directiveType)
             + V3AssertCommon::assertCtlGetCall(assertPassOnQuery(vacuous), type, directiveType)
             + "))"s,
-        1};
+        1);
 }
 
 static AstIf* newPassOnIf(FileLine* flp, AstNodeExpr* firep, AstNodeStmt* bodyp, VAssertType type,
@@ -2884,7 +2883,7 @@ public:
         }
         if (pendingp) {
             AstCExpr* const assertOnp
-                = new AstCExpr{flp, AstCExpr::Pure{}, "vlSymsp->_vm_contextp__->assertOn()", 1};
+                = V3AssertCommon::newAssertCtlExpr(flp, "vlSymsp->_vm_contextp__->assertOn()", 1);
             AstNodeExpr* const condp = new AstLogAnd{flp, assertOnp, pendingp};
             // The action block belongs to the directive (IEEE 1800-2023 16.14.6)
             AstNodeStmt* firep;

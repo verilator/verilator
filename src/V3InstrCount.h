@@ -21,10 +21,17 @@
 #include "config_build.h"
 #include "verilatedos.h"
 
+#include <unordered_map>
+
+class AstIf;
 class AstNode;
+class VBranchPred;
 
 class V3InstrCount final {
 public:
+    // Branch predictions of AstIfs
+    using Predictions = std::unordered_map<const AstIf*, VBranchPred>;
+
     // Return the estimate count of instructions we'd incur while running
     // code in and under nodep.
     //
@@ -42,6 +49,9 @@ public:
     // Also predicts each AstIf without a prediction yet, see V3Branch.
     static uint64_t count(AstNode* nodep, bool assertNoDups,
                           std::ostream* osp = nullptr) VL_MT_DISABLED;
+    // As count(nodep, false), but records new AstIf predictions in predictions instead of
+    // setting them.
+    static uint64_t count(AstNode* nodep, Predictions& predictions) VL_MT_DISABLED;
 };
 
 #endif  // guard

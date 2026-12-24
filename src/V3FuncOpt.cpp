@@ -27,6 +27,10 @@
 //    {{a, b}, {c, d}}
 //   Reality is more complex here, see the code.
 //
+// - Hoist repeated assertion control queries (assertCtlGet/assertOn) into
+//   temporaries in functions that cannot change assertion control, reloading
+//   them after cold $display/$stop.
+//
 //*************************************************************************
 
 #include "V3PchAstMT.h"
@@ -34,6 +38,7 @@
 #include "V3FuncOpt.h"
 
 #include "V3Global.h"
+#include "V3InstrCount.h"
 #include "V3Stats.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -202,13 +207,437 @@ struct FuncOptStats final {
     // STATE - Statistic tracking
     VDouble0 m_balancedConcats;  // Number of concatenations balanced
     VDouble0 m_concatSplits;  // Number of splits in assignments with Concat on RHS
+    VDouble0 m_assertCtlEliminated;  // Number of assertion control queries removed by hoisting
+    VDouble0 m_assertCtlReloads;  // Number of temp reloads after cold $display/$stop
 
     FuncOptStats() = default;
     ~FuncOptStats() {
         V3Stats::addStat("Optimizations, FuncOpt concat trees balanced", m_balancedConcats);
         V3Stats::addStat("Optimizations, FuncOpt concat splits", m_concatSplits);
+        V3Stats::addStat("Optimizations, FuncOpt assertCtl queries eliminated",
+                         m_assertCtlEliminated);
+        V3Stats::addStat("Optimizations, FuncOpt assertCtl query reloads", m_assertCtlReloads);
     }
 };
+
+//######################################################################
+
+// Counts assertion control queries, stopping at any call (which blocks hoisting)
+class FuncOptAssertCtlScreenVisitor final : public VNVisitorConst {
+    // STATE
+    size_t m_queries = 0;  // Number of assertion control queries
+    bool m_hasCall = false;  // Function contains a call
+
+    // VISITORS
+    void visit(AstNodeCCall*) override { m_hasCall = true; }
+    void visit(AstCExpr* nodep) override {
+        if (nodep->isAssertCtl()) ++m_queries;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstNode* nodep) override {
+        if (!m_hasCall) iterateChildrenConst(nodep);
+    }
+
+public:
+    // CONSTRUCTORS
+    explicit FuncOptAssertCtlScreenVisitor(AstCFunc* funcp) {
+        iterateAndNextConstNull(funcp->stmtsp());
+    }
+    bool mayHoist() const { return !m_hasCall && m_queries >= 2; }
+};
+
+// Hoists repeated assertion control queries of one function into temporaries, loaded at the
+// lowest common enclosing scope (function entry or AstIf branch) of their uses, and reloaded
+// after each run of adjacent cold $display/$stop in that scope if a use may execute after it.
+//
+// Visit order is execution order, except within an AstLoop (the only back edge; AstJumpGo only
+// jumps forward) and an AstExprStmt (its statements may run before sibling operands visited
+// earlier: C++ operand order is unspecified, and V3Premit may move operands into earlier
+// statements). Barriers there are reloaded after regardless of visit order.
+class FuncOptAssertCtlVisitor final : public VNVisitorConst {
+    // STATE
+    // Insertion scope; scopes form a tree indexed into m_scopes, root (index 0) is the function
+    struct Scope final {
+        AstNode* ownerp;  // AstCFunc (entry) or AstIf (branch)
+        bool isElse;  // For AstIf: false = thensp, true = elsesp
+        size_t parent;  // Index of enclosing scope (root: itself)
+        size_t depth;  // Number of enclosing scopes
+        // 1 + depth of the deepest statically unlikely branch (BP_LIKELY else / BP_UNLIKELY
+        // then) at or above this scope, 0 if none
+        size_t coldDepth;
+        size_t end = 0;  // One past the last scope within this one (scopes are in DFS order)
+    };
+
+    struct ExprGroup final {
+        std::vector<AstCExpr*> exprps;  // Occurrences of identical assertion control query
+        size_t lca;  // Lowest common ancestor scope of the occurrences
+        size_t lastSeq;  // Visit order number of the last occurrence
+        bool hasColdHoist = false;  // True if hoisting to LCA would lift out of a cold branch
+        ExprGroup(AstCExpr* exprp, size_t lca, size_t seq)
+            : exprps{exprp}
+            , lca{lca}
+            , lastSeq{seq} {}
+    };
+
+    // Run of adjacent cold AstStop/AstDisplay statements, after which hoisted temps are reloaded
+    struct ColdBarrier final {
+        AstNodeStmt* lastp;  // Last statement of the run
+        size_t scope;  // Scope of the run
+        size_t seq;  // Visit order number of the last statement of the run
+        bool orderUnknown;  // Within an AstLoop or AstExprStmt
+        ColdBarrier(AstNodeStmt* lastp, size_t scope, size_t seq, bool orderUnknown)
+            : lastp{lastp}
+            , scope{scope}
+            , seq{seq}
+            , orderUnknown{orderUnknown} {}
+    };
+
+    std::vector<ExprGroup> m_groups;  // Groups of identical assertion control queries
+    // Query text and dtype -> index in m_groups. The dtype is part of the key, as V3Const may
+    // fold an expression to a query while keeping the expression's dtype.
+    std::map<std::pair<std::string, const AstNodeDType*>, size_t> m_groupIndex;
+    std::vector<Scope> m_scopes;  // All scopes seen
+    size_t m_curScope = 0;  // Current scope
+    std::vector<ColdBarrier> m_coldBarriers;  // All cold barriers, in visit order
+    size_t m_seq = 0;  // Last visit order number given to a query occurrence or barrier
+    bool m_canHoist = true;  // False if function may mutate assertion control or call out
+    bool m_inWith = false;  // True while inside an AstWith lambda body
+    bool m_orderUnknown = false;  // True while inside an AstLoop or AstExprStmt
+    bool m_inColdDisplay = false;  // True while inside the arguments of a cold AstDisplay
+    size_t m_coldDisplayTimes = 0;  // Number of $time/$realtime seen in cold AstDisplay arguments
+    // Predictions V3Branch will give AstIfs that have none yet
+    const V3InstrCount::Predictions& m_predictions;
+    // Data type -> true if it holds a bounded queue (see hasBoundedQueue)
+    std::unordered_map<const AstNodeDType*, bool> m_boundedQueueDTypes;
+
+    // METHODS
+    bool inCold() const { return m_scopes[m_curScope].coldDepth; }
+
+    // Ancestor of scope 'idx' at 'depth' (not deeper than idx)
+    size_t ancestorAt(size_t idx, size_t depth) const {
+        while (m_scopes[idx].depth > depth) idx = m_scopes[idx].parent;
+        return idx;
+    }
+
+    size_t lowestCommonAncestor(size_t a, size_t b) const {
+        a = ancestorAt(a, m_scopes[b].depth);
+        b = ancestorAt(b, m_scopes[a].depth);
+        while (a != b) {
+            a = m_scopes[a].parent;
+            b = m_scopes[b].parent;
+        }
+        return a;
+    }
+
+    void pushScope(AstIf* ifp, bool isElse, bool isCold) {
+        const Scope& cur = m_scopes[m_curScope];
+        const size_t depth = cur.depth + 1;
+        m_scopes.push_back(
+            Scope{ifp, isElse, m_curScope, depth, isCold ? depth + 1 : cur.coldDepth});
+        m_curScope = m_scopes.size() - 1;
+    }
+
+    void recordExpr(AstCExpr* nodep) {
+        if (m_inWith) return;
+        const AstText* const textp = VN_CAST(nodep->nodesp(), Text);
+        UASSERT_OBJ(textp, nodep, "assertCtl query should be a single AstText");
+        UASSERT_OBJ(!textp->nextp(), nodep, "assertCtl query should be a single AstText");
+        const size_t seq = ++m_seq;
+        const auto pair = m_groupIndex.emplace(
+            std::piecewise_construct, std::forward_as_tuple(textp->text(), nodep->dtypep()),
+            std::forward_as_tuple(m_groups.size()));
+        if (pair.second) {
+            m_groups.emplace_back(nodep, m_curScope, seq);
+            return;
+        }
+        ExprGroup& group = m_groups[pair.first->second];
+        group.exprps.push_back(nodep);
+        group.lastSeq = seq;
+        const size_t lca = lowestCommonAncestor(group.lca, m_curScope);
+        // Hoisting lifts out of a cold branch strictly below the new LCA on either side
+        const size_t lcaColdLimit = m_scopes[lca].depth + 1;
+        if (m_scopes[group.lca].coldDepth > lcaColdLimit
+            || m_scopes[m_curScope].coldDepth > lcaColdLimit) {
+            group.hasColdHoist = true;
+        }
+        group.lca = lca;
+    }  // LCOV_EXCL_LINE -- GCC cleanup artifact
+
+    void recordColdBarrier(AstNodeStmt* nodep) {
+        const size_t seq = ++m_seq;
+        // A barrier directly following the previous one, with no query occurrence between them
+        // (e.g. in its own arguments), needs only a single reload after both
+        if (!m_coldBarriers.empty() && m_coldBarriers.back().lastp->nextp() == nodep
+            && m_coldBarriers.back().seq + 1 == seq) {
+            m_coldBarriers.back().lastp = nodep;
+            m_coldBarriers.back().seq = seq;
+            return;
+        }
+        m_coldBarriers.emplace_back(nodep, m_curScope, seq, m_orderUnknown);
+    }
+
+    // VISITORS
+    // Block hoisting on anything that may change assertion control or run another process or
+    // callback, including via the user-overridable VL_PRINTF ($printtimescale, $dumpvars,
+    // $stacktrace) or a VL_FATAL_MT that returns after a user vl_fatal ($test$plusargs,
+    // $value$plusargs, $sscanf, $fscanf). Other VL_FATAL_MT paths are assumed not to return.
+    void visit(AstCStmt*) override { m_canHoist = false; }
+    void visit(AstCStmtUser*) override { m_canHoist = false; }
+    void visit(AstCExprUser*) override { m_canHoist = false; }
+    void visit(AstFFlush*) override { m_canHoist = false; }
+    void visit(AstFinish*) override { m_canHoist = false; }
+    void visit(AstFinishFork*) override { m_canHoist = false; }
+    void visit(AstDisableFork*) override { m_canHoist = false; }
+    void visit(AstSystemT*) override { m_canHoist = false; }
+    void visit(AstSystemF*) override { m_canHoist = false; }
+    void visit(AstNodeReadWriteMem*) override { m_canHoist = false; }
+    void visit(AstPrintTimeScale*) override { m_canHoist = false; }
+    void visit(AstDumpCtl*) override { m_canHoist = false; }
+    void visit(AstStackTraceT*) override { m_canHoist = false; }
+    void visit(AstTestPlusArgs*) override { m_canHoist = false; }
+    void visit(AstValuePlusArgs*) override { m_canHoist = false; }
+    void visit(AstSScanF*) override { m_canHoist = false; }
+    void visit(AstFScanF*) override { m_canHoist = false; }
+    void visit(AstCFuncHard*) override { m_canHoist = false; }  // Every VCFunction is impure
+    void visit(AstCvtPackString* nodep) override {
+        if (!m_canHoist) return;
+        // VL_CVT_PACK_STR_NR (stream to string) has a VL_FATAL_MT size check
+        if (VN_IS(nodep->lhsp()->dtypep()->skipRefp(), StreamDType)) {
+            m_canHoist = false;
+            return;
+        }
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstNodeVarRef* nodep) override {
+        if (!m_canHoist) return;
+        // SystemC port access calls read()/write() on user channels
+        if (nodep->varp()->isSc()) {
+            m_canHoist = false;
+            return;
+        }
+        visitNode(nodep);
+    }
+    void visit(AstTime*) override { visitTime(); }
+    void visit(AstTimeD*) override { visitTime(); }
+    void visitTime() {
+        // Within cold $display arguments, the reload after the display follows the call;
+        // visit(AstDisplay) checks for queries evaluated in the same arguments
+        if (m_inColdDisplay) {
+            ++m_coldDisplayTimes;
+        } else {
+            m_canHoist = false;
+        }
+    }
+    void visit(AstDisplay* nodep) override {
+        if (!m_canHoist) return;
+        // VL_WRITEF_NX calls the user-overridable VL_PRINTF, and with --autoflush V3Premit
+        // later appends an AstFFlush. Only cold displays are allowed, with a reload after them.
+        if (v3Global.opt.autoflush() || m_inWith || !inCold()) {
+            m_canHoist = false;
+            return;
+        }
+        {
+            VL_RESTORER(m_inColdDisplay);
+            m_inColdDisplay = true;
+            const size_t seqBefore = m_seq;
+            const size_t timesBefore = m_coldDisplayTimes;
+            iterateChildrenConst(nodep);
+            // A query in the arguments may be evaluated after a $time/$realtime there, which
+            // may call the user's sc_time_stamp(), before any reload
+            if (m_coldDisplayTimes != timesBefore && m_seq != seqBefore) m_canHoist = false;
+        }
+        if (!m_canHoist) return;
+        recordColdBarrier(nodep);
+    }
+    void visit(AstStop* nodep) override {
+        if (!m_canHoist) return;
+        // VL_STOP_MT runs flush callbacks and returns under fatalOnError(false), errorLimit or
+        // a user vl_stop. Only cold stops are allowed, with a reload after them.
+        if (m_inWith || !inCold()) {
+            m_canHoist = false;
+            return;
+        }
+        recordColdBarrier(nodep);
+    }
+    void visit(AstCMethodHard* nodep) override {
+        if (!m_canHoist) return;
+        if (!nodep->isPure()) {
+            m_canHoist = false;
+            return;
+        }
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstWith* nodep) override {
+        if (!m_canHoist) return;
+        VL_RESTORER(m_inWith);
+        m_inWith = true;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstLoop* nodep) override {
+        if (!m_canHoist) return;
+        VL_RESTORER(m_orderUnknown);
+        m_orderUnknown = true;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstExprStmt* nodep) override {
+        if (!m_canHoist) return;
+        VL_RESTORER(m_orderUnknown);
+        m_orderUnknown = true;
+        visitNode(nodep);
+    }
+    void visit(AstIf* nodep) override {
+        if (!m_canHoist) return;
+        iterateAndNextConstNull(nodep->condp());
+        if (!m_canHoist) return;
+        // V3Branch predicts after this pass; use the prediction it will give
+        VBranchPred pred = nodep->branchPred();
+        if (pred.unknown()) {
+            const auto it = m_predictions.find(nodep);
+            if (it != m_predictions.end()) pred = it->second;
+        }
+        if (nodep->thensp()) {
+            VL_RESTORER(m_curScope);
+            pushScope(nodep, false, pred.unlikely());
+            iterateAndNextConstNull(nodep->thensp());
+            m_scopes[m_curScope].end = m_scopes.size();
+            if (!m_canHoist) return;
+        }
+        if (nodep->elsesp()) {
+            VL_RESTORER(m_curScope);
+            pushScope(nodep, true, pred.likely());
+            iterateAndNextConstNull(nodep->elsesp());
+            m_scopes[m_curScope].end = m_scopes.size();
+        }
+    }
+    void visit(AstCExpr* nodep) override {
+        if (!m_canHoist) return;
+        if (!nodep->isPure()) {
+            m_canHoist = false;
+            return;
+        }
+        if (nodep->isAssertCtl()) recordExpr(nodep);
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstNode* nodep) override {
+        if (!m_canHoist) return;
+        visitNode(nodep);
+    }
+    // True if a value of the data type holds a bounded queue, possibly as an element or
+    // member. Class handles are not followed: copying one does not copy the object.
+    bool hasBoundedQueue(const AstNodeDType* dtypep) {
+        if (!dtypep) return false;
+        const auto pair = m_boundedQueueDTypes.emplace(dtypep, false);
+        if (!pair.second) return pair.first->second;
+        bool& foundr = pair.first->second;
+        if (const AstQueueDType* const qdtp = VN_CAST(dtypep, QueueDType)) {
+            foundr = qdtp->boundp() || hasBoundedQueue(qdtp->subDTypep());
+        } else if (const AstNodeUOrStructDType* const sdtp = VN_CAST(dtypep, NodeUOrStructDType)) {
+            for (const AstMemberDType* const mdtp : sdtp->memberspList()) {
+                if (hasBoundedQueue(mdtp->subDTypep())) {
+                    foundr = true;
+                    break;
+                }
+            }
+        } else {
+            // subDType2p is an associative array's key
+            foundr = hasBoundedQueue(dtypep->subDTypep()) || hasBoundedQueue(dtypep->subDType2p());
+        }
+        return foundr;
+    }
+    void visitNode(AstNode* nodep) {
+        // Applying a queue bound may warn (VlQueue::applyBound -> VL_WARN_MT), which runs
+        // flush callbacks.
+        if (hasBoundedQueue(nodep->dtypep())) {
+            m_canHoist = false;
+            return;
+        }
+        iterateChildrenConst(nodep);
+    }
+
+    // CONSTRUCTORS
+    FuncOptAssertCtlVisitor(AstCFunc* funcp, const V3InstrCount::Predictions& predictions)
+        : m_predictions{predictions} {
+        m_scopes.push_back(Scope{funcp, false, 0, 0, 0});
+        iterateAndNextConstNull(funcp->stmtsp());
+        m_scopes[0].end = m_scopes.size();
+    }
+
+public:
+    static void apply(FuncOptStats& stats, AstCFunc* funcp) {
+        if (funcp->isCoroutine() || !funcp->stmtsp()) return;
+        // Skip the branch prediction pass unless hoisting is possible
+        if (!FuncOptAssertCtlScreenVisitor{funcp}.mayHoist()) return;
+        V3InstrCount::Predictions predictions;
+        V3InstrCount::count(funcp, predictions);
+        FuncOptAssertCtlVisitor visitor{funcp, predictions};
+        if (!visitor.m_canHoist) return;
+
+        VNDeleter deleter;
+        std::vector<std::pair<size_t, AstAssign*>> scopeInits;  // Scope -> temp loads
+        size_t hoistIdx = 0;
+        for (const ExprGroup& group : visitor.m_groups) {
+            if (group.exprps.size() < 2 || group.hasColdHoist) continue;
+            AstCExpr* const firstp = group.exprps.front();
+            FileLine* const flp = firstp->fileline();
+            AstVar* const varp
+                = new AstVar{flp, VVarType::BLOCKTEMP,
+                             "__VassertCtl_" + std::to_string(hoistIdx++), firstp->dtypep()};
+            varp->funcLocal(true);
+            varp->noReset(true);
+            funcp->addVarsp(varp);
+
+            firstp->replaceWith(new AstVarRef{flp, varp, VAccess::READ});
+            AstAssign* const assignp
+                = new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, firstp};
+
+            bool merged = false;
+            for (auto& entry : scopeInits) {
+                if (entry.first == group.lca) {
+                    entry.second = AstNode::addNext(entry.second, assignp);
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) scopeInits.emplace_back(group.lca, assignp);
+
+            // O(1) per group and barrier; groups are bounded by the distinct query kinds
+            const size_t lcaEnd = visitor.m_scopes[group.lca].end;
+            for (const ColdBarrier& barrier : visitor.m_coldBarriers) {
+                // No reload if no use of the temp may execute after the barrier
+                if (!barrier.orderUnknown && barrier.seq > group.lastSeq) continue;
+                if (group.lca <= barrier.scope && barrier.scope < lcaEnd) {
+                    AstNodeStmt* const barrierp = barrier.lastp;
+                    FileLine* const barrierFlp = barrierp->fileline();
+                    AstAssign* const reloadp = new AstAssign{
+                        barrierFlp, new AstVarRef{barrierFlp, varp, VAccess::WRITE},
+                        firstp->cloneTreePure(false)};
+                    barrierp->addNextHere(reloadp);
+                    ++stats.m_assertCtlReloads;
+                }
+            }
+
+            for (size_t i = 1; i < group.exprps.size(); ++i) {
+                AstCExpr* const exprp = group.exprps[i];
+                exprp->replaceWith(new AstVarRef{exprp->fileline(), varp, VAccess::READ});
+                VL_DO_DANGLING(deleter.pushDeletep(exprp), exprp);
+            }
+            stats.m_assertCtlEliminated += group.exprps.size() - 1;
+        }
+        for (const auto& entry : scopeInits) {
+            const Scope& scope = visitor.m_scopes[entry.first];
+            if (scope.ownerp == funcp) {
+                funcp->prependStmtsp(entry.second);
+            } else {
+                AstIf* const ifp = VN_AS(scope.ownerp, If);
+                AstNode* const headp = scope.isElse ? ifp->elsesp() : ifp->thensp();
+                UASSERT_OBJ(headp, ifp, "LCA AstIf branch must be non-empty");
+                headp->addHereThisAsNext(entry.second);
+            }
+        }
+    }
+};
+
+//######################################################################
 
 class FuncOptVisitor final : public VNVisitor {
     // NODE STATE
@@ -387,7 +816,12 @@ void V3FuncOpt::funcOptAll(AstNetlist* nodep) {
         for (AstNodeModule* const modp : nodep->modulespList()) {
             for (AstNode* const stmtp : modp->stmtspList()) {
                 if (AstCFunc* const cfuncp = VN_CAST(stmtp, CFunc)) {
-                    FuncOptVisitor::apply(stats, cfuncp);
+                    if (v3Global.opt.fFuncSplitCat() || v3Global.opt.fFuncBalanceCat()) {
+                        FuncOptVisitor::apply(stats, cfuncp);
+                    }
+                    if (v3Global.opt.fFuncAssertCtl()) {
+                        FuncOptAssertCtlVisitor::apply(stats, cfuncp);
+                    }
                 }
             }
         }

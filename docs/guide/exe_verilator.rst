@@ -998,8 +998,14 @@ Summary:
 
    Rarely needed. Disable all function optimizations.
 
-   Alias for :vlopt:`-fno-func-opt-balance-cat` and
+   Alias for :vlopt:`-fno-func-opt-assert-ctl`,
+   :vlopt:`-fno-func-opt-balance-cat`, and
    :vlopt:`-fno-func-opt-split-cat`.
+
+.. option:: -fno-func-opt-assert-ctl
+
+   Rarely needed. Disable hoisting invariant assertion control queries
+   within functions.
 
 .. option:: -fno-func-opt-balance-cat
 
