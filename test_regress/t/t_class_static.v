@@ -31,7 +31,18 @@ class Cls;
   endfunction
 endclass
 
+// Instantiated twice, so each has a scope for the class
+module Sub;
+  class SubCls;
+    static int s_st = 5;
+  endclass
+  initial `checkh(SubCls::s_st, 5);
+endmodule
+
 module t;
+
+  Sub sub0 ();
+  Sub sub1 ();
 
   Cls a = new;
   Cls b = new;
