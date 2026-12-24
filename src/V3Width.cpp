@@ -2771,8 +2771,8 @@ class WidthVisitor final : public VNVisitor {
         widthCovergroupRanges(nodep->valuesp(), m_vup ? m_vup->dtypep()->width() : 0);
     }
     void visit(AstPow* nodep) override {
-        // Pow is special, output sign only depends on LHS sign, but
-        // function result depends on both signs
+        // Pow is special, output sign only depends on LHS sign (unless an unsigned
+        // context overrides it), but function result depends on both signs
         // RHS is self-determined (IEEE)
         // Real if either side is real (as with AstAdd)
         assertAtExpr(nodep);
@@ -2801,21 +2801,21 @@ class WidthVisitor final : public VNVisitor {
         }
 
         if (m_vup->final()) {
+            // LHS is context determined, so its sign is that of the expected type
             AstNodeDType* expDTypep = m_vup->dtypeOverridep(nodep->dtypep());
-            AstNodeDType* const lhsDTypep = nodep->lhsp()->dtypep()->skipRefp();
             expDTypep
                 = expDTypep->findBitOrLogicDType(expDTypep->width(), expDTypep->widthMin(),
-                                                 lhsDTypep->numeric(), expDTypep->isFourstate());
+                                                 expDTypep->numeric(), expDTypep->isFourstate());
             nodep->dtypep(expDTypep);
             iterateCheck(nodep, "LHS", nodep->lhsp(), CONTEXT_DET, FINAL, expDTypep, EXTEND_EXP);
             AstNode* newp = nullptr;  // No change
-            if (nodep->lhsp()->isSigned() && nodep->rhsp()->isSigned()) {
+            if (nodep->isSigned() && nodep->rhsp()->isSigned()) {
                 newp = new AstPowSS{nodep->fileline(), nodep->lhsp()->unlinkFrBack(),
                                     nodep->rhsp()->unlinkFrBack()};
-            } else if (nodep->lhsp()->isSigned() && !nodep->rhsp()->isSigned()) {
+            } else if (nodep->isSigned() && !nodep->rhsp()->isSigned()) {
                 newp = new AstPowSU{nodep->fileline(), nodep->lhsp()->unlinkFrBack(),
                                     nodep->rhsp()->unlinkFrBack()};
-            } else if (!nodep->lhsp()->isSigned() && nodep->rhsp()->isSigned()) {
+            } else if (!nodep->isSigned() && nodep->rhsp()->isSigned()) {
                 newp = new AstPowUS{nodep->fileline(), nodep->lhsp()->unlinkFrBack(),
                                     nodep->rhsp()->unlinkFrBack()};
             }
