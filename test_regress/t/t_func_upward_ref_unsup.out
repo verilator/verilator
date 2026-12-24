@@ -1,0 +1,6 @@
+%Error-UNSUPPORTED: t/t_func_upward_ref_unsup.v:8:28: Unsupported: Upward reference to task/function in parameter value: 'get_value'
+                                                    : ... note: In instance 't.c'
+    8 |   localparam int W = $bits(get_value());
+      |                            ^~~~~~~~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to
