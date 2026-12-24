@@ -3271,8 +3271,8 @@ const AstNodeExpr* AstNodeExpr::getVAccessTargetRecurse() const {
     return nullptr;  // nothing found
 }
 bool AstNodeExpr::isConstantTree() const {
-    // Check the tree is composed only of Const, NodeCons and NodeConsItem. Record it on each
-    // NodeCons and NodeConsItem that is, and skip those already known to be.
+    // Check the tree is composed only of Const, Unbounded, NodeCons and NodeConsItem. Record it on
+    // each NodeCons and NodeConsItem that is, and skip those already known to be.
     class IsConstantTreeVisitor final : public VNVisitorConst {
         bool m_constant = true;  // Tree checked so far is constant
 
@@ -3283,6 +3283,7 @@ bool AstNodeExpr::isConstantTree() const {
         }
 
         void visit(AstConst*) override {}
+        void visit(AstUnbounded*) override {}
         void visit(AstNodeCons* nodep) override {
             iterateCached(nodep, nodep->m_knownConstantTree);
         }

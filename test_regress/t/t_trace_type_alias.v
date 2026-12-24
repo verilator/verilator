@@ -16,6 +16,8 @@ module Sub #(
 endmodule
 
 module t ();
+  localparam int UNBOUNDED = $;
+
   typedef struct packed {
     logic [7:0] field_a;
     logic [7:0] field_b;
