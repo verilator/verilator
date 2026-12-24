@@ -4,13 +4,18 @@
 // SPDX-FileCopyrightText: 2014 Glen Gibb
 // SPDX-License-Identifier: CC0-1.0
 
-module t (
-    input clk
-);
+// verilog_format: off
+`define stop $stop
+`define checkb(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='b%b exp='b%b\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
+module t;
+  bit clk;
+  assign #10 clk = ~clk;
 
   int cyc;
   initial cyc = 1;
-
 
   // The 'initial' code block below tests compilation-time
   // evaluation/optimization of the stream operator.  All occurences of the stream
@@ -26,81 +31,81 @@ module t (
     // Location: rhs of assignment
     //
     // Test slice sizes from 1 - 5
-    dout = { << {4'b0001}}; if (dout != 4'b1000) $stop;
-    dout = { << 2 {4'b0001}}; if (dout != 4'b0100) $stop;
-    dout = { << 3 {4'b0001}}; if (dout != 4'b0010) $stop;
-    dout = { << 4 {4'b0001}}; if (dout != 4'b0001) $stop;
-    dout = { << 5 {4'b0001}}; if (dout != 4'b0001) $stop;
+    dout = { << {4'b0001}}; `checkb(dout, 4'b1000);
+    dout = { << 2 {4'b0001}}; `checkb(dout, 4'b0100);
+    dout = { << 3 {4'b0001}}; `checkb(dout, 4'b0010);
+    dout = { << 4 {4'b0001}}; `checkb(dout, 4'b0001);
+    dout = { << 5 {4'b0001}}; `checkb(dout, 4'b0001);
 
     // Stream operator: >>
     // Location: rhs of assignment
     //
     // Right-streaming operator on RHS does not reorder bits
-    dout = { >> {4'b0001}}; if (dout != 4'b0001) $stop;
-    dout = { >> 2 {4'b0001}}; if (dout != 4'b0001) $stop;
-    dout = { >> 3 {4'b0001}}; if (dout != 4'b0001) $stop;
-    dout = { >> 4 {4'b0001}}; if (dout != 4'b0001) $stop;
-    dout = { >> 5 {4'b0001}}; if (dout != 4'b0001) $stop;
+    dout = { >> {4'b0001}}; `checkb(dout, 4'b0001);
+    dout = { >> 2 {4'b0001}}; `checkb(dout, 4'b0001);
+    dout = { >> 3 {4'b0001}}; `checkb(dout, 4'b0001);
+    dout = { >> 4 {4'b0001}}; `checkb(dout, 4'b0001);
+    dout = { >> 5 {4'b0001}}; `checkb(dout, 4'b0001);
 
     // Stream operator: <<
     // Location: lhs of assignment
-    { << {dout}} = 4'b0001; if (dout != 4'b1000) $stop;
-    { << 2 {dout}} = 4'b0001; if (dout != 4'b0100) $stop;
-    { << 3 {dout}} = 4'b0001; if (dout != 4'b0010) $stop;
-    { << 4 {dout}} = 4'b0001; if (dout != 4'b0001) $stop;
-    { << 5 {dout}} = 4'b0001; if (dout != 4'b0001) $stop;
+    { << {dout}} = 4'b0001; `checkb(dout, 4'b1000);
+    { << 2 {dout}} = 4'b0001; `checkb(dout, 4'b0100);
+    { << 3 {dout}} = 4'b0001; `checkb(dout, 4'b0010);
+    { << 4 {dout}} = 4'b0001; `checkb(dout, 4'b0001);
+    { << 5 {dout}} = 4'b0001; `checkb(dout, 4'b0001);
 
     // Stream operator: >>
     // Location: lhs of assignment
-    { >> {dout}} = 4'b0001; if (dout != 4'b0001) $stop;
-    { >> 2 {dout}} = 4'b0001; if (dout != 4'b0001) $stop;
-    { >> 3 {dout}} = 4'b0001; if (dout != 4'b0001) $stop;
-    { >> 4 {dout}} = 4'b0001; if (dout != 4'b0001) $stop;
-    { >> 5 {dout}} = 4'b0001; if (dout != 4'b0001) $stop;
+    { >> {dout}} = 4'b0001; `checkb(dout, 4'b0001);
+    { >> 2 {dout}} = 4'b0001; `checkb(dout, 4'b0001);
+    { >> 3 {dout}} = 4'b0001; `checkb(dout, 4'b0001);
+    { >> 4 {dout}} = 4'b0001; `checkb(dout, 4'b0001);
+    { >> 5 {dout}} = 4'b0001; `checkb(dout, 4'b0001);
 
     // Stream operator: <<
     // Location: lhs of assignment
     // RHS is *wider* than LHS
     /* verilator lint_off WIDTH */
-    { << {dout}} = 5'b00001; if (dout != 4'b1000) $stop;
-    { << 2 {dout}} = 5'b00001; if (dout != 4'b0100) $stop;
-    { << 3 {dout}} = 5'b00001; if (dout != 4'b0010) $stop;
-    { << 4 {dout}} = 5'b00001; if (dout != 4'b0001) $stop;
-    { << 5 {dout}} = 5'b01101; if (dout != 4'b0110) $stop;
+    { << {dout}} = 5'b10110; `checkb(dout, 4'b0110);
+    { << 2 {dout}} = 5'b10110; `checkb(dout, 4'b1001);
+    { << 3 {dout}} = 5'b10110; `checkb(dout, 4'b1101);  // (one other sim disagrees)
+    { << 4 {dout}} = 5'b10110; `checkb(dout, 4'b0110);
+    { << 5 {dout}} = 5'b01101; `checkb(dout, 4'b0110);
     /* verilator lint_on WIDTH */
 
     // Stream operator: >>
     // Location: lhs of assignment
     // RHS is *wider* than LHS
     /* verilator lint_off WIDTH */
-    { >> {dout}} = 5'b01101; if (dout != 4'b0110) $stop;
-    { >> 2 {dout}} = 5'b01101; if (dout != 4'b0110) $stop;
-    { >> 3 {dout}} = 5'b01101; if (dout != 4'b0110) $stop;
-    { >> 4 {dout}} = 5'b01101; if (dout != 4'b0110) $stop;
-    { >> 5 {dout}} = 5'b01101; if (dout != 4'b0110) $stop;
+    { >> {dout}} = 5'b01101; `checkb(dout, 4'b0110);
+    { >> 2 {dout}} = 5'b01101; `checkb(dout, 4'b0110);
+    { >> 3 {dout}} = 5'b01101; `checkb(dout, 4'b0110);
+    { >> 4 {dout}} = 5'b01101; `checkb(dout, 4'b0110);
+    { >> 5 {dout}} = 5'b01101; `checkb(dout, 4'b0110);
     /* verilator lint_on WIDTH */
 
     // Stream operator: <<
     // Location: both sides of assignment
-    { << {dout}} = { << {4'b0001}}; if (dout != 4'b0001) $stop;
-    { << 2 {dout}} = { << 2 {4'b0001}}; if (dout != 4'b0001) $stop;
-    { << 3 {dout}} = { << 3 {4'b0001}}; if (dout != 4'b0100) $stop;
-    { << 4 {dout}} = { << 4 {4'b0001}}; if (dout != 4'b0001) $stop;
-    { << 5 {dout}} = { << 5 {4'b0001}}; if (dout != 4'b0001) $stop;
+    { << {dout}} = { << {4'b0001}}; `checkb(dout, 4'b0001);
+    { << 2 {dout}} = { << 2 {4'b0001}}; `checkb(dout, 4'b0001);
+    { << 3 {dout}} = { << 3 {4'b0001}}; `checkb(dout, 4'b0100);
+    { << 4 {dout}} = { << 4 {4'b0001}}; `checkb(dout, 4'b0001);
+    { << 5 {dout}} = { << 5 {4'b0001}}; `checkb(dout, 4'b0001);
 
     // Stream operator: <<
     // Location: as an operand within a statement
     //
     // Test slice sizes from 1 - 5
-    if (4'({ << {4'b0001}}) != 4'b1000) $stop;
-    if (4'({ << 2 {4'b0001}}) != 4'b0100) $stop;
-    if (4'({ << 3 {4'b0001}}) != 4'b0010) $stop;
-    if (4'({ << 4 {4'b0001}}) != 4'b0001) $stop;
-    if (4'({ << 5 {4'b0001}}) != 4'b0001) $stop;
+    `checkb(4'({ << {4'b0001}}), 4'b1000);
+    `checkb(4'({ << 2 {4'b0001}}), 4'b0100);
+    `checkb(4'({ << 3 {4'b0001}}), 4'b0010);
+    `checkb(4'({ << 4 {4'b0001}}), 4'b0001);
+    `checkb(4'({ << 5 {4'b0001}}), 4'b0001);
 
     // case
-    dout32 = { << 3 { 32'b11010111000010100100010010010111 }}; if (dout32 != 32'he92910eb) $stop;
-    dout11 = { << 4 { 11'b10010010111 }}; if (dout11 != 11'h3cc) $stop;
+    dout32 = { << 3 { 32'b11010111000010100100010010010111 }}; `checkb(dout32, 32'he92910eb);
+    dout11 = { << 4 { 11'b10010010111 }}; `checkb(dout11, 11'h3cc);
   end
   // verilog_format: on
 
@@ -243,36 +248,36 @@ module t (
 
         din_lhs <= 4'b01_11;
 
-        if (dout_rhs_ls_i != 32'h80_00_00_00) $stop;
-        if (dout_rhs_ls_q != 64'h80_00_00_00_00_00_00_00) $stop;
-        if (dout_rhs_ls_w != 96'h80_00_00_00_00_00_00_00_00_00_00_00) $stop;
+        `checkh(dout_rhs_ls_i, 32'h80_00_00_00);
+        `checkh(dout_rhs_ls_q, 64'h80_00_00_00_00_00_00_00);
+        `checkh(dout_rhs_ls_w, 96'h80_00_00_00_00_00_00_00_00_00_00_00);
 
-        if (dout_rhs_rs_i != 32'h00_00_00_01) $stop;
-        if (dout_rhs_rs_q != 64'h00_00_00_00_00_00_00_01) $stop;
-        if (dout_rhs_rs_w != 96'h00_00_00_00_00_00_00_00_00_00_00_01) $stop;
+        `checkh(dout_rhs_rs_i, 32'h00_00_00_01);
+        `checkh(dout_rhs_rs_q, 64'h00_00_00_00_00_00_00_01);
+        `checkh(dout_rhs_rs_w, 96'h00_00_00_00_00_00_00_00_00_00_00_01);
 
-        if (dout_lhs_ls_a != 2'b01) $stop;
-        if (dout_lhs_ls_b != 2'b00) $stop;
+        `checkh(dout_lhs_ls_a, 2'b01);
+        `checkh(dout_lhs_ls_b, 2'b00);
 
-        if (dout_lhs_rs_a != 2'b00) $stop;
-        if (dout_lhs_rs_b != 2'b01) $stop;
+        `checkh(dout_lhs_rs_a, 2'b00);
+        `checkh(dout_lhs_rs_b, 2'b01);
 
-        if (dout_bhs_rs_i != 32'h00_00_00_01) $stop;
-        if (dout_bhs_rs_q != 64'h00_00_00_00_00_00_00_01) $stop;
-        if (dout_bhs_rs_w != 96'h00_00_00_00_00_00_00_00_00_00_00_01) $stop;
+        `checkh(dout_bhs_rs_i, 32'h00_00_00_01);
+        `checkh(dout_bhs_rs_q, 64'h00_00_00_00_00_00_00_01);
+        `checkh(dout_bhs_rs_w, 96'h00_00_00_00_00_00_00_00_00_00_00_01);
 
-        if (dout_bhs_ls_i != 32'h00_00_00_10) $stop;
-        if (dout_bhs_ls_q != 64'h00_00_00_00_00_00_01_00) $stop;
-        if (dout_bhs_ls_w != 96'h00_00_00_00_00_00_00_00_00_00_00_04) $stop;
+        `checkh(dout_bhs_ls_i, 32'h00_00_00_10);
+        `checkh(dout_bhs_ls_q, 64'h00_00_00_00_00_00_01_00);
+        `checkh(dout_bhs_ls_w, 96'h00_00_00_00_00_00_00_00_00_00_00_04);
 
-        if (dout_rhs_ls_i_23_3 != 23'h10_00_00) $stop;
-        if (dout_rhs_ls_i_23_4 != 23'h08_00_00) $stop;
+        `checkh(dout_rhs_ls_i_23_3, 23'h10_00_00);
+        `checkh(dout_rhs_ls_i_23_4, 23'h08_00_00);
 
-        if (dout_rhs_ls_q_37_3 != 37'h04_00_00_00_00) $stop;
-        if (dout_rhs_ls_q_37_4 != 37'h02_00_00_00_00) $stop;
+        `checkh(dout_rhs_ls_q_37_3, 37'h04_00_00_00_00);
+        `checkh(dout_rhs_ls_q_37_4, 37'h02_00_00_00_00);
 
-        if (dout_pin_lr != 32'h80_00_00_00) $stop;
-        if (dout_pin_rl != 32'h80_00_00_00) $stop;
+        `checkh(dout_pin_lr, 32'h80_00_00_00);
+        `checkh(dout_pin_rl, 32'h80_00_00_00);
       end
       if (cyc == 3) begin
         // The values below test the strange shift-merge done at the end of
@@ -281,43 +286,43 @@ module t (
         din_i <= 32'h00_7f_ff_ff;
         din_q <= 64'h00_00_00_1f_ff_ff_ff_ff;
 
-        if (dout_rhs_ls_i != 32'h80_40_c0_20) $stop;
-        if (dout_rhs_ls_q != 64'h80_40_c0_20_a0_60_e0_10) $stop;
-        if (dout_rhs_ls_w != 96'h80_40_c0_20_a0_60_e0_10_90_50_d0_30) $stop;
+        `checkh(dout_rhs_ls_i, 32'h80_40_c0_20);
+        `checkh(dout_rhs_ls_q, 64'h80_40_c0_20_a0_60_e0_10);
+        `checkh(dout_rhs_ls_w, 96'h80_40_c0_20_a0_60_e0_10_90_50_d0_30);
 
-        if (dout_rhs_rs_i != 32'h04_03_02_01) $stop;
-        if (dout_rhs_rs_q != 64'h08_07_06_05_04_03_02_01) $stop;
-        if (dout_rhs_rs_w != 96'h0c_0b_0a_09_08_07_06_05_04_03_02_01) $stop;
+        `checkh(dout_rhs_rs_i, 32'h04_03_02_01);
+        `checkh(dout_rhs_rs_q, 64'h08_07_06_05_04_03_02_01);
+        `checkh(dout_rhs_rs_w, 96'h0c_0b_0a_09_08_07_06_05_04_03_02_01);
 
-        if (dout_bhs_ls_i != 32'h40_30_00_18) $stop;
-        if (dout_bhs_ls_q != 64'h06_00_c1_81_41_00_c1_80) $stop;
-        if (dout_bhs_ls_w != 96'h30_2c_28_20_01_1c_1a_04_14_0c_00_06) $stop;
+        `checkh(dout_bhs_ls_i, 32'h40_30_00_18);
+        `checkh(dout_bhs_ls_q, 64'h06_00_c1_81_41_00_c1_80);
+        `checkh(dout_bhs_ls_w, 96'h30_2c_28_20_01_1c_1a_04_14_0c_00_06);
 
-        if (dout_bhs_rs_i != 32'h04_03_02_01) $stop;
-        if (dout_bhs_rs_q != 64'h08_07_06_05_04_03_02_01) $stop;
-        if (dout_bhs_rs_w != 96'h0c_0b_0a_09_08_07_06_05_04_03_02_01) $stop;
+        `checkh(dout_bhs_rs_i, 32'h04_03_02_01);
+        `checkh(dout_bhs_rs_q, 64'h08_07_06_05_04_03_02_01);
+        `checkh(dout_bhs_rs_w, 96'h0c_0b_0a_09_08_07_06_05_04_03_02_01);
 
-        if (dout_lhs_ls_a != 2'b11) $stop;
-        if (dout_lhs_ls_b != 2'b01) $stop;
+        `checkh(dout_lhs_ls_a, 2'b11);
+        `checkh(dout_lhs_ls_b, 2'b01);
 
-        if (dout_lhs_rs_a != 2'b01) $stop;
-        if (dout_lhs_rs_b != 2'b11) $stop;
+        `checkh(dout_lhs_rs_a, 2'b01);
+        `checkh(dout_lhs_rs_b, 2'b11);
 
-        if (dout_rhs_ls_i_23_3 != 23'h10_08_c0) $stop;
-        if (dout_rhs_ls_i_23_4 != 23'h08_10_18) $stop;
+        `checkh(dout_rhs_ls_i_23_3, 23'h10_08_c0);
+        `checkh(dout_rhs_ls_i_23_4, 23'h08_10_18);
 
-        if (dout_rhs_ls_q_37_3 != 37'h04_02_30_10_44) $stop;
-        if (dout_rhs_ls_q_37_4 != 37'h02_04_06_08_0a) $stop;
+        `checkh(dout_rhs_ls_q_37_3, 37'h04_02_30_10_44);
+        `checkh(dout_rhs_ls_q_37_4, 37'h02_04_06_08_0a);
 
-        if (dout_pin_lr != 32'h80_40_c0_20) $stop;
-        if (dout_pin_rl != 32'h80_40_c0_20) $stop;
+        `checkh(dout_pin_lr, 32'h80_40_c0_20);
+        `checkh(dout_pin_rl, 32'h80_40_c0_20);
       end
       if (cyc == 4) begin
-        if (dout_rhs_ls_i_23_3 != 23'h7f_ff_ff) $stop;
-        if (dout_rhs_ls_i_23_4 != 23'h7f_ff_ff) $stop;
+        `checkh(dout_rhs_ls_i_23_3, 23'h7f_ff_ff);
+        `checkh(dout_rhs_ls_i_23_4, 23'h7f_ff_ff);
 
-        if (dout_rhs_ls_q_37_3 != 37'h1f_ff_ff_ff_ff) $stop;
-        if (dout_rhs_ls_q_37_4 != 37'h1f_ff_ff_ff_ff) $stop;
+        `checkh(dout_rhs_ls_q_37_3, 37'h1f_ff_ff_ff_ff);
+        `checkh(dout_rhs_ls_q_37_4, 37'h1f_ff_ff_ff_ff);
       end
       if (cyc == 9) begin
         $write("*-* All Finished *-*\n");

@@ -82,14 +82,14 @@ module t (
       .W(14)
   ) u_selected_r (
       .din(crc[13:0]),
-      .dout({>>{selected_r[14:8], selected_r[constant_index() +: 7]}})
+      .dout({>>{selected_r[14:8], selected_r[constant_index() +: 7]}})  // TODO non-wire to output/ref error
   );
   // Nest the right stream inside the left stream to check recursive destinations.
   producer #(
       .W(14)
   ) u_selected_l (
       .din(crc[13:0]),
-      .dout({<<7{{>>{selected_l[14:8], selected_l[$clog2(2) +: 7]}}}})
+      .dout({<<7{{>>{selected_l[14:8], selected_l[$clog2(2) +: 7]}}}})  // TODO non-wire to output/ref error
   );
 
   // Inputs may select packed bits dynamically. Unpacked variable output indices may
@@ -108,7 +108,7 @@ module t (
       .W(1)
   ) u_constant_bit (
       .din({<<{crc[crc[5:0]]}}),
-      .dout({>>{constant_bit_pad[constant_index()]}})
+      .dout({>>{constant_bit_pad[constant_index()]}})  // TODO non-wire to output/ref error
   );
 
   // Reference: plain packed port + separate streaming unpack assign.

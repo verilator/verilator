@@ -6,8 +6,8 @@
 
 // verilog_format: off
 `define stop $stop
-`define checkh(gotv, expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
-`define checks(gotv, expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define checkp(gotv,expv) do begin string gotv_s, expv_s; gotv_s = $sformatf("%p", gotv); expv_s = $sformatf("%p", expv); if ((gotv_s) != (expv_s)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv_s), (expv_s)); `stop; end end while(0);
 // verilog_format: on
 
 typedef bit bit_q_t[$];
@@ -23,10 +23,7 @@ module t (
   // Take CRC data and apply to testblock inputs
   wire [31:0] in = crc[31:0];
 
-  /*AUTOWIRE*/
-  // Beginning of automatic wires (for undeclared instantiated-module outputs)
   wire [31:0] out;  // From test of Test.v
-  // End of automatics
 
   Test test (
       .clk,
@@ -39,27 +36,28 @@ module t (
 
   initial begin
     byte unsigned p[$];
+    byte unsigned exp_p[$];
     byte unsigned po[$];
+    byte unsigned exp_po[$];
     bit bits[$];
+    bit exp_bits[$];
     string s;
 
     p = {8'h84, 8'haa};
     `checkh(p[0], 8'h84);
     `checkh(p[1], 8'haa);
+    exp_p = '{'h84, 'haa};
+    `checkp(p, exp_p);
 
     bits = {<<8{bit_q_t'({<<{p}})}};
     bits.push_front(1'b0);
     po = {<<8{bit_q_t'({<<{bits}})}};
 
-    s = $sformatf("p=%p", p);
-    `checks(s, "p='{'h84, 'haa}");
+    exp_bits = '{0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1};
+    `checkp(bits, exp_bits);
 
-    s = $sformatf("bits=%p", bits);
-    `checks(s,
-            "bits='{'h0, 'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1}");
-
-    s = $sformatf("po=%p", po);
-    `checks(s, "po='{'h8, 'h55, 'h80}");
+    exp_po = {'h8, 'h55, 'h80};
+    `checkp(po, exp_po);
   end
 
   always_ff @(posedge clk) begin
