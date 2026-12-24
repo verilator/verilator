@@ -24,7 +24,7 @@ module t (/*AUTOARG*/
   global_mod #(32'hf00d) global_cell ();
   global_mod #(32'hf22d) global_cell2 ();
 
-  integer cyc=1;
+  int cyc=1;
 
   function [31:0] getName;  input fake;  getName = "t   "; endfunction
 

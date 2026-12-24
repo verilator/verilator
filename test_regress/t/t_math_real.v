@@ -30,7 +30,7 @@ module t (
   reg [95:0] ci96;
   reg signed [95:0] cis96;
   real r, r2;
-  integer cyc = 0;
+  int cyc;
   string s;
 
   realtime uninit;

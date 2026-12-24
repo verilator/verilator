@@ -25,7 +25,7 @@ module t (
   typedef logic [63:0] qdata_logic_q_t[$];  // QData (64-bit)
   typedef logic [127:0] wide_q_t[$];  // VlWide (128-bit)
 
-  integer cyc = 0;
+  int cyc;
   logic [7:0] d;
   string s;
 

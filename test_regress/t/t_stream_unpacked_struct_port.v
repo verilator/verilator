@@ -37,7 +37,7 @@ module t (
 
   localparam int OW = $bits(order_t);
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc = 64'h5aef0c8d_d70a4497;
   wire [OW-1:0] src = crc[OW-1:0];
 

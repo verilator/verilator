@@ -14,7 +14,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   parameter CNT = 5;
 
@@ -99,7 +99,7 @@ endmodule
 
 module subNoInline (
     input clk,
-    input integer cyc
+    input int cyc
 );
   /*verilator no_inline_module*/
 

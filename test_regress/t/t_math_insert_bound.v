@@ -16,7 +16,7 @@ module t (
     input clk
 );
 
-  integer cyc = 13;
+  int cyc = 13;
 
   // These need to be generated/consumed in this testbench so that
   // they do not get pruned away when verilated

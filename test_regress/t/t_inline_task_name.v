@@ -15,7 +15,7 @@ module t;
   logic clk = 0;
   always #5 clk = ~clk;
 
-  integer cyc = 0;
+  int cyc;
 
   int a_out;
   int b_out;

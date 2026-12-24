@@ -22,7 +22,7 @@
           enum_state_t enum_state  /*verilator fsm_state*/;
           logic rst;
           logic start;
-          integer cyc;
+          int cyc;
           logic [39:0] forced_state  /*verilator fsm_state*/;
           logic [39:0] forced_case_if_state  /*verilator fsm_state*/;
           logic [47:0] param_state_q;

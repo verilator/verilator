@@ -11,7 +11,7 @@ module t (
     input clk
 );
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   integer c_trace_on;
 

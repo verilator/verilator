@@ -16,7 +16,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc = '0;
   reg [63:0] sum = '0;
 

@@ -13,8 +13,7 @@ module t (
   reg [71:0] memw[2:0][1:3][5:2];
   reg [7:0] memn[2:0][1:3][5:2];
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
   reg [63:0] crc;
   reg [71:0] wide;
   reg [7:0] narrow;

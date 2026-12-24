@@ -46,7 +46,7 @@ module t (
   logic [8-1:0] unpacked_des_queue_dout[$];
 
 
-  integer cyc = 1;
+  int cyc = 1;
 
   always_comb begin
     // 1D packed array into concatenation

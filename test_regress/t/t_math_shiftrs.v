@@ -8,7 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
 
   reg signed [64+15:0] data;

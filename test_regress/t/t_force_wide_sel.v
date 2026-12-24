@@ -12,7 +12,7 @@
 module t (
     input clk
 );
-  integer cyc = 0;
+  int cyc;
   logic [127:0] sig;
   logic [127:0] publicSig  /*verilator public_flat_rw*/;
   logic [127:0] selfSig  /* verilator forceable */ = 128'h1111_1111_1111_1111_2222_2222_2222_2222;

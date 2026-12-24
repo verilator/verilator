@@ -24,7 +24,7 @@ module t (
       .i(32'd2)
   );
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin
@@ -94,7 +94,7 @@ module tpub (
   reg [71:0] got_wide  /*verilator public*/;
   reg got_bool  /*verilator public*/;
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin

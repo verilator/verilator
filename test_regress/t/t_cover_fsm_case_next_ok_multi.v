@@ -82,7 +82,7 @@ module t (
 );
   logic rst;
   logic start;
-  integer cyc;
+  int cyc;
 
   fsm_case_next_other_assign_ok case_next_other_assign_ok_u (
       .clk(clk),

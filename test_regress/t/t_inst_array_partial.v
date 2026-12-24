@@ -51,7 +51,7 @@ module t (
       .bitout({bitout[18+:2], short_bitout[28+:2]})
   );
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc;
   reg [63:0] sum;
 

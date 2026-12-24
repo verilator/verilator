@@ -42,7 +42,7 @@ module t (/*AUTOARG*/
   reg [1:0][1:0] ptoggle;
   initial ptoggle = 0;
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   wire [7:0] cyc_copy = cyc[7:0];
   // One net per alpha instance (identical values) to avoid a two-driver conflict

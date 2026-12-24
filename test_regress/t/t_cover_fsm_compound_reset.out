@@ -86,7 +86,7 @@
             endcase
           end
         
-%000001   initial cyc = 0;
+        
         
  000011   always @(posedge clk) begin
  000011     cyc <= cyc + 1;

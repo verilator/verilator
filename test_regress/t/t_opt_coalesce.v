@@ -27,7 +27,7 @@ module t;
   logic clk = 0;
   always #5 clk = ~clk;
 
-  integer cyc = 0;
+  int cyc;
 
   logic [31:0] src;
   always_comb src = {~cyc[15:0], cyc[15:0]};

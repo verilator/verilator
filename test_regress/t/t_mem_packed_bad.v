@@ -8,8 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
 
   logic [1:0][27:0] ch01;
   logic [1:0][27:0] ch02;

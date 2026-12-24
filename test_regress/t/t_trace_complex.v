@@ -10,7 +10,7 @@ module t (
     clk
 );
   input clk;
-  integer cyc = 0;
+  int cyc;
 
   typedef struct packed {
     bit b1;

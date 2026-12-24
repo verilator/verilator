@@ -236,7 +236,7 @@ module t (
 );
 
   logic rst;
-  integer cyc;
+  int cyc;
 
   fsm_reset_policy reset_policy_u (
       .clk(clk),

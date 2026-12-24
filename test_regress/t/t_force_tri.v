@@ -13,7 +13,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   logic [3:0] bus;
 

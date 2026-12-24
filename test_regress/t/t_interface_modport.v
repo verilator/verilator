@@ -46,7 +46,7 @@ module t (
     input clk
 );
 
-  integer cyc=1;
+  int cyc=1;
 
   counter_if c1_data();
   counter_if c2_data();

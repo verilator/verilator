@@ -8,7 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
   // verilator lint_off ASCRANGE
   logic arrd[0:1] = '{1'b1, 1'b0};
   // verilator lint_on ASCRANGE

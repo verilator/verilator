@@ -36,7 +36,7 @@ module t (  /*AUTOARG*/
     q0 = $onehot0(q);
   end
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   integer cyc_com;
   always_comb begin

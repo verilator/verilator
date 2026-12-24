@@ -39,7 +39,7 @@ module t (
     return t + {a[3:0], b[7:4]};
   endfunction
 
-  integer cyc = 0;
+  int cyc;
   logic [63:0] crc = 64'h5aef0c8d_d70a4497;
   wire [7:0] d = crc[7:0];
 
