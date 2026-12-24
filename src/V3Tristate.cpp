@@ -850,6 +850,8 @@ class TristateVisitor final : public TristateBaseVisitor {
             splitPullConcatRecurse(nodep, lhsp, nodep->direction());
             VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
         }
+        // Must reference a whole variable, and the alias still drives the original
+        void visit(AstRtmdVar*) override {}
         void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
     public:
