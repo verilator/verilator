@@ -117,11 +117,18 @@ enum PropagationType : uint8_t {
 static void addFlags(AstNode* const nodep, uint16_t flags) { nodep->user2Or(flags); }
 // Check if a node has ALL of the expected flags set
 static bool hasFlags(AstNode* const nodep, uint16_t flags) { return !(~nodep->user2() & flags); }
-// Check if module/class belongs to SystemVerilog std:: package (V3Class lifts std classes
-// out of stdPackagep() under the reserved "std__03A__03A" prefix before V3Timing)
+// Check if module/class belongs to SystemVerilog std:: package
 static bool isInStdPackage(const AstNodeModule* const nodep) {
-    const AstPackage* const stdPkgp = v3Global.rootp()->stdPackagep();
-    return stdPkgp && (nodep == stdPkgp || VString::startsWith(nodep->name(), "std__03A__03A"));
+    if (const AstPackage* const stdPkgp = v3Global.rootp()->stdPackagep()) {
+        if (nodep == stdPkgp) return true;
+        if (const AstClass* const classp = VN_CAST(nodep, Class)) {
+            return classp->inStdPackage();
+        }
+        if (const AstClassPackage* const pkgp = VN_CAST(nodep, ClassPackage)) {
+            return pkgp->classp()->inStdPackage();
+        }
+    }
+    return false;
 }
 
 // ######################################################################
@@ -246,6 +253,14 @@ class TimingSuspendableVisitor final : public VNVisitor {
         }
         return false;
     }
+    static bool passesFlushEdge(const V3GraphEdge* ep) {
+        if (ep->weight() == P_FORK) {
+            return VN_AS(static_cast<const DepVtx*>(ep->fromp())->nodep(), ForkItem)
+                ->disableWrapper();
+        }
+        return true;
+    }
+
     // Propagate flag to all nodes that depend on the given one
     void propagateFlags(DepVtx* const vxp, NodeFlag flag) {
         auto* const parentp = vxp->nodep();
@@ -523,14 +538,7 @@ public:
             if (hasFlags(depVtx.nodep(), T_DPI_CALL)) propagateFlags(&depVtx, T_DPI_CALL);
             if (hasFlags(depVtx.nodep(), T_SUSPENDER)) propagateFlags(&depVtx, T_SUSPENDER);
             if (hasFlags(depVtx.nodep(), T_FLUSHES_ASSERTS)) {
-                propagateFlagsIf(&depVtx, T_FLUSHES_ASSERTS, [](const V3GraphEdge* ep) -> bool {
-                    if (ep->weight() == P_FORK) {
-                        const AstForkItem* const itemp
-                            = VN_CAST(static_cast<const DepVtx*>(ep->fromp())->nodep(), ForkItem);
-                        return itemp && itemp->disableWrapper();
-                    }
-                    return true;
-                });
+                propagateFlagsIf(&depVtx, T_FLUSHES_ASSERTS, passesFlushEdge);
             }
         }
 
@@ -553,11 +561,9 @@ public:
             if (hasFlags(depVtx.nodep(), T_OBS_FLUSH_CALLER)) {
                 propagateFlagsReversedIf(
                     &depVtx, T_OBS_FLUSH_CALLER, [](const V3GraphEdge* ep) -> bool {
-                        AstNode* const fromp = static_cast<DepVtx*>(ep->fromp())->nodep();
-                        return hasFlags(fromp, T_FLUSHES_ASSERTS)
-                               && (ep->weight() != P_FORK
-                                   || (VN_IS(fromp, ForkItem)
-                                       && VN_AS(fromp, ForkItem)->disableWrapper()));
+                        return hasFlags(static_cast<const DepVtx*>(ep->fromp())->nodep(),
+                                        T_FLUSHES_ASSERTS)
+                               && passesFlushEdge(ep);
                     });
             }
         }
@@ -1161,9 +1167,7 @@ class TimingControlVisitor final : public VNVisitor {
         m_procp = nodep;
         m_hasProcess = hasFlags(nodep, T_HAS_PROC);
         iterateChildren(nodep);
-        if (hasFlags(nodep, T_HAS_PROC)) {
-            nodep->setNeedsVlProcess();
-                    }
+        if (hasFlags(nodep, T_HAS_PROC)) nodep->setNeedsVlProcess();
         if (!hasFlags(nodep, T_SUSPENDEE)) return;
 
         nodep->rtnType("VlCoroutine");
@@ -1352,7 +1356,6 @@ class TimingControlVisitor final : public VNVisitor {
         // IEEE 1800-2023 16.4.2: Cycle delays and built-in std:: synchronization methods
         // (mailbox, semaphore, process::await) are not deferred assertion flush points.
         const bool flushDeferred = m_hasProcess && !nodep->isCycleDelay() && !m_inStdPackage
-                                   && hasFlags(m_procp, T_FLUSHES_ASSERTS)
                                    && hasFlags(m_procp, T_OBS_FLUSH_CALLER);
         if (needDynamicTrigger(nodep->sentreep())) {
             // Create the trigger variable and init it with 0
@@ -1414,8 +1417,7 @@ class TimingControlVisitor final : public VNVisitor {
             chainp = AstNode::addNextNull(chainp, loopp);
             if (flushDeferred) {
                 chainp = AstNode::addNextNull(
-                    chainp,
-                    new AstCStmt{flp, "if (vlProcess) vlProcess->flushDeferredAsserts();"});
+                    chainp, new AstCStmt{flp, "vlProcess->flushDeferredAsserts();"});
             }
             nodep->replaceWith(chainp);
         } else {
@@ -1435,8 +1437,7 @@ class TimingControlVisitor final : public VNVisitor {
             // Create the co_await
             AstNodeStmt* const awaitp = new AstCAwait{flp, triggerMethodp, sentreep};
             if (flushDeferred) {
-                awaitp->addNext(
-                    new AstCStmt{flp, "if (vlProcess) vlProcess->flushDeferredAsserts();"});
+                awaitp->addNext(new AstCStmt{flp, "vlProcess->flushDeferredAsserts();"});
             }
             nodep->replaceWith(awaitp);
         }
@@ -1717,8 +1718,8 @@ class TimingControlVisitor final : public VNVisitor {
         m_procp = nodep;
         if (m_hasProcess) nodep->setNeedsVlProcess();
         if (nodep->disableWrapper() && m_hasProcess && hasFlags(nodep, T_OBS_FLUSH_CALLER)) {
-            nodep->prependStmtsp(new AstCStmt{
-                nodep->fileline(), "if (vlProcess) vlProcess->inheritDeferredAssertFlush();"});
+            nodep->prependStmtsp(
+                new AstCStmt{nodep->fileline(), "vlProcess->inheritDeferredAssertFlush();"});
         }
         iterateChildren(nodep);
     }

@@ -361,7 +361,7 @@ public:
     explicit VlProcess(VlProcessRef parentp)
         : m_state{RUNNING}
         , m_parentp{parentp} {
-        if (m_parentp) m_parentp->attach(this);
+        m_parentp->attach(this);
     }
 
     ~VlProcess() {
@@ -418,9 +418,7 @@ public:
     void setDeferredAssertFlush(std::function<void()> fn) {
         m_deferredAssertFlush = std::move(fn);
     }
-    void inheritDeferredAssertFlush() {
-        if (m_parentp) m_deferredAssertFlush = m_parentp->m_deferredAssertFlush;
-    }
+    void inheritDeferredAssertFlush() { m_deferredAssertFlush = m_parentp->m_deferredAssertFlush; }
     void flushDeferredAsserts() const {
         if (VL_UNLIKELY(m_deferredAssertFlush)) m_deferredAssertFlush();
     }

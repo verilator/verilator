@@ -7,6 +7,7 @@
 // verilog_format: off
 `define stop $stop
 `define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define checks(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
 module t;
@@ -518,7 +519,7 @@ module t;
     join
   end
 
-  // Thread 1: `line directive remapping to verilated_std.sv must still flush
+  // `line directive remapping to verilated_std.sv must still flush
   bit line_remap_wake;
   int line_remap_count;
   int line_remap_resumed;
@@ -544,7 +545,7 @@ module t;
     line_remap_wake = 1;
   end
 
-  // Thread 2: Non-flushing delay-only process in a design with other flushers
+  // Non-flushing delay-only process in a design with other flushers
   int delay_only_count;
   function void record_delay_only();
     delay_only_count++;
@@ -579,7 +580,7 @@ module t;
     ->fire_ev_src;
   end
 
-  // Thread 3a: Fork processes in a loop must have independent pending queues
+  // Fork processes in a loop must have independent pending queues
   bit fork_loop_wake;
   int fork_loop_count;
   function void record_fork_loop();
@@ -607,8 +608,7 @@ module t;
     end
   end
 
-  // Thread 3b: Per-fork-process snapshotted value queue flushing (pop_back) and
-  // reactive reset of curPending across a #delay before a later event control
+  // Fork processes in a loop keep snapshotted value queues independent across delays and waits
   bit fork_val_wake;
   bit fork_val_wake2;
   int fork_val_arg;
@@ -652,7 +652,7 @@ module t;
     end
   end
 
-  // Non-flushing fork branch (delay-only): exercises initsp without setDeferredAssertFlush
+  // Non-flushing fork branch (delay-only)
   int fork_noflush_count;
   function void record_fork_noflush();
     fork_noflush_count++;
@@ -672,7 +672,7 @@ module t;
     join
   end
 
-  // Fork branch string payload flushed on @posedge before Reactive (must not be folded by V3Life)
+  // Fork branch string payload flushed on @posedge before Reactive
   bit life_flush_clk;
   string life_flush_payload = "snapshot whose size can exceed small-string optimization";
   string life_flush_got;
@@ -702,7 +702,7 @@ module t;
     join
   end
 
-  // Suspending action task inside fork loop must not leave stale curPendingp to wrap pendingp
+  // Suspending action task inside fork loop loses no later reports
   event susp_action_wake;
   int susp_action_reports;
   int susp_action_sum;
@@ -775,7 +775,7 @@ module t;
     `checkd(fork_noflush_count, 1);
     #7;
     `checkd(life_flush_count, 1);
-    if (life_flush_got != life_flush_payload) `stop;
+    `checks(life_flush_got, life_flush_payload);
     `checkd(susp_action_reports, 2);
     `checkd(susp_action_sum, 3);
     $write("*-* All Finished *-*\n");

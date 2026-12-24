@@ -1117,6 +1117,7 @@ void AstClass::dump(std::ostream& str) const {
     if (isCovergroup()) str << " [CG]";
     if (isExtended()) str << " [EXT]";
     if (implChecksDeferred()) str << " [IMPLDEFER]";
+    if (inStdPackage()) str << " [STD]";
     if (isInterfaceClass()) str << " [IFCCLS]";
     if (isPrintedFrom()) str << " [PRINTED]";
     if (isVirtual()) str << " [VIRT]";
@@ -1133,6 +1134,7 @@ void AstClass::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isCovergroup);
     dumpJsonBoolFuncIf(str, isExtended);
     dumpJsonBoolFuncIf(str, implChecksDeferred);
+    dumpJsonBoolFuncIf(str, inStdPackage);
     dumpJsonBoolFuncIf(str, isInterfaceClass);
     dumpJsonBoolFuncIf(str, isPrintedFrom);
     dumpJsonBoolFuncIf(str, isVirtual);

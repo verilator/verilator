@@ -34,14 +34,14 @@ module t;
 
   always #1 clk = !clk;
 
-  // Process 0: registers deferred assertion flush and waits on @(posedge clk)
+  // Registers deferred assertion flush and waits on @(posedge clk)
   initial begin
     assert #0 (0)
     else report_deferred();
     @(posedge clk);
   end
 
-  // Process 1: unrelated process::self() caller must not emit flushDeferredAsserts()
+  // Unrelated process::self() caller must not flush deferred assertions
   initial begin
     process p;
     p = process::self();
@@ -49,7 +49,7 @@ module t;
     if (p.status() == process::RUNNING) unrelated_ok = 1;
   end
 
-  // Process 2: registers deferred assertion flush and waits in Waiter::wait_ready()
+  // Registers deferred assertion flush and waits in Waiter::wait_ready()
   initial begin
     #1;
     assert #0 (0)
@@ -57,7 +57,7 @@ module t;
     waiter.wait_ready();
   end
 
-  // Process 3: unrelated Waiter::wait_ready() caller must not allocate VlProcess
+  // Unrelated Waiter::wait_ready() caller does not flush deferred assertions
   initial begin
     #1;
     waiter.wait_ready();

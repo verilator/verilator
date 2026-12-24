@@ -650,8 +650,8 @@ class AssertVisitor final : public VNVisitor {
         // process can reach a flush point, covering event controls/waits in called tasks and
         // blocking intra-assigns.
         addResumeFlush(procp, /*registerResumeFlush=*/true);
-        VL_DO_CLEAR(m_obsFlushp->deleteTree(), m_obsFlushp = nullptr);
-        if (m_obsInitp) VL_DO_CLEAR(m_obsInitp->deleteTree(), m_obsInitp = nullptr);
+        VL_DO_DANGLING(m_obsFlushp->deleteTree(), m_obsFlushp);
+        if (m_obsInitp) VL_DO_DANGLING(m_obsInitp->deleteTree(), m_obsInitp);
     }
     template <typename T_HasStmtsp>
     void addResumeFlush(T_HasStmtsp* nodep, bool registerResumeFlush = false) const {
@@ -1946,9 +1946,6 @@ class AssertVisitor final : public VNVisitor {
         VL_RESTORER(m_obsDoneVarp);
         VL_RESTORER(m_inForkBranch);
         m_procedurep = nodep;
-        m_obsFlushp = nullptr;
-        m_obsInitp = nullptr;
-        m_inForkBranch = false;
         AstBegin* const scopep = VN_CAST(nodep->stmtsp(), Begin);
         iterateChildren(nodep);
         // IEEE 1800-2023 16.4.2: The process resumes from its event control, or was declared by

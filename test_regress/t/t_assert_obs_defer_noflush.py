@@ -7,13 +7,12 @@
 # SPDX-FileCopyrightText: 2026 Wilson Snyder
 # SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
-import glob
 import vltest_bootstrap
 
 test.scenarios('simulator')
 
 test.compile(verilator_flags2=['--binary'])
-for cpp in glob.glob(test.obj_dir + '/*.cpp'):
+for cpp in test.glob_some(test.obj_dir + '/*.cpp'):
     test.file_grep_not(cpp, r'setDeferredAssertFlush|flushDeferredAsserts')
 test.execute()
 
