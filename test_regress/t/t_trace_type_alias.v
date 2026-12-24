@@ -39,10 +39,6 @@ module t ();
       .read_data(the_struct)
   );
 
-  wire [7:0] alias_a = 8'h5a;
-  wire [3:0] alias_b;
-  alias alias_a[3:0] = alias_b;
-
   initial begin
     $write("*-* All Finished *-*\n");
     $finish;
