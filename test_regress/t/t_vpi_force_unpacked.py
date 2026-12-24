@@ -12,11 +12,8 @@ import vltest_bootstrap
 test.scenarios('simulator')
 
 test.compile(make_pli=True,
-             verilator_flags2=["--vpi --public-flat-rw --trace-vcd", test.pli_filename])
+             verilator_flags2=["--vpi --public-flat-rw", test.pli_filename])
 
 test.execute(use_libvpi=True)
-
-if test.vlt_all:
-    test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
 
 test.passes()

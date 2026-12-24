@@ -17,39 +17,39 @@ module t (
     input clk
 );
 
-  logic [7:0] arr[3]  /*verilator forceable*/;
-  logic [7:0] arr2d[2][2];
-  wire [7:0] net[2];
-  logic [7:0] copy_src[2];
-  logic [7:0] copy[2];
-  logic [7:0] src = 8'h40;
+  logic [6:0] arr[3:1]  /*verilator forceable*/;
+  logic [6:0] arr2d[3:1][2:5];
+  wire [6:0] net[2];
+  logic [6:0] copy_src[2];
+  logic [6:0] copy[2];
+  logic [6:0] src = 7'h40;
   string scope = $sformatf("%m");
   int cyc = 0;
   logic assigned;
 
-  assign net[0] = 8'(cyc);
-  assign net[1] = 8'(cyc + 1);
-  assign copy_src[0] = 8'(cyc);
-  assign copy_src[1] = 8'h22;  // Constant, so only writing 'copy' can drop its force
+  assign net[0] = 7'(cyc);
+  assign net[1] = 7'(cyc + 1);
+  assign copy_src[0] = 7'(cyc);
+  assign copy_src[1] = 7'h22;
   always_comb copy = copy_src;
 
   always @(posedge clk) begin
     cyc <= cyc + 1;
-    src <= src + 8'h3;
-    for (int i = 0; i < 3; ++i) arr[i] <= 8'(cyc * 4 + i);
-    for (int i = 0; i < 4; ++i) arr2d[i/2][i%2] <= 8'(cyc * 4 + i);
+    src <= src + 7'h3;
+    foreach (arr[i]) arr[i] <= 7'(cyc * 4 + i);
+    foreach (arr2d[i, j]) arr2d[i][j] <= 7'(cyc * 4 + i * 16 + j);
     // verilator lint_off IEEEMAYDEPRECATE
-    if (cyc == 1) assign assigned = 1'b1;  // Any procedural assign reruns the force pass
+    if (cyc == 1) assign assigned = 1'b1;  // Must not change what VPI reads of forced elements
     // verilator lint_on IEEEMAYDEPRECATE
     if (cyc == 2) begin
       force arr[1] = src;
-      force arr2d[1][0][3:0] = 4'hf;
-      force net[1] = 8'h55;
-      force copy[1] = 8'h77;
+      force arr2d[2][4][3:0] = 4'hf;
+      force net[1] = 7'h55;
+      force copy[1] = 7'h77;
     end
     if (cyc == 5) begin
       release arr[1];
-      release arr2d[1][0][3:0];
+      release arr2d[2][4][3:0];
       release net[1];
       release copy[1];
     end
@@ -62,17 +62,19 @@ module t (
   always @(negedge clk) begin
     if (cyc >= 3 && cyc <= 5) begin
       `checkh(arr[1], src);
-      `checkh(arr2d[1][0][3:0], 4'hf);
-      `checkh(net[1], 8'h55);
-      `checkh(copy[1], 8'h77);
+      `checkh(arr2d[2][4][3:0], 4'hf);
+      `checkh(net[1], 7'h55);
+      `checkh(copy[1], 7'h77);
     end
-    if (cyc >= 1) `checkh(arr[0], 8'(cyc * 4 - 4));
-    if (cyc >= 1) `checkh(arr[2], cyc == 7 ? 8'he1 : 8'(cyc * 4 - 2));
+    if (cyc >= 1) `checkh(arr[3], 7'(cyc * 4 - 1));
+    if (cyc >= 1) `checkh(arr[2], cyc == 7 ? 7'h61 : 7'(cyc * 4 - 2));
     foreach (arr[i]) `checkh(vpi_get_int($sformatf("%s.arr[%0d]", scope, i)), 32'(arr[i]));
-    `checkh(vpi_get_int({scope, ".arr2d[1][0]"}), 32'(arr2d[1][0]));
+    foreach (arr2d[i, j]) begin
+      `checkh(vpi_get_int($sformatf("%s.arr2d[%0d][%0d]", scope, i, j)), 32'(arr2d[i][j]));
+    end
     `checkh(vpi_get_int({scope, ".net[1]"}), 32'(net[1]));
     `checkh(vpi_get_int({scope, ".copy[1]"}), 32'(copy[1]));
-    if (cyc == 6) vpi_force_int({scope, ".arr[2]"}, 32'he1);
+    if (cyc == 6) vpi_force_int({scope, ".arr[2]"}, 32'h61);
     if (cyc == 7) vpi_release_int({scope, ".arr[2]"});
   end
 
