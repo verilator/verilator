@@ -5063,6 +5063,8 @@ class WidthVisitor final : public VNVisitor {
         nodep->refDTypep(iterateEditMoveDTypep(nodep, nodep->subDTypep()));
         nodep->widthFromSub(nodep->subDTypep());
         nodep->dtypeFrom(nodep->subDTypep());
+        // Copying the struct assigns the event
+        if (nodep->isEvent()) v3Global.setAssignsEvents();
         if (nodep->valuep()) {
             userIterateAndNext(nodep->valuep(),
                                WidthVP{nodep->dtypep(), PRELIM, STREAM_USE_NONE, true}.p());

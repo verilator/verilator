@@ -467,6 +467,10 @@ public:
     bool firedSince(uint64_t seqnum) const override { return m_lastFired > seqnum; }
     bool isTriggered() const override { return m_triggered; }
     void clearTriggered() override { m_triggered = false; }
+    // Events are equal only if the same event
+    bool operator==(const VlEvent& rhs) const { return this == &rhs; }
+    bool operator!=(const VlEvent& rhs) const { return this != &rhs; }
+    bool operator<(const VlEvent& rhs) const { return std::less<const VlEvent*>{}(this, &rhs); }
 };
 
 class VlAssignableEvent final : public std::shared_ptr<VlEvent>, public VlEventBase {

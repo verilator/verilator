@@ -14,5 +14,20 @@ module t (
     input clk
 );
   s_t s  /*verilator public_flat_rw*/;
-  always @(posedge clk) ->>s.e;
+  s_t s2;
+  int cyc = 0;
+  always @(posedge clk) begin
+    cyc <= cyc + 1;
+    ->>s.e;
+    if (cyc == 1) begin
+      if (s == s2) $stop;
+      s2 = s;
+      if (s != s2) $stop;
+      if (s.e != s2.e) $stop;
+    end
+    if (cyc == 3) begin
+      $write("*-* All Finished *-*\n");
+      $finish;
+    end
+  end
 endmodule
