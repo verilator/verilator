@@ -31,12 +31,20 @@ class Cls;
   endfunction
 endclass
 
-// Instantiated twice, so each has a scope for the class
+// Statics of a class in a module instantiated twice are only initialized once
 module Sub;
   class SubCls;
-    static int s_st = 5;
+    static int s_cnt;
+    static int s_id = next_id();
+    static int s_unused = 7;
+    static function int next_id();
+      return ++s_cnt;
+    endfunction
   endclass
-  initial `checkh(SubCls::s_st, 5);
+  initial begin
+    `checkh(SubCls::s_id, 1);
+    `checkh(SubCls::s_cnt, 1);
+  end
 endmodule
 
 module t;

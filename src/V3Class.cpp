@@ -157,8 +157,7 @@ class ClassVisitor final : public VNVisitor {
 
     void visit(AstVarScope* nodep) override {
         iterateChildren(nodep);
-        // If instantiated repeatedly, references use the first, see V3Scope
-        if (!nodep->varp()->user1p()) nodep->varp()->user1p(nodep);
+        nodep->varp()->user1p(nodep);
     }
 
     void visit(AstNodeFTask* nodep) override {
