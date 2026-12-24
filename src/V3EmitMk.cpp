@@ -729,17 +729,38 @@ public:
         for (const string& i : cFlags) of.puts("  " + i + " \\\n");
         of.puts("\n");
 
+        // Precompiled libraries are link inputs and link dependencies both, as
+        // V3Options::addLdLibFile does for a '.a' on the command line
+        VStringList linkLibFiles;
+        for (const auto& lib : v3Global.opt.links()) {
+            const string dir = V3Os::filenameRelativePath(lib.dir(), v3Global.opt.makeDir());
+            linkLibFiles.push_back(dir + "/lib" + lib.libPrefix() + ".a");
+        }
+
         of.puts("# User LDLIBS (from -LDFLAGS on Verilator command line)\n");
         of.puts("VM_USER_LDLIBS = \\\n");
         const VStringList& ldLibs = v3Global.opt.ldLibs();
         for (const string& i : ldLibs) of.puts("  " + i + " \\\n");
+        for (const string& i : linkLibFiles) of.puts("  " + i + " \\\n");
         of.puts("\n");
 
         of.puts("# User library files (from .a/.o/.so on Verilator command line)\n");
         of.puts("# These are also in VM_USER_LDLIBS, and are link dependencies\n");
         of.puts("VM_USER_LDLIBS_FILES = \\\n");
         for (const string& i : v3Global.opt.ldLibFiles()) of.puts("  " + i + " \\\n");
+        for (const string& i : linkLibFiles) of.puts("  " + i + " \\\n");
         of.puts("\n");
+
+        if (v3Global.opt.linksWithPrecompiled()) {
+            std::set<string> includedDirs;
+            of.puts("# Precompiled class lib include path(s)\n");
+            of.puts("CPPFLAGS +=");
+            for (const auto& link : v3Global.opt.links()) {
+                const string dir = V3Os::filenameRelativePath(link.dir(), v3Global.opt.makeDir());
+                if (includedDirs.insert(dir).second) of.puts(" -I" + dir);
+            }
+            of.puts("\n\n");
+        }
 
         VStringSet dirs;
         of.puts("# User .cpp files (from .cpp's on Verilator command line)\n");
@@ -910,6 +931,8 @@ class EmitMkHierVerilation final {
         of.puts("VM_HIER_INPUT_FILES := \\\n");
         for (const auto& i : v3Global.opt.vFiles())
             of.puts("  " + V3Os::filenameRealPath(i.filename()) + " \\\n");
+        for (const V3LinkInfo& link : v3Global.opt.links())
+            of.puts("  " + V3Os::filenameRealPath(link.path()) + " \\\n");
         of.puts("\n");
         of.puts("VM_HIER_VERILOG_LIBS := \\\n");
         for (const auto& i : v3Global.opt.libraryFiles()) {

@@ -438,6 +438,9 @@ public:
     bool evaluate();
     // Called by coroutines that evaluate triggers to notify the scheduler if any triggers were set
     void anyTriggered(bool triggered) { m_anyTriggered = m_anyTriggered || triggered; }
+    // Whether the last evaluate() resumed anything. Non-mutating, so a root that does not
+    // own the scheduler can sample it without advancing it.
+    bool wasAnyTriggered() const { return m_anyTriggered; }
     // Resumes all coroutines whose triggers are set (those that co_await resumption())
     void resume();
 #ifdef VL_DEBUG

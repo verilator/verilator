@@ -1093,7 +1093,9 @@ packageFront<nodeModulep>:
                         { $$ = new AstPackage{$<fl>3, *$3, PARSEP->libname()};
                           if ($$->name() == "std") {
                               if ($$->fileline()->filename() != V3Options::getStdPackagePath()) {
-                                  $$->v3error("Redeclaring the 'std' package is not allowed");
+                                  if (!PARSEP->isPrecompiledStd(VN_AS($$, Package))) {
+                                      $$->v3error("Redeclaring the 'std' package is not allowed");
+                                  } // Precompiled headers can contain the std package
                               } else {
                                   PARSEP->rootp()->stdPackagep(VN_AS($$, Package));
                               }

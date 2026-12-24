@@ -87,6 +87,7 @@ class ClassVisitor final : public VNVisitor {
         nodep->editCountInc();
         nodep->classOrPackagep(packagep);
         packagep->classp(nodep);
+        packagep->precompiledLibIdx(nodep->precompiledLibIdx());
         packagep->timeunit(nodep->timeunit());
         v3Global.rootp()->addModulesp(packagep);
         // Add package to hierarchy

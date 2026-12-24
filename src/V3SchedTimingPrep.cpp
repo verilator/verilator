@@ -57,7 +57,14 @@ class ResumeProcessBuilder final {
     void createResumeProcess(AstCAwait* const awaitp) {
         AstCMethodHard* const methodp = VN_AS(awaitp->exprp(), CMethodHard);
         AstVarScope* const schedp = VN_AS(methodp->fromp(), VarRef)->varScopep();
-        AstSenTree* const sentreep = awaitp->sentreep();
+        // The event description, the third argument of trigger(), see V3Timing
+        AstNode* const descp = schedp->dtypep()->basicp()->isTriggerScheduler()
+                                   ? methodp->pinsp()->nextp()->nextp()
+                                   : nullptr;
+        createResumeActive(schedp, awaitp->sentreep(), descp);
+    }
+    void createResumeActive(AstVarScope* const schedp, AstSenTree* const sentreep,
+                            AstNode* const descp) {
         FileLine* const flp = sentreep->fileline();
         // Create a resume() call on the timing scheduler
         AstNodeExpr* const schedRefp = new AstVarRef{flp, schedp, VAccess::READWRITE};
@@ -66,13 +73,29 @@ class ResumeProcessBuilder final {
         AstBasicDType* const basicp = schedp->dtypep()->basicp();
         if (basicp->isTriggerScheduler()) {
             // Pass on the event description, the third argument of trigger(), see V3Timing
-            AstNode* const descp = methodp->pinsp()->nextp()->nextp();
             resumep->addPinsp(VN_AS(descp, NodeExpr)->cloneTree(false));
         }
         // Put it in a process
         AstAlways* const procp
             = new AstAlways{flp, VAlwaysKwd::ALWAYS, nullptr, resumep->makeStmt()};
         m_procList.add({m_scopeTopp, sentreep, procp, {}});
+    }
+    // Create the resume actives of the delay and dynamic trigger schedulers a linked library
+    // awaits. Its awaits are compiled into the library, so are not found below, and this
+    // design is the only one that can resume them.
+    void createLinkedResumeActives(AstNetlist* const netlistp) {
+        for (AstSenTree* sentreep = netlistp->topScopep()->senTreesp(); sentreep;
+             sentreep = VN_AS(sentreep->nextp(), SenTree)) {
+            // The sense of a scheduler's sentree is a method call on it, see V3Timing
+            const AstCMethodHard* const sensep
+                = VN_CAST(sentreep->sensesp()->sensp(), CMethodHard);
+            if (!sensep) continue;
+            AstVarScope* const schedp = VN_AS(sensep->fromp(), VarRef)->varScopep();
+            const AstBasicDType* const basicp = schedp->dtypep()->basicp();
+            if (!basicp->isDelayScheduler() && !basicp->isDynamicTriggerScheduler()) continue;
+            if (sentreep->user1SetOnce()) continue;  // This design awaits it itself
+            createResumeActive(schedp, sentreep, nullptr);
+        }
     }
 
     // CONSTRUCTORS
@@ -82,6 +105,7 @@ class ResumeProcessBuilder final {
             AstSenTree* const sentreep = awaitp->sentreep();
             if (sentreep && !sentreep->user1SetOnce()) createResumeProcess(awaitp);
         });
+        if (v3Global.opt.linksWithPrecompiled()) createLinkedResumeActives(netlistp);
     }
 
 public:

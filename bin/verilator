@@ -513,6 +513,7 @@ detailed descriptions of these arguments.
     --lib-create <name>         Create a DPI library
      +libext+<ext>+[ext]...     Extensions for finding modules
      +librescan                 Ignored for compatibility
+    --link <filename>           Link a precompiled library
     --lint-only                 Lint, but do not make output
     --localize-max-size <value>  Tune localize optimization variable size
     --main                      Generate C++ main() file
@@ -545,6 +546,7 @@ detailed descriptions of these arguments.
     --pins-uint8                Specify types for top-level ports
     --no-pins64                 Don't use uint64_t's for 33-64 bit sigs
     --pipe-filter <command>     Filter all input through a script
+    --precompiled-create        Precompile packages and classes into a library
     --prefix <topname>          Name of top-level class
     --preproc-comments          Include preprocessor comments in the output with -E
     --preproc-defines           Include preprocessor defines in the output with -E

@@ -425,6 +425,10 @@ module t (/*AUTOARG*/
     sum = f(.v(1));  // Named argument
     r2i = int'(r);  // Real to integral: rounds
     if (r2i != 0) $write("");
+    dyn = '{1: 3, default: 4};
+    dyn = {dyn, 2};
+    q = '{1: 3, default: 4};
+    q = {q, 5};
     refports(q, assoc, dyn);
     sum = dpi_pure(1) + dpi_ctx(2) + dpi_renamed(3);
     sum = dpi_two(1, 2) + dpi_def();

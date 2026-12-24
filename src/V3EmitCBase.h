@@ -78,12 +78,33 @@ public:
     static string symClassName() VL_MT_STABLE {
         return v3Global.opt.prefix() + "_" + VIdProtect::protect("_Syms");
     }
+    static string symClassNamePrecompiled(const string& libPrefix) VL_MT_STABLE {
+        return libPrefix + "_" + VIdProtect::protect("_Syms");
+    }
     static string symClassVar() { return symClassName() + "* __restrict vlSymsp"; }
+    // Member of our syms pointing to the syms of the linked library with the given prefix
+    static string libSymsVarName(const string& libPrefix) {
+        return "__Vm_lib" + libPrefix + "Symsp";
+    }
     static string symClassAssign() {
         return symClassName() + "* const __restrict vlSymsp VL_ATTR_UNUSED = vlSelf->vlSymsp;\n";
     }
     static string topClassName() VL_MT_SAFE {  // Return name of top wrapper module
         return v3Global.opt.prefix();
+    }
+    static string libSchedParams() {
+        string out;
+        if (v3Global.rootp()->delaySchedulerp()) out += ", VlDelayScheduler& dlySched";
+        if (v3Global.rootp()->dynamicTriggerSchedulerp()) {
+            out += ", VlDynamicTriggerScheduler& dynSched";
+        }
+        return out;
+    }
+    static string libSchedArgs() {
+        string out;
+        if (v3Global.rootp()->delaySchedulerp()) out += ", dlySched";
+        if (v3Global.rootp()->dynamicTriggerSchedulerp()) out += ", dynSched";
+        return out;
     }
     // Split a pretty path below the model into the name it is below, as an index into the
     // run-time names (0 for the model, e.g. in a package, else AstNetlist::l2Names() index plus
@@ -312,31 +333,38 @@ public:
     bool optSystemC() { return v3Global.opt.systemC(); }
     static string protect(const string& name) VL_MT_SAFE { return VIdProtect::protect(name); }
     static string funcNameProtect(const AstCFunc* nodep, const AstNodeModule* modp = nullptr);
-    static bool isExplicitlyConstructed(const AstVar* varp) VL_MT_STABLE {
-        // Only model member variables may be handled explicitly
+    // Whether this member lives in 'union { struct { HERE } __Vnontrivs; }'
+    static bool isUnionMember(const AstVar* varp) VL_MT_STABLE {
         const AstNodeModule* const modp = EmitCParentModule::get(varp);
-        if (!modp || !varp->isModelState()) return false;
-        // Classes use real constructors
-        if (VN_IS(modp, Class)) return false;
-        // Constant pool has special handling
-        if (modp->isConstPool()) return false;
-        // Otherwise explicitly handled if not trivially constructible,
-        // meaning a runtime C++ constructor/destructor invocation is needed
+        if (!modp) return false;
+        if (VN_IS(modp, Class)) return false;  // Classes use real constructors
+        if (modp->isConstPool()) return false;  // Constant pool has special handling
         return !varp->isTriviallyConstructible();
+    }
+    static bool isSharedScheduler(const AstVar* varp) VL_MT_STABLE {
+        // Only relevant when precompiling a library
+        if (!v3Global.opt.precompiledCreate()) return false;
+        const AstBasicDType* const basicp = varp->basicp();
+        return basicp && (basicp->isDelayScheduler() || basicp->isDynamicTriggerScheduler());
+    }
+    static bool isExplicitlyConstructed(const AstVar* varp) VL_MT_STABLE {
+        // Only this model's own members are constructed here
+        return varp->isModelState() && isUnionMember(varp);
     }
     // Name to access a module member as
     static std::string varName(const AstVar* varp) VL_MT_STABLE {
         const std::string name = varp->nameProtect();
+        // local scope, shared reference
+        if (isSharedScheduler(varp)) return name;
         // Primary IOs live 'union { struct { HERE } __VprimaryPorts; }'
         if (varp->isPrimaryIO()) return "__VprimaryPorts." + name;
-        // Explicitly constructed variables live 'union { struct { HERE } __Vnontrivs; }',
-        // possibly in nested named structs
+        // A precompiled module's layout is never grouped, so the path is name alone
+        if (varp->isPrecompiled() && isUnionMember(varp)) return "__Vnontrivs." + name;
         if (isExplicitlyConstructed(varp)) {
             const EmitCMemberGroups groups{
                 EmitCParentModule::data(EmitCParentModule::get(varp)).count};
             return "__Vnontrivs." + groups.namedPath(EmitCParentModule::data(varp).index) + name;
         }
-        // Otherwise they should be available in the local scope where emitted
         return name;
     }
     // Name of the instance member for the given scope
