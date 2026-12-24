@@ -1106,6 +1106,10 @@ protected:
     static void dumpJsonStr(std::ostream& os, const std::string& name, const std::string& val);
     static void dumpJsonPtr(std::ostream& os, const std::string& name, const AstNode* const valp);
 
+    static void dumpTreeNum(std::ostream& os, const std::string& name, int64_t val);
+    static void dumpTreeBoolIf(std::ostream& os, const std::string& name, bool val);
+    static void dumpTreeStr(std::ostream& os, const std::string& name, const std::string& val);
+
 protected:
     void iterateListBackwardsConst(VNVisitorConst& v);
 
