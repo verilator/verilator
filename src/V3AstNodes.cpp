@@ -3714,6 +3714,7 @@ void AstParamTypeDType::dump(std::ostream& str) const {
     Super::dump(str);
     if (fwdType() != VFwdType::NONE) str << " [" << fwdType().ascii() << "]";
     str << " [" << varType().ascii() << "]";
+    if (overriddenParam()) str << " [OVRPARAM]";
     if (subDTypep()) {
         str << " -> ";
         subDTypep()->dump(str);
@@ -3724,6 +3725,7 @@ void AstParamTypeDType::dump(std::ostream& str) const {
 void AstParamTypeDType::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "fwdType", fwdType().ascii());
     dumpJsonStr(str, "varType", varType().ascii());
+    dumpJsonBoolFuncIf(str, overriddenParam);
     dumpJsonGen(str);
 }
 string AstParamTypeDType::prettyDTypeName(bool full) const {
