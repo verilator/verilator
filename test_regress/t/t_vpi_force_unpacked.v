@@ -1,0 +1,97 @@
+// DESCRIPTION: Verilator: Verilog Test module
+//
+// This file ONLY is placed under the Creative Commons Public Domain.
+// SPDX-FileCopyrightText: 2026 Wilson Snyder
+// SPDX-License-Identifier: CC0-1.0
+
+// verilog_format: off
+`define stop $stop
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0)
+// verilog_format: on
+
+import "DPI-C" context function int vpi_get_int(input string name);
+import "DPI-C" context function void vpi_force_int(input string name, input int value);
+import "DPI-C" context function void vpi_release_int(input string name);
+
+module t (
+    input clk
+);
+
+  logic [6:0] arr[3:1]  /*verilator forceable*/;
+  logic [6:0] arr2d[3:1][2:5];
+  wire [6:0] net[2];
+  logic [6:0] copy_src[2];
+  logic [6:0] copy[2];
+  wire [6:0] const_net[2]  /*verilator forceable*/;
+  logic [6:0] src = 7'h40;
+  string scope = $sformatf("%m");
+  int cyc = 0;
+  logic assigned;
+
+  assign net[0] = 7'(cyc);
+  assign net[1] = 7'(cyc + 1);
+  assign const_net[0] = 7'h10;
+  assign const_net[1] = 7'h11;
+  assign copy_src[0] = 7'(cyc);
+  assign copy_src[1] = 7'h22;
+  always_comb copy = copy_src;
+
+  always @(posedge clk) begin
+    cyc <= cyc + 1;
+    src <= src + 7'h3;
+    foreach (arr[i]) arr[i] <= 7'(cyc * 4 + i);
+    foreach (arr2d[i, j]) arr2d[i][j] <= 7'(cyc * 4 + i * 16 + j);
+    // verilator lint_off IEEEMAYDEPRECATE
+    if (cyc == 1) assign assigned = 1'b1;  // Must not change what VPI reads of forced elements
+    // verilator lint_on IEEEMAYDEPRECATE
+    if (cyc == 2) begin
+      force arr[1] = src;
+      force arr2d[2][4][3:0] = 4'hf;
+      force net[1] = 7'h55;
+      force copy[1] = 7'h77;
+      force const_net[1] = 7'h44;
+    end
+    if (cyc == 5) begin
+      release arr[1];
+      release arr2d[2][4][3:0];
+      release net[1];
+      release copy[1];
+      release const_net[1];
+    end
+    // Overrides the VPI force of the same element
+    if (cyc == 9) force arr[2] = 7'h2a;
+    if (cyc == 11) release arr[2];
+    if (cyc == 13) begin
+      $write("*-* All Finished *-*\n");
+      $finish;
+    end
+  end
+
+  always @(negedge clk) begin
+    if (cyc >= 3 && cyc <= 5) begin
+      `checkh(arr[1], src);
+      `checkh(arr2d[2][4][3:0], 4'hf);
+      `checkh(net[1], 7'h55);
+      `checkh(copy[1], 7'h77);
+    end
+    if (cyc >= 1) `checkh(arr[3], 7'(cyc * 4 - 1));
+    case (cyc)
+      0: ;
+      7, 9: `checkh(arr[2], 7'h61);
+      10, 11: `checkh(arr[2], 7'h2a);
+      default: `checkh(arr[2], 7'(cyc * 4 - 2));
+    endcase
+    foreach (arr[i]) `checkh(vpi_get_int($sformatf("%s.arr[%0d]", scope, i)), 32'(arr[i]));
+    foreach (arr2d[i, j]) begin
+      `checkh(vpi_get_int($sformatf("%s.arr2d[%0d][%0d]", scope, i, j)), 32'(arr2d[i][j]));
+    end
+    `checkh(vpi_get_int({scope, ".net[1]"}), 32'(net[1]));
+    `checkh(vpi_get_int({scope, ".copy[1]"}), 32'(copy[1]));
+    `checkh(vpi_get_int({scope, ".const_net[1]"}), 32'(const_net[1]));
+    if (cyc == 3) vpi_release_int({scope, ".const_net[1]"});  // Not forced by VPI
+    if (cyc == 6) vpi_force_int({scope, ".arr[2]"}, 32'h61);
+    if (cyc == 7) vpi_release_int({scope, ".arr[2]"});
+    if (cyc == 8) vpi_force_int({scope, ".arr[2]"}, 32'h61);
+  end
+
+endmodule
