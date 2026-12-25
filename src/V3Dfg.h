@@ -238,20 +238,15 @@ public:
     // or nullptr if no such variable exists in the graph. This is O(fanout).
     DfgVertexVar* getResultVar() VL_MT_DISABLED;
 
-    // Cache for 'scopep' below
-    struct ScopeCache final {
-        std::unordered_map<const DfgVertex*, AstScope*> m_scopes;  // Results of 'scopep'
-        std::unordered_map<const DfgVertex*, AstScope*> m_sinkScopes;  // Scopes from sinks
-    };
+    // Cache type for 'scopep' below
+    using ScopeCache = std::unordered_map<const DfgVertex*, AstScope*>;
 
     // Retrieve the prefred AstScope this vertex belongs to. For variable
-    // vertices this is defined. For operation vertices, we first try the
-    // scope of a downstream variable computed from this vertex, unless that
-    // variable is driven from another scope. Otherwise we try to find a
-    // scope based on variables in the upstream logic cone (inputs). If
-    // there isn't one, (beceuse the whole upstream cone is constant...),
-    // then the root scope is returned. If 'tryResultVar' is true, we will
-    // condier the scope of 'getResultVar' first, if it exists.
+    // and fence vertices this is defined. For operation vertices,
+    // we try to find a scope based on variables in the upstream logic cone
+    // (inputs). If there isn't one, (beceuse the whole upstream cone is
+    // constant...), then the root scope is returned. If 'tryResultVar' is
+    // true, we will condier the scope of 'getResultVar' first, if it exists.
     // Only call this with a scoped DfgGraph
     AstScope* scopep(ScopeCache& cache, bool tryResultVar = false) VL_MT_DISABLED;
 
@@ -877,6 +872,8 @@ bool DfgVertex::isCheaperThanLoad() const {
     // Variables
     if (is<DfgVertexVar>()) return true;
     if (is<DfgPrev>()) return true;
+    // A fence reads the variable or constant its input is regularized to
+    if (is<DfgFence>()) return true;
     // Array sels are just address computation, but the address itself can be expensive
     if (const DfgArraySel* aselp = cast<DfgArraySel>()) {
         if (aselp->bitp()->is<DfgMatchMasked>()) return false;
@@ -884,7 +881,8 @@ bool DfgVertex::isCheaperThanLoad() const {
     }
     // Small select from variable
     if (const DfgSel* const selp = cast<DfgSel>()) {
-        if (!selp->fromp()->is<DfgVarPacked>()) return false;
+        const DfgVertex* const fromp = selp->fromp();
+        if (!fromp->is<DfgVarPacked>() && !fromp->is<DfgFence>()) return false;
         if (selp->fromp()->width() <= VL_QUADSIZE) return true;
         const uint32_t lsb = selp->lsb();
         const uint32_t msb = lsb + selp->width() - 1;

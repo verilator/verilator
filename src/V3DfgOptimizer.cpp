@@ -42,9 +42,7 @@ class DataflowOptimize final {
     // - bit4: Has READWRITE references
     // - bit5: Has DfgPrev instance
     // - bit6: Only read externally via the RTMD
-    // - bit7: Read by logic in a scope other than its own
-    // - bit8: Written by logic in a scope other than its own
-    // - bit31-9: Reference count, how many DfgVertexVar represent this variable
+    // - bit31-7: Reference count, how many DfgVertexVar represent this variable
     //
     // AstNode::user2/user3/user4 can be used by various DFG algorithms
     const VNUser1InUse m_user1InUse;

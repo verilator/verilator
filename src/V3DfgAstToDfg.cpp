@@ -33,6 +33,7 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 class AstToDfgAddAstRefs final : public VNVisitorConst {
     // STATE
     DfgGraph& m_dfg;  // The graph being processed
+    AstScope* m_scopep;  // The scope of the logic
     // Function to get the DfgVertexVar for a AstVarScope
     const std::function<DfgVertexVar*(AstVarScope*)> m_getVarVertex;
     bool m_inSenItem = false;  // Inside an AstSenItem
@@ -40,6 +41,12 @@ class AstToDfgAddAstRefs final : public VNVisitorConst {
 
     // VISITORS
     void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+
+    void visit(AstScope* nodep) override {
+        VL_RESTORER(m_scopep);
+        m_scopep = nodep;
+        iterateChildrenConst(nodep);
+    }
 
     void visit(AstSenItem* nodep) override {
         VL_RESTORER(m_inSenItem);
@@ -66,7 +73,8 @@ class AstToDfgAddAstRefs final : public VNVisitorConst {
         if (!varp) return;
         // Create Ast reference vertices
         if (nodep->access().isReadOnly()) {
-            DfgAstRd* const astp = new DfgAstRd{m_dfg, nodep, m_inSenItem, m_inLoop};
+            UASSERT_OBJ(m_scopep, nodep, "Reference outside of a scope");
+            DfgAstRd* const astp = new DfgAstRd{m_dfg, nodep, m_scopep, m_inSenItem, m_inLoop};
             astp->srcp(varp);
             return;
         }
@@ -74,23 +82,24 @@ class AstToDfgAddAstRefs final : public VNVisitorConst {
         DfgVertexVar::setHasModWrRefs(vscp);
     }
 
-    AstToDfgAddAstRefs(DfgGraph& dfg, AstNode* nodep,
+    AstToDfgAddAstRefs(DfgGraph& dfg, AstNode* nodep, AstScope* scopep,
                        std::function<DfgVertexVar*(AstVarScope*)> getVarVertex)
         : m_dfg{dfg}
+        , m_scopep{scopep}
         , m_getVarVertex{getVarVertex} {
         iterateConst(nodep);
     }
 
 public:
-    static void apply(DfgGraph& dfg, AstNode* nodep,
+    static void apply(DfgGraph& dfg, AstNode* nodep, AstScope* scopep,
                       std::function<DfgVertexVar*(AstVarScope*)> getVarVertex) {
-        AstToDfgAddAstRefs{dfg, nodep, getVarVertex};
+        AstToDfgAddAstRefs{dfg, nodep, scopep, getVarVertex};
     }
 };
 
-void V3DfgPasses::addAstRefs(DfgGraph& dfg, AstNode* nodep,
+void V3DfgPasses::addAstRefs(DfgGraph& dfg, AstNode* nodep, AstScope* scopep,
                              std::function<DfgVertexVar*(AstVarScope*)> getVarVertex) {
-    AstToDfgAddAstRefs::apply(dfg, nodep, getVarVertex);
+    AstToDfgAddAstRefs::apply(dfg, nodep, scopep, getVarVertex);
 }
 
 class AstToDfgVisitor final : public VNVisitorConst {
@@ -108,11 +117,8 @@ class AstToDfgVisitor final : public VNVisitorConst {
 
     // Mark variables referenced under node
     void markReferenced(AstNode* nodep) {
-        V3DfgPasses::addAstRefs(m_dfg, nodep, [this](AstVarScope* vscp) {
-            DfgVertexVar* const vtxp = getVarVertex(vscp);
-            // Also marks writes, which make the variable volatile anyway
-            if (vscp->scopep() != m_scopep) vtxp->setHasOtherScopeRdRefs();
-            return vtxp;
+        V3DfgPasses::addAstRefs(m_dfg, nodep, m_scopep, [this](AstVarScope* vscp) {  //
+            return getVarVertex(vscp);
         });
     }
 
@@ -196,14 +202,16 @@ class AstToDfgVisitor final : public VNVisitorConst {
     void connect(DfgLogic& vtx, const std::vector<DfgVertexVar*>& iVarps,
                  const std::vector<DfgVertexVar*>& oVarps) {
         // Connect inputs
-        for (DfgVertexVar* const iVarp : iVarps) {
-            if (iVarp->vscp()->scopep() != m_scopep) iVarp->setHasOtherScopeRdRefs();
-            vtx.addInput(iVarp);
-        }
+        for (DfgVertexVar* const iVarp : iVarps) vtx.addInput(iVarp);
         // Connect outputs
         for (DfgVertexVar* const oVarp : oVarps) {
-            if (oVarp->vscp()->scopep() != m_scopep) oVarp->setHasOtherScopeWrRefs();
-            if (!oVarp->srcp()) oVarp->srcp(new DfgUnresolved{m_dfg, oVarp});
+            if (!oVarp->srcp()) {
+                oVarp->srcp(new DfgUnresolved{m_dfg, oVarp});
+                oVarp->driverScopep(m_scopep);
+            } else if (oVarp->driverScopep() != m_scopep) {
+                // Driven by logic in multiple scopes, assign it in its own scope
+                oVarp->driverScopep(oVarp->vscp()->scopep());
+            }
             oVarp->srcp()->as<DfgUnresolved>()->addDriver(&vtx);
         }
     }

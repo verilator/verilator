@@ -1403,8 +1403,6 @@ class V3DfgPeephole final : public DfgVisitor {
                 const auto pair = varp->driverOfRange(lsb, width);
                 DfgVertex* const driverp = pair.first;
                 const uint32_t driverLsb = pair.second;
-                // Driver may not move into the logic of another scope
-                if (driverp && !varp->mayReplaceReadsWith(*driverp)) break;
                 // Driven whole, so kept for logic in another scope
                 if (driverp == varp->srcp()) break;
                 if (driverp) {
@@ -2155,8 +2153,6 @@ class V3DfgPeephole final : public DfgVisitor {
             if (DfgVertexVar* const dvarp = uap->srcp()->cast<DfgVertexVar>()) {
                 if (dvarp->srcp()) return;
             }
-            // Driver may not move into the logic of another scope
-            if (!varp->mayReplaceReadsWith(*uap->srcp())) return;
             APPLYING(INLINE_ARRAYSEL_SPLICE) {
                 replace(uap->srcp());
                 return;
@@ -2170,8 +2166,6 @@ class V3DfgPeephole final : public DfgVisitor {
             if (DfgVertexVar* const dvarp = uap->srcp()->cast<DfgVertexVar>()) {
                 if (dvarp->srcp()) return;
             }
-            // Driver may not move into the logic of another scope
-            if (!varp->mayReplaceReadsWith(*uap->srcp())) return;
             APPLYING(INLINE_ARRAYSEL_UNIT) {
                 replace(uap->srcp());
                 return;

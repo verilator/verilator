@@ -79,6 +79,12 @@ class DfgRegularize final {
         // Prev is just a variable reference
         if (aVtx.is<DfgPrev>()) return false;
 
+        // A fence needs no temporary, as its input becomes a variable below
+        if (aVtx.is<DfgFence>()) return false;
+
+        // Only a variable or a constant may move into the logic of another scope
+        if (!DfgFence::mayMove(aVtx) && DfgFence::isReadInOtherScope(bVtx)) return true;
+
         if (bVtx.hasMultipleSinks()) {
             // Add a temporary if it's cheaper to store and load from memory than recompute
             if (!aVtx.isCheaperThanLoad()) return true;
@@ -155,8 +161,6 @@ class DfgRegularize final {
             if (varp->hasModWrRefs()) return;
             // Can't eliminate if read in another graph
             if (varp->hasDfgRefs()) return;
-            // Driver may not move into the logic of another scope
-            if (!varp->mayReplaceReadsWith(*srcp)) return;
 
             // Do not eliminate circular variables - need to preserve UNOPTFLAT traces
             if (varp->hasPrev()) return;

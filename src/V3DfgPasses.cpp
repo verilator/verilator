@@ -96,7 +96,7 @@ void V3DfgPasses::removeUnobservable(DfgGraph& dfg, V3DfgContext& dfgCtx) {
             src.as<DfgVertexVar>()->vscp()->user2p(&src);
             return false;
         });
-        V3DfgPasses::addAstRefs(dfg, logicp->nodep(), [](AstNode* varp) {  //
+        V3DfgPasses::addAstRefs(dfg, logicp->nodep(), logicp->scopep(), [](AstNode* varp) {  //
             return varp->user2u().to<DfgVertexVar*>();
         });
         VL_DO_DANGLING(logicp->unlinkDelete(dfg), logicp);
@@ -162,8 +162,8 @@ void V3DfgPasses::inlineVars(DfgGraph& dfg) {
         if (!srcp) continue;
         // Value can differ from driver
         if (vtx.isVolatile()) continue;
-        // Driver may not move into the logic of another scope
-        if (!vtx.mayReplaceReadsWith(*srcp)) continue;
+        // Keep a variable read in another scope, it would only be replaced with a temporary
+        if (!DfgFence::mayMove(*srcp) && DfgFence::isReadInOtherScope(vtx)) continue;
         // Partial driver cannot be inlined
         if (srcp->is<DfgVertexSplice>()) continue;
         if (srcp->is<DfgUnitArray>()) continue;
@@ -214,6 +214,7 @@ class CopyRtmdOnly final {
         if (const DfgVertexVar* const varp = vtx.cast<DfgVertexVar>()) {
             DfgVertexVar* const newp = newVar(varp->vscp(), varp->dtype());
             newp->driverFileLine(varp->driverFileLine());
+            newp->driverScopep(varp->driverScopep());
             newp->tmpForp(varp->tmpForp());
             return newp;
         }
@@ -231,6 +232,10 @@ class CopyRtmdOnly final {
         case VDfgType::Add: return new DfgAdd{m_rtmdDfg, flp, vtx.dtype()};
         case VDfgType::And: return new DfgAnd{m_rtmdDfg, flp, vtx.dtype()};
         case VDfgType::ArraySel: return new DfgArraySel{m_rtmdDfg, flp, vtx.dtype()};
+        case VDfgType::Fence: {
+            AstScope* const scopep = vtx.as<DfgFence>()->scopep();
+            return new DfgFence{m_rtmdDfg, flp, vtx.dtype(), scopep};
+        }
         case VDfgType::Concat: return new DfgConcat{m_rtmdDfg, flp, vtx.dtype()};
         case VDfgType::Cond: return new DfgCond{m_rtmdDfg, flp, vtx.dtype()};
         case VDfgType::CountOnes: return new DfgCountOnes{m_rtmdDfg, flp, vtx.dtype()};
@@ -636,7 +641,7 @@ void V3DfgPasses::binToOneHot(DfgGraph& dfg, V3DfgBinToOneHotContext& ctx) {
                 new AstArraySel{flp, new AstVarRef{flp, tabVtxp->vscp(), VAccess::WRITE},
                                 idxRefp},  //
                 new AstConst{flp, AstConst::BitTrue{}}});
-            DfgAstRd* const astRdp = new DfgAstRd{dfg, idxRefp, false, false};
+            DfgAstRd* const astRdp = new DfgAstRd{dfg, idxRefp, scopep, false, false};
             astRdp->srcp(idxVtxp);
         }
         {  // pre = idx
@@ -644,7 +649,7 @@ void V3DfgPasses::binToOneHot(DfgGraph& dfg, V3DfgBinToOneHotContext& ctx) {
             logicp->addStmtsp(new AstAssign{flp,  //
                                             new AstVarRef{flp, preVscp, VAccess::WRITE},  //
                                             idxRefp});
-            DfgAstRd* const astRdp = new DfgAstRd{dfg, idxRefp, false, false};
+            DfgAstRd* const astRdp = new DfgAstRd{dfg, idxRefp, scopep, false, false};
             astRdp->srcp(idxVtxp);
         }
 
