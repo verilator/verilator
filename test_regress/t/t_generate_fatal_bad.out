@@ -1,4 +1,7 @@
-%Warning-USERFATAL: "boom"
+%Warning-USERFATAL: t/t_generate_fatal_bad.v:9:3: boom
+                                                : ... note: In instance 't'
+    9 |   $fatal(2, "boom");
+      |   ^~~~~~
                     ... For warning description see https://verilator.org/warn/USERFATAL?v=latest
                     ... Use "/* verilator lint_off USERFATAL */" and lint_on around source to disable this message.
 %Error: t/t_generate_fatal_bad.v:15:28: Expecting expression to be constant, but can't determine constant for FUNCREF 'get_baz'

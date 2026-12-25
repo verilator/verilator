@@ -1,4 +1,7 @@
-%Warning-USERFATAL: "f_add = 15"
+%Warning-USERFATAL: t/t_func_const2_bad.v:9:20: f_add = 15
+                                              : ... note: In instance 't'
+    9 |   if (f_add == 15) $fatal(2, "f_add = 15");
+      |                    ^~~~~~
                     ... For warning description see https://verilator.org/warn/USERFATAL?v=latest
                     ... Use "/* verilator lint_off USERFATAL */" and lint_on around source to disable this message.
 %Error: t/t_func_const2_bad.v:22:22: Expecting expression to be constant, but can't determine constant for FUNCREF 'f_add2'

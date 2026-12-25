@@ -1917,10 +1917,10 @@ private:
             const AstConst* const textp = fetchConst(nodep->fmtp());
             switch (nodep->displayType()) {
             case VDisplayType::DT_DISPLAY:  // FALLTHRU
-            case VDisplayType::DT_INFO: v3warn(USERINFO, textp->name()); break;
-            case VDisplayType::DT_ERROR: v3warn(USERERROR, textp->name()); break;
-            case VDisplayType::DT_WARNING: v3warn(USERWARN, textp->name()); break;
-            case VDisplayType::DT_FATAL: v3warn(USERFATAL, textp->name()); break;
+            case VDisplayType::DT_INFO: nodep->v3warn(USERINFO, textp->num().toString()); break;
+            case VDisplayType::DT_ERROR: nodep->v3warn(USERERROR, textp->num().toString()); break;
+            case VDisplayType::DT_WARNING: nodep->v3warn(USERWARN, textp->num().toString()); break;
+            case VDisplayType::DT_FATAL: nodep->v3warn(USERFATAL, textp->num().toString()); break;
             case VDisplayType::DT_WRITE:  // FALLTHRU
             default: clearOptimizable(nodep, "Unexpected display type");
             }
