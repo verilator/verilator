@@ -10,11 +10,12 @@
 import vltest_bootstrap
 
 test.scenarios('vlt_all')
+test.golden_filename = 't/' + test.name + ".$VERILATOR_FORMAT.out"
 
-test.compile(verilator_flags2=['--trace-vcd'])
+test.compile(verilator_flags2=["--trace-fst", "--trace-saif", "--trace-vcd"])
 
 test.execute()
 
-test.vcd_identical(test.trace_vcd_filename, test.golden_filename)
+test.trace_identical(test.trace_filename, test.golden_filename)
 
 test.passes()
