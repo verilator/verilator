@@ -15,4 +15,29 @@
                                                          : ... note: In instance 't'
    20 |     p.m_struct.y.rand_mode(0);
       |                  ^~~~~~~~~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:42:17: Unsupported: random index into an array member of an unpacked struct with rand_mode control
+   42 |     value == s.a[idx];
+      |                 ^
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:44:42: Unsupported: random index into an array member of an unpacked struct with rand_mode control
+   44 |   constraint c_nested {value == s.entries[idx].field;}
+      |                                          ^
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:45:32: Unsupported: variable-size array member of an unpacked struct with rand_mode control in a constraint
+   45 |   constraint c_dyn {value == s.dyn[idx];}
+      |                                ^~~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:46:34: Unsupported: variable-size array member of an unpacked struct with rand_mode control in a constraint
+   46 |   constraint c_queue {value == s.queue[idx];}
+      |                                  ^~~~~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:47:34: Unsupported: variable-size array member of an unpacked struct with rand_mode control in a constraint
+   47 |   constraint c_assoc {value == s.assoc[int'(idx)];}
+      |                                  ^~~~~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:48:27: Unsupported: whole unpacked array member of a struct with rand_mode control in a constraint
+                                                         : ... note: In instance 't'
+   48 |   constraint c_whole {s.a == s.b;}
+      |                           ^~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:50:36: Unsupported: member of a static unpacked struct with rand_mode control in a constraint
+   50 |   constraint c_static {value == st.field;}
+      |                                    ^~~~~
+%Error-UNSUPPORTED: t/t_randomize_rand_mode_unsup.v:60:36: Unsupported: member of an unpacked struct of another object with rand_mode control in a constraint
+   60 |   constraint c_sub {value == sub.s.field;}
+      |                                    ^~~~~
 %Error: Exiting due to
