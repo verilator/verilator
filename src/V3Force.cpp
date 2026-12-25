@@ -435,34 +435,24 @@ public:
         return new AstCond{flp, enRefp, valRefp, baseRefp};
     }
 
-    // Whether the design forces elements of an unpacked array, which only the force vector records
-    static bool hasDesignElementForce(const VarForceInfo& varInfo) {
-        if (!isUnpackedArrayDType(varInfo.m_varVscp->varp()->dtypep())) return false;
-        for (const auto& it : varInfo.m_forces) {
-            if (!it.second.m_isExternal) return true;
-        }
-        return false;
-    }
-
-    AstNodeStmt* createForceRdUpdateStmt(const VarForceInfo& varInfo,
-                                         bool afterWrite = false) const {
+    AstNodeStmt* createForceRdUpdateStmt(const VarForceInfo& varInfo) const {
         UASSERT(varInfo.m_forceRdVscp, "No forceRd for forced variable");
         AstVar* const varp = varInfo.m_varVscp->varp();
         if (VN_IS(varp->dtypeSkipRefp(), UnpackArrayDType)) {
-            return createForceRdUpdateStmtUnpacked(varInfo, afterWrite);
+            return createForceRdUpdateStmtUnpacked(varInfo);
         }
         FileLine* const flp = varInfo.m_varVscp->fileline();
         return new AstAssign{flp, new AstVarRef{flp, varInfo.m_forceRdVscp, VAccess::WRITE},
                              createForceRdExpression(varInfo, flp)};
     }
 
-    AstNodeStmt* createForceRdUpdateStmtUnpacked(const VarForceInfo& varInfo,
-                                                 bool afterWrite) const {
+    AstNodeStmt* createForceRdUpdateStmtUnpacked(const VarForceInfo& varInfo) const {
         FileLine* const flp = varInfo.m_varVscp->fileline();
         AstVar* const varp = varInfo.m_varVscp->varp();
         AstUnpackArrayDType* const arrDtypep = VN_AS(varp->dtypep()->skipRefp(), UnpackArrayDType);
         const std::vector<AstUnpackArrayDType*> dims = arrDtypep->unpackDimensions();
-        const bool readForces = !afterWrite && hasDesignElementForce(varInfo);
+        // Reading the forces after a write introduces artificial scheduling cycles.
+        varp->fileline()->modifyWarnOff(V3ErrorCode::UNOPTFLAT, true);
         // Refresh the external RHS shadows the force vector points to, from the variable itself as
         // forceRd is not yet updated. Only synthetic expressions are safe to reevaluate here.
         AstNodeStmt* stmtsp = nullptr;
@@ -480,19 +470,10 @@ public:
             dims, [&](const std::vector<int>& idx, int flat) -> AstNodeStmt* {
                 AstVarRef* const baseRefp = new AstVarRef{flp, varInfo.m_varVscp, VAccess::READ};
                 markPermanentlyProtected(baseRefp);
-                AstNodeExpr* baseSelp = buildNestedArraySel(flp, baseRefp, idx);
-                // After a write this might be a combinational loop, so left to force-rd-update
-                if (readForces) {
-                    baseSelp = createForceReadCall(varInfo, flp, VCMethod::FORCE_READ_INDEX,
-                                                   baseSelp, baseSelp, makeConst32(flp, flat));
-                }
-                AstNodeExpr* const enSelp = buildNestedArraySel(
-                    flp, new AstVarRef{flp, varInfo.m_forceEnVscp, VAccess::READ}, idx);
-                AstNodeExpr* const valSelp = buildNestedArraySel(
-                    flp, new AstVarRef{flp, varInfo.m_forceValVscp, VAccess::READ}, idx);
-                AstNodeExpr* const readExprp = new AstOr{
-                    flp, new AstAnd{flp, enSelp, valSelp},
-                    new AstAnd{flp, new AstNot{flp, enSelp->cloneTreePure(false)}, baseSelp}};
+                AstNodeExpr* const baseSelp = buildNestedArraySel(flp, baseRefp, idx);
+                AstNodeExpr* const readExprp
+                    = createForceReadCall(varInfo, flp, VCMethod::FORCE_READ_INDEX, baseSelp,
+                                          baseSelp, makeConst32(flp, flat));
                 AstNodeExpr* const rdLhsSelp = buildNestedArraySel(
                     flp, new AstVarRef{flp, varInfo.m_forceRdVscp, VAccess::WRITE}, idx);
                 return new AstAssign{flp, rdLhsSelp, readExprp};
@@ -818,8 +799,8 @@ public:
                 for (ForceInfo* const finfop : forceps) {
                     if (!finfop->m_isExternal) addSenItem(finfop->m_rhsVarVscp);
                 }
-                // Reapply element forces after a write
-                if (hasDesignElementForce(info)) addSenItem(info.m_forceRdVscp);
+                // VPI also writes it, ignoring the design's forces of elements
+                if (isUnpackedArrayDType(varp->dtypep())) addSenItem(info.m_forceRdVscp);
 
                 AstActive* const activep
                     = new AstActive{flp, "force-rd-update", new AstSenTree{flp, itemsp}};
@@ -1596,8 +1577,9 @@ class ForceReplaceVisitor final : public VNVisitor {
                 VL_DO_DANGLING(pushDeletep(nodep), nodep);
                 return;
             }
-            if (m_inLogic && m_stmtp) {
-                m_stmtp->addNextHere(m_state.createForceRdUpdateStmt(*varInfop, true));
+            // Without a force vector it has no forces in this pass, and the other pass updates it
+            if (m_inLogic && m_stmtp && varInfop->m_forceVecVscp) {
+                m_stmtp->addNextHere(m_state.createForceRdUpdateStmt(*varInfop));
             }
             return;
         }
