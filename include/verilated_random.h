@@ -100,6 +100,7 @@ public:
     // Used by randomize(null) to pin a var to its existing value.
     virtual void emitConcreteValue(std::ostream& s) const;
     virtual int totalWidth() const;
+    mutable VlRandcHistory* m_randcHistoryp = nullptr;  // Randc cycle state, null if not randc
     mutable std::shared_ptr<const ArrayInfoMap> m_arrVarsRefp;
     void setArrayInfo(const std::shared_ptr<const ArrayInfoMap>& arrVarsRefp) const {
         m_arrVarsRefp = arrVarsRefp;
@@ -285,9 +286,6 @@ class VlRandomizer VL_NOT_FINAL {
     std::unordered_set<std::string> m_staticVars;  // Names of static rand vars
     int m_index = 0;  // Internal counter for key generation
     std::set<std::string> m_randcVarNames;  // Names of randc variables for cyclic tracking
-    std::map<std::string, std::set<std::string>>
-        m_randcUsedValues;  // SMT literals of used values per randc var (exclusion-based cycling)
-    size_t m_randcConstraintHash = 0;  // Hash of constraints when history was valid
     std::vector<std::pair<std::string, std::string>>
         m_solveBefore;  // Solve-before ordering pairs (beforeVar, afterVar)
     bool m_checkOnly = false;  // Set for randomize(null)
@@ -320,7 +318,12 @@ class VlRandomizer VL_NOT_FINAL {
     void reportUnsatCore(VlSolverSession& sess);
     void emitRandcExclusions(std::ostream& os) const;  // Emit randc exclusion constraints
     void recordRandcValues();  // Record solved randc values for future exclusion
+    VlRandcHistory& randcHistory(const std::string& name) const;  // Cycle state of randc variable
+    bool hasRandcHistory() const;  // Whether any randc variable has used values
+    void clearRandcHistories();  // Start new randc cycles
     size_t hashConstraints(const std::vector<std::string>& extras) const;
+    // Start new randc cycles for variables whose constraints changed (e.g. constraint_mode)
+    void updateRandcHistories();
     bool nextRandomize(VlRNGReseeds& rngr, bool checkOnly);
     // "(distinct ...)" expression per unique-constrained array
     std::vector<std::string> buildUniqueExprs() const;
@@ -966,7 +969,8 @@ public:
     void disable_soft(const std::string& varName);
     void clearConstraints();
     void clearAll();  // Clear both constraints and variables
-    void markRandc(const std::string& name);  // Mark variable as randc for cyclic tracking
+    // Mark variable as randc, with its cycle state held by the object owning it
+    void markRandc(const std::string& name, VlRandcHistory& history);
     void solveBefore(const std::string& beforeName,
                      const std::string& afterName);  // Register solve-before ordering
     void set_randmode(const VlQueue<CData>& randmode) { m_randmodep = &randmode; }
