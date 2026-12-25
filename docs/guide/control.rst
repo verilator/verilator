@@ -384,6 +384,8 @@ The grammar of control commands is as follows:
 
    .. t_dist_docs_style ignore tracing_on
 
+.. option:: tracing_off -module "<modulename>" -var "<varname>"
+
 .. option:: tracing_off [-file "<filename>" [-lines <line> [ - <line> ]]]
 
 .. option:: tracing_on  [-file "<filename>" [-lines <line> [ - <line> ]]]
@@ -403,6 +405,12 @@ The grammar of control commands is as follows:
    files/ranges specified will also not be traced. To overcome this
    feature, use tracing_on on the upper module declaration and on any
    cells, or use the ``-scope`` flavor of the command.
+
+   With ``-module`` and ``-var``, disable tracing for matching variable
+   declarations in all instances of matching modules. Both names allow
+   wildcards with '\*' or '?'. For example,
+   ``tracing_off -module "*" -var "_*"`` allows Verilator to optimize away
+   leading-underscore variables that would otherwise be kept for tracing.
 
    With ``-scope`` enable/disable waveform tracing for the specified scope
    (or wildcard with '\*' or '?'), and optional ``--levels`` number of
