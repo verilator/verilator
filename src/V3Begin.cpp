@@ -252,10 +252,6 @@ class BeginVisitor final : public VNVisitor {
     }
     void visit(AstVar* nodep) override {
         if (nodep->user1SetOnce()) return;
-        if (nodep->isParam() && VN_IS(nodep->valuep(), Unbounded)) {
-            pushDeletep(nodep->valuep()->unlinkFrBack());
-            nodep->valuep(new AstConst{nodep->fileline(), 0});
-        }
         // If static variable, move it outside a function.
         if (nodep->lifetime().isStatic() && m_ftaskp) {
             const std::string newName
