@@ -703,6 +703,19 @@ class SvaNfaBuilder final {
             m_wantBoolLeaf = wantBoolLeaf;  // E.g. (q || c) ##1 p
             const BuildResult pre = buildExpr(preExprp, currentp, isTopLevelStep);
             if (!pre.valid()) return BuildResult::fail(pre.errorEmitted);  // LCOV_EXCL_LINE
+            // 'x ##0 y' of booleans is the boolean 'x && y' (IEEE 1800-2023 16.9.2). Not under
+            // 'throughout', where a boolean first step rejects twice
+            if (m_temporalGuardStack.empty() && pre.termVertexp == entryVtxp && pre.finalCondp
+                && !delayp->isUnbounded() && getConstUInt(delayp->lhsp()) == 0
+                && (!delayp->isRangeDelay() || getConstUInt(delayp->rhsp()) == 0)
+                && !exprp->isMultiCycleSva()) {
+                AstNodeExpr* const condp
+                    = new AstLogAnd{sexprp->fileline(), pre.finalCondp->cloneTreePure(false),
+                                    exprp->cloneTreePure(false)};
+                condp->dtypeSetBit();
+                freeUnlinkedCondp(pre.finalCondp);
+                return {entryVtxp, condp, {}};
+            }
             if (pre.finalCondp) {
                 SvaStateVertex* const condVtxp = scopedCreateVertex();
                 SvaTransEdge* const edgep
@@ -755,6 +768,9 @@ class SvaNfaBuilder final {
             return BuildResult::failWithError();
         }
         const unsigned minN = getConstUInt(repp->countp());
+        // 'b[*1]' is the boolean 'b'; V3Width canonicalised '[*1:1]' to '[*1]'
+        if (m_temporalGuardStack.empty() && minN == 1 && !repp->maxCountp() && !repp->unbounded())
+            return {entryVtxp, exprp, {}};
 
         // Sum sites across prefix + unbounded/range tail so one hoist covers
         // every check edge of this repetition.
@@ -1729,8 +1745,12 @@ public:
 
         // Followed-by requires pure-boolean antecedent for non-vacuous-fail at
         // the attempt-start cycle. IEEE 1800-2023 16.12.9 permits a multi-cycle
-        // sequence LHS, so this is an implementation gap rather than illegal SV.
-        if (isFollowedBy && antResult.termVertexp != entryVtxp) {
+        // sequence LHS, so this is an implementation gap rather than illegal SV. '#=#' counts
+        // one failure per tick, so even a single-cycle sequence LHS stays unsupported there.
+        if (isFollowedBy
+            && (antResult.termVertexp != entryVtxp
+                || (!isOverlapped && (VN_IS(antExprp, SConsRep) || VN_IS(antExprp, SExpr))))) {
+            freeUnlinkedCondp(antResult.finalCondp);
             errorNodep->v3warn(E_UNSUPPORTED,
                                "Unsupported: sequence expression as antecedent of followed-by"
                                " (#-# / #=#) (IEEE 1800-2023 16.12.9)");
