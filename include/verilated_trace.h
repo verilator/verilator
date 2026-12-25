@@ -388,9 +388,14 @@ private:
     void exitUnpackedStruct(const char*, const VlRtmdDataType&) override final {
         unpackedStructClose();
     }
-    // Unpacked unions are not traced
-    void enterUnpackedUnion(const char*, const VlRtmdDataType&) override final {}
-    void exitUnpackedUnion(const char*, const VlRtmdDataType&) override final {}
+    // LCOV_EXCL_START - Variables containing an unpacked union are never traced
+    void enterUnpackedUnion(const char*, const VlRtmdDataType&) override final {
+        VL_FATAL_MT(__FILE__, __LINE__, "", "Unpacked unions are not traced");
+    }
+    void exitUnpackedUnion(const char*, const VlRtmdDataType&) override final {
+        VL_FATAL_MT(__FILE__, __LINE__, "", "Unpacked unions are not traced");
+    }
+    // LCOV_EXCL_STOP
     void enterPackedArray(const char* namep, const VlRtmdDataType& dtype) override final {
         packedArrayOpen(namep, dtype.left(), dtype.right());
     }

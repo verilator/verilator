@@ -126,6 +126,7 @@
     var uni : union (no address)
     var uinfo : struct (no address)
     var unis : union _ [0:1] (no address)
+    var uni_event : union (no address)
     tick : task
       var ticks : int (no address)
     endtask : tick

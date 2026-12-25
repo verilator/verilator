@@ -182,6 +182,10 @@ module t (
     logic flag;
   } uinfo;
   uni_t unis[2];
+  union {
+    event e;
+    int i;
+  } uni_event;
 
   // Static, so its variable is described in its own level
   task tick();

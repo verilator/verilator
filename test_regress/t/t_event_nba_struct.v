@@ -20,10 +20,6 @@ module t (
 );
   s_t s  /*verilator public_flat_rw*/;
   s_t s2;
-  union {
-    event e;
-    int i;
-  } u;
   int cyc = 0;
   always @(posedge clk) begin
     cyc <= cyc + 1;

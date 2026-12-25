@@ -318,6 +318,11 @@ TOP : $root
         hi : logic [7:0] (no address)
       exitUnpackedUnion
     exitUnpackedArray
+    var uni_event : union (no address)
+    enterUnpackedUnion, 2 members
+      e : event (no address)
+      i : int (no address)
+    exitUnpackedUnion
     tick : task
       var ticks : int (no address)
     endtask : tick
