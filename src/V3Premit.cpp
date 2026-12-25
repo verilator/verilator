@@ -404,6 +404,9 @@ class PremitVisitor final : public VNVisitor {
         checkNode(nodep);
     }
     void visit(AstArraySel* nodep) override {
+        // The array selected from needs no temporary, even when it is the element of a queue,
+        // dynamic array, or associative array
+        nodep->fromp()->user1(true);
         iterateAndNextNull(nodep->fromp());
         {  // Only the 'from' is part of the assignment LHS
             VL_RESTORER(m_assignLhs);

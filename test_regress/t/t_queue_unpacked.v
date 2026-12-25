@@ -45,12 +45,6 @@ module t;
       `checks(iq[2][1], "world");
     end
 
-`ifndef verilator
-    // Need wide conversion into VlUnpacked types
-
-    // If we convert all arrays to VlUnpacked it works, so we need to track
-    // data types and insert conversions perhaps in V3Cast, but we currently
-    // don't know the output datatypes, so work needed.
     begin
       q_warray_t iq;
       warray_t a;
@@ -64,7 +58,6 @@ module t;
       `checks(b0[0], "abcdefg_ijkl");
       `checks(b0[1], "012123123128");
     end
-`endif
 
     $write("*-* All Finished *-*\n");
     $finish;
