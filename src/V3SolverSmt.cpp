@@ -3101,6 +3101,9 @@ class SolverSmtLowering final : public V3SolverLowering {
     int m_distNum = 0;  // Dist bucket variable counter within a class for var naming
     std::set<std::string> m_writtenVars;  // Track write_var calls per class to avoid duplicates
     std::map<AstClass*, VInsertionSet<AstVar*>> m_sizeConstrainedArrays;  // Per-class arrays
+    // Classes with a dist whose weights read rand vars. Those vars are solved before the
+    // dist's own variable, as for rand function arguments (IEEE 1800-2017 18.5.12).
+    std::unordered_set<const AstClass*> m_weightPinClasses;
     uint32_t m_uniqueConstraintId = 0;  // current ID of unique call
 
     // METHODS
@@ -3731,7 +3734,8 @@ class SolverSmtLowering final : public V3SolverLowering {
     // Replace AstDist with weighted bucket selection via AstConstraintIf chain.
     // Supports both constant and variable weight expressions.
     void lowerDistConstraints(AstTask* taskp, AstNodeConstraintItem* constrItemsp,
-                              AstVar* randModeVarp, AstConstraintForeach* foreachp = nullptr) {
+                              AstVar* randModeVarp, AstClass* classp,
+                              AstConstraintForeach* foreachp = nullptr) {
         // When inside a foreach, bucket preamble stmts are appended to the list in
         // foreachp->user3p(), shared by every dist of that foreach, so
         // visit(AstConstraintForeach*) can inject them into the real AstForeach body.
@@ -3750,14 +3754,14 @@ class SolverSmtLowering final : public V3SolverLowering {
         for (AstNodeConstraintItem* const itemp : VNList<AstNodeConstraintItem>{constrItemsp}) {
             // dist can appear inside an if/else or foreach constraint.
             if (AstConstraintIf* const cifp = VN_CAST(itemp, ConstraintIf)) {
-                lowerDistConstraints(taskp, cifp->thensp(), randModeVarp, foreachp);
+                lowerDistConstraints(taskp, cifp->thensp(), randModeVarp, classp, foreachp);
                 if (cifp->elsesp()) {
-                    lowerDistConstraints(taskp, cifp->elsesp(), randModeVarp, foreachp);
+                    lowerDistConstraints(taskp, cifp->elsesp(), randModeVarp, classp, foreachp);
                 }
                 continue;
             }
             if (AstConstraintForeach* const cfep = VN_CAST(itemp, ConstraintForeach)) {
-                lowerDistConstraints(taskp, cfep->bodyp(), randModeVarp, cfep);
+                lowerDistConstraints(taskp, cfep->bodyp(), randModeVarp, classp, cfep);
                 continue;
             }
 
@@ -3777,7 +3781,7 @@ class SolverSmtLowering final : public V3SolverLowering {
                     AstConstraintIf* const liftedp = liftLogIfChainToConstraintIf(topLogIfp);
                     constrExprp->replaceWith(liftedp);
                     VL_DO_DANGLING(pushDeletep(constrExprp), constrExprp);
-                    lowerDistConstraints(taskp, liftedp->thensp(), randModeVarp, foreachp);
+                    lowerDistConstraints(taskp, liftedp->thensp(), randModeVarp, classp, foreachp);
                     continue;
                 }
             }
@@ -3866,6 +3870,7 @@ class SolverSmtLowering final : public V3SolverLowering {
             VL_DO_DANGLING(pushDeletep(constrExprp), constrExprp);
             // Hard membership precedes the soft bucket chain in the constraint list.
             chainp->addHereThisAsNext(membershipp);
+            addDistWeightPins(chainp, distp, classp);
 
             // Clean up nodes used only as clone templates (never inserted into tree)
             for (auto& bucket : buckets) {
@@ -3874,6 +3879,45 @@ class SolverSmtLowering final : public V3SolverLowering {
             VL_DO_DANGLING(pushDeletep(runningSump), runningSump);
             // Last cumSum is unused (last bucket is unconditional default)
             pushDeletep(cumSums.back());
+        }
+    }
+
+    // Set while the constraints are rebuilt with the solved values of the rand vars the
+    // dist weights read; lives beside the generator so every setup task can read it
+    AstVar* getCreateWeightPinFlag(AstClass* classp) {
+        AstClass* const genClassp = VN_AS(SmtUtil::getRandomGenerator(classp)->user2p(), Class);
+        static const char* const name = "__Vdist_pin_weights";
+        if (AstVar* const flagp = VN_AS(m_memberMap.findMember(genClassp, name), Var)) {
+            return flagp;
+        }
+        AstVar* const flagp
+            = new AstVar{genClassp->fileline(), VVarType::MEMBER, name, genClassp->findBitDType()};
+        flagp->user2p(genClassp);
+        genClassp->addMembersp(flagp);
+        m_memberMap.insert(genClassp, flagp);
+        return flagp;
+    }
+
+    // The bucket draw evaluates the weights in C++, so in the rebuilt constraints pin each
+    // weight that reads rand vars to that value: the solver then cannot change the weights
+    // the draw used. Before the rebuild the flag is clear and the pins are vacuous.
+    void addDistWeightPins(AstNodeConstraintItem* afterp, AstDist* distp, AstClass* classp) {
+        FileLine* const fl = distp->fileline();
+        for (AstDistItem* const ditemp : distp->itemspList()) {
+            AstNodeExpr* const weightp = ditemp->weightp();
+            if (!weightp->user1()) continue;
+            // Extended as in collectDistBuckets; the unmarked side is emitted as its C++ value
+            AstNodeExpr* const solverp = new AstExtend{fl, weightp->cloneTreePure(false), 64};
+            solverp->user1(true);
+            AstNodeExpr* const valuep = new AstExtend{fl, weightp->cloneTreePure(false), 64};
+            AstEq* const eqp = new AstEq{fl, solverp, valuep};
+            eqp->user1(true);
+            AstVar* const flagp = getCreateWeightPinFlag(classp);
+            AstVarRef* const flagRefp
+                = new AstVarRef{fl, VN_AS(flagp->user2p(), NodeModule), flagp, VAccess::READ};
+            afterp->addNextHere(
+                new AstConstraintIf{fl, flagRefp, new AstConstraintExpr{fl, eqp}, nullptr});
+            m_weightPinClasses.insert(classp);
         }
     }
 
@@ -4037,6 +4081,20 @@ class SolverSmtLowering final : public V3SolverLowering {
         return sizeOkVarp;
     }
 
+    // Setup call of the rebuilt constraints, with the dist weights pinned if pinFlagp
+    static AstNodeStmt* newRebuildSetupp(FileLine* fl, AstTask* setupAllTaskp, AstVar* pinFlagp) {
+        AstNodeStmt* const setupp = (new AstTaskRef{fl, setupAllTaskp})->makeStmt();
+        if (!pinFlagp) return setupp;
+        AstNodeModule* const flagModp = VN_AS(pinFlagp->user2p(), NodeModule);
+        AstNodeStmt* const stmtsp
+            = new AstAssign{fl, new AstVarRef{fl, flagModp, pinFlagp, VAccess::WRITE},
+                            new AstConst{fl, AstConst::BitTrue{}}};
+        stmtsp->addNext(setupp);
+        stmtsp->addNext(new AstAssign{fl, new AstVarRef{fl, flagModp, pinFlagp, VAccess::WRITE},
+                                      new AstConst{fl, AstConst::BitFalse{}}});
+        return stmtsp;
+    }
+
     // Rebuild constraints after resize
     void addConstraintRebuild(AstFunc* const randomizep, AstVar* const setupGenp,
                               AstVar* const solveGenp, const VInsertionSet<AstVar*>& sizeArrayVars,
@@ -4119,6 +4177,7 @@ public:
             // Phase 1: Process all constraints (create tasks, run ConstraintExprVisitor)
             // Setup task refs are NOT added to setupAllTaskp here -- done in phase 2
             AstTask* const prepareArraysTaskp = createPrepareConstrainedArraysTask(nodep);
+            bool pinsWeights = false;
             nodep->foreachMember([&](AstClass* const classp, AstConstraint* const constrp) {
                 AstTask* taskp = VN_AS(constrp->user2p(), Task);
                 if (!taskp) {
@@ -4136,8 +4195,10 @@ public:
 
                 if (constrp->itemsp()) expandUniqueElementList(constrp->itemsp());
                 if (constrp->itemsp()) {
-                    lowerDistConstraints(taskp, constrp->itemsp(), randModeVarp);
+                    lowerDistConstraints(taskp, constrp->itemsp(), randModeVarp, classp);
                 }
+                // Base-class constraints may have been lowered while processing the base
+                if (m_weightPinClasses.count(classp)) pinsWeights = true;
                 VInsertionSet<AstVar*>& sizeArrays = m_sizeConstrainedArrays[classp];
                 if (constrp->itemsp()) {
                     AstBegin* const holderp = SmtUtil::newItemsHolderp(
@@ -4222,6 +4283,7 @@ public:
             AstTaskRef* const setupTaskRefp = new AstTaskRef{fl, setupAllTaskp};
             randomizep->addStmtsp(setupTaskRefp->makeStmt());
 
+            AstVar* const weightPinFlagp = pinsWeights ? getCreateWeightPinFlag(nodep) : nullptr;
             if (!sizeArrayVars.empty()) {
                 AstNodeStmt* resizeStmtsp = nullptr;
                 if (AstTask* const resizeAllTaskp
@@ -4231,10 +4293,19 @@ public:
                 AstVar* const sizeOkVarp
                     = addSizeSolvep(randomizep, genp, randModeVarp, sizeArrayVars, resizeStmtsp);
                 addConstraintRebuild(randomizep, genp, genp, sizeArrayVars,
-                                     (new AstTaskRef{fl, setupAllTaskp})->makeStmt());
+                                     newRebuildSetupp(fl, setupAllTaskp, weightPinFlagp));
                 AstVar* const finalOkVarp = addSolvep(randomizep, genp, "__Vfinal_ok");
                 beginValp = new AstAnd{fl, new AstVarRef{fl, sizeOkVarp, VAccess::READ},
                                        new AstVarRef{fl, finalOkVarp, VAccess::READ}};
+            } else if (weightPinFlagp) {
+                // Solve for the rand vars the weights read, then draw with the weights they
+                // give. The last solve keeps the place of a single solve, in beginValp, so a
+                // __VBasicRand run before it cannot overwrite its result.
+                AstVar* const weightsOkVarp = addSolvep(randomizep, genp, "__Vweights_ok");
+                addConstraintRebuild(randomizep, genp, genp, sizeArrayVars,
+                                     newRebuildSetupp(fl, setupAllTaskp, weightPinFlagp));
+                beginValp = new AstAnd{fl, new AstVarRef{fl, weightsOkVarp, VAccess::READ},
+                                       newSolverCallp(genp)};
             } else {
                 beginValp = newSolverCallp(genp);
             }
