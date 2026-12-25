@@ -9,12 +9,8 @@
 
 import vltest_bootstrap
 
-test.scenarios('vlt_all')
+test.scenarios('vlt')
 
-# Recreate the plan so a rerun still launches the failing child Verilation.
-test.clean_objs()
-test.compile(fails='any',
-             verilator_flags2=['--hierarchical'],
-             expect_filename=test.golden_filename)
+test.lint(fails=True, expect_filename=test.golden_filename)
 
 test.passes()
