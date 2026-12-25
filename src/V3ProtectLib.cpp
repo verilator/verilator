@@ -262,7 +262,10 @@ class ProtectVisitor final : public VNVisitor {
         txtp->add(m_seqDeclsp);
         m_tmpDeclsp = new AstTextBlock{fl};
         txtp->add(m_tmpDeclsp);
-        m_inoutDeclsp = new AstTextBlock{fl};
+        // The combo update reads each inout and writes its driver, an inherent loop
+        m_inoutDeclsp
+            = new AstTextBlock{fl, "/*verilator lint_save*/\n/*verilator lint_off UNOPTFLAT*/\n",
+                               "", "/*verilator lint_restore*/\n"};
         txtp->add(m_inoutDeclsp);
 
         // CPP hash value
@@ -539,6 +542,10 @@ class ProtectVisitor final : public VNVisitor {
     }
 
     void restoreInouts() {
+        if (m_inouts.empty()) {
+            VL_DO_DANGLING(pushDeletep(m_inoutDeclsp->unlinkFrBack()), m_inoutDeclsp);
+            return;
+        }
         for (const auto& entry : m_inouts) {
             const InoutPorts& ports = entry.second;
             UASSERT_OBJ(ports.inp && ports.outp && ports.enp, m_vfilep,
@@ -611,7 +618,8 @@ class ProtectVisitor final : public VNVisitor {
             m_seqParamsp->add(tmpName);
         }
 
-        addLocalVariable(m_comboDeclsp, varp, "_combo__V");
+        // The combo value of an inout driver is in the loop through the inout
+        addLocalVariable(restoreInout(varp) ? m_inoutDeclsp : m_comboDeclsp, varp, "_combo__V");
 
         if (m_hasClk) {
             addLocalVariable(m_seqDeclsp, varp, "_seq__V");

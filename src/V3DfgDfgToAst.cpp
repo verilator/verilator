@@ -256,6 +256,7 @@ class DfgToAstVisitor final : DfgVisitor {
         // regularized, so we only need to render variable assignments and update Ast references.
 
         // Render variable assignments
+        DfgVertex::ScopeCache scopeCache;
         for (DfgVertexVar& vtx : dfg.varVertices()) {
             // If there is no driver (this vertex is an input to the graph), then nothing to do.
             if (!vtx.srcp()) {
@@ -269,9 +270,11 @@ class DfgToAstVisitor final : DfgVisitor {
             FileLine* const flp = vtx.driverFileLine() ? vtx.driverFileLine() : vtx.fileline();
             AstVarRef* const lhsp = new AstVarRef{flp, vtx.vscp(), VAccess::WRITE};
 
-            // Add it to the scope holding the target variable
+            // Add it to the scope holding the target variable. If it is written in another
+            // scope, add it to the scope of its driver instead, so logic stays in its scope.
             VL_RESTORER(m_activep);
-            m_activep = getCombActive(vtx.vscp()->scopep());
+            m_activep = getCombActive(vtx.hasOtherScopeWrRefs() ? vtx.srcp()->scopep(scopeCache)
+                                                                : vtx.vscp()->scopep());
 
             // If there is a default value, render all drivers under an AstAlways
             VL_RESTORER(m_alwaysp);

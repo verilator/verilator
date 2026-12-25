@@ -67,15 +67,15 @@ protected:
                     2}
         , m_vscp{vscp} {
         // Increment reference count
-        m_vscp->user1(m_vscp->user1() + 0x80);
-        UASSERT_OBJ((m_vscp->user1() >> 7) > 0, m_vscp, "Reference count overflow");
+        m_vscp->user1(m_vscp->user1() + 0x200);
+        UASSERT_OBJ((m_vscp->user1() >> 9) > 0, m_vscp, "Reference count overflow");
     }
 
 public:
     ~DfgVertexVar() override {
         // Decrement reference count
-        UASSERT_OBJ(m_vscp->user1() >= 0x80, m_vscp, "Reference count underflow");
-        m_vscp->user1(m_vscp->user1() - 0x80);
+        UASSERT_OBJ(m_vscp->user1() >= 0x200, m_vscp, "Reference count underflow");
+        m_vscp->user1(m_vscp->user1() - 0x200);
     }
     ASTGEN_MEMBERS_DfgVertexVar;
 
@@ -106,13 +106,27 @@ public:
     void driverFileLine(FileLine* flp) { m_driverFileLine = flp; }
 
     // Variable referenced from other DFG in the same module/netlist
-    bool hasDfgRefs() const { return m_vscp->user1() >> 8; }  // I.e.: (nodep()->user1() >> 7) > 1
+    bool hasDfgRefs() const { return m_vscp->user1() >> 10; }  // I.e.: (nodep()->user1() >> 9) > 1
 
     // Variable referenced from Ast code in the same module/netlist
     static bool hasModWrRefs(const AstVarScope* nodep) { return nodep->user1() & 0x08; }
     static void setHasModWrRefs(AstVarScope* nodep) { nodep->user1(nodep->user1() | 0x08); }
     bool hasModWrRefs() const { return hasModWrRefs(m_vscp); }
     void setHasModWrRefs() const { setHasModWrRefs(m_vscp); }
+
+    // Variable read or written by logic in a scope other than its own
+    bool hasOtherScopeWrRefs() const { return m_vscp->user1() & 0x100; }
+    bool hasOtherScopeRefs() const { return m_vscp->user1() & 0x180; }
+    void setHasOtherScopeRdRefs() const { m_vscp->user1(m_vscp->user1() | 0x80); }
+    void setHasOtherScopeWrRefs() const { m_vscp->user1(m_vscp->user1() | 0x100); }
+
+    // Whether reads of this variable may be replaced with 'vtx'. Only a variable or a constant
+    // may move into the logic of another scope, as in V3Gate, so V3Combine can still combine
+    // the code of instances.
+    bool mayReplaceReadsWith(const DfgVertex& vtx) const {
+        if (!hasOtherScopeRefs()) return true;
+        return vtx.is<DfgVertexVar>() || vtx.is<DfgConst>();
+    }
 
     // Variable referenced outside the containing module/netlist.
     static bool hasExtRdRefs(const AstVarScope* nodep) { return nodep->user1() & 0x01; }
@@ -138,9 +152,9 @@ public:
     void hideThisCopy(bool hide) {
         const uint64_t extRd = hasOnlyRtmdExtRdRefs() ? 0x01 : 0;
         if (hide) {
-            m_vscp->user1((m_vscp->user1() & ~extRd) - 0x80);
+            m_vscp->user1((m_vscp->user1() & ~extRd) - 0x200);
         } else {
-            m_vscp->user1((m_vscp->user1() | extRd) + 0x80);
+            m_vscp->user1((m_vscp->user1() | extRd) + 0x200);
         }
     }
 

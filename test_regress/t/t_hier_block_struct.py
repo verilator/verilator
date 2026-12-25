@@ -11,8 +11,8 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-# The DPI update reads the inouts and writes their drivers in the same call.
-test.compile(verilator_flags2=['--hierarchical', '-Wno-UNOPTFLAT'])
+# The top level has too little logic to keep all threads busy.
+test.compile(verilator_flags2=['--hierarchical', '-Wno-UNOPTTHREADS'])
 
 test.execute()
 
