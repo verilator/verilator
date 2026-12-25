@@ -30,6 +30,7 @@
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -50,7 +51,8 @@ class EmitCSyms final : EmitCBaseVisitorConst {
     // TYPES
     struct ScopeData final {
         const AstNode* m_nodep;  // Scope symbol-table entry corresponds to
-        const std::string m_symName;  // Mangled name used to build __Vscopep_ variable
+        const std::string m_symName;  // Mangled scope name
+        std::string m_varName;  // C++ expression for its pointer storage in the symbol table
         const std::string m_prettyName;  // Pretty (unprotected) name for display
         const std::string m_defName;  // Name registered for this scope
         const int m_timeunit;  // Timeunit of this scope
@@ -128,7 +130,9 @@ class EmitCSyms final : EmitCBaseVisitorConst {
     std::unordered_map<ScopedVar, ScopeVarData*, ScopedVarHash>
         m_scopeVarsByVar;  // Registered variable identities
     ScopeNames m_scopeNames;  // Each unique AstScopeName. Dpi scopes added later
+    size_t m_scopeArraySize = 0;  // Number of scope pointers stored in the array
     ScopeNames m_dpiScopeNames;  // Each unique AstScopeName for DPI export
+    std::unordered_set<std::string> m_dpiContextScopes;  // Scopes passed to DPI context imports
     ScopeNames m_vpiScopeCandidates;  // All scopes for VPI
     std::vector<IfaceRefData> m_ifaceRefs;  // Each interface reference, for VPI
     std::vector<const AstIndirect*> m_indirects;  // Target of each indirect variable
@@ -200,6 +204,13 @@ class EmitCSyms final : EmitCBaseVisitorConst {
                                << nodep->prettyNameQ());
             }
         }
+    }
+
+    bool hasNamedScope(const std::string& name) const {
+        return v3Global.opt.allPublic() || m_dpiContextScopes.count(name);
+    }
+    const std::string& scopeVar(const std::string& name) const {
+        return m_scopeNames.at(name).m_varName;
     }
 
     static std::string scopeSymString(const std::string& scpname) {
@@ -341,15 +352,15 @@ class EmitCSyms final : EmitCBaseVisitorConst {
         return varp->isParam() && bdtypep && bdtypep->isString();
     }
 
-    static std::string insertVarStatement(const ScopeVarData& svd, const AstScope* const scopep,
-                                          const AstVar* const varp, const int udim, const int pdim,
-                                          const std::string& bounds) {
+    std::string insertVarStatement(const ScopeVarData& svd, const AstScope* const scopep,
+                                   const AstVar* const varp, const int udim, const int pdim,
+                                   const std::string& bounds) const {
         const std::string varExpr = "vlSymsp->" + instName(scopep) + "." + varName(varp);
         const std::string vlEnumType = varp->vlEnumType();
         const bool needsEntSize = needsEmittedEntSize(vlEnumType);
 
         std::string stmt;
-        stmt += "vlSymsp->" + protect("__Vscopep_" + svd.m_scopeName);
+        stmt += "vlSymsp->" + scopeVar(svd.m_scopeName);
         stmt += needsEntSize ? "->varInsertSized(\"" : "->varInsert(\"";
         stmt += V3OutFormatter::quoteNameControls(protect(svd.m_varBasePretty)) + '"';
 
@@ -468,16 +479,14 @@ class EmitCSyms final : EmitCBaseVisitorConst {
                                std::move(rows));
     }
 
-    static std::string insertDTypeVarStatement(const ScopeVarData& svd,
-                                               const AstScope* const scopep,
-                                               const std::string& prettyName,
-                                               const std::string& cName,
-                                               const AstNodeDType* const dtypep, const int udim,
-                                               const int pdim, const std::string& bounds) {
+    std::string insertDTypeVarStatement(const ScopeVarData& svd, const AstScope* const scopep,
+                                        const std::string& prettyName, const std::string& cName,
+                                        const AstNodeDType* const dtypep, const int udim,
+                                        const int pdim, const std::string& bounds) const {
         const std::string vlEnumType = dtypep->vlEnumType();
         const bool needsEntSize = needsEmittedEntSize(vlEnumType);
         std::string stmt;
-        stmt += "vlSymsp->" + protect("__Vscopep_" + svd.m_scopeName);
+        stmt += "vlSymsp->" + scopeVar(svd.m_scopeName);
         stmt += needsEntSize ? "->varInsertSized(\"" : "->varInsert(\"";
         stmt += V3OutFormatter::quoteNameControls(prettyName) + '"';
         const std::string varExpr = "vlSymsp->" + instName(scopep) + "." + cName;
@@ -614,10 +623,10 @@ class EmitCSyms final : EmitCBaseVisitorConst {
         addPackedMemberRows(rows, svd, "0", prettyPrefix, vlEnumType, entSize, sdtypep, 0,
                             isArray);
         const size_t nRows = rows.size();
-        stmts.emplace_back("vlSymsp->" + protect("__Vscopep_" + svd.m_scopeName)
-                           + "->varsInsertFromTable(" + varTableName(modClassName, std::move(rows))
-                           + ", " + std::to_string(nRows) + ", &(vlSymsp->" + instName(scopep)
-                           + "." + elemCName + "));");
+        stmts.emplace_back("vlSymsp->" + scopeVar(svd.m_scopeName) + "->varsInsertFromTable("
+                           + varTableName(modClassName, std::move(rows)) + ", "
+                           + std::to_string(nRows) + ", &(vlSymsp->" + instName(scopep) + "."
+                           + elemCName + "));");
     }
 
     std::string insertForceableVarStatement(const ScopeVarData& svd, const AstScope* const scopep,
@@ -625,7 +634,7 @@ class EmitCSyms final : EmitCBaseVisitorConst {
                                             const int pdim, const std::string& bounds) {
         std::string stmt;
 
-        stmt += "vlSymsp->" + protect("__Vscopep_" + svd.m_scopeName) + "->forceableVarInsert(\"";
+        stmt += "vlSymsp->" + scopeVar(svd.m_scopeName) + "->forceableVarInsert(\"";
         stmt += V3OutFormatter::quoteNameControls(protect(svd.m_varBasePretty)) + '"';
 
         const std::string varExpr = "vlSymsp->" + instName(scopep) + "." + varName(varp);
@@ -815,11 +824,9 @@ class EmitCSyms final : EmitCBaseVisitorConst {
             std::string parentOffset = "VL_IFACEREF_NO_PARENT";
             const auto parent = m_scopeNames.find(ird.m_parentSym);
             if (parent != m_scopeNames.end()) {
-                parentOffset = "offsetof(" + symClass + ", "
-                               + protect("__Vscopep_" + parent->second.m_symName) + ")";
+                parentOffset = "offsetof(" + symClass + ", " + parent->second.m_varName + ")";
             }
-            std::string row
-                = "{offsetof(" + symClass + ", " + protect("__Vscopep_" + scopeSym) + "), ";
+            std::string row = "{offsetof(" + symClass + ", " + scopeVar(scopeSym) + "), ";
             row += parentOffset + ", \"";
             row += V3OutFormatter::quoteNameControls(VIdProtect::protectWordsIf(ird.m_name, true));
             row += "\", \"";
@@ -865,6 +872,15 @@ class EmitCSyms final : EmitCBaseVisitorConst {
         if (v3Global.dpi()) {
             // add dpi scopes to m_scopeNames if not already there
             for (const auto& scp : m_dpiScopeNames) m_scopeNames.emplace(scp.first, scp.second);
+        }
+
+        for (auto& itpair : m_scopeNames) {
+            ScopeData& sd = itpair.second;
+            if (hasNamedScope(itpair.first)) {
+                sd.m_varName = scopeMemberName(sd.m_symName);
+            } else {
+                sd.m_varName = "__Vscopeps[" + std::to_string(m_scopeArraySize++) + "]";
+            }
         }
 
         // Sort by names, so line/process order matters less
@@ -962,12 +978,14 @@ class EmitCSyms final : EmitCBaseVisitorConst {
                 std::forward_as_tuple(name + " " + m_cfuncp->name()),  //
                 std::forward_as_tuple(nodep, m_cfuncp, m_modp));
         } else {
+            const std::string dpiName = nodep->scopeDpiName();
+            if (isDpiContextScope(nodep)) m_dpiContextScopes.emplace(dpiName);
             // Note emplace does not construct when duplicate key
             m_dpiScopeNames.emplace(  //
                 std::piecewise_construct,  //
-                std::forward_as_tuple(nodep->scopeDpiName()),  //
-                std::forward_as_tuple(nodep, nodep->scopeDpiName(), nodep->scopePrettyDpiName(),
-                                      "<null>", timeunit, "SCOPE_OTHER"));
+                std::forward_as_tuple(dpiName),  //
+                std::forward_as_tuple(nodep, dpiName, nodep->scopePrettyDpiName(), "<null>",
+                                      timeunit, "SCOPE_OTHER"));
         }
     }
     void visit(AstVar* nodep) override {
@@ -1140,9 +1158,15 @@ void EmitCSyms::emitSymHdr() {
 
     if (!m_scopeNames.empty()) {  // Scope names
         puts("\n// SCOPE NAMES\n");
+        if (m_scopeArraySize) {
+            // A single array keeps GCC's member lookup cheap even with many scopes.
+            puts("::VerilatedScope* __Vscopeps[" + std::to_string(m_scopeArraySize) + "];\n");
+        }
         for (const auto& itpair : m_scopeNames) {
             const ScopeData& sd = itpair.second;
-            putns(sd.m_nodep, "::VerilatedScope* " + protect("__Vscopep_" + sd.m_symName) + ";\n");
+            if (hasNamedScope(itpair.first)) {
+                putns(sd.m_nodep, "::VerilatedScope* " + sd.m_varName + ";\n");
+            }
         }
     }
 
@@ -1313,8 +1337,7 @@ void EmitCSyms::emitVarTables() {
 void EmitCSyms::buildHierTableRows() {
     const std::string symClass = symClassName();
     const auto offset = [&](const std::string& name) {
-        return "offsetof(" + symClass + ", "
-               + protect("__Vscopep_" + m_scopeNames.at(name).m_symName) + ")";
+        return "offsetof(" + symClass + ", " + scopeVar(name) + ")";
     };
     for (const auto& itpair : m_scopeNames) {
         if (itpair.first == "TOP") continue;
@@ -1495,14 +1518,13 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
     }
 
     // Every scope has the same construction shape, so all fold into one table with no
-    // residual; offsetof bakes the target __Vscopep_* member address into each row.
+    // residual; offsetof bakes the target scope-pointer address into each row.
     if (!m_scopeNames.empty()) {
         stmts.add("// Setup scopes");
         const std::string symClass = symClassName();
         for (const auto& itpair : m_scopeNames) {
             const ScopeData& sd = itpair.second;
-            std::string row
-                = "{offsetof(" + symClass + ", " + protect("__Vscopep_" + sd.m_symName) + "), \"";
+            std::string row = "{offsetof(" + symClass + ", " + sd.m_varName + "), \"";
             const std::pair<size_t, std::string> top = EmitCUtil::splitTopPath(sd.m_prettyName);
             row += V3OutFormatter::quoteNameControls(VIdProtect::protectWordsIf(top.second, true));
             row += "\", \"";
@@ -1545,8 +1567,7 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
                 if (!funcp->dpiExportImpl()) continue;
 
                 std::string stmt;
-                stmt += "vlSymsp->" + protect("__Vscopep_" + scopep->scopeSymName())
-                        + "->exportInsert(";
+                stmt += "vlSymsp->" + scopeVar(scopep->scopeSymName()) + "->exportInsert(";
                 stmt += vfinal + ", \"";
                 // Not protected - user asked for import/export
                 stmt += V3OutFormatter::quoteNameControls(funcp->cname());
@@ -1639,17 +1660,16 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
             if (!rows.empty()) {
                 const size_t rowCount = rows.size();
                 const std::string tableName = varTableName(modClassName, std::move(rows));
-                stmts.add("vlSymsp->" + protect("__Vscopep_" + scopeName)
-                          + "->varsInsertFromTable(" + tableName + ", " + std::to_string(rowCount)
-                          + ", &(vlSymsp->" + instName(instScopep) + "));");
+                stmts.add("vlSymsp->" + scopeVar(scopeName) + "->varsInsertFromTable(" + tableName
+                          + ", " + std::to_string(rowCount) + ", &(vlSymsp->"
+                          + instName(instScopep) + "));");
             }
             if (!m_paramRows.empty()) {
                 const size_t rowCount = m_paramRows.size();
                 const std::string ptrsName
                     = sharedTableName(m_paramPtrTables, m_paramPtrTableByRows,
                                       modClassName + "__VpiParamPtrs", std::move(m_paramPtrs));
-                stmts.add("vlSymsp->" + protect("__Vscopep_" + scopeName)
-                          + "->paramsInsertFromTable("
+                stmts.add("vlSymsp->" + scopeVar(scopeName) + "->paramsInsertFromTable("
                           + varTableName(modClassName, std::move(m_paramRows)) + ", "
                           + std::to_string(rowCount) + ", " + ptrsName + ");");
             }
@@ -1680,9 +1700,14 @@ EmitCSyms::TextStmts EmitCSyms::getSymDtorStmts() {
     }
 
     stmts.add("// Tear down scopes");
+    if (m_scopeArraySize) {
+        stmts.add("for (VerilatedScope*& scopep : vlSymsp->__Vscopeps) {\n"
+                  "        VL_DO_CLEAR(delete scopep, scopep = nullptr);\n    }");
+    }
     for (const auto& itpair : m_scopeNames) {
+        if (!hasNamedScope(itpair.first)) continue;
         const ScopeData& sd = itpair.second;
-        const std::string id = "vlSymsp->" + protect("__Vscopep_" + sd.m_symName);
+        const std::string id = "vlSymsp->" + sd.m_varName;
         stmts.add("VL_DO_CLEAR(delete " + id + ", " + id + " = nullptr);");
     }
 

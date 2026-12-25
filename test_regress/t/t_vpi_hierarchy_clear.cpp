@@ -27,14 +27,17 @@ int main(int argc, char** argv) {
     const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};
     contextp->commandArgs(argc, argv);
 
-    // Vt_vpi_hierarchy_clear::vlSymsp is private, so create a dummy syms object just to be able to
-    // construct the VerilatedScope objects
-    std::unique_ptr<Vt_vpi_hierarchy_clear__Syms> dummySymsp
-        = std::make_unique<Vt_vpi_hierarchy_clear__Syms>(contextp.get(), nullptr,
-                                                         "dummySymsObject", true);
-    std::unique_ptr<VerilatedScope> additionalScope = std::make_unique<VerilatedScope>(
-        dummySymsp.get(), dummySymsp->name(), "t.additional", "additional", "Additional", -12,
-        VerilatedScope::SCOPE_MODULE);
+    const VM_PREFIX other{contextp.get(), "other"};
+    Vt_vpi_hierarchy_clear__Syms* const symsp = other.rootp->vlSymsp;
+    CHECK_RESULT_NZ(symsp->__Vscopep_t__sub);
+    CHECK_RESULT(symsp->__Vscopep_t__sub, contextp->scopeFind("other.t.sub"));
+    VerilatedScope additionalScope{symsp,
+                                   symsp->name(),
+                                   "t.additional",
+                                   "additional",
+                                   "Additional",
+                                   -12,
+                                   VerilatedScope::SCOPE_MODULE};
 
     {
         // Construct and destroy
@@ -44,8 +47,8 @@ int main(int argc, char** argv) {
                           ""}};
 
         // Insert additional scope into map for the first topp
-        VerilatedImp::hierarchyAdd(additionalScope.get(), nullptr);
-        const bool scopeFound = (VerilatedImp::hierarchyMap()->find(additionalScope.get())
+        VerilatedImp::hierarchyAdd(&additionalScope, nullptr);
+        const bool scopeFound = (VerilatedImp::hierarchyMap()->find(&additionalScope)
                                  != VerilatedImp::hierarchyMap()->end());
         CHECK_RESULT_NZ(scopeFound);  // NOLINT(concurrency-mt-unsafe)
     }
@@ -56,7 +59,7 @@ int main(int argc, char** argv) {
                                                         ""}};
 
     // Do not insert additionalScope this time, so it should not be present in the map any more
-    const bool scopeFound = (VerilatedImp::hierarchyMap()->find(additionalScope.get())
+    const bool scopeFound = (VerilatedImp::hierarchyMap()->find(&additionalScope)
                              != VerilatedImp::hierarchyMap()->end());
     CHECK_RESULT_Z(scopeFound);  // NOLINT(concurrency-mt-unsafe)
 
