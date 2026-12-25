@@ -164,6 +164,7 @@ private:
     std::unordered_set<AstVar*> m_clockedWrites;
     std::unordered_map<AstVar*, std::vector<ForceInfo*>> m_rhsDepToForces;
     std::unordered_map<AstScope*, ScopeVarCache> m_scopeVarCaches;
+    int m_nextCaptureId = 0;  // Unique id for function-local RHS capture variables
     bool m_doingAssign = false;  // If true, we're processing procedural continuous assign
                                  // statements instead of force statements
     ProtectedVarRefSet& m_permanentlyProtected;
@@ -581,6 +582,7 @@ public:
                              forceVecDtypep};
             forceVecVarp->funcLocal(false);
             forceVecVarp->isInternal(true);
+            if (varp->isWrittenByDpi()) forceVecVarp->setWrittenByDpi();
             varp->addNextHere(forceVecVarp);
             info.m_forceVecVscp = new AstVarScope{flp, scopep, forceVecVarp};
             scopep->addVarsp(info.m_forceVecVscp);
@@ -684,6 +686,27 @@ public:
         return resultp;
     }
 
+    // Create a scope-level variable that holds a copy of function-local variable 'localVscp',
+    // so a force/assign RHS can be evaluated outside of the function that contains it.
+    AstVarScope* makeLocalCapture(AstVar* forcedVarp, AstVarScope* forcedVscp,
+                                  AstVarScope* localVscp) {
+        AstScope* const scopep = forcedVscp->scopep();
+        FileLine* const flp = localVscp->fileline();
+        AstVar* const capVarp
+            = new AstVar{flp, VVarType::VAR,
+                         forcedVarp->name() + (doingAssign() ? "_VassignLocal" : "__VforceLocal")
+                             + std::to_string(m_nextCaptureId++) + "__" + scopep->nameDotless(),
+                         localVscp->dtypep()};
+        capVarp->funcLocal(false);
+        capVarp->noSubst(true);
+        capVarp->setForcedByCode();
+        if (forcedVarp->isWrittenByDpi()) capVarp->setWrittenByDpi();
+        forcedVarp->addNextHere(capVarp);
+        AstVarScope* const capVscp = new AstVarScope{flp, scopep, capVarp};
+        scopep->addVarsp(capVscp);
+        return capVscp;
+    }
+
     static AstNodeExpr* buildRhsDataExpr(FileLine* flp, const ForceInfo& finfo) {
         UASSERT(finfo.m_rhsVarVscp, "RHS var scope not assigned");
         return new AstVarRef{flp, finfo.m_rhsVarVscp, VAccess::READ};
@@ -713,6 +736,7 @@ public:
                 rhsVarp->noSubst(true);
                 rhsVarp->sigPublic(true);
                 rhsVarp->setForcedByCode();
+                if (varp->isWrittenByDpi()) rhsVarp->setWrittenByDpi();
                 varp->addNextHere(rhsVarp);
                 finfo.m_rhsVarVscp = new AstVarScope{flp, scopep, rhsVarp};
                 scopep->addVarsp(finfo.m_rhsVarVscp);
@@ -915,9 +939,107 @@ static void splitDeassign(AstDeassign* nodep) {
 //######################################################################
 // ForceDiscoveryVisitor - Discover force statements
 
-class ForceDiscoveryVisitor final : public VNVisitorConst {
+class ForceDiscoveryVisitor final : public VNVisitor {
     ForceState& m_state;  // Force state shared across passes
     bool m_inClockedActive = false;  // Under a clocked always block
+    const AstCFunc* m_cfuncp = nullptr;  // Current function
+    std::vector<std::pair<AstCFunc*, std::unordered_set<const AstCFunc*>>>
+        m_dpiExports;  // DPI export implementation functions, with all functions they can reach
+    std::unordered_set<const AstCFunc*> m_dpiReachable;  // Functions callable from a DPI export
+    std::unordered_set<const AstCFunc*> m_dpiForceFuncps;  // DPI reachable functions with force
+    // Capture assignments to insert before their force statement, once iteration is done.
+    // Inserting while iterating would make the iterator visit the force statement twice.
+    std::vector<std::pair<AstNode*, AstAssign*>> m_captureAssignps;
+
+    // Find all functions that are a DPI export, or are called (transitively) from one.
+    // V3Task only marks variables written directly in the export's own function, so a force in
+    // a callee needs this to be treated as written by DPI too.
+    void findDpiReachable(AstNetlist* nodep) {
+        std::unordered_map<const AstCFunc*, std::vector<const AstCFunc*>> callees;
+        nodep->foreach([&](AstCFunc* funcp) {
+            if (funcp->dpiExportImpl())
+                m_dpiExports.emplace_back(funcp, std::unordered_set<const AstCFunc*>{});
+            funcp->foreach([&](AstCCall* callp) { callees[funcp].push_back(callp->funcp()); });
+        });
+        for (auto& pair : m_dpiExports) {
+            std::unordered_set<const AstCFunc*>& reachable = pair.second;
+            std::vector<const AstCFunc*> workps{pair.first};
+            while (!workps.empty()) {
+                const AstCFunc* const funcp = workps.back();
+                workps.pop_back();
+                if (!reachable.insert(funcp).second) continue;  // Reached twice, or recursive
+                for (const AstCFunc* const calleep : callees[funcp]) workps.push_back(calleep);
+            }
+            m_dpiReachable.insert(reachable.begin(), reachable.end());
+        }
+    }
+
+    // V3Task makes a DPI export set the DPI export trigger only when the export itself writes
+    // a non-local variable. When the force is in a callee, make the export set it too, so the
+    // scheduler re-evaluates logic depending on the forced variable after the export is called.
+    void setDpiExportTriggers(AstNetlist* nodep) {
+        for (const auto& pair : m_dpiExports) {
+            AstCFunc* const exportp = pair.first;
+            const bool hasForce
+                = std::any_of(pair.second.begin(), pair.second.end(), [&](const AstCFunc* funcp) {
+                      return m_dpiForceFuncps.count(funcp);
+                  });
+            if (!hasForce) continue;
+
+            AstVarScope* trigp = nodep->dpiExportTriggerp();
+            if (!trigp) {
+                trigp = nodep->topScopep()->createTemp("__Vdpi_export_trigger", 1);
+                nodep->dpiExportTriggerp(trigp);
+            }
+            // The export already sets the trigger if it writes the forced variable directly
+            bool hasTrigger = false;
+            exportp->foreach([&](const AstVarRef* refp) {
+                if (refp->varScopep() == trigp) hasTrigger = true;
+            });
+            if (hasTrigger) continue;
+            FileLine* const flp = exportp->fileline();
+            AstAssign* const assignp
+                = new AstAssign{flp, new AstVarRef{flp, trigp, VAccess::WRITE},
+                                new AstConst{flp, AstConst::BitTrue{}}};
+            exportp->prependStmtsp(assignp);
+            // Same wake up as V3Task does, only reachable when building for SystemC
+            // LCOV_EXCL_START
+            if (v3Global.opt.systemC()) {
+                assignp->addNextHere(
+                    new AstCStmt{flp, "vlSymsp->__Vm_wakeEvent.notify(sc_core::SC_ZERO_TIME);\n"});
+            }
+            // LCOV_EXCL_STOP
+        }
+    }
+
+    // Replace reads of function-local variables in the force RHS with scope-level captures,
+    // assigned just before the force statement. Done on the original statement, so every
+    // later clone of the RHS refers to the capture variables.
+    void captureFuncLocalOperands(AstAssignForce* nodep, AstVar* forcedVarp,
+                                  AstVarScope* forcedVscp) {
+        std::vector<AstVarRef*> localRefps;
+        nodep->rhsp()->foreach([&](AstVarRef* refp) {
+            if (refp->varp()->isFuncLocal()) {
+                UASSERT_OBJ(refp->access().isReadOnly(), refp, "Force RHS writes a variable");
+                localRefps.push_back(refp);
+            }
+        });
+        std::unordered_map<AstVarScope*, AstVarScope*> localToCapture;
+        for (AstVarRef* const refp : localRefps) {
+            AstVarScope* const localVscp = refp->varScopep();
+            auto pair = localToCapture.emplace(localVscp, nullptr);
+            if (pair.second) {
+                pair.first->second = m_state.makeLocalCapture(forcedVarp, forcedVscp, localVscp);
+                FileLine* const flp = nodep->fileline();
+                m_captureAssignps.emplace_back(
+                    nodep,
+                    new AstAssign{flp, new AstVarRef{flp, pair.first->second, VAccess::WRITE},
+                                  new AstVarRef{flp, localVscp, VAccess::READ}});
+            }
+            refp->replaceWith(new AstVarRef{refp->fileline(), pair.first->second, VAccess::READ});
+            VL_DO_DANGLING(refp->deleteTree(), refp);
+        }
+    }
 
     void buildForceableUnpackedArray(AstVarScope* const nodep,
                                      AstUnpackArrayDType* const arrDtypep) {
@@ -986,6 +1108,14 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
         AstVar* const forcedVarp = lhsVarRefp->varp();
         UASSERT(forcedVarp, "VarRef missing Varp");
 
+        // A force reached from a DPI export (even through callees) is written by DPI
+        if (m_dpiReachable.count(m_cfuncp)) {
+            forcedVarp->setWrittenByDpi();
+            m_dpiForceFuncps.insert(m_cfuncp);
+        }
+
+        captureFuncLocalOperands(nodep, forcedVarp, lhsVarRefp->varScopep());
+
         // Resolve force bookkeeping range/padding for the LHS shape.
         ForceState::ForceRangeInfo rangeInfo
             = m_state.getForceRangeInfo(nodep->lhsp(), forcedVarp, true);
@@ -998,19 +1128,25 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
                                    rangeInfo.m_padMsb, rangeInfo.m_hasArraySel);
     }
 
+    void visit(AstCFunc* nodep) override {
+        VL_RESTORER(m_cfuncp);
+        m_cfuncp = nodep;
+        iterateChildren(nodep);
+    }
+
     void visit(AstAssign* nodep) override {
         if (m_state.doingAssign() && m_inClockedActive) {
             if (AstVarRef* const lhsp = VN_CAST(nodep->lhsp(), VarRef)) {
                 m_state.markClockedWrite(lhsp->varp());
             }
         }
-        iterateChildrenConst(nodep);
+        iterateChildren(nodep);
     }
 
     void visit(AstActive* nodep) override {
         VL_RESTORER(m_inClockedActive);
         m_inClockedActive = nodep->hasClocked();
-        iterateChildrenConst(nodep);
+        iterateChildren(nodep);
     }
 
     void visit(AstVarScope* nodep) override {
@@ -1020,14 +1156,14 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
             // duplicate __Vforce* members for every forceable signal.
             if (m_state.doingAssign()) {
                 m_state.getOrCreateVarInfo(nodep);
-                iterateChildrenConst(nodep);
+                iterateChildren(nodep);
                 return;
             }
 
             if (AstUnpackArrayDType* const arrDtypep
                 = VN_CAST(nodep->varp()->dtypeSkipRefp(), UnpackArrayDType)) {
                 buildForceableUnpackedArray(nodep, arrDtypep);
-                iterateChildrenConst(nodep);
+                iterateChildren(nodep);
                 return;
             }
 
@@ -1087,15 +1223,18 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
             m_state.addForceAssignment(varp, nodep, rhsClonep, forceAssignp, rangeLsb, rangeMsb, 0,
                                        padMsb, false);
         }
-        iterateChildrenConst(nodep);
+        iterateChildren(nodep);
     }
 
-    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+    void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
 public:
     explicit ForceDiscoveryVisitor(AstNetlist* nodep, ForceState& state)
         : m_state{state} {
-        iterateAndNextConstNull(nodep->modulesp());
+        findDpiReachable(nodep);
+        iterateAndNextNull(nodep->modulesp());
+        for (const auto& pair : m_captureAssignps) pair.first->addHereThisAsNext(pair.second);
+        setDpiExportTriggers(nodep);
     }
 };
 
