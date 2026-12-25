@@ -1923,6 +1923,10 @@ class TristateVisitor final : public TristateBaseVisitor {
         bool enFromParent = false;  // __en is driven by the instantiating module
         const bool isTopInout = !isIfaceTri && (invarp->direction() == VDirection::INOUT)
                                 && invarp->isIO() && nodep->isTop();
+        // A top-level output that can be Z keeps its value and gets an __en output
+        const bool isTopTriOutput
+            = !isIfaceTri && v3Global.opt.pinsInoutEnables() && v3Global.opt.libCreate().empty()
+              && (invarp->direction() == VDirection::OUTPUT) && invarp->isIO() && nodep->isTop();
         if (!isIfaceTri) {
             if (((v3Global.opt.pinsInoutEnables() || !v3Global.opt.libCreate().empty())
                  && isTopInout)
@@ -1946,6 +1950,8 @@ class TristateVisitor final : public TristateBaseVisitor {
                 if (!m_varAux(invarp).bitPulls.empty()) {
                     UINFO(9, "propagate per-bit pulls to " << outvarp);
                 }
+            } else if (isTopTriOutput) {
+                envarp = getCreateEnVarp(invarp, true);
             } else if (invarp->user1p()) {
                 envarp = VN_AS(invarp->user1p(), Var);  // From CASEEQ, foo === 1'bz
             }
@@ -2124,8 +2130,9 @@ class TristateVisitor final : public TristateBaseVisitor {
         UINFOTREE(9, assp, "", "lhsp-eqn");
         nodep->addStmtsp(new AstAlways{assp});
 
-        // If this is a top-level inout, make sure that the INOUT pins get __en and __out
-        if ((v3Global.opt.pinsInoutEnables() || !v3Global.opt.libCreate().empty()) && isTopInout) {
+        // Make the __en and __out of a top-level inout, and the __en of a top-level output, ports
+        if (((v3Global.opt.pinsInoutEnables() || !v3Global.opt.libCreate().empty()) && isTopInout)
+            || isTopTriOutput) {
             if (envarp) {
                 envarp->primaryIO(true);
                 envarp->direction(VDirection::OUTPUT);

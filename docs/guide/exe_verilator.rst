@@ -1719,6 +1719,10 @@ Summary:
    position to indicate the corresponding bit of the __out variable has
    a value being driven from within the Verilated model.
 
+   A top-level output that can be driven to Z also gets an ``__en``
+   output, and keeps its value in the output itself, so that the caller can
+   apply a pullup to the bits that are not driven.
+
    With :vlopt:`--lib-create` or :vlopt:`--protect-lib`, this option exposes
    the input, ``__out``, and ``__en`` ports in the generated SystemVerilog
    wrapper. Without this option, the wrapper retains the ``inout`` port
