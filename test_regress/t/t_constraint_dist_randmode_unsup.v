@@ -39,15 +39,27 @@ class QSum;
   endfunction
 endclass
 
+class RealState;
+  rand bit r;
+  real v = 0.5;
+  constraint c {
+    v dist {
+      [0.0 : 1.0] :/ 1
+    };
+  }
+endclass
+
 module t;
   initial begin
     automatic COwner co = new;
     automatic QSum qs = new;
+    automatic RealState rs = new;
     automatic int ok;
     co.idx.rand_mode(0);
     qs.iq.rand_mode(0);
     ok = co.randomize();
     ok = qs.randomize();
+    ok = rs.randomize();
     $finish;
   end
 endmodule
