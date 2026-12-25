@@ -850,6 +850,26 @@ class TristateVisitor final : public TristateBaseVisitor {
             splitPullConcatRecurse(nodep, lhsp, nodep->direction());
             VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
         }
+        void visit(AstRtmdVar* nodep) override {
+            AstVarRef* const refp = nodep->refp();
+            if (!refp || !m_tri.m_aliasMap.count(refp->varp())) return;
+            AstNodeExpr* newp = m_tri.buildCanonicalExpr(refp->fileline(), refp->varp(), 0,
+                                                         refp->varp()->width(), refp->access());
+            newp->dtypeFrom(refp);
+            // Must reference a whole variable
+            if (!VN_IS(newp, VarRef)) {
+                FileLine* const flp = refp->fileline();
+                AstVar* const tempp = new AstVar{flp, VVarType::MODULETEMP,
+                                                 "__Valias__" + refp->name(), refp->dtypep()};
+                refp->varp()->addNextHere(tempp);
+                AstAssignW* const assignp
+                    = new AstAssignW{flp, new AstVarRef{flp, tempp, VAccess::WRITE}, newp};
+                tempp->addNextHere(new AstAlways{assignp});
+                newp = new AstVarRef{flp, tempp, VAccess::READ};
+            }
+            refp->replaceWith(newp);
+            VL_DO_DANGLING(pushDeletep(refp), refp);
+        }
         void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
     public:
