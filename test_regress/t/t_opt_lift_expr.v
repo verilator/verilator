@@ -140,6 +140,40 @@ module t;
       default: hit = 3;
     endcase
     `checkh(hit, 2);
+    // A matched item skips the RNG label; a reached RNG label consumes exactly one draw.
+    begin : skipped_case_item_rng
+      process p;
+      string before_draw;
+      string after_draw;
+      int reference_draw;
+      int selector;
+      p = process::self();
+      for (int i = 0; i < 2; ++i) begin
+        before_draw = p.get_randstate();
+        if (i[0]) begin
+          reference_draw = $urandom();
+          after_draw = p.get_randstate();
+          selector = reference_draw[0] ? 8 : 9;
+          p.set_randstate(before_draw);
+        end else begin
+          after_draw = before_draw;
+          selector = 0;
+        end
+        case (selector)
+          0: hit = 10;
+          (1'($urandom()) ? 8 : 9): hit = 40;
+          2: hit = 12;
+          3: hit = 13;
+          4: hit = 14;
+          5: hit = 15;
+          6: hit = 16;
+          7: hit = 17;
+          default: hit = 18;
+        endcase
+        `checkh(hit, i[0] ? 40 : 10);
+        `checkh(p.get_randstate() == after_draw, 1'b1);
+      end
+    end
     // End test
     $write("*-* All Finished *-*\n");
     $finish;

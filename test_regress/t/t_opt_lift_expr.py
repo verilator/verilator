@@ -18,14 +18,14 @@ test.compile(verilator_flags2=['--binary', '--stats', '-fno-const-before-dfg', t
 
 test.execute()
 
-test.file_grep(test.stats, r'LiftExpr, lifted LogAnd\s+(\d+)', 16)
-test.file_grep(test.stats, r'LiftExpr, lifted LogOr\s+(\d+)', 16)
+test.file_grep(test.stats, r'LiftExpr, lifted LogAnd\s+(\d+)', 17)
+test.file_grep(test.stats, r'LiftExpr, lifted LogOr\s+(\d+)', 18)
 test.file_grep(test.stats, r'LiftExpr, lifted LogIf\s+(\d+)', 16)
 test.file_grep(test.stats, r'LiftExpr, lifted Cond\s+(\d+)', 32)
-test.file_grep(test.stats, r'LiftExpr, lifted calls\s+(\d+)', 189)
-test.file_grep(test.stats, r'LiftExpr, lifted case conditions\s+(\d+)', 11)
-test.file_grep(test.stats, r'LiftExpr, lifted impure expressions\s+(\d+)', 2)
-test.file_grep(test.stats, r'LiftExpr, temporaries created\s+(\d+)', 207)
+test.file_grep(test.stats, r'LiftExpr, lifted calls\s+(\d+)', 198)
+test.file_grep(test.stats, r'LiftExpr, lifted case conditions\s+(\d+)', 12)
+test.file_grep(test.stats, r'LiftExpr, lifted impure expressions\s+(\d+)', 3)
+test.file_grep(test.stats, r'LiftExpr, temporaries created\s+(\d+)', 220)
 test.file_grep(test.stats, r'LiftExpr, temporaries reused\s+(\d+)', 16)
 
 test.passes()

@@ -127,6 +127,76 @@ module t;
     `checkh(selector, 2);
   end
 
+  initial begin
+    // Preserve the selected wildcard arm while evaluating its predicate once.
+    begin : conditional_wildcard_arm
+      bit q[$];
+      bit hit;
+      q = '{1'b1, 1'b0};
+      casez (2'b10)
+        (q.pop_front() ? 2'b?0 : 2'b01): hit = 1'b1;
+        default: hit = 1'b0;
+      endcase
+      `checkh(hit, 1'b1);
+      `checkh(q.size(), 1);
+      `checkh(q[0], 1'b0);
+    end
+
+    begin : conditional_wildcard_side_effects
+      bit [1:0] labels[$];
+      bit controls[$];
+      bit hit;
+      labels = '{2'b01, 2'b11};
+      for (int i = 0; i < 2; i++) begin
+        casez (2'b10)
+          (i == 0 ? 2'b?0 : labels.pop_front()): hit = 1;
+          default: hit = 0;
+        endcase
+        `checkh(hit, i == 0);
+        `checkh(labels.size(), 2 - i);
+      end
+      controls = '{1, 0};
+      casez (2'b11)
+        (controls.pop_front() ? labels.pop_front() : 2'b?0): hit = 1;
+        default: hit = 0;
+      endcase
+      `checkh(hit, 1'b1);
+      `checkh(controls.size(), 1);
+      `checkh(labels.size(), 0);
+    end
+
+    begin : unknown_control
+      bit labels[$];
+      bit hit;
+      labels = '{1'b0};
+      // Both arms are false: the two-state queue element cannot be X.
+      case (1'b0)
+        // verilator lint_off CASEWITHX
+        (1'bx ? labels[0] === 1'bx : labels.pop_front()): hit = 1;
+        // verilator lint_on CASEWITHX
+        default: hit = 0;
+      endcase
+      `checkh(hit, 1'b1);
+    end
+
+    // Snapshot the selector before a constructor-hidden mutation in a nonmatching item.
+    begin : constructor_selector_snapshot
+      typedef bit [2:0] Q[$];
+      Q q;
+      Q want;
+      bit hit;
+      q = '{3'd1, 3'd2, 3'd3};
+      want = '{3'd1};
+      case (q.size())
+        (want == Q'{q.pop_front()} ? 10 : 20): hit = 1'b0;
+        3: hit = 1'b1;
+        default: hit = 1'b0;
+      endcase
+      `checkh(hit, 1'b1);
+      `checkh(q.size(), 2);
+    end
+  end
+
   task automatic check_task_selector_snapshot();
     int selector = 1;
     bit hit;
