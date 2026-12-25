@@ -470,6 +470,20 @@ class ParamProcessor final {
         if (consp->defaultp()) key += "default:" + paramValueString(consp->defaultp()) + ",";
         return key + "}";
     }
+    // Names of the scopes declaring type 'nodep', as other scopes may have a type of the same
+    // name. By name(), as copies of a module may have the same prettyDTypeName().
+    static string typeScopeString(const AstNode* nodep) {
+        string scope;
+        while ((nodep = nodep->aboveLoopp())) {
+            if (VN_IS(nodep, NodeModule) || VN_IS(nodep, GenBlock) || VN_IS(nodep, NodeFTask)
+                || VN_IS(nodep, NodeBlock)) {
+                scope = nodep->name() + "." + scope;
+            }
+            // Above is only the list of all modules, slow to go through
+            if (VN_IS(nodep, NodeModule) && !VN_IS(nodep, Class)) break;
+        }
+        return scope;
+    }
     static string paramValueString(const AstNode* nodep) {
         if (const AstRefDType* const refp = VN_CAST(nodep, RefDType)) {
             nodep = refp->skipRefToNonRefp();
@@ -485,7 +499,8 @@ class ParamProcessor final {
             }
         } else if (const AstNodeUOrStructDType* const dtypep
                    = VN_CAST(nodep, NodeUOrStructDType)) {
-            key += " ";
+            // By the declared type, as a 4-state copy V3Width makes of it is in the type table
+            key = typeScopeString(dtypep->originalOrThisDTypep()) + key + " ";
             key += dtypep->verilogKwd();
             key += " {";
             for (const AstNode* const memberp : dtypep->memberspList()) {
@@ -574,8 +589,8 @@ class ParamProcessor final {
                 } else {
                     // A specialized class is named in full, to distinguish specializations,
                     // else by origName. Scope distinguishes same-named different classes.
-                    key = VString::dot(classRefp->classp()->dtypeNameScope(),
-                                       "::", isSpecialized ? className : origName);
+                    key = typeScopeString(classRefp->classp())
+                          + (isSpecialized ? className : origName);
                 }
             } else {
                 // classp() should always be set; unresolved class refs
@@ -602,7 +617,7 @@ class ParamProcessor final {
         } else if (const AstEnumDType* const dtypep = VN_CAST(nodep, EnumDType)) {
             // With the items, as prettyDTypeName() omits them, yet a specialization of a class
             // may declare an enumeration of the same name with other values
-            key += " enum {";
+            key = typeScopeString(dtypep->originalOrThisDTypep()) + key + " enum {";
             for (const AstEnumItem* const itemp : dtypep->originalOrThisDTypep()->itemspList()) {
                 const AstConst* const constp = VN_CAST(itemp->valuep(), Const);
                 key += itemp->name() + "=" + (constp ? constp->num().ascii() : "?") + ";";
