@@ -32,14 +32,153 @@ class FuncConstraintTest;
   endfunction
 endclass
 
+class LocalVarFuncTest;
+  rand int a;
+  rand int b;
+  rand int max_val;
+  rand int chained_val;
+  rand int init_val;
+  rand int block_val;
+  rand int reassigned_val;
+  rand int ret_assigned_val;
+  rand int compound_val;
+  rand int ret_compound_val;
+  rand int disable_val;
+  rand int write_val;
+  rand int var_begin_val;
+  rand int ret_begin_val;
+  rand int nested_ret_val;
+  rand int member_val;
+  rand int member_ref_val;
+
+  function int max_of(int x, int y);
+    int mv;
+    mv = (x > y) ? x : y;
+    return mv;
+  endfunction
+
+  function int chained(int x, int y);
+    int t1;
+    int t2;
+    t1 = x + 1;
+    t2 = t1 * 2;
+    return t2 + y;
+  endfunction
+
+  function int initialized(int x);
+    int t = x + 1;
+    return t;
+  endfunction
+
+  function int blocked(int x);
+    int t;
+    begin
+      t = x + 1;
+    end
+    return t;
+  endfunction
+
+  function int reassigned(int x);
+    int t;
+    t = x + 1;
+    t = x + 2;
+    return t;
+  endfunction
+
+  function int ret_assigned(int x);
+    ret_assigned = x + 1;
+    ret_assigned = x + 2;
+    ret_assigned = x + 3;
+    return ret_assigned;
+  endfunction
+
+  function int compound_assigned(int x);
+    int t;
+    t = x;
+    t += 2;
+    return t;
+  endfunction
+
+  function int ret_compound_assigned(int x);
+    ret_compound_assigned = x;
+    ret_compound_assigned += 2;
+    return ret_compound_assigned;
+  endfunction
+
+  function int disabled_block(int x);
+    int t;
+    begin : disable_blk
+      t = x + 1;
+      disable disable_blk;
+      t = x + 100;
+    end
+    t = t + 2;
+    return t;
+  endfunction
+
+  function int writes_statement(int x);
+    int t;
+    t = x + 1;
+    $write("ignored");
+    return t;
+  endfunction
+
+  function int var_in_begin(int x);
+    begin
+      int u;
+      u = x + 1;
+      return u;
+    end
+  endfunction
+
+  function int ret_in_begin(int x);
+    begin
+      return x + 1;
+    end
+  endfunction
+
+  function int nested_return(int x);
+    begin : ret_blk
+      return x;
+      disable ret_blk;
+    end
+  endfunction
+
+  function int member_ref(int x);
+    return x + member_val;
+  endfunction
+
+  constraint local_con {
+    a inside {[0 : 9]};
+    b inside {[0 : 9]};
+    max_val == max_of(a, b);
+    chained_val == chained(a, b);
+    init_val == initialized(a);
+    block_val == blocked(a);
+    reassigned_val == reassigned(a);
+    ret_assigned_val == ret_assigned(a);
+    compound_val == compound_assigned(a);
+    ret_compound_val == ret_compound_assigned(a);
+    disable_val == disabled_block(a);
+    write_val == writes_statement(a);
+    var_begin_val == var_in_begin(a);
+    ret_begin_val == ret_in_begin(a);
+    nested_ret_val == nested_return(a);
+    member_val inside {[0 : 9]};
+    member_ref_val == member_ref(a);
+  }
+endclass
+
 module t;
   FuncConstraintTest fct;
+  LocalVarFuncTest lvf;
   int rand_ok;
   bit [7:0] min_val;
   bit [7:0] max_val;
 
   initial begin
     fct = new();
+    lvf = new();
 
     repeat (10) begin
       rand_ok = fct.randomize();
@@ -50,6 +189,23 @@ module t;
       min_val = fct.get_min_value(fct.mask);
       max_val = fct.get_max_value(fct.mask);
       `check_range(fct.value, min_val, max_val)
+
+      rand_ok = lvf.randomize();
+      `checkd(rand_ok, 1)
+      `checkd(lvf.max_val, (lvf.a > lvf.b) ? lvf.a : lvf.b)
+      `checkd(lvf.chained_val, (lvf.a + 1) * 2 + lvf.b)
+      `checkd(lvf.init_val, lvf.a + 1)
+      `checkd(lvf.block_val, lvf.a + 1)
+      `checkd(lvf.reassigned_val, lvf.a + 2)
+      `checkd(lvf.ret_assigned_val, lvf.a + 3)
+      `checkd(lvf.compound_val, lvf.a + 2)
+      `checkd(lvf.ret_compound_val, lvf.a + 2)
+      `checkd(lvf.disable_val, lvf.a + 3)
+      `checkd(lvf.write_val, lvf.a + 1)
+      `checkd(lvf.var_begin_val, lvf.a + 1)
+      `checkd(lvf.ret_begin_val, lvf.a + 1)
+      `checkd(lvf.nested_ret_val, lvf.a)
+      `checkd(lvf.member_ref_val, lvf.a + lvf.member_val)
     end
 
     $write("*-* All Finished *-*\n");

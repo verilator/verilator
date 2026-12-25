@@ -1,0 +1,24 @@
+%Warning-CONSTRAINTIGN: t/t_constraint_func_call_unsup_control.v:57:22: Unsupported: complex function in constraint, treating as state
+   57 |   constraint c {x <= control_func(y);}
+      |                      ^~~~~~~~~~~~
+                        ... For warning description see https://verilator.org/warn/CONSTRAINTIGN?v=latest
+                        ... Use "/* verilator lint_off CONSTRAINTIGN */" and lint_on around source to disable this message.
+%Warning-CONSTRAINTIGN: t/t_constraint_func_call_unsup_control.v:58:22: Unsupported: complex function in constraint, treating as state
+   58 |   constraint d {x <= static_func(y);}
+      |                      ^~~~~~~~~~~
+%Warning-CONSTRAINTIGN: t/t_constraint_func_call_unsup_control.v:59:22: Unsupported: complex function in constraint, treating as state
+   59 |   constraint e {x <= static_reset_func(y);}
+      |                      ^~~~~~~~~~~~~~~~~
+%Warning-CONSTRAINTIGN: t/t_constraint_func_call_unsup_control.v:60:22: Unsupported: complex function in constraint, treating as state
+   60 |   constraint f {x <= no_ret_func(y);}
+      |                      ^~~~~~~~~~~
+%Warning-CONSTRAINTIGN: t/t_constraint_func_call_unsup_control.v:61:22: Unsupported: complex function in constraint, treating as state
+   61 |   constraint g {x <= partial_then_control(y);}
+      |                      ^~~~~~~~~~~~~~~~~~~~
+%Warning-CONSTRAINTIGN: t/t_constraint_func_call_unsup_control.v:62:22: Unsupported: complex function in constraint, treating as state
+   62 |   constraint h {x <= reads_ret_func(y);}
+      |                      ^~~~~~~~~~~~~~
+%Warning-CONSTRAINTIGN: t/t_constraint_func_call_unsup_control.v:63:22: Unsupported: complex function in constraint, treating as state
+   63 |   constraint i {x <= skip_jump_func(y);}
+      |                      ^~~~~~~~~~~~~~
+%Error: Exiting due to
