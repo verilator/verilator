@@ -38,12 +38,13 @@ class DataflowOptimize final {
     // AstVarScope::user1 -> int, used as a bit-field
     // - bit0: Read via AstVarXRef (hierarchical reference)
     // - bit1: Written via AstVarXRef (hierarchical reference)
-    // - bit2: Read by logic in same module/netlist not represented in DFG
     // - bit3: Written by logic in same module/netlist not represented in DFG
     // - bit4: Has READWRITE references
     // - bit5: Has DfgPrev instance
     // - bit6: Only read externally via the RTMD
-    // - bit31-7: Reference count, how many DfgVertexVar represent this variable
+    // - bit7: Read by logic in a scope other than its own
+    // - bit8: Written by logic in a scope other than its own
+    // - bit31-9: Reference count, how many DfgVertexVar represent this variable
     //
     // AstNode::user2/user3/user4 can be used by various DFG algorithms
     const VNUser1InUse m_user1InUse;
@@ -92,7 +93,6 @@ class DataflowOptimize final {
                 const bool hasExtWr =  //
                     (varp->isPrimaryIO() && varp->isNonOutput())  // Top level port - writable
                     || varp->isSigUserRWPublic()  // Writable by user
-                    || varp->keepPort()  // Kept port of a non-inlined module
                     ;
                 if (hasExtRd) DfgVertexVar::setHasExtRdRefs(vscp);
                 if (hasExtWr) DfgVertexVar::setHasExtWrRefs(vscp);

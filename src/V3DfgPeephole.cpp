@@ -1399,6 +1399,8 @@ class V3DfgPeephole final : public DfgVisitor {
 
             // Sel from a partial variable (including narrowed vertex)
             if (DfgVarPacked* const varp = fromp->cast<DfgVarPacked>()) {
+                // Only a variable may move across scopes, so instances can still be combined
+                if (varp->hasOtherScopeRefs()) break;
                 // Find the driver of this range
                 const auto pair = varp->driverOfRange(lsb, width);
                 DfgVertex* const driverp = pair.first;
@@ -2143,6 +2145,9 @@ class V3DfgPeephole final : public DfgVisitor {
             }
             return;
         }
+
+        // Only a variable may move across scopes, so instances can still be combined
+        if (varp->hasOtherScopeRefs()) return;
 
         if (DfgSpliceArray* const splicep = srcp->cast<DfgSpliceArray>()) {
             DfgVertex* const driverp = splicep->driverAt(idxp->toSizeT());

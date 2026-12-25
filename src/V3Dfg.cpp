@@ -763,6 +763,28 @@ DfgVertexVar* DfgVertex::getResultVar() {
     return resp;
 }
 
+// Scope of a variable computed from 'vtx' through operations only, if it is driven from its own
+// scope. That is the scope of the logic 'vtx' came from. Returns nullptr if there is none, or if
+// it is a package scope.
+static AstScope* sinkScopep(const DfgVertex& vtx,
+                            std::unordered_map<const DfgVertex*, AstScope*>& cache) {
+    // Note: the recursive invocation can cause a re-hash but that will not invalidate references
+    const auto pair = cache.emplace(&vtx, nullptr);
+    AstScope*& resultr = pair.first->second;
+    if (!pair.second) return resultr;
+    vtx.foreachSink([&](const DfgVertex& sink) {
+        if (const DfgVertexVar* const varp = sink.cast<DfgVertexVar>()) {
+            if (varp->hasOtherScopeWrRefs()) return false;
+            AstScope* const scopep = varp->vscp()->scopep();
+            if (!VN_IS(scopep->modp(), Package)) resultr = scopep;
+        } else if (!sink.is<DfgVertexAst>()) {
+            resultr = sinkScopep(sink, cache);
+        }
+        return resultr != nullptr;
+    });
+    return resultr;
+}
+
 AstScope* DfgVertex::scopep(ScopeCache& cache, bool tryResultVar) VL_MT_DISABLED {
     // If this is a variable, we are done
     if (const DfgVertexVar* const varp = this->cast<DfgVertexVar>()) {
@@ -779,21 +801,24 @@ AstScope* DfgVertex::scopep(ScopeCache& cache, bool tryResultVar) VL_MT_DISABLED
     AstScope* const rootp = v3Global.rootp()->topScopep()->scopep();
 
     // Note: the recursive invocation can cause a re-hash but that will not invalidate references
-    AstScope*& resultr = cache[this];
+    AstScope*& resultr = cache.m_scopes[this];
     if (!resultr) {
         // Mark to prevent infinite recursion on circular graphs - should never be called on such
         resultr = reinterpret_cast<AstScope*>(1);
-        // Find scope based on sources, falling back on the root scope. Never use a package
-        // scope, including the constant pool, so new variables are not created in packages.
-        AstScope* foundp = nullptr;
-        foreachSource([&](DfgVertex& src) {
-            AstScope* const scp = src.scopep(cache, true);
-            if (scp != rootp && !VN_IS(scp->modp(), Package)) {
-                foundp = scp;
-                return true;
-            }
-            return false;
-        });
+        // Use the scope of a variable computed from this vertex if possible. Otherwise find scope
+        // based on sources, falling back on the root scope. Never use a package scope,
+        // including the constant pool, so new variables are not created in packages.
+        AstScope* foundp = sinkScopep(*this, cache.m_sinkScopes);
+        if (!foundp) {
+            foreachSource([&](DfgVertex& src) {
+                AstScope* const scp = src.scopep(cache, true);
+                if (scp != rootp && !VN_IS(scp->modp(), Package)) {
+                    foundp = scp;
+                    return true;
+                }
+                return false;
+            });
+        }
         resultr = foundp ? foundp : rootp;
     }
 
