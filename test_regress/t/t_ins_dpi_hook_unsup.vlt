@@ -1,0 +1,36 @@
+// DESCRIPTION: Verilator: Verilog Test module
+//
+// This file ONLY is placed under the Creative Commons Public Domain.
+// SPDX-FileCopyrightText: 2026 Wilson Snyder
+// SPDX-License-Identifier: CC0-1.0
+
+`verilator_config
+
+insert_dpihook -callback "cb" -var "t.a1.clk"
+insert_dpihook -callback "cb" -var "t.a1.sum"
+insert_dpihook -callback "cb" -var "t.cs.c"
+insert_dpihook -callback "cb" -var "t.cs"
+insert_dpihook -callback "cb" -var "t.ck2[0]"
+insert_dpihook -callback "cb" -var "t.pk.c"
+insert_dpihook -callback "cb" -var "t.tk.tick"
+insert_dpihook -callback "cb" -var "t.ci.c"
+insert_dpihook -callback "cb" -var "t.bi2.us"
+insert_dpihook -callback "cb" -var "t.bi3.rv"
+insert_dpihook -callback "cb" -var "t.bi4.seed"
+insert_dpihook -callback "cbp" -var "t.u[0].sig"
+insert_dpihook -callback "cbp" -var "t.ud.a"
+insert_dpihook -callback "cbp" -var "t.ud.a.m"
+insert_dpihook -callback "cbp" -var "t.bi.p.a"
+insert_dpihook -callback "cb" -var "t.s.arr"
+insert_dpihook -callback "cb" -var "t.g[0].gs.b"
+insert_dpihook -callback "cb" -var "t.ch"
+insert_dpihook -callback "cb" -var "t.q"
+insert_dpihook -callback "cb" -var "t.wa"
+insert_dpihook -callback "cb" -var "t.mws"
+insert_dpihook -callback "cb" -var "t.mws.w"
+insert_dpihook -callback "cb" -var "t.warr[1]"
+insert_dpihook -callback "cb" -var "t.m.t"
+insert_dpihook -callback "cb" -var "t.m.r"
+insert_dpihook -callback "cb" -var "t.mw"
+insert_dpihook -callback "cb" -var "t.rs"
+insert_dpihook -callback "cb" -var "t.bigmem"
