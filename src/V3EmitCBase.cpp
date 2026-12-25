@@ -249,6 +249,9 @@ std::string EmitCBaseVisitorConst::emitSplitTextStmts(TextStmts& stmts, const st
             openNewOutputSourceFile(funcName, true, support, descriptionp);
             // Emit header
             emitHeader();
+            for (size_t j = splitStart; j < splitEnd; ++j) {
+                if (stmts[j].m_emitDecls) stmts[j].m_emitDecls();
+            }
             // Declare called sub-functions
             if (callsSubFuncs) {
                 puts("\n");

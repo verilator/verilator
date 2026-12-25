@@ -1174,12 +1174,8 @@ public:
         }
     }
     void visit(AstScopeName* nodep) override {
-        // For use under AstCCalls for dpiImports.  ScopeNames under
-        // displays are handled in AstDisplay
-        if (!nodep->dpiExport()) {
-            // this is where the DPI import context scope is set
-            const string scope = nodep->scopeDpiName();
-            putnbs(nodep, "(vlSymsp->" + protect("__Vscopep_" + scope) + ")");
+        if (isDpiContextScope(nodep)) {
+            putnbs(nodep, "(vlSymsp->" + scopeMemberName(nodep->scopeDpiName()) + ")");
         }
     }
     void visit(AstSFormat* nodep) override {

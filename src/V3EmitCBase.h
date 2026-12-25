@@ -164,18 +164,19 @@ public:
         struct Stmt final {
             std::string m_text;  // Statement text
             size_t m_cost;  // Cost of statement, for splitting
+            std::function<void()> m_emitDecls;  // Emit dependencies in the containing file
         };
 
     private:
         std::vector<Stmt> m_stmts;  // Statements
 
     public:
-        // Add a statement
-        void add(const std::string& stmt) {
+        // Add a statement and the declarations needed by its output file
+        void add(const std::string& stmt, std::function<void()> emitDecls = {}) {
             const size_t cost = stmt.empty() || VString::startsWith(stmt, "//")
                                     ? 0  // Blanks and comments are free
                                     : AstNode::INSTR_COUNT_CTOR_DTOR;
-            m_stmts.push_back({stmt, cost});
+            m_stmts.push_back({stmt, cost, std::move(emitDecls)});
         }
         size_t size() const { return m_stmts.size(); }
         const Stmt& operator[](size_t i) const { return m_stmts[i]; }
@@ -311,6 +312,14 @@ public:
     void ensureNewLine() { ofp()->ensureNewLine(); }
     bool optSystemC() { return v3Global.opt.systemC(); }
     static string protect(const string& name) VL_MT_SAFE { return VIdProtect::protect(name); }
+    // A DPI context import passes its scope pointer to the generated call.
+    static bool isDpiContextScope(const AstScopeName* nodep) {
+        return !nodep->dpiExport() && !nodep->forFormat();
+    }
+    // Symbol-table member used by --public callers and DPI context imports.
+    static std::string scopeMemberName(const std::string& scope) {
+        return protect("__Vscopep_" + scope);
+    }
     static string funcNameProtect(const AstCFunc* nodep, const AstNodeModule* modp = nullptr);
     static bool isExplicitlyConstructed(const AstVar* varp) VL_MT_STABLE {
         // Only model member variables may be handled explicitly

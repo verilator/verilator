@@ -21,6 +21,10 @@ test.compile(make_top_shell=False,
              v_flags2=["+define+USE_VPI_NOT_DPI"],
              verilator_flags2=["--exe --vpi --no-l2name", test.pli_filename, "--public-params"])
 
+if test.vlt_all:
+    test.file_grep_not(test.obj_dir + "/" + test.vm_prefix + "__Syms__Slow.cpp",
+                       r'^extern const [^;=\n]+\[\];$')
+
 test.execute(use_libvpi=True)
 
 test.passes()

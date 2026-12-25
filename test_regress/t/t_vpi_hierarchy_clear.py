@@ -13,7 +13,7 @@ test.scenarios('vlt_all')
 
 test.compile(make_top_shell=False,
              make_main=False,
-             verilator_flags2=["--exe --vpi", test.pli_filename])
+             verilator_flags2=["--exe --vpi -Wno-UNOPTPUBLIC --public", test.pli_filename])
 
 test.execute()
 
