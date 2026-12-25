@@ -29,6 +29,13 @@ module t;
     x[9:3] = 7'b1011010;
     `checkh(x, 6'b010000);  // Const, select width > declared width, OOB high
 
+    // verilator lint_off WIDTHTRUNC
+    x = '1;
+    x[48'h1_0000_0000] = 1'b0;
+    `checkh(x, '1);
+    `checkh(x[48'h1_0000_0000], 1'b0);
+    // verilator lint_on WIDTHTRUNC
+
     i = 4;
     x = 'h0;
     x[i+:5] = 5'b10001;
