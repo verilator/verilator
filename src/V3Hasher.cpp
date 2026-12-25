@@ -628,6 +628,9 @@ class HasherVisitor final : public VNVisitorConst {
     void visit(AstRtmdDTUnpackedStruct* nodep) override {
         m_hash += hashNodeAndIterate(nodep, false, HASH_CHILDREN, []() {});
     }
+    void visit(AstRtmdDTUnpackedUnion* nodep) override {
+        m_hash += hashNodeAndIterate(nodep, false, HASH_CHILDREN, []() {});
+    }
 
 public:
     // CONSTRUCTORS

@@ -299,6 +299,18 @@ public:
     ASTGEN_MEMBERS_AstRtmdDTUnpackedStruct;
     bool hasDType() const override VL_MT_SAFE { return true; }
 };
+class AstRtmdDTUnpackedUnion final : public AstNodeRtmdDataType {
+    // An unpacked union type
+    // @astgen op1 := membersp : List[AstRtmdMember]  // The members
+public:
+    AstRtmdDTUnpackedUnion(FileLine* fl, AstUnionDType* dtypep, AstRtmdMember* membersp)
+        : ASTGEN_SUPER_RtmdDTUnpackedUnion(fl) {
+        this->addMembersp(membersp);
+        this->dtypep(dtypep);
+    }
+    ASTGEN_MEMBERS_AstRtmdDTUnpackedUnion;
+    bool hasDType() const override VL_MT_SAFE { return true; }
+};
 
 // === AstNodeRtmdItem ===
 class AstRtmdHier final : public AstNodeRtmdItem {

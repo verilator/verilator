@@ -93,6 +93,9 @@ uint32_t VlRtmdDataType::memberCount() const {
     if (const VlRtmdDataTypeRow::UnpackedStruct* const structp = row().unpackedStructp()) {
         return structp->m_count;
     }
+    if (const VlRtmdDataTypeRow::UnpackedUnion* const unionp = row().unpackedUnionp()) {
+        return unionp->m_count;
+    }
     // LCOV_EXCL_START
     VL_FATAL_MT(__FILE__, __LINE__, "", "VlRtmdDataType::memberCount called on a non struct type");
     return 0;
@@ -165,6 +168,7 @@ std::string VlRtmdDataType::toString() const {
     }
     // A struct or union is shown by its keywords only, not its members
     if (row().unpackedStructp()) return "struct";
+    if (row().unpackedUnionp()) return "union";
 
     // A packed type is its base type, followed by the packed dimensions. The signedness is that
     // of the outermost type.
@@ -514,15 +518,18 @@ void VlRtmdHierListener::walkDtype(const char* namep, const VlRtmdVarType& varTy
     }
 
     // A struct or union is its members
-    if (dtype.isUnpackedStruct() || dtype.isPackedStruct() || dtype.isPackedUnion()) {
+    if (dtype.isUnpackedStruct() || dtype.isUnpackedUnion() || dtype.isPackedStruct()
+        || dtype.isPackedUnion()) {
         if (dtype.isPackedStruct()) {
             enterPackedStruct(namep, dtype);
         } else if (dtype.isPackedUnion()) {
             enterPackedUnion(namep, dtype);
+        } else if (dtype.isUnpackedUnion()) {
+            enterUnpackedUnion(namep, dtype);
         } else {
             enterUnpackedStruct(namep, dtype);
         }
-        const bool isPacked = !dtype.isUnpackedStruct();
+        const bool isPacked = dtype.isPackedStruct() || dtype.isPackedUnion();
         for (uint32_t i = 0; i < dtype.memberCount(); ++i) {
             const VlRtmdDataTypeRow::Member& member = dtype.member(i);
             const VlRtmdDataType memberType = dtype.memberType(i);
@@ -543,6 +550,8 @@ void VlRtmdHierListener::walkDtype(const char* namep, const VlRtmdVarType& varTy
             exitPackedStruct(namep, dtype);
         } else if (dtype.isPackedUnion()) {
             exitPackedUnion(namep, dtype);
+        } else if (dtype.isUnpackedUnion()) {
+            exitUnpackedUnion(namep, dtype);
         } else {
             exitUnpackedStruct(namep, dtype);
         }
@@ -582,8 +591,8 @@ class VlRtmdHierDumper final : public VlRtmdHierListener {
         if (!m_components) return false;
         // Packed arrays of single bits, e.g. 'logic [7:0]', are not split, as too many
         if (dtype.isPackedArray()) return dtype.elemType().width() > 1;
-        return dtype.isUnpackedArray() || dtype.isUnpackedStruct() || dtype.isPackedStruct()
-               || dtype.isPackedUnion();
+        return dtype.isUnpackedArray() || dtype.isUnpackedStruct() || dtype.isUnpackedUnion()
+               || dtype.isPackedStruct() || dtype.isPackedUnion();
     }
 
     static std::string kindName(VlRtmdVarType::Kind kind) {
@@ -693,6 +702,12 @@ class VlRtmdHierDumper final : public VlRtmdHierListener {
     }
     void exitUnpackedStruct(const char*, const VlRtmdDataType&) override {
         close("exitUnpackedStruct");
+    }
+    void enterUnpackedUnion(const char*, const VlRtmdDataType& dtype) override {
+        open("enterUnpackedUnion, "s + std::to_string(dtype.memberCount()) + " members", true);
+    }
+    void exitUnpackedUnion(const char*, const VlRtmdDataType&) override {
+        close("exitUnpackedUnion");
     }
     void enterPackedArray(const char*, const VlRtmdDataType& dtype) override {
         open("enterPackedArray ["s + std::to_string(dtype.left()) + ":"
