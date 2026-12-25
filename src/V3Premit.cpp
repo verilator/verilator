@@ -18,6 +18,8 @@
 // Each module:
 //      For each wide OP, make a a temporary variable with the wide value
 //      For each deep expression, assign expression to temporary.
+//      Move string temporaries made in a branch or jump block outside loops
+//      into its local scope, so they are constructed only when it runs.
 //
 // Each display (independent transformation; here as Premit is a good point)
 //      If autoflush, insert a flush
@@ -45,9 +47,16 @@ class PremitVisitor final : public VNVisitor {
     //  *::user3()              -> bool.  Used when visiting AstNodeAssign
     const VNUser1InUse m_inuser1;
 
+    // TYPES
+    struct SinkTarget final {
+        AstNode* nodep = nullptr;  // Enclosing AstIf or AstJumpBlock
+        bool isElse = false;  // AstIf elsesp rather than thensp
+    };
+
     // STATE - across all visitors
     VDouble0 m_extractedToConstPool;  // Statistic tracking
     VDouble0 m_temporaryVarsCreated;  // Statistic tracking
+    VDouble0 m_sunkStringVars;  // Statistic tracking
 
     // STATE - for current visit position (use VL_RESTORER)
     AstCFunc* m_cfuncp = nullptr;  // Current block
@@ -55,6 +64,10 @@ class PremitVisitor final : public VNVisitor {
     AstNode* m_stmtp = nullptr;  // Current statement
     bool m_assignLhs = false;  // Inside assignment lhs, don't breakup extracts
     bool m_inCons = false;  // Inside a NodeCons, so not the root of a value
+    bool m_allowSink = true;  // False inside loops or AstWith lambdas
+    SinkTarget m_sinkTarget;  // Innermost eligible sink target for new string temps
+    std::vector<std::pair<AstVar*, SinkTarget>>
+        m_sunkTemps;  // String temps to sink at end of function
 
     // METHODS
     bool needsTemp(AstNodeExpr* nodep) {
@@ -117,6 +130,55 @@ class PremitVisitor final : public VNVisitor {
         return lRefp;
     }
 
+    static bool isScalarString(const AstNodeDType* dtypep) {
+        const AstBasicDType* const basicp = VN_CAST(dtypep->skipRefp(), BasicDType);
+        return basicp && basicp->isString();
+    }
+
+    static AstCLocalScope* getOrCreateLocalScope(const SinkTarget& target) {
+        if (AstIf* const ifp = VN_CAST(target.nodep, If)) {
+            AstNodeStmt* const firstp = target.isElse ? ifp->elsesp() : ifp->thensp();
+            UASSERT_OBJ(firstp, ifp, "Empty AstIf branch cannot hold sunk variable");
+            if (!firstp->nextp()) {
+                if (AstCLocalScope* const lscopep = VN_CAST(firstp, CLocalScope)) return lscopep;
+            }
+            AstNodeStmt* const stmtsp = firstp->unlinkFrBackWithNext();
+            AstCLocalScope* const lscopep = new AstCLocalScope{ifp->fileline(), stmtsp};
+            if (target.isElse) {
+                ifp->addElsesp(lscopep);
+            } else {
+                ifp->addThensp(lscopep);
+            }
+            return lscopep;
+        }
+        AstJumpBlock* const jbp = VN_AS(target.nodep, JumpBlock);
+        AstNodeStmt* const firstp = jbp->stmtsp();
+        UASSERT_OBJ(firstp, jbp, "Empty AstJumpBlock cannot hold sunk variable");
+        if (!firstp->nextp()) {
+            if (AstCLocalScope* const lscopep = VN_CAST(firstp, CLocalScope)) return lscopep;
+        }
+        AstNodeStmt* const stmtsp = firstp->unlinkFrBackWithNext();
+        AstCLocalScope* const lscopep = new AstCLocalScope{jbp->fileline(), stmtsp};
+        jbp->addStmtsp(lscopep);
+        return lscopep;
+    }
+
+    void iterateSinkBranch(AstNode* targetp, bool isElse, AstNodeStmt* stmtsp) {
+        if (!stmtsp) return;
+        VL_RESTORER(m_sinkTarget);
+        if (m_allowSink) m_sinkTarget = SinkTarget{targetp, isElse};
+        iterateAndNextNull(stmtsp);
+    }
+
+    void sinkStringTemps() {
+        for (const auto& entry : m_sunkTemps) {
+            AstCLocalScope* const lscopep = getOrCreateLocalScope(entry.second);
+            entry.first->unlinkFrBack();
+            lscopep->addVarsp(entry.first);
+            ++m_sunkStringVars;
+        }
+    }
+
     // Create a new temporary that can hold the value of the given expression
     AstVar* newTmpFor(AstNodeExpr* nodep) {
         FileLine* const flp = nodep->fileline();
@@ -126,6 +188,9 @@ class PremitVisitor final : public VNVisitor {
         varp->noReset(true);
         m_cfuncp->addVarsp(varp);
         ++m_temporaryVarsCreated;
+        if (m_sinkTarget.nodep && isScalarString(nodep->dtypep())) {
+            m_sunkTemps.emplace_back(varp, m_sinkTarget);
+        }
         return varp;
     }
 
@@ -244,9 +309,15 @@ class PremitVisitor final : public VNVisitor {
         UASSERT_OBJ(!m_cfuncp, nodep, "Should not nest");
         VL_RESTORER(m_cfuncp);
         VL_RESTORER(m_tmpVarCnt);
+        VL_RESTORER(m_allowSink);
+        VL_RESTORER(m_sinkTarget);
+        VL_RESTORER_CLEAR(m_sunkTemps);
         m_cfuncp = nodep;
         m_tmpVarCnt = 0;
+        m_allowSink = true;
+        m_sinkTarget = SinkTarget{};
         iterateChildren(nodep);
+        sinkStringTemps();
     }
 
     // VISITORS - Statements
@@ -336,6 +407,29 @@ class PremitVisitor final : public VNVisitor {
         } else {
             createTemp(nodep->memp())->noSubst(true);
         }
+    }
+    void visit(AstIf* nodep) override {
+        START_STATEMENT_OR_RETURN(nodep);
+        iterateAndNextNull(nodep->condp());
+        iterateSinkBranch(nodep, false, nodep->thensp());
+        iterateSinkBranch(nodep, true, nodep->elsesp());
+    }
+    void visit(AstJumpBlock* nodep) override {
+        START_STATEMENT_OR_RETURN(nodep);
+        iterateSinkBranch(nodep, false, nodep->stmtsp());
+    }
+    void visit(AstLoop* nodep) override {
+        START_STATEMENT_OR_RETURN(nodep);
+        // A local scope in a loop body would construct the string every iteration
+        VL_RESTORER(m_allowSink);
+        m_allowSink = false;
+        iterateChildren(nodep);
+    }
+    void visit(AstWith* nodep) override {
+        // Emitted as a lambda called per element, so treated like a loop body
+        VL_RESTORER(m_allowSink);
+        m_allowSink = false;
+        iterateChildren(nodep);
     }
     void visit(AstNodeStmt* nodep) override {
         START_STATEMENT_OR_RETURN(nodep);
@@ -537,6 +631,7 @@ public:
                          m_extractedToConstPool);
         V3Stats::addStat("Optimizations, Prelim temporary variables created",
                          m_temporaryVarsCreated);
+        V3Stats::addStat("Optimizations, Prelim string locals sunk", m_sunkStringVars);
     }
 };
 

@@ -1,0 +1,14 @@
+else: ST_IDLE P
+else: ST_IDLE P
+top_loop: ST_IDLE
+else: ST_RUN Q
+jump: ST_RUN ST_ERR
+cond_ok
+then: ST_ERR ST_IDLE
+else: ST_IDLE Q
+outer: ST_IDLE
+inner: ST_RUN
+else: ST_IDLE P
+loop: ST_IDLE
+else: ST_RUN Q
+*-* All Finished *-*
