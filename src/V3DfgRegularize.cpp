@@ -155,8 +155,8 @@ class DfgRegularize final {
             if (varp->hasModWrRefs()) return;
             // Can't eliminate if read in another graph
             if (varp->hasDfgRefs()) return;
-            // Only a variable may move across scopes, so instances can still be combined
-            if (varp->hasOtherScopeRefs() && !srcp->is<DfgVertexVar>()) return;
+            // Driver may not move into the logic of another scope
+            if (!varp->mayReplaceReadsWith(*srcp)) return;
 
             // Do not eliminate circular variables - need to preserve UNOPTFLAT traces
             if (varp->hasPrev()) return;

@@ -42,8 +42,8 @@ module t;
   end
   initial begin
     #1;
-    // IEEE 1800-2023 9.4.2 counts an observed X/Z-to-0 transition as a negedge.
-    // With Verilator's default clock initialization, the forwarded clock starts at 0.
+    // 'clk' is 0 before any procedure starts (IEEE 1800-2023 6.8). The receivers see it
+    // through the ports from the start, so they see no edge at time zero.
     foreach (rises[i,j]) begin
       `checkh(rises[i][j], 0);
       `checkh(falls[i][j], 0);

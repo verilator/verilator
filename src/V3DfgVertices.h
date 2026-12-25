@@ -120,6 +120,14 @@ public:
     void setHasOtherScopeRdRefs() const { m_vscp->user1(m_vscp->user1() | 0x80); }
     void setHasOtherScopeWrRefs() const { m_vscp->user1(m_vscp->user1() | 0x100); }
 
+    // Whether reads of this variable may be replaced with 'vtx'. Only a variable or a constant
+    // may move into the logic of another scope, as in V3Gate, so V3Combine can still combine
+    // the code of instances.
+    bool mayReplaceReadsWith(const DfgVertex& vtx) const {
+        if (!hasOtherScopeRefs()) return true;
+        return vtx.is<DfgVertexVar>() || vtx.is<DfgConst>();
+    }
+
     // Variable referenced outside the containing module/netlist.
     static bool hasExtRdRefs(const AstVarScope* nodep) { return nodep->user1() & 0x01; }
     static bool hasExtWrRefs(const AstVarScope* nodep) { return nodep->user1() & 0x02; }

@@ -618,7 +618,8 @@ class ProtectVisitor final : public VNVisitor {
             m_seqParamsp->add(tmpName);
         }
 
-        addLocalVariable(m_comboDeclsp, varp, "_combo__V");
+        // The combo value of an inout driver is in the loop through the inout
+        addLocalVariable(restoreInout(varp) ? m_inoutDeclsp : m_comboDeclsp, varp, "_combo__V");
 
         if (m_hasClk) {
             addLocalVariable(m_seqDeclsp, varp, "_seq__V");

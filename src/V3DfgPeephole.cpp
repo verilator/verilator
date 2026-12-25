@@ -1399,15 +1399,14 @@ class V3DfgPeephole final : public DfgVisitor {
 
             // Sel from a partial variable (including narrowed vertex)
             if (DfgVarPacked* const varp = fromp->cast<DfgVarPacked>()) {
-                // Only a variable may move across scopes, so instances can still be combined
-                if (varp->hasOtherScopeRefs()) break;
                 // Find the driver of this range
                 const auto pair = varp->driverOfRange(lsb, width);
                 DfgVertex* const driverp = pair.first;
                 const uint32_t driverLsb = pair.second;
-                UASSERT_OBJ(
-                    !driverp || driverp != varp->srcp(), varp,
-                    "'varp' should be partially driven, otherwise should have been inlined");
+                // Driver may not move into the logic of another scope
+                if (driverp && !varp->mayReplaceReadsWith(*driverp)) break;
+                // Driven whole, so kept for logic in another scope
+                if (driverp == varp->srcp()) break;
                 if (driverp) {
                     if (driverp == varp->defaultp()) {
                         APPLYING(PUSH_SEL_THROUGH_DEFAULT) {
@@ -2146,9 +2145,6 @@ class V3DfgPeephole final : public DfgVisitor {
             return;
         }
 
-        // Only a variable may move across scopes, so instances can still be combined
-        if (varp->hasOtherScopeRefs()) return;
-
         if (DfgSpliceArray* const splicep = srcp->cast<DfgSpliceArray>()) {
             DfgVertex* const driverp = splicep->driverAt(idxp->toSizeT());
             if (!driverp) return;
@@ -2159,6 +2155,8 @@ class V3DfgPeephole final : public DfgVisitor {
             if (DfgVertexVar* const dvarp = uap->srcp()->cast<DfgVertexVar>()) {
                 if (dvarp->srcp()) return;
             }
+            // Driver may not move into the logic of another scope
+            if (!varp->mayReplaceReadsWith(*uap->srcp())) return;
             APPLYING(INLINE_ARRAYSEL_SPLICE) {
                 replace(uap->srcp());
                 return;
@@ -2172,6 +2170,8 @@ class V3DfgPeephole final : public DfgVisitor {
             if (DfgVertexVar* const dvarp = uap->srcp()->cast<DfgVertexVar>()) {
                 if (dvarp->srcp()) return;
             }
+            // Driver may not move into the logic of another scope
+            if (!varp->mayReplaceReadsWith(*uap->srcp())) return;
             APPLYING(INLINE_ARRAYSEL_UNIT) {
                 replace(uap->srcp());
                 return;
