@@ -1466,7 +1466,9 @@ class WidthVisitor final : public VNVisitor {
             const bool inParameterizedTemplate
                 = m_modep && (m_modep->dead() || m_modep->parameterizedTemplate());
 
-            if (VN_IS(nodep->lsbp(), Const) && nodep->msbConst() < nodep->lsbConst()) {
+            const AstConst* const lsbp = VN_CAST(nodep->lsbp(), Const);
+            if (lsbp && (lsbp->num().fitsInUInt() || lsbp->num().isFourState())
+                && nodep->msbConst() < nodep->lsbConst()) {
                 // Likely impossible given above width check
                 nodep->v3warn(E_UNSUPPORTED,
                               "Unsupported: left < right of bit extract: "  // LCOV_EXCL_LINE
@@ -1534,7 +1536,23 @@ class WidthVisitor final : public VNVisitor {
             }
             if (VN_IS(nodep->fromp()->dtypep()->skipRefp(), PackArrayDType))
                 V3Const::constifyEdit(nodep->lsbp());
-            if (VN_IS(nodep->lsbp(), Const) && nodep->msbConst() > frommsb) {
+            AstConst* const indexp = VN_CAST(nodep->lsbp(), Const);
+            if (indexp && !indexp->num().fitsInUInt() && !indexp->num().isFourState()) {
+                if (!m_doGenerate && !inParameterizedTemplate) {
+                    nodep->v3warn(SELRANGE, "Selection index out of range: "
+                                                << indexp->prettyNameQ() << " outside "
+                                                << frommsb << ":" << fromlsb);
+                }
+                // Use the first out-of-bounds bit so truncation cannot alias a valid bit.
+                const uint32_t offset = nodep->fromp()->width();
+                indexp->replaceWith(new AstConst{indexp->fileline(), offset});
+                VL_DO_DANGLING(pushDeletep(indexp), indexp);
+                // Prevent V3Const from reporting the synthetic index as a second SELRANGE.
+                nodep->declRange(VNumRange{});
+                nodep->didWidth(true);
+                return;
+            }
+            if (indexp && nodep->msbConst() > frommsb) {
                 // See also warning in V3Const
                 // We need to check here, because the widthCheckSized may silently
                 // add another SEL which will lose the out-of-range check
