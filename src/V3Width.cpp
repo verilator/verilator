@@ -8825,6 +8825,8 @@ class WidthVisitor final : public VNVisitor {
                                     << V3Error::warnAdditionalInfo()
                                     << v3Global.opt.filePathLookedMsg(nodep->modNameFileline(),
                                                                       nodep->modName()));
+                VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+                return;
             }
             if (nodep->rangep()) userIterateAndNext(nodep->rangep(), WidthVP{SELF, BOTH}.p());
             userIterateAndNext(nodep->pinsp(), nullptr);
