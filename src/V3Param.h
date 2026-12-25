@@ -21,6 +21,7 @@
 #include "verilatedos.h"
 
 class AstNetlist;
+class AstNode;
 
 //============================================================================
 
@@ -30,6 +31,10 @@ public:
     static void finalizeDeferredParams(AstNetlist* rootp) VL_MT_DISABLED;
     // Internal error if any live node refers into a retired template
     static void checkTemplateIsolation(AstNetlist* rootp) VL_MT_DISABLED;
+#ifdef VL_ASAN_WRITES
+    static void forgetLockedNode(const AstNode* nodep);
+#endif
+    static void selfTest() VL_MT_DISABLED;
 };
 
 #endif  // Guard

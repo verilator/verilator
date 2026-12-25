@@ -76,6 +76,10 @@
 #include <unordered_map>
 #include <vector>
 
+#ifdef VL_ASAN_WRITES
+#include <sanitizer/asan_interface.h>
+#endif
+
 VL_DEFINE_DEBUG_FUNCTIONS;
 
 static void cleanTwoStateParamValue(AstVar* varp) {
@@ -3062,6 +3066,65 @@ public:
 };
 
 //######################################################################
+// With --debug-template-protect, trap writes to the original AST node bodies
+// while their clones are elaborated.
+// This does not cover separately allocated member storage or shared types outside the tree.
+
+#ifdef VL_ASAN_WRITES
+class ParamTemplateLock final {
+    // STATE
+    std::unordered_map<const AstNode*, size_t> m_nodes;  // Live locked nodes and their sizes
+    static thread_local ParamTemplateLock* t_activep;  // Lock owned by this elaboration
+
+public:
+    static void forget(const AstNode* nodep) {
+        if (t_activep) t_activep->m_nodes.erase(nodep);
+    }
+    // Lock every node of every template
+    void lock(AstNetlist* netlistp) {
+        if (!v3Global.opt.debugTemplateProtect()) return;
+        netlistp->foreach([this](const AstNodeModule* modp) {
+            if (elaboratesOnClones(modp) && !modp->dead()) lockTree(modp);
+        });
+    }
+    // Lock 'nodep' and every node below it
+    void lockTree(const AstNode* nodep) {
+        if (!v3Global.opt.debugTemplateProtect()) return;
+        UASSERT_STATIC(!t_activep || t_activep == this, "Overlapping template locks");
+        t_activep = this;
+        if (m_nodes.count(nodep)) return;  // Already covered by an enclosing template
+        nodep->foreach([this](const AstNode* np) {
+            const size_t size = VNType::typeInfo(np->type()).m_sizeof;
+            m_nodes.emplace(np, size);
+            ASAN_POISON_MEMORY_REGION(np, size);
+        });
+    }
+    // Unlock, as retiring the templates comes next
+    void unlock() {
+        for (const auto& it : m_nodes) ASAN_UNPOISON_MEMORY_REGION(it.first, it.second);
+        m_nodes.clear();
+        if (t_activep == this) t_activep = nullptr;
+    }
+    ~ParamTemplateLock() { unlock(); }
+    VL_UNCOPYABLE(ParamTemplateLock);
+    ParamTemplateLock() = default;
+};
+
+thread_local ParamTemplateLock* ParamTemplateLock::t_activep = nullptr;
+
+void V3Param::forgetLockedNode(const AstNode* nodep) { ParamTemplateLock::forget(nodep); }
+#else
+class ParamTemplateLock final {
+public:
+    void lock(AstNetlist*) {}
+    void lockTree(const AstNode*) {}
+    void unlock() {}
+    VL_UNCOPYABLE(ParamTemplateLock);
+    ParamTemplateLock() = default;
+};
+#endif
+
+//######################################################################
 // Process parameter top state
 
 class ParamState final {
@@ -4254,6 +4317,8 @@ class ParamTop final : VNDeleter {
 public:
     // CONSTRUCTORS
     explicit ParamTop(AstNetlist* netlistp) {
+        ParamTemplateLock templateLock;
+        templateLock.lock(netlistp);
         // Generate if/case folding deletes the losing alternatives, so unlink every reference
         // that may point into one before any is deleted. V3LinkDot relinks them after.
         netlistp->foreach([](AstNodeExpr* nodep) {
@@ -4308,6 +4373,7 @@ public:
 
         relinkDots();
 
+        templateLock.unlock();
         // Retire every definition; only specializations reach later passes.
         paramVisitor.processor().retireSourceModules(netlistp);
 
@@ -4413,4 +4479,44 @@ void V3Param::checkTemplateIsolation(AstNetlist* rootp) {
     }
     if (rootp->filesp()) rootp->filesp()->foreachAndNext(checkNode);
     if (rootp->miscsp()) rootp->miscsp()->foreachAndNext(checkNode);
+}
+
+void V3Param::selfTest() {
+    // Check clone links across generations, optionally with the original nodes locked.
+    FileLine* const fl = new FileLine{FileLine::commandLineFilename()};
+    AstModule* const modp = new AstModule{fl, "__Vlocktest", "__Vlocktest"};
+    modp->addStmtsp(new AstBegin{fl, "first", nullptr, false});
+    modp->addStmtsp(new AstBegin{fl, "second", nullptr, false});
+    ParamTemplateLock lock;
+    lock.lockTree(modp);
+    AstModule* const clonep = modp->cloneTree(false);
+    UASSERT_OBJ(clonep->sameTree(modp), modp, "Clone differs from its original");
+    UASSERT_OBJ(clonep->name() == modp->name(), modp, "Clone lost its module name");
+    UASSERT_OBJ(modp->stmtsp()->clonep() == clonep->stmtsp(), modp, "Missing forward clone link");
+    UASSERT_OBJ(clonep->stmtsp()->clonep() == modp->stmtsp(), modp, "Missing clone backlink");
+    AstNode* const memberp = modp->stmtsp()->cloneTree(false);
+    UASSERT_OBJ(!modp->clonep(), modp, "Stale module forward link");
+    UASSERT_OBJ(!clonep->clonep(), modp, "Stale module backlink");
+    UASSERT_OBJ(modp->stmtsp()->clonep() == memberp, modp, "Missing new member forward link");
+    UASSERT_OBJ(memberp->clonep() == modp->stmtsp(), modp, "Missing new member backlink");
+#ifdef VL_ASAN_WRITES
+    const bool testWrite
+        = v3Global.opt.debugTemplateProtect() && v3Global.opt.debugTemplateProtectWrite();
+    const uintptr_t memberAddr = reinterpret_cast<uintptr_t>(memberp);
+    if (testWrite) {
+        modp->level(modp->level() + 1);
+        // In recovery mode, also exercise deletion before unlock.
+        lock.lockTree(memberp);
+    }
+#endif
+    VL_DO_DANGLING(memberp->deleteTree(), memberp);
+    lock.unlock();
+#ifdef VL_ASAN_WRITES
+    if (testWrite && !v3Global.opt.debugLeak()) {
+        UASSERT_STATIC(__asan_address_is_poisoned(reinterpret_cast<void*>(memberAddr)),
+                       "Template unlock unpoisoned freed storage");
+    }
+#endif
+    VL_DO_DANGLING(clonep->deleteTree(), clonep);
+    VL_DO_DANGLING(modp->deleteTree(), modp);
 }
