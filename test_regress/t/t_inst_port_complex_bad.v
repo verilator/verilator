@@ -145,3 +145,11 @@ module mix4 (
   input x;
   logic y;
 endmodule
+
+module bad_dup_io_with_explicit (
+  .p(a),
+  a
+);
+  input a;
+  input a;
+endmodule

@@ -148,3 +148,9 @@ module unsup_overlap_uunion_het (
 );
   unsup_uh_t u;
 endmodule
+
+module bad_ref_param (
+  ref .p(P)
+);
+  localparam int P = 1;
+endmodule

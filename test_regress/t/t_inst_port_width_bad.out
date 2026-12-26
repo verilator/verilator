@@ -3,6 +3,11 @@
   106 |   aa
       |   ^~
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: t/t_inst_port_width_bad.v:153:10: Ref port expression must be a variable reference (IEEE 1800-2023 23.2.2.2)
+                                        : ... note: In instance 'bad_ref_param'
+  153 |   ref .p(P)
+      |          ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
 %Error-UNSUPPORTED: t/t_inst_port_width_bad.v:147:12: Unsupported: Overlapping input ports sharing internal signal: 'u'
                                                     : ... note: In instance 'unsup_overlap_uunion_het'
   147 |   input .q(u.arr[0])
@@ -23,7 +28,6 @@
                                        : ... note: In instance 'bad_in_param'
    89 |   input .p(P)
       |            ^
-        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
 %Error-UNSUPPORTED: t/t_inst_port_width_bad.v:80:7: Unsupported: Overlapping input ports sharing internal signal: 'bb'
                                                   : ... note: In instance 'unsup_overlap_input'
    80 |   .p2(bb[7:2]),
