@@ -667,6 +667,11 @@ private:
             // Such values are added to function calls in V3Width so can be removed now
             pushDeletep(nodep->valuep()->unlinkFrBack());
         }
+        // V3Width replaced the references, so the value of '$' no longer matters
+        if (nodep->isParam() && VN_IS(nodep->valuep(), Unbounded)) {
+            pushDeletep(nodep->valuep()->unlinkFrBack());
+            nodep->valuep(new AstConst{nodep->fileline(), 0});
+        }
     }
     void visit(AstNodePreSel* nodep) override {  // LCOV_EXCL_LINE
         // This check could go anywhere after V3Param

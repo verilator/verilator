@@ -2455,6 +2455,7 @@ class WidthVisitor final : public VNVisitor {
         }
     }
     void visit(AstUnbounded* nodep) override {
+        if (nodep->didWidth()) return;  // From a parameter, so might be in an unused branch
         nodep->dtypeSetInt();  // Used in int context
         if (VN_IS(nodep->backp(), IsUnbounded)) return;  // Ok, leave
         if (VN_IS(nodep->backp(), BracketArrayDType)) return;  // Ok, leave
@@ -4466,6 +4467,14 @@ class WidthVisitor final : public VNVisitor {
         if (!nodep->varp()->didWidth()) {
             // Var hasn't been widthed, so make it so.
             userIterate(nodep->varp(), nullptr);
+        }
+        if (!m_paramsOnly && nodep->varp()->isParam()
+            && VN_IS(nodep->varp()->valuep(), Unbounded)) {
+            AstUnbounded* const newp = new AstUnbounded{nodep->fileline()};
+            nodep->replaceWith(newp);
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+            newp->didWidth(true);
+            return;
         }
         if (!m_paramsOnly && nodep->varp()->isIfaceArraySplit()) {
             replaceSplitIfaceArrayRef(nodep);
