@@ -470,8 +470,9 @@ class AssertVisitor final : public VNVisitor {
     unsigned m_modPastNum = 0;  // Module past numbering
     unsigned m_modStrobeNum = 0;  // Module $strobe numbering
     AstNodeStmt* m_obsFlushp = nullptr;  // Clears the current process's pending deferred calls
+    AstNodeStmt* m_obsInitp = nullptr;  // Resets per-fork-process deferred assertion counts
     AstVar* m_obsDoneVarp = nullptr;  // Set when the outermost scope ends without a disable
-    std::vector<AstNode*> m_obsWaitsp;  // Current process waits, flushed if it has pending calls
+    bool m_inForkBranch = false;  // Directly in a fork branch process (distinct per entry)
     bool m_inSpawnedFork = false;  // Under a fork...join_any or fork...join_none
     AstVar* m_obsEventp = nullptr;  // Current module event to run deferred calls
     AstAlwaysReactive* m_obsReactivep = nullptr;  // Current module block running deferred calls
@@ -650,22 +651,15 @@ class AssertVisitor final : public VNVisitor {
         ownerp->addStmtsp(varp);
         return varp;
     }
-    AstNodeStmt* newDeferredAssertFlush(FileLine* flp) const {
-        return new AstDeferredAssertFlush{flp, m_obsFlushp->cloneTree(true)};
+    AstNodeStmt* newDeferredAssertFlush(FileLine* flp, bool registerResumeFlush = false,
+                                        AstNodeStmt* initsp = nullptr) const {
+        return new AstDeferredAssertFlush{flp, m_obsFlushp->cloneTree(true), registerResumeFlush,
+                                          initsp};
     }
     // Add the flushes of a process once it is known to have observed deferred assertions
-    template <typename T_Scope>
-    void addObsFlushes(T_Scope* scopep) {
+    template <typename T_Proc, typename T_Scope>
+    void addObsFlushes(T_Proc* procp, T_Scope* scopep) {
         if (!m_obsFlushp) return;
-        for (AstNode* const nodep : m_obsWaitsp) {
-            if (AstEventControl* const controlp = VN_CAST(nodep, EventControl)) {
-                addResumeFlush(controlp);
-            } else if (AstWait* const waitp = VN_CAST(nodep, Wait)) {
-                addResumeFlush(waitp);
-            } else {  // AstWaitFork has no statements
-                nodep->addNextHere(newDeferredAssertFlush(nodep->fileline()));
-            }
-        }
         // IEEE 1800-2023 16.4.4: Flush when the outermost scope was exited by a disable
         if (m_obsDoneVarp) {
             FileLine* const flp = scopep->fileline();
@@ -676,16 +670,20 @@ class AssertVisitor final : public VNVisitor {
             scopep->addStmtsp(new AstIf{flp, new AstVarRef{flp, m_obsDoneVarp, VAccess::READ},
                                         clearp, newDeferredAssertFlush(flp)});
         }
+        // IEEE 1800-2023 16.4.2: V3Timing installs a per-process resume flush callback if the
+        // process can reach a flush point, covering event controls/waits in called tasks and
+        // blocking intra-assigns.
+        addResumeFlush(procp, /*registerResumeFlush=*/true);
         VL_DO_DANGLING(m_obsFlushp->deleteTree(), m_obsFlushp);
+        if (m_obsInitp) VL_DO_DANGLING(m_obsInitp->deleteTree(), m_obsInitp);
     }
     template <typename T_HasStmtsp>
-    void addResumeFlush(T_HasStmtsp* nodep) const {
+    void addResumeFlush(T_HasStmtsp* nodep, bool registerResumeFlush = false) const {
         if (!m_obsFlushp) return;
-        if (nodep->stmtsp()) {
-            nodep->stmtsp()->addHereThisAsNext(newDeferredAssertFlush(nodep->fileline()));
-        } else {
-            nodep->addStmtsp(newDeferredAssertFlush(nodep->fileline()));
-        }
+        AstNodeStmt* const initsp
+            = (registerResumeFlush && m_obsInitp) ? m_obsInitp->cloneTree(true) : nullptr;
+        nodep->prependStmtsp(
+            newDeferredAssertFlush(nodep->fileline(), registerResumeFlush, initsp));
     }
     static AstQueueDType* newQueueDTypep(FileLine* flp, AstNodeDType* elemDTypep) {
         AstQueueDType* const queueDtp = new AstQueueDType{flp, elemDTypep, nullptr};
@@ -704,7 +702,8 @@ class AssertVisitor final : public VNVisitor {
         callp->dtypeFrom(elemDTypep);
         return callp;
     }
-    void snapshotObservedExpr(AstNodeExpr* exprp, AstNodeStmt*& queuesp) {
+    void snapshotObservedExpr(AstNodeExpr* exprp, AstNodeStmt*& queuesp,
+                              std::vector<AstVar*>& valQueues) {
         // Constants and, within the time step of the call, the time cannot change
         if (VN_IS(exprp, Const) || VN_IS(exprp, Time)) return;
         FileLine* const flp = exprp->fileline();
@@ -716,15 +715,13 @@ class AssertVisitor final : public VNVisitor {
         AstNodeExpr* const oldp = exprp->unlinkFrBack(&handle);
         handle.relink(newQueuePop(flp, queuep, dtypep));
         queuesp = AstNode::addNext(queuesp, newQueuePush(flp, queuep, oldp));
-        AstCMethodHard* const clearp = new AstCMethodHard{
-            flp, new AstVarRef{flp, queuep, VAccess::WRITE}, VCMethod::DYN_CLEAR};
-        clearp->dtypeSetVoid();
-        m_obsFlushp = AstNode::addNext(m_obsFlushp, clearp->makeStmt());
+        valQueues.push_back(queuep);
     }
-    void snapshotObservedSFormatArgs(AstSFormatF* fmtp, AstNodeStmt*& queuesp) {
+    void snapshotObservedSFormatArgs(AstSFormatF* fmtp, AstNodeStmt*& queuesp,
+                                     std::vector<AstVar*>& valQueues) {
         for (AstNodeExpr* const exprp : fmtp->exprspList()) {
             AstSFormatArg* const argp = VN_CAST(exprp, SFormatArg);
-            snapshotObservedExpr(argp ? argp->exprp() : exprp, queuesp);
+            snapshotObservedExpr(argp ? argp->exprp() : exprp, queuesp, valQueues);
         }
     }
     static AstIf* newIfAssertOn(AstNodeStmt* bodyp, VAssertDirectiveType directiveType,
@@ -940,13 +937,14 @@ class AssertVisitor final : public VNVisitor {
             return nullptr;
         }
         AstNodeStmt* queuesp = nullptr;
+        std::vector<AstVar*> valQueues;
         if (AstDisplay* const displayp = VN_CAST(actionsp, Display)) {
-            if (displayp->filep()) snapshotObservedExpr(displayp->filep(), queuesp);
-            snapshotObservedSFormatArgs(displayp->fmtp(), queuesp);
+            if (displayp->filep()) snapshotObservedExpr(displayp->filep(), queuesp, valQueues);
+            snapshotObservedSFormatArgs(displayp->fmtp(), queuesp, valQueues);
         } else if (AstSFormat* const sformatp = VN_CAST(actionsp, SFormat)) {
-            snapshotObservedSFormatArgs(sformatp->fmtp(), queuesp);
+            snapshotObservedSFormatArgs(sformatp->fmtp(), queuesp, valQueues);
         } else if (AstSystemT* const systemp = VN_CAST(actionsp, SystemT)) {
-            snapshotObservedExpr(systemp->lhsp(), queuesp);
+            snapshotObservedExpr(systemp->lhsp(), queuesp, valQueues);
         } else if (refp) {
             // Match actuals to formal ports, including named/default arguments
             const V3TaskConnects tconnects
@@ -964,7 +962,7 @@ class AssertVisitor final : public VNVisitor {
                             "have automatic or dynamic storage (IEEE 1800-2023 16.4).");
                     }
                 } else if (portp->isNonOutput()) {
-                    snapshotObservedExpr(argp->exprp(), queuesp);
+                    snapshotObservedExpr(argp->exprp(), queuesp, valQueues);
                 } else {
                     argp->exprp()->v3error("Observed deferred immediate assertion action "
                                            "argument must be input, ref, or const ref "
@@ -972,17 +970,75 @@ class AssertVisitor final : public VNVisitor {
                 }
             }
         }
-        return newObservedDeferredCall(flp, actionsp, queuesp);
+        return newObservedDeferredCall(flp, actionsp, queuesp, valQueues);
     }
     // Make statements pending, appending what queues them to queuesp
-    AstNodeStmt* newObservedDeferredCall(FileLine* flp, AstNodeStmt* callsp,
-                                         AstNodeStmt* queuesp) {
+    AstNodeStmt* newObservedDeferredCall(FileLine* flp, AstNodeStmt* callsp, AstNodeStmt* queuesp,
+                                         const std::vector<AstVar*>& valQueues = {}) {
         AstVar* const pendingp
             = newModuleTemp(flp, m_obsNames.get("Pending"), m_modp->findUInt32DType(), m_modp);
         pendingp->setIgnoreSchedWrite();
-        m_obsFlushp = AstNode::addNext(
-            m_obsFlushp, new AstAssign{flp, new AstVarRef{flp, pendingp, VAccess::WRITE},
-                                       new AstConst{flp, 0}});
+        AstVar* curPendingp = nullptr;
+        if (m_inForkBranch) {
+            // Track reports queued by the current fork process so flushing it leaves reports
+            // from earlier processes executing the same fork body intact (IEEE 1800-2023 9.3.2).
+            curPendingp = newModuleTemp(flp, m_obsNames.get("CurPending"),
+                                        m_modp->findUInt32DType(), m_modp);
+            curPendingp->setIgnoreSchedWrite();
+            m_obsInitp = AstNode::addNext(
+                m_obsInitp, new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                                          new AstConst{flp, 0}});
+            queuesp = AstNode::addNext(
+                queuesp,
+                new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                              new AstAdd{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
+                                         new AstConst{flp, 1}}});
+            // Guard against underflow if pendingp was already drained before flush
+            m_obsFlushp = AstNode::addNext(
+                m_obsFlushp,
+                new AstIf{flp,
+                          new AstGt{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
+                                    new AstVarRef{flp, pendingp, VAccess::READ}},
+                          new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                                        new AstVarRef{flp, pendingp, VAccess::READ}}});
+            m_obsFlushp = AstNode::addNext(
+                m_obsFlushp,
+                new AstAssign{flp, new AstVarRef{flp, pendingp, VAccess::WRITE},
+                              new AstSub{flp, new AstVarRef{flp, pendingp, VAccess::READ},
+                                         new AstVarRef{flp, curPendingp, VAccess::READ}}});
+            if (valQueues.empty()) {
+                m_obsFlushp = AstNode::addNext(
+                    m_obsFlushp,
+                    new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                                  new AstConst{flp, 0}});
+            } else {
+                AstLoop* const popLoopp = new AstLoop{flp};
+                popLoopp->addStmtsp(new AstLoopTest{
+                    flp, popLoopp, new AstVarRef{flp, curPendingp, VAccess::READ}});
+                popLoopp->addStmtsp(
+                    new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                                  new AstSub{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
+                                             new AstConst{flp, 1}}});
+                for (AstVar* const queuep : valQueues) {
+                    AstCMethodHard* const popp
+                        = new AstCMethodHard{flp, new AstVarRef{flp, queuep, VAccess::READWRITE},
+                                             VCMethod::ARRAY_POP_BACK};
+                    popp->dtypeFrom(VN_AS(queuep->dtypep()->skipRefp(), QueueDType)->subDTypep());
+                    popLoopp->addStmtsp(popp->makeStmt());
+                }
+                m_obsFlushp = AstNode::addNext(m_obsFlushp, popLoopp);
+            }
+        } else {
+            m_obsFlushp = AstNode::addNext(
+                m_obsFlushp, new AstAssign{flp, new AstVarRef{flp, pendingp, VAccess::WRITE},
+                                           new AstConst{flp, 0}});
+            for (AstVar* const queuep : valQueues) {
+                AstCMethodHard* const clearp = new AstCMethodHard{
+                    flp, new AstVarRef{flp, queuep, VAccess::WRITE}, VCMethod::DYN_CLEAR};
+                clearp->dtypeSetVoid();
+                m_obsFlushp = AstNode::addNext(m_obsFlushp, clearp->makeStmt());
+            }
+        }
         if (!m_obsEventp) {
             m_obsEventp = newModuleTemp(flp, m_obsNames.get("Event"),
                                         m_modp->findBasicDType(VBasicDTypeKwd::EVENT), m_modp);
@@ -1010,6 +1066,16 @@ class AssertVisitor final : public VNVisitor {
         reactLoopp->addStmtsp(new AstAssign{
             flp, new AstVarRef{flp, pendingp, VAccess::WRITE},
             new AstSub{flp, new AstVarRef{flp, pendingp, VAccess::READ}, new AstConst{flp, 1}}});
+        if (curPendingp) {
+            // Keep curPendingp <= pendingp before callsp so a suspending action task cannot
+            // leave stale curPendingp for a concurrent flush
+            reactLoopp->addStmtsp(
+                new AstIf{flp,
+                          new AstGt{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
+                                    new AstVarRef{flp, pendingp, VAccess::READ}},
+                          new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
+                                        new AstVarRef{flp, pendingp, VAccess::READ}}});
+        }
         reactLoopp->addStmtsp(callsp);
         m_obsReactivep->addStmtsp(reactLoopp);
         return queuesp;
@@ -1732,18 +1798,6 @@ class AssertVisitor final : public VNVisitor {
         nodep->replaceWith(newp);
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
-    void visit(AstEventControl* nodep) override {
-        iterateChildren(nodep);
-        m_obsWaitsp.push_back(nodep);
-    }
-    void visit(AstWait* nodep) override {
-        iterateChildren(nodep);
-        m_obsWaitsp.push_back(nodep);
-    }
-    void visit(AstWaitFork* nodep) override {
-        iterateChildren(nodep);
-        m_obsWaitsp.push_back(nodep);
-    }
     void visit(AstDisableTargetBody* nodep) override {
         iterateChildren(nodep);
         // V3LinkJump wraps only the body of a process's outermost scope. Running to its end
@@ -1773,12 +1827,15 @@ class AssertVisitor final : public VNVisitor {
             }
             // IEEE 1800-2023 9.3.2: Each branch is a separate process
             VL_RESTORER(m_obsFlushp);
+            VL_RESTORER(m_obsInitp);
             VL_RESTORER(m_obsDoneVarp);
-            VL_RESTORER_CLEAR(m_obsWaitsp);
+            VL_RESTORER(m_inForkBranch);
             m_obsFlushp = nullptr;
+            m_obsInitp = nullptr;
             m_obsDoneVarp = nullptr;
+            m_inForkBranch = true;
             iterate(branchp);
-            addObsFlushes(branchp);
+            addObsFlushes(branchp, branchp);
         }
     }
     void visit(AstAssert* nodep) override {  //
@@ -1909,8 +1966,9 @@ class AssertVisitor final : public VNVisitor {
     void visit(AstNodeProcedure* nodep) override {
         VL_RESTORER(m_procedurep);
         VL_RESTORER(m_obsFlushp);
+        VL_RESTORER(m_obsInitp);
         VL_RESTORER(m_obsDoneVarp);
-        VL_RESTORER_CLEAR(m_obsWaitsp);
+        VL_RESTORER(m_inForkBranch);
         m_procedurep = nodep;
         AstBegin* const scopep = VN_CAST(nodep->stmtsp(), Begin);
         iterateChildren(nodep);
@@ -1924,7 +1982,7 @@ class AssertVisitor final : public VNVisitor {
                 addResumeFlush(alwaysp);
             }
         }
-        addObsFlushes(scopep);
+        addObsFlushes(nodep, scopep);
     }
     void visit(AstNodeFTask* nodep) override {
         VL_RESTORER(m_ftaskp);

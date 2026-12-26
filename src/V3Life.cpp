@@ -419,6 +419,9 @@ class LifeVisitor final : public VNVisitor {
     }
 
     //---- Track control flow changes
+    void visit(AstDeferredAssertFlush* nodep) override {
+        if (!nodep->registerResumeFlush()) iterateChildren(nodep);
+    }
     void visit(AstIf* nodep) override {
         UINFO(4, "   IF " << nodep);
         // Condition is part of PREVIOUS block

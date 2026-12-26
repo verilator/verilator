@@ -1130,6 +1130,18 @@ string AstClass::dtypeNameScope() const {
 }
 void AstClass::dump(std::ostream& str) const {
     Super::dump(str);
+<<<<<<< HEAD
+    if (isCovergroup()) str << " [CG]";
+    if (isExtended()) str << " [EXT]";
+    if (implChecksDeferred()) str << " [IMPLDEFER]";
+    if (inStdPackage()) str << " [STD]";
+    if (isInterfaceClass()) str << " [IFCCLS]";
+    if (isPrintedFrom()) str << " [PRINTED]";
+    if (isVirtual()) str << " [VIRT]";
+    if (needRNG()) str << " [NRNG]";
+    if (hasRandVarsUpdate()) str << "[RANDVARUPD]";
+    if (useVirtualPublic()) str << " [VIRPUB]";
+=======
     dumpTreeBoolIf(str, "CG", isCovergroup());
     dumpTreeBoolIf(str, "EXT", isExtended());
     dumpTreeBoolIf(str, "IMPLDEFER", implChecksDeferred());
@@ -1139,6 +1151,7 @@ void AstClass::dump(std::ostream& str) const {
     dumpTreeBoolIf(str, "NRNG", needRNG());
     dumpTreeBoolIf(str, "RANDVARUPD", hasRandVarsUpdate());
     dumpTreeBoolIf(str, "VIRPUB", useVirtualPublic());
+>>>>>>> upstream/master
     if (baseOverride().isAny()) str << " [" << baseOverride().ascii() << "]";
     if (cgAutoBinMax()) str << " cost=" << cgAutoBinMax();
     if (!m_dtypeNameFull.empty()) str << " dtypeName=" << m_dtypeNameFull;
@@ -1149,6 +1162,7 @@ void AstClass::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isCovergroup);
     dumpJsonBoolFuncIf(str, isExtended);
     dumpJsonBoolFuncIf(str, implChecksDeferred);
+    dumpJsonBoolFuncIf(str, inStdPackage);
     dumpJsonBoolFuncIf(str, isInterfaceClass);
     dumpJsonBoolFuncIf(str, isPrintedFrom);
     dumpJsonBoolFuncIf(str, isVirtual);
@@ -1800,6 +1814,14 @@ void AstCvtArrayToPacked::dumpJson(std::ostream& str) const {
     dumpJsonNumFunc(str, packedWidth);
     dumpJsonGen(str);
 }
+void AstDeferredAssertFlush::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (registerResumeFlush()) str << " [REGISTER_RESUME_FLUSH]";
+}
+void AstDeferredAssertFlush::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, registerResumeFlush);
+    dumpJsonGen(str);
+}
 void AstDelay::dump(std::ostream& str) const {
     Super::dump(str);
     dumpTreeBoolIf(str, "CYCLE", isCycleDelay());
@@ -1946,6 +1968,14 @@ AstNodeBiop* AstEqWild::newTyped(FileLine* fl, AstNodeExpr* lhsp, AstNodeExpr* r
     } else {
         return new AstEqWild{fl, lhsp, rhsp};
     }
+}
+void AstEventControl::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (isCycleDelay()) str << " [CYCLE]";
+}
+void AstEventControl::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, isCycleDelay);
+    dumpJsonGen(str);
 }
 void AstEventually::dump(std::ostream& str) const {
     Super::dump(str);
