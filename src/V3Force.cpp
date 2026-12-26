@@ -799,7 +799,8 @@ public:
                 for (ForceInfo* const finfop : forceps) {
                     if (!finfop->m_isExternal) addSenItem(finfop->m_rhsVarVscp);
                 }
-                // VPI also writes it, ignoring the design's forces of elements
+                // VPI also writes it, ignoring the design's forces of elements, and this might run
+                // before the force vector is updated
                 if (isUnpackedArrayDType(varp->dtypep())) addSenItem(info.m_forceRdVscp);
 
                 AstActive* const activep

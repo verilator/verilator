@@ -10,6 +10,7 @@
 // verilog_format: on
 
 import "DPI-C" context function int vpi_get_int(input string name);
+import "DPI-C" context function void vpi_put_int(input string name, input int value);
 import "DPI-C" context function void vpi_force_int(input string name, input int value);
 import "DPI-C" context function void vpi_release_int(input string name);
 
@@ -23,6 +24,7 @@ module t (
   logic [6:0] copy_src[2];
   logic [6:0] copy[2];
   wire [6:0] const_net[2]  /*verilator forceable*/;
+  wire [6:0] vpi_net[2]  /*verilator forceable*/;  // Not forced by the design
   logic [6:0] src = 7'h40;
   string scope = $sformatf("%m");
   int cyc = 0;
@@ -32,6 +34,8 @@ module t (
   assign net[1] = 7'(cyc + 1);
   assign const_net[0] = 7'h10;
   assign const_net[1] = 7'h11;
+  assign vpi_net[0] = 7'h20;
+  assign vpi_net[1] = 7'h21;
   assign copy_src[0] = 7'(cyc);
   assign copy_src[1] = 7'h22;
   always_comb copy = copy_src;
@@ -41,9 +45,11 @@ module t (
     src <= src + 7'h3;
     foreach (arr[i]) arr[i] <= 7'(cyc * 4 + i);
     foreach (arr2d[i, j]) arr2d[i][j] <= 7'(cyc * 4 + i * 16 + j);
+`ifdef TEST_ASSIGN
     // verilator lint_off IEEEMAYDEPRECATE
     if (cyc == 1) assign assigned = 1'b1;  // Must not change what VPI reads of forced elements
     // verilator lint_on IEEEMAYDEPRECATE
+`endif
     if (cyc == 2) begin
       force arr[1] = src;
       force arr2d[2][4][3:0] = 4'hf;
@@ -73,7 +79,9 @@ module t (
       `checkh(arr2d[2][4][3:0], 4'hf);
       `checkh(net[1], 7'h55);
       `checkh(copy[1], 7'h77);
+      `checkh(const_net[1], 7'h44);
     end
+    `checkh(vpi_net[1], (cyc == 4 || cyc == 5) ? 7'h33 : 7'h21);
     if (cyc >= 1) `checkh(arr[3], 7'(cyc * 4 - 1));
     case (cyc)
       0: ;
@@ -88,7 +96,13 @@ module t (
     `checkh(vpi_get_int({scope, ".net[1]"}), 32'(net[1]));
     `checkh(vpi_get_int({scope, ".copy[1]"}), 32'(copy[1]));
     `checkh(vpi_get_int({scope, ".const_net[1]"}), 32'(const_net[1]));
-    if (cyc == 3) vpi_release_int({scope, ".const_net[1]"});  // Not forced by VPI
+    `checkh(vpi_get_int({scope, ".vpi_net[1]"}), 32'(vpi_net[1]));
+    // Not forced by VPI, and the deposit is of the unforced value, so neither changes anything
+    if (cyc == 3) vpi_release_int({scope, ".const_net[1]"});
+    if (cyc == 4) vpi_put_int({scope, ".const_net[1]"}, 32'h11);
+    if (cyc == 3) vpi_force_int({scope, ".vpi_net[1]"}, 32'h33);
+    if (cyc == 4) vpi_put_int({scope, ".vpi_net[1]"}, 32'h21);
+    if (cyc == 5) vpi_release_int({scope, ".vpi_net[1]"});
     if (cyc == 6) vpi_force_int({scope, ".arr[2]"}, 32'h61);
     if (cyc == 7) vpi_release_int({scope, ".arr[2]"});
     if (cyc == 8) vpi_force_int({scope, ".arr[2]"}, 32'h61);

@@ -32,5 +32,6 @@ static void put(const char* namep, int integer, PLI_INT32 flags) {
     vpi_put_value(handle, &value, nullptr, flags);
 }
 
+extern "C" void vpi_put_int(const char* namep, int value) { put(namep, value, vpiNoDelay); }
 extern "C" void vpi_force_int(const char* namep, int value) { put(namep, value, vpiForceFlag); }
 extern "C" void vpi_release_int(const char* namep) { put(namep, 0, vpiReleaseFlag); }
