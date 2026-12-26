@@ -1256,9 +1256,9 @@ There are three kinds of descriptors, defined in ``V3AstNodeRtmd.h``:
 
 - Data types, ``AstNodeRtmdDataType`` and its subclasses: atoms such as
   ``logic`` or ``int``, enums, packed and unpacked arrays, structs, and
-  packed unions. They describe types as written in the source, rather than
-  as Verilator stores them, so they can be presented accurately. Each
-  distinct type has a single descriptor, interned by the ``AstTypeTable``.
+  unions. They describe types as written in the source, rather than as
+  Verilator stores them, so they can be presented accurately. Each distinct
+  type has a single descriptor, interned by the ``AstTypeTable``.
 
 - Var types, ``AstRtmdVarType``: a data type, with the kind of declaration
   (e.g. variable, wire, parameter) and its port direction. Each distinct
@@ -1335,8 +1335,9 @@ instead reference the constant pool entry of their value, so they need no
 storage in the model.
 
 Only static variables are described. Variables of types that cannot be
-described, e.g. strings, queues, dynamic and associative arrays, and class
-handles, are not described.
+described, e.g. queues, dynamic and associative arrays, and class handles,
+are not described. Variables holding a string or an unpacked union are
+described, but never traced, so they have no value.
 
 
 Descriptor Tables
