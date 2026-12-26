@@ -460,7 +460,7 @@ class RtmdBuilder final : public VNVisitor {
         // Only static variables
         if (!nodep->lifetime().isStatic()) return;
         // Skip weird stuff
-        if (nodep->isSc()) return;
+        if (nodep->isSc() || nodep->isPortProxy()) return;
 
         FileLine* const flp = nodep->fileline();
 

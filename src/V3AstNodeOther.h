@@ -557,6 +557,7 @@ public:
         addItemsp(itemsp);
     }
     ASTGEN_MEMBERS_AstAlias;
+    AstVar* portProxyVarp() const;
 };
 class AstAliasScope final : public AstNode {
     // Like AstAlias, but aliases two scopes instead of nets/variables
@@ -1866,15 +1867,25 @@ class AstPort final : public AstNode {
     // A port (in/out/inout) on a module
     // @astgen op1 := exprp : Optional[AstNodeExpr] // Expression connected to port
     const int m_pinNum;  // Pin number
-    const string m_name;  // Name of pin
+    string m_name;  // Name of pin (empty for unnamed non-ANSI port)
+    VDirection m_direction = VDirection::NONE;  // Declared ANSI explicit port direction
+    bool m_explicit = false;  // Explicit .port(expr) syntax
 public:
     AstPort(FileLine* fl, int pinnum, const string& name)
         : ASTGEN_SUPER_Port(fl)
         , m_pinNum{pinnum}
         , m_name{name} {}
     ASTGEN_MEMBERS_AstPort;
+    void dump(std::ostream& str) const override;
+    void dumpJson(std::ostream& str) const override;
     string name() const override VL_MT_STABLE { return m_name; }  // * = Port name
+    void name(const string& name) override { m_name = name; }
     int pinNum() const { return m_pinNum; }  // * = Pin number, for order based instantiation
+    VDirection direction() const { return m_direction; }
+    void direction(const VDirection& flag) { m_direction = flag; }
+    bool isUnnamed() const { return m_name.empty(); }
+    bool isExplicit() const { return m_explicit; }
+    void explicitPort(bool flag) { m_explicit = flag; }
 };
 class AstPragma final : public AstNode {
     const VPragmaType m_pragType;  // Type of pragma
@@ -2512,6 +2523,7 @@ class AstVar final : public AstNode {
     bool m_isStdRandomizeArg : 1;  // Argument variable created for std::randomize (__Varg*)
     bool m_processQueue : 1;  // Process queue variable
     bool m_mtaskCacheLineAlign : 1;  // Start MTask affinity group on a cache line
+    bool m_isPortProxy : 1;  // Synthesized external boundary proxy for complex/explicit port
     void init() {
         m_libInoutEnable = false;
         m_ansi = false;
@@ -2581,6 +2593,7 @@ class AstVar final : public AstNode {
         m_isStdRandomizeArg = false;
         m_processQueue = false;
         m_mtaskCacheLineAlign = false;
+        m_isPortProxy = false;
     }
 
 public:
@@ -2801,6 +2814,12 @@ public:
     bool globalConstrained() const { return m_globalConstrained; }
     bool isStdRandomizeArg() const { return m_isStdRandomizeArg; }
     void setStdRandomizeArg() { m_isStdRandomizeArg = true; }
+    bool isPortProxy() const { return m_isPortProxy; }
+    void isPortProxy(bool flag) { m_isPortProxy = flag; }
+    static AstVar* portProxyOf(const AstNodeExpr* exprp);
+    string prettyNameMsg() const override {
+        return m_isPortProxy ? prettyName(m_origName) : prettyName();
+    }
     // METHODS
     void name(const string& name) override { m_name = name; }
     void tag(const string& text) override { m_tag = text; }

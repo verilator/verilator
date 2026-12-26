@@ -1,0 +1,5 @@
+%Error-UNSUPPORTED: t/t_inst_port_complex_top_unsup.v:10:3: Unsupported: Unnamed port expression as primary input/output
+   10 |   {c, d}
+      |   ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to

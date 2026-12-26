@@ -1,0 +1,97 @@
+%Error: t/t_inst_port_complex_bad.v:11:4: Duplicate declaration of port: 'a'
+   11 |   .a(x)
+      |    ^
+        t/t_inst_port_complex_bad.v:10:4: ... Location of original declaration
+   10 |   .a(x),
+      |    ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_inst_port_complex_bad.v:18:4: Duplicate declaration of port: 'a'
+   18 |   .a(a)
+      |    ^
+        t/t_inst_port_complex_bad.v:17:3: ... Location of original declaration
+   17 |   a,
+      |   ^
+%Error: t/t_inst_port_complex_bad.v:25:3: Duplicate declaration of port: 'a'
+   25 |   a
+      |   ^
+        t/t_inst_port_complex_bad.v:24:4: ... Location of original declaration
+   24 |   .a(x),
+      |    ^
+%Error: t/t_inst_port_complex_bad.v:32:6: Input/output/inout declaration not found for port: 'missing'
+   32 |   .a(missing)
+      |      ^~~~~~~
+%Error: t/t_inst_port_complex_bad.v:37:6: Non-ANSI port expression references non-port signal (IEEE 1800-2023 23.2.2.1): 'loc'
+   37 |   .a(loc)
+      |      ^~~
+%Error: t/t_inst_port_complex_bad.v:45:4: Port name conflicts with parameter (IEEE 1800-2023 23.2.2): 'P'
+   45 |   .P(x)
+      |    ^
+%Error: t/t_inst_port_complex_bad.v:51:12: Inout port expression must reference a net (IEEE 1800-2023 23.2.2.2): 'r'
+   51 |   inout .p(r)
+      |            ^
+%Error: t/t_inst_port_complex_bad.v:57:10: Net cannot be connected to ref port (IEEE 1800-2023 23.2.2.2): 'w'
+   57 |   ref .r(w)
+      |          ^
+%Error: t/t_inst_port_complex_bad.v:63:10: Ref port expression must be a variable reference (IEEE 1800-2023 23.2.2.2)
+   63 |   ref .r({x, y})
+      |          ^
+%Error: t/t_inst_port_complex_bad.v:70:4: Ref port cannot be combined in mixed-direction port expression (IEEE 1800-2023 23.2.2.1): 'p'
+   70 |   .p({ai, r})
+      |    ^
+%Error: t/t_inst_port_complex_bad.v:83:6: Non-ANSI port expression must reference a module port (IEEE 1800-2023 23.2.2.1)
+   83 |   .p(1'b0)
+      |      ^~~~
+%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:93:6: Unsupported: Interface port in non-ANSI port expression (IEEE 1800-2023 23.2.2.1): 'bus'
+   93 |   .p(bus)
+      |      ^~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: t/t_inst_port_complex_bad.v:100:9: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
+  100 |   input b
+      |         ^
+%Error: t/t_inst_port_complex_bad.v:107:3: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
+  107 |   {b, c}
+      |   ^
+%Error: t/t_inst_port_complex_bad.v:107:4: Input/output/inout declaration not found for port: 'b'
+  107 |   {b, c}
+      |    ^
+%Error: t/t_inst_port_complex_bad.v:107:7: Input/output/inout declaration not found for port: 'c'
+  107 |   {b, c}
+      |       ^
+%Error: t/t_inst_port_complex_bad.v:112:10: Indexed part-select not allowed in ANSI port declaration (IEEE 1800-2023 23.2.2.2)
+  112 |   input a[3+:2]
+      |          ^
+%Error: t/t_inst_port_complex_bad.v:119:4: Port name conflicts with parameter (IEEE 1800-2023 23.2.2): 'T'
+  119 |   .T(x)
+      |    ^
+%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:125:13: Unsupported: Ref port expression with select or member access
+  125 |   ref .p(arr[1])
+      |             ^
+%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:136:11: Unsupported: Ref port expression with select or member access
+  136 |   ref .p(s.f)
+      |           ^
+%Error: t/t_inst_port_complex_bad.v:143:10: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
+  143 |   input .b(y)
+      |          ^
+%Error: t/t_inst_port_complex_bad.v:95:19: Interface port declaration 'bus' doesn't have corresponding port
+                                         : ... Perhaps intended an interface instantiation but are missing parenthesis (IEEE 1800-2023 25.3)?
+   95 |   bad_nansi_if.mp bus;
+      |                   ^~~
+%Error: t/t_inst_port_complex_bad.v:121:9: Input/output/inout does not appear in port list: 'x'
+  121 |   input x;
+      |         ^
+%Error: t/t_inst_port_complex_bad.v:79:9: Input/output/inout does not appear in port list: 'b'
+   79 |   input b;
+      |         ^
+%Error: t/t_inst_port_complex_bad.v:72:9: Input/output/inout does not appear in port list: 'ai'
+   72 |   input ai;
+      |         ^~
+%Error: t/t_inst_port_complex_bad.v:73:7: Input/output/inout does not appear in port list: 'r'
+   73 |   ref r;
+      |       ^
+%Error: t/t_inst_port_complex_bad.v:47:9: Input/output/inout does not appear in port list: 'x'
+   47 |   input x;
+      |         ^
+%Error: t/t_inst_port_complex_bad.v:28:9: Input/output/inout does not appear in port list: 'a'
+   28 |   input a;
+      |         ^
+%Error: Exiting due to

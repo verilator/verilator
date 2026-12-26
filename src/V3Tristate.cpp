@@ -925,7 +925,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             UASSERT_OBJ(sp.m_aliasp, sp.m_a.m_varp, "Missing source alias node");
             const VVarType typeA = canonicalNetType(sp.m_a.m_varp);
             const VVarType typeB = canonicalNetType(sp.m_b.m_varp);
-            if (typeA != typeB) {
+            if (typeA != typeB && !sp.m_aliasp->portProxyVarp()) {
                 if (reportedType.emplace(sp.m_aliasp).second) {
                     sp.m_aliasp->v3error("Incompatible net types used for net alias"
                                          " (IEEE 1800-2023 10.11): '"
@@ -1236,6 +1236,8 @@ class TristateVisitor final : public TristateBaseVisitor {
         };
         for (AstNode* const stmtp : modp->stmtspList()) {
             if (AstAlias* const aliasp = VN_CAST(stmtp, Alias)) {
+                const AstVar* const proxyp = aliasp->portProxyVarp();
+                if (proxyp && proxyp->isRef()) continue;
                 bool needsLower = false;
                 std::vector<const AstVar*> vars;
                 std::vector<SlicePiece> prevPieces;
@@ -2787,6 +2789,8 @@ class TristateVisitor final : public TristateBaseVisitor {
         checkUnhandled(nodep);
     }
     void visit(AstAlias* nodep) override {
+        const AstVar* const proxyp = nodep->portProxyVarp();
+        if (proxyp && proxyp->isRef()) return;
         VL_RESTORER(m_alhs);
         VL_RESTORER(m_inAlias);
         m_inAlias = true;

@@ -615,6 +615,7 @@ void AstAddrOfCFunc::dump(std::ostream& str) const {
     str << " -> ";
     funcp()->dump(str);
 }
+AstVar* AstAlias::portProxyVarp() const { return AstVar::portProxyOf(itemsp()); }
 void AstAlways::dump(std::ostream& str) const {
     Super::dump(str);
     if (keyword() != VAlwaysKwd::ALWAYS) str << " [" << keyword().ascii() << "]";
@@ -3786,6 +3787,18 @@ string AstPin::prettyOperatorName() const {
                   + "port connection " + modVarp()->prettyNameQ())
                : "port connection";
 }
+void AstPort::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (m_direction != VDirection::NONE) str << " " << m_direction;
+    dumpTreeBoolIf(str, "UNNAMED", isUnnamed());
+    dumpTreeBoolIf(str, "EXPLICIT", m_explicit);
+}
+void AstPort::dumpJson(std::ostream& str) const {
+    Super::dumpJson(str);
+    if (m_direction != VDirection::NONE) dumpJsonStr(str, "direction", m_direction.ascii());
+    dumpJsonBoolIf(str, "unnamed", isUnnamed());
+    dumpJsonBoolIf(str, "explicit", m_explicit);
+}
 void AstPragma::dump(std::ostream& str) const {
     Super::dump(str);
     str << " " << pragType();
@@ -4896,6 +4909,7 @@ void AstVar::dump(std::ostream& str) const {
     dumpTreeBoolIf(str, "IGNPWR", ignorePostWrite());
     dumpTreeBoolIf(str, "IGNWR", ignoreSchedWrite());
     dumpTreeBoolIf(str, "STDRANDARG", isStdRandomizeArg());
+    dumpTreeBoolIf(str, "PORTPROXY", m_isPortProxy);
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
     str << " " << varType();
     if (forceRdVarp()) str << " forceRdVarp=" << nodeAddr(forceRdVarp());
@@ -4938,6 +4952,7 @@ void AstVar::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isFuncReturn);
     dumpJsonBoolFuncIf(str, isFuncLocal);
     dumpJsonBoolFuncIf(str, isStdRandomizeArg);
+    dumpJsonBoolFuncIf(str, isPortProxy);
     dumpJsonStr(str, "lifetime", lifetime().ascii());
     dumpJsonStr(str, "varType", varType().ascii());
     if (dtypep()) dumpJsonStr(str, "dtypeName", dtypep()->name());
@@ -4975,6 +4990,10 @@ bool AstVar::isScUintBool() const {
 bool AstVar::isSigPublic() const {
     return (m_sigPublic || (v3Global.opt.allPublic() && !isTemp() && !isGenVar()))
            && !isIfaceRef();
+}
+AstVar* AstVar::portProxyOf(const AstNodeExpr* exprp) {
+    const AstVarRef* const refp = VN_CAST(exprp, VarRef);
+    return (refp && refp->varp() && refp->varp()->isPortProxy()) ? refp->varp() : nullptr;
 }
 string AstVar::scType() const {
     if (isScBigUint()) {

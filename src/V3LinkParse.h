@@ -20,12 +20,18 @@
 #include "config_build.h"
 #include "verilatedos.h"
 
+#include <string>
+#include <unordered_set>
+
 class AstNetlist;
+class AstNodeModule;
 
 //============================================================================
 
 class V3LinkParse final {
 public:
+    static std::unordered_set<std::string>
+    dupBareNonAnsiPortNames(const AstNodeModule* modp) VL_MT_DISABLED;
     static void linkParse(AstNetlist* rootp) VL_MT_DISABLED;
 };
 

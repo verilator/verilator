@@ -1,47 +1,39 @@
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:9:9: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-    9 |   input .ai_rename(ai),  .bi_rename(b),
-      |         ^
+%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:10:4: Unsupported: Mixed-direction port expression (IEEE 1800-2023 23.2.2.1): 'aio'
+   10 |   .aio({ai, ao})
+      |    ^~~
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:9:26: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-    9 |   input .ai_rename(ai),  .bi_rename(b),
-      |                          ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:10:15: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   10 |   output wire .ao_rename(ao),  .bo_rename(bo)
-      |               ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:10:32: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   10 |   output wire .ao_rename(ao),  .bo_rename(bo)
-      |                                ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:17:3: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   17 |   .ai_rename(ai), .bi_rename(bi),
+%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:18:3: Unsupported: Mixed-direction port expression (IEEE 1800-2023 23.2.2.1): <unnamed>
+   18 |   {ai, ao}
       |   ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:17:19: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   17 |   .ai_rename(ai), .bi_rename(bi),
-      |                   ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:18:3: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   18 |   .ao_rename(ao), .bo_rename(bo)
-      |   ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:18:19: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   18 |   .ao_rename(ao), .bo_rename(bo)
-      |                   ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:30:9: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   30 |   input .ci_30(ci[3:0]), .ci_74(ci[7:4]),
-      |         ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:30:26: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   30 |   input .ci_30(ci[3:0]), .ci_74(ci[7:4]),
-      |                          ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:31:15: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   31 |   output wire .co_30(co[3:0]),  .co_74(co[7:4])
-      |               ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:31:33: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   31 |   output wire .co_30(co[3:0]),  .co_74(co[7:4])
-      |                                 ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:56:3: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   56 |   .abi({ai, bi}),
-      |   ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:57:3: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   57 |   .abo({ao, bo})
-      |   ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:70:30: Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)
-   70 | module nansi_mixed_direction(.aio({ai, ao}));
-      |                              ^
+%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:26:4: Unsupported: Mixed-direction port expression (IEEE 1800-2023 23.2.2.1): 'p'
+   26 |   .p({2{ai, ao}})
+      |    ^
+%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:34:14: Unsupported: const ref in explicit/complex port expression (IEEE 1800-2023 13.5.2): 'crp'
+   34 |   const ref .crp(crvar)
+      |              ^~~
+%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:40:4: Unsupported: const ref in explicit/complex port expression (IEEE 1800-2023 13.5.2): 'crp'
+   40 |   .crp(crvar)
+      |    ^~~
+%Error: t/t_inst_port_complex_unsup.v:42:17: Input/output/inout does not appear in port list: 'crvar'
+   42 |   const ref int crvar;
+      |                 ^~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_inst_port_complex_unsup.v:28:9: Input/output/inout does not appear in port list: 'ai'
+   28 |   input ai;
+      |         ^~
+%Error: t/t_inst_port_complex_unsup.v:29:10: Input/output/inout does not appear in port list: 'ao'
+   29 |   output ao;
+      |          ^~
+%Error: t/t_inst_port_complex_unsup.v:20:9: Input/output/inout does not appear in port list: 'ai'
+   20 |   input ai;
+      |         ^~
+%Error: t/t_inst_port_complex_unsup.v:21:10: Input/output/inout does not appear in port list: 'ao'
+   21 |   output ao;
+      |          ^~
+%Error: t/t_inst_port_complex_unsup.v:12:15: Input/output/inout does not appear in port list: 'ai'
+   12 |   input [3:0] ai;
+      |               ^~
+%Error: t/t_inst_port_complex_unsup.v:13:16: Input/output/inout does not appear in port list: 'ao'
+   13 |   output [3:0] ao;
+      |                ^~
 %Error: Exiting due to

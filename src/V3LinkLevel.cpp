@@ -208,6 +208,21 @@ void V3LinkLevel::wrapTop(AstNetlist* rootp) {
     V3Global::dumpCheckGlobalTree("wraptop", 0, dumpTreeEitherLevel() >= 6);
 }
 
+static string topPortName(const AstVar* varp) {
+    return varp->isPortProxy() ? varp->origName() : varp->name();
+}
+
+static void checkPrimaryIO(AstVar* varp, bool isUnnamedProxy) {
+    if (varp->isRef() || varp->isConstRef()) {
+        varp->v3warn(E_UNSUPPORTED, "Unsupported: ref/const ref as primary input/output: "
+                                        << varp->prettyNameQ());
+    }
+    if (isUnnamedProxy) {
+        varp->v3warn(E_UNSUPPORTED,
+                     "Unsupported: Unnamed port expression as primary input/output");
+    }
+}
+
 void V3LinkLevel::wrapTopCell(AstNetlist* rootp) {
     AstNodeModule* const newmodp = rootp->modulesp();
     UASSERT_OBJ(newmodp && newmodp->isTop(), rootp, "No TOP module found to insert under");
@@ -223,9 +238,10 @@ void V3LinkLevel::wrapTopCell(AstNetlist* rootp) {
         for (AstNode* const subnodep : oldmodp->stmtspList()) {
             if (AstVar* const oldvarp = VN_CAST(subnodep, Var)) {
                 if (oldvarp->isIO()) {
-                    if (!ioNames.insert(oldvarp->name()).second) {
+                    const string portName = topPortName(oldvarp);
+                    if (!ioNames.insert(portName).second) {
                         // UINFO(8, "Multitop dup I/O found: " << oldvarp);
-                        dupNames.insert(oldvarp->name());
+                        dupNames.insert(portName);
                     }
                 } else if (v3Global.opt.topIfacesSupported() && oldvarp->isIfaceRef()) {
                     const AstNodeDType* const subtypep = oldvarp->subDTypep();
@@ -265,7 +281,7 @@ void V3LinkLevel::wrapTopCell(AstNetlist* rootp) {
             if (AstVar* const oldvarp = VN_CAST(subnodep, Var)) {
                 UINFO(8, "VARWRAP " << oldvarp);
                 if (oldvarp->isIO()) {
-                    string name = oldvarp->name();
+                    string name = topPortName(oldvarp);
                     if (dupNames.find(name) != dupNames.end()) {
                         // __02E=. while __DOT__ looks nicer but will break V3LinkDot
                         name = oldmodp->name() + "__02E" + name;
@@ -273,17 +289,18 @@ void V3LinkLevel::wrapTopCell(AstNetlist* rootp) {
 
                     AstVar* const varp = oldvarp->cloneTree(false);
                     varp->name(name);
+                    if (oldvarp->isPortProxy()) {
+                        varp->isPortProxy(false);
+                        varp->trace(varp->fileline()->tracingOn());
+                    }
                     varp->protect(false);
                     newmodp->addStmtsp(varp);
                     varp->sigPublic(true);  // User needs to be able to get to it...
                     oldvarp->primaryIO(false);
                     varp->primaryIO(true);
                     varp->icoMaybeWritten(oldvarp->icoMaybeWritten());
-                    if (varp->isRef() || varp->isConstRef()) {
-                        varp->v3warn(E_UNSUPPORTED,
-                                     "Unsupported: ref/const ref as primary input/output: "
-                                         << varp->prettyNameQ());
-                    }
+                    checkPrimaryIO(varp, oldvarp->isPortProxy()
+                                             && oldvarp->origName() == oldvarp->name());
                     if (varp->isIO() && v3Global.opt.systemC()) {
                         varp->sc(true);
                         // User can see trace one level down from the wrapper
@@ -373,11 +390,7 @@ void V3LinkLevel::nonWrapTop(AstNetlist* rootp) {
                     varp->protect(false);
                     varp->sigPublic(true);
                     varp->primaryIO(true);
-                    if (varp->isRef() || varp->isConstRef()) {
-                        varp->v3warn(E_UNSUPPORTED,
-                                     "Unsupported: ref/const ref as primary input/output: "
-                                         << varp->prettyNameQ());
-                    }
+                    checkPrimaryIO(varp, varp->isPortProxy() && varp->origName() == varp->name());
                     if (v3Global.opt.systemC()) varp->sc(true);
                     if (v3Global.opt.noTraceTop()) varp->trace(false);
                 }

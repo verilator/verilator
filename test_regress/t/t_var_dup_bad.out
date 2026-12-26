@@ -1,3 +1,17 @@
+%Warning-PINMISSING: t/t_var_dup_bad.v:40:8: Instance has missing pin: <unnamed port #1>
+   40 |   sub0 sub0 (.*);
+      |        ^~~~
+                     t/t_var_dup_bad.v:47:5: ... Location of port declaration
+   47 |     bad_duport,
+      |     ^~~~~~~~~~
+                     ... For warning description see https://verilator.org/warn/PINMISSING?v=latest
+                     ... Use "/* verilator lint_off PINMISSING */" and lint_on around source to disable this message.
+%Warning-PINMISSING: t/t_var_dup_bad.v:40:8: Instance has missing pin: <unnamed port #2>
+   40 |   sub0 sub0 (.*);
+      |        ^~~~
+                     t/t_var_dup_bad.v:48:5: ... Location of port declaration
+   48 |     bad_duport
+      |     ^~~~~~~~~~
 %Error: t/t_var_dup_bad.v:16:7: Duplicate declaration of signal: 'a'
    16 |   reg a;
       |       ^
@@ -77,29 +91,13 @@
         t/t_var_dup_bad.v:30:10: ... Location of original declaration
    30 |   output oi;
       |          ^~
-%Error: t/t_var_dup_bad.v:48:5: Duplicate declaration of port: 'bad_duport'
-   48 |     bad_duport
-      |     ^~~~~~~~~~
-        t/t_var_dup_bad.v:50:10: ... Location of original declaration
-   50 |   output bad_duport;
-      |          ^~~~~~~~~~
 %Error: t/t_var_dup_bad.v:55:12: Duplicate declaration of port: 'bad_mixport'
    55 |     output bad_mixport
       |            ^~~~~~~~~~~
         t/t_var_dup_bad.v:55:12: ... Location of original declaration
    55 |     output bad_mixport
       |            ^~~~~~~~~~~
-%Error: t/t_var_dup_bad.v:40:14: Can't find definition of variable: 'bad_duport'
-   40 |   sub0 sub0 (.*);
-      |              ^~
-%Error: t/t_var_dup_bad.v:40:14: Duplicate pin connection: 'bad_duport'
-   40 |   sub0 sub0 (.*);
-      |              ^~
-        t/t_var_dup_bad.v:40:14: ... Location of original pin connection
-   40 |   sub0 sub0 (.*);
-      |              ^~
 %Error: t/t_var_dup_bad.v:41:14: Can't find definition of variable: 'bad_mixport'
-                               : ... Suggested alternative: 'bad_duport'
    41 |   sub1 sub1 (.*);
       |              ^~
 %Error: t/t_var_dup_bad.v:41:14: Duplicate pin connection: 'bad_mixport'
@@ -109,7 +107,6 @@
    41 |   sub1 sub1 (.*);
       |              ^~
 %Error: t/t_var_dup_bad.v:42:14: Can't find definition of variable: 'bad_reout_port'
-                               : ... Suggested alternative: 'bad_duport'
    42 |   sub2 sub2 (.*);
       |              ^~
 %Error: t/t_var_dup_bad.v:43:14: Can't find definition of variable: 'bad_rewire'

@@ -237,7 +237,8 @@ AstVar* V3ParseGrammar::createVariable(FileLine* fileline, const string& name,
     VVarType type = GRAMMARP->m_varDecl;
     if (type == VVarType::UNKNOWN) {  // e.g. "output" non-ANSI standalone direction (vs "reg")
         if (GRAMMARP->m_varIO.isAny()) {
-            type = VVarType::PORT;
+            type = (GRAMMARP->m_varIO.isRef() || GRAMMARP->m_varIO.isConstRef()) ? VVarType::VAR
+                                                                                 : VVarType::PORT;
         } else {
             fileline->v3fatalSrc("Unknown signal type declared: " << type.ascii());
         }
@@ -314,6 +315,73 @@ string V3ParseGrammar::unquoteString(FileLine* fileline, const std::string& text
     string res = VString::unquoteSVString(text, errMsg);
     if (!errMsg.empty()) fileline->v3error(errMsg.c_str());
     return res;
+}
+
+AstNode* V3ParseGrammar::createPortDecl(AstPort* portp, AstNodeRange* rangep, AstAttrOf* attrsp,
+                                        AstNodeExpr* valuep) {
+    const bool isAnsi = (m_varIO != VDirection::NONE || m_varDecl != VVarType::PORT);
+    if (isAnsi) {
+        AstVar* const vp = createVariable(portp->fileline(), portp->name(), rangep, attrsp);
+        if (valuep) vp->valuep(valuep);
+        AstNode::addNext<AstNode, AstNode>(portp, vp);
+        return portp;
+    }
+
+    // Non-ANSI port or port_reference (e.g. a, b[3:0], b[3+:2])
+    if (valuep) VL_DO_DANGLING(valuep->deleteTree(), valuep);
+    if (attrsp) VL_DO_DANGLING(attrsp->deleteTree(), attrsp);
+    if (rangep) {
+        AstNodeExpr* exprp = new AstParseRef{portp->fileline(), portp->name()};
+        AstNodeRange* invalidRangep = nullptr;
+        for (AstNodeRange *rp = rangep, *nextp; rp; rp = nextp) {
+            nextp = VN_CAST(rp->nextp(), NodeRange);
+            if (nextp) nextp->unlinkFrBackWithNext();
+            AstBracketRange* const brp = VN_CAST(rp, BracketRange);
+            if (AstRange* const rrp = VN_CAST(rp, Range)) {
+                exprp = new AstSelExtract{rrp->fileline(), exprp, rrp->leftp()->unlinkFrBack(),
+                                          rrp->rightp()->unlinkFrBack()};
+            } else if (AstNodeExpr* const elemExprp
+                       = brp ? VN_CAST(brp->elementsp(), NodeExpr) : nullptr) {
+                if (AstNodePreSel* const preselp = VN_CAST(elemExprp, SelPlus)) {
+                    preselp->unlinkFrBack();
+                    exprp = scrubSel(exprp, preselp);
+                } else if (AstNodePreSel* const preselp = VN_CAST(elemExprp, SelMinus)) {
+                    preselp->unlinkFrBack();
+                    exprp = scrubSel(exprp, preselp);
+                } else {
+                    exprp = new AstSelBit{brp->fileline(), exprp, elemExprp->unlinkFrBack()};
+                }
+            } else {
+                invalidRangep = AstNode::addNext(invalidRangep, rp);
+                continue;
+            }
+            VL_DO_DANGLING(rp->deleteTree(), rp);
+        }
+        if (invalidRangep) {
+            invalidRangep->v3error("Illegal array dimension in non-ANSI port expression "
+                                   "(IEEE 1800-2023 23.2.2.1)");
+            VL_DO_DANGLING(invalidRangep->deleteTree(), invalidRangep);
+            VL_DO_DANGLING(exprp->deleteTree(), exprp);
+        } else {
+            portp->exprp(exprp);
+            portp->name("");
+        }
+    }
+    return portp;
+}
+
+AstNode* V3ParseGrammar::createExplicitPort(AstPort* portp, AstNodeExpr* exprp) {
+    setDType(nullptr);
+    m_varDeclTyped = false;
+    const bool isAnsi = (m_varIO != VDirection::NONE || m_varDecl != VVarType::PORT);
+    portp->explicitPort(true);
+    portp->exprp(exprp);
+    if (isAnsi) {
+        if (m_varIO == VDirection::NONE) m_varIO = VDirection::INPUT;
+        portp->direction(m_varIO);
+    }
+    PARSEP->tagNodep(portp);
+    return portp;
 }
 
 int V3ParseGrammar::s_typeImpNum = 0;

@@ -2205,6 +2205,12 @@ class LinkDotFindVisitor final : public VNVisitor {
                     }
                 }
                 m_statep->insertSym(m_curSymp, nodep->name(), nodep, m_classOrPackagep);
+                if (nodep->isPortProxy() && nodep->origName() != nodep->name()) {
+                    VSymEnt* const symp
+                        = m_statep->insertSym(m_modSymp, "__VportExt_" + nodep->origName(), nodep,
+                                              nullptr /*classOrPackagep*/);
+                    symp->exported(false);
+                }
                 if (m_statep->forPrimary() && nodep->isGParam()) {
                     ++m_paramNum;
                     VSymEnt* const symp
@@ -2847,7 +2853,9 @@ class LinkDotParamVisitor final : public VNVisitor {
         // Deal with implicit definitions
         // We used to nodep->allowImplicit() here, but it turns out
         // normal "assigns" can also make implicit wires.  Yuk.
-        pinImplicitExprRecurse(nodep->lhsp());
+        if (!AstVar::portProxyOf(nodep->lhsp()) && !AstVar::portProxyOf(nodep->rhsp())) {
+            pinImplicitExprRecurse(nodep->lhsp());
+        }
         iterateChildren(nodep);
     }
 
@@ -4545,8 +4553,10 @@ class LinkDotResolveVisitor final : public VNVisitor {
         }
         if (!nodep->modVarp()) {
             UASSERT_OBJ(m_pinSymp, nodep, "Pin not under instance?");
-            VSymEnt* const foundp = m_pinSymp->findIdFlat(nodep->name());
             const char* const whatp = nodep->param() ? "parameter" : "pin";
+            VSymEnt* foundp
+                = !nodep->param() ? m_pinSymp->findIdFlat("__VportExt_" + nodep->name()) : nullptr;
+            if (!foundp) foundp = m_pinSymp->findIdFlat(nodep->name());
             if (!foundp) {
                 if (m_cellp && VN_IS(m_cellp->modp(), Primitive)
                     && (nodep->name() == "__paramNumber1" || nodep->name() == "__paramNumber2")) {

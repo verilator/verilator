@@ -1446,58 +1446,41 @@ port<nodep>:                    // ==IEEE: port
         //                      // No VARDECL("port") for implicit, as we don't want to declare variables for them
         //                      // IEEE: portDirNetE data_type '.' portSig -> handled with AstDot in expr.
         //
-        |       portDirNetE data_type           portSig variable_dimensionListE sigAttrListE
+        |       portDirNetE data_type           portSig variable_dimensionListE sigAttrListE portAssignE
                         { $$ = $3; VARDTYPE($2); VARIOANSI();
-                          addNextNull($$, VARDONEP($$, $4, $5)); }
-        |       portDirNetE data_type           portSig variable_dimensionListE sigAttrListE '=' constExpr
-                        { $$ = $3; VARDTYPE($2); VARIOANSI();
-                          if (AstVar* vp = VARDONEP($$, $4, $5)) { addNextNull($$, vp); vp->valuep($7); } }
-        |       portDirNetE yVAR data_type      portSig variable_dimensionListE sigAttrListE
+                          AstVar* const vp = VARDONEP($$, $4, $5); addNextNull($$, vp); if ($6) vp->valuep($6); }
+        |       portDirNetE yVAR data_type      portSig variable_dimensionListE sigAttrListE portAssignE
                         { $$ = $4; VARDECL(VAR); VARDTYPE($3); VARIOANSI();
-                          addNextNull($$, VARDONEP($$, $5, $6)); }
-        |       portDirNetE yVAR data_type      portSig variable_dimensionListE sigAttrListE '=' constExpr
+                          AstVar* const vp = VARDONEP($$, $5, $6); addNextNull($$, vp); if ($7) vp->valuep($7); }
+        |       portDirNetE yVAR implicit_typeE portSig variable_dimensionListE sigAttrListE portAssignE
                         { $$ = $4; VARDECL(VAR); VARDTYPE($3); VARIOANSI();
-                          if (AstVar* vp = VARDONEP($$, $5, $6)) { addNextNull($$, vp); vp->valuep($8); } }
-        |       portDirNetE yVAR implicit_typeE portSig variable_dimensionListE sigAttrListE
-                        { $$ = $4; VARDECL(VAR); VARDTYPE($3); VARIOANSI();
-                          addNextNull($$, VARDONEP($$, $5, $6)); }
-        |       portDirNetE yVAR implicit_typeE portSig variable_dimensionListE sigAttrListE '=' constExpr
-                        { $$ = $4; VARDECL(VAR); VARDTYPE($3); VARIOANSI();
-                          if (AstVar* vp = VARDONEP($$, $5, $6)) { addNextNull($$, vp); vp->valuep($8); } }
-        |       portDirNetE signing             portSig variable_dimensionListE sigAttrListE
+                          AstVar* const vp = VARDONEP($$, $5, $6); addNextNull($$, vp); if ($7) vp->valuep($7); }
+        |       portDirNetE signing             portSig variable_dimensionListE sigAttrListE portAssignE
                         { $$ = $3;
                           AstNodeDType* const dtp = new AstBasicDType{$3->fileline(), LOGIC_IMPLICIT, $2};
                           VARDTYPE_NDECL(dtp); VARIOANSI();
-                          addNextNull($$, VARDONEP($$, $4, $5)); }
-        |       portDirNetE signing             portSig variable_dimensionListE sigAttrListE '=' constExpr
-                        { $$ = $3;
-                          AstNodeDType* const dtp = new AstBasicDType{$3->fileline(), LOGIC_IMPLICIT, $2};
+                          AstVar* const vp = VARDONEP($$, $4, $5); addNextNull($$, vp); if ($6) vp->valuep($6); }
+        |       portDirNetE signingE rangeList  portSig variable_dimensionListE sigAttrListE portAssignE
+                        { $$ = $4;
+                          AstNodeDType* const dtp = GRAMMARP->addRange(
+                                    new AstBasicDType{$3->fileline(), LOGIC_IMPLICIT, $2}, $3, true);
                           VARDTYPE_NDECL(dtp); VARIOANSI();
-                          if (AstVar* vp = VARDONEP($$, $4, $5)) { addNextNull($$, vp); vp->valuep($7); } }
-        |       portDirNetE signingE rangeList  portSig variable_dimensionListE sigAttrListE
-                        { $$ = $4;
-                          AstNodeDType* const dtp = GRAMMARP->addRange(
-                                    new AstBasicDType{$3->fileline(), LOGIC_IMPLICIT, $2}, $3, true);
-                          VARDTYPE_NDECL(dtp);
-                          addNextNull($$, VARDONEP($$, $5, $6)); }
-        |       portDirNetE signingE rangeList  portSig variable_dimensionListE sigAttrListE '=' constExpr
-                        { $$ = $4;
-                          AstNodeDType* const dtp = GRAMMARP->addRange(
-                                    new AstBasicDType{$3->fileline(), LOGIC_IMPLICIT, $2}, $3, true);
-                          VARDTYPE_NDECL(dtp);
-                          if (AstVar* vp = VARDONEP($$, $5, $6)) { addNextNull($$, vp); vp->valuep($8); } }
-        |       portDirNetE /*implicit*/        portSig variable_dimensionListE sigAttrListE
-                        { $$ = $2; /*VARDTYPE-same*/ addNextNull($$, VARDONEP($$, $3, $4)); }
-        |       portDirNetE /*implicit*/        portSig variable_dimensionListE sigAttrListE '=' constExpr
-                        { $$ = $2; /*VARDTYPE-same*/
-                          if (AstVar* vp = VARDONEP($$, $3, $4)) { addNextNull($$, vp); vp->valuep($6); } }
-        //                      //   IEEE: '.' port_identifier '(' [ expression ] ')'
-        |       portDirNetE /*implicit*/ '.' portSig '(' expr ')'
-                        { $$ = $3; DEL($5);
-                          BBUNSUP($<fl>2, "Unsupported: complex ports (IEEE 1800-2023 23.2.2.1/2)"); }
+                          AstVar* const vp = VARDONEP($$, $5, $6); addNextNull($$, vp); if ($7) vp->valuep($7); }
+        |       portDirNetE /*implicit*/        portSig portDimOrSelListE sigAttrListE portAssignE
+                        { $$ = GRAMMARP->createPortDecl(VN_AS($2, Port), $3, $4, $5); }
+        //                      //   IEEE: [ port_direction ] '.' port_identifier '(' [ expression ] ')'
+        |       portDirNetE /*implicit*/        '.' portSig '(' exprE ')'
+                        { $$ = GRAMMARP->createExplicitPort(VN_AS($3, Port), $5); }
         //                      // IEEE: part of (non-ansi) port_reference
         |       '{' port_expressionList '}'
-                        { $$ = $2; }
+                        { AstPort* const portp = new AstPort{$<fl>1, PINNUMINC(), ""};
+                          portp->exprp($2);
+                          $$ = portp; }
+        ;
+
+portAssignE<nodeExprp>:         // IEEE: [ '=' constant_expression ] on port declaration
+                /* empty */                             { $$ = nullptr; }
+        |       '=' constExpr                           { $$ = $2; }
         ;
 
 portDirNetE:                    // IEEE: part of port, optional net type and/or direction
@@ -1521,16 +1504,36 @@ portSig<nodep>:
                         { $$ = new AstPort{$<fl>1, PINNUMINC(), *$1}; }
         ;
 
-port_expressionList<nodep>:  // IEEE: part of (non-ansi) port_reference
-                port_reference                          { $$ = $1; }
-        |       port_expressionList ',' port_reference  { $$ = addNextNull($1, $3); }
+portDimOrSelListE<nodeRangep>:  // Port dimensions or non-ANSI part-selects
+                /*empty*/                               { $$ = nullptr; }
+        |       portDimOrSelList                        { $$ = $1; }
         ;
 
-port_reference<nodep>:  // IEEE: (non-ansi) port-reference
+portDimOrSelList<nodeRangep>:
+                portDimOrSel                            { $$ = $1; }
+        |       portDimOrSelList portDimOrSel           { $$ = $1->addNext($2); }
+        ;
+
+portDimOrSel<nodeRangep>:
+                variable_dimension                      { $$ = $1; }
+        |       '[' expr yP_PLUSCOLON constExpr ']'
+                        { $$ = new AstBracketRange{$1, new AstSelPlus{$1, new AstParseHolder{$1}, $2, $4}}; }
+        |       '[' expr yP_MINUSCOLON constExpr ']'
+                        { $$ = new AstBracketRange{$1, new AstSelMinus{$1, new AstParseHolder{$1}, $2, $4}}; }
+        ;
+
+port_expressionList<nodeExprp>:  // IEEE: part of (non-ansi) port_reference
+                port_reference                          { $$ = $1; }
+        |       port_expressionList ',' port_reference  { $$ = new AstConcat{$<fl>2, $1, $3}; }
+        ;
+
+port_reference<nodeExprp>:  // IEEE: (non-ansi) port-reference
         //                      // IEEE: port_identifier constant_select
         //                      // constant_select ::= [ '[' constant_part_select_range ']' ]
-                id/*port_identifier*/                   { $$ = nullptr; }  // UNSUP above here
-        |       id/*port_identifier*/ part_select_range  { $$ = nullptr; DEL($2); }  // UNSUP above here
+                id/*port_identifier*/
+                        { $$ = new AstParseRef{$<fl>1, *$1}; }
+        |       id/*port_identifier*/ part_select_rangeList
+                        { $$ = GRAMMARP->scrubSel(new AstParseRef{$<fl>1, *$1}, $2); }
         ;
 
 //**********************************************************************
