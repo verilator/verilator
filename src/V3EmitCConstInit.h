@@ -161,11 +161,6 @@ class EmitCConstInit VL_NOT_FINAL : public EmitCBaseVisitorConst {
             emitUnkeyedConsItems(structp->itemsp(), 1);  // Members of mixed types
             return;
         }
-        if (VN_IS(nodep, Unbounded)) {
-            // A public parameter's '$', which is only special during elaboration, so use zero
-            puts("0");
-            return;
-        }
         if (const AstConst* const constp = VN_CAST(nodep, Const)) {
             const V3Number& num = constp->num();
             UASSERT_OBJ(!num.isFourState(), constp, "4-state value in emitted constant");

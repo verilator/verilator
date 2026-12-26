@@ -17,6 +17,7 @@ module t;
     if ($isunbounded($) !== 1) $stop;
     if ($isunbounded(UNB) !== 1) $stop;
     if ($isunbounded(UNB2) !== 1) $stop;
+    if (!(SIX inside {[3:UNB]})) $stop;
     $write("*-* All Finished *-*\n");
     $finish;
   end
