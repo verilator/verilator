@@ -154,6 +154,13 @@ module t (/*AUTOARG*/
   logic [2:3] ascending_packed;
   /* verilator lint_on ASCRANGE */
 
+  // Unnamed enum in an array, sized for a parameter
+  typedef enum bit {
+    BIT_LOW,
+    BIT_HIGH
+  } [1:0] enum_pair_t;
+  localparam int LP_ENUM_PAIR_BITS = $bits(enum_pair_t);
+
   // Typedef of a queue: the dimension belongs after the typedef's name
   typedef int queue_t[$];
   queue_t queue_of_t;

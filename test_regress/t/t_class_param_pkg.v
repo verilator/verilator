@@ -216,7 +216,26 @@ module enum_user #(
   enum_port #(.T(enum_t)) i_port (.value);
 endmodule
 
+module module_type #(
+    parameter W = 1
+);
+  typedef struct packed {bit [2:0] m;} [1:0] struct_array_t;
+  localparam int BITS = $bits(struct_array_t) * W;
+  function automatic int count();
+    return Pkg::Counter#(struct_array_t)::next();
+  endfunction
+endmodule
+
 module t;
+
+  // A type used for a parameter of the module declaring it, which has different values
+  module_type #(.W(4)) i_module_type4 ();
+  module_type #(.W(6)) i_module_type6 ();
+  initial begin
+    `checkd(i_module_type4.count(), 1);
+    `checkd(i_module_type4.count(), 2);
+    `checkd(i_module_type6.count(), 1);
+  end
 
   // Types of a module with different parameter values
   enum_user i_enum_user ();
@@ -337,6 +356,29 @@ module t;
     function automatic int anon_unpacked_count();
       return Pkg::Counter#(type (anon_unpacked))::next() * ANON_UNPACKED_BITS;
     endfunction
+    // Types without a name of their own
+    typedef struct {int m;} struct_queue_t[$];
+    function automatic int struct_queue_count();
+      return Pkg::Counter#(struct_queue_t)::next();
+    endfunction
+    typedef enum {
+      OFF,
+      ON
+    } enum_array_t[2];
+    function automatic int enum_array_count();
+      return Pkg::Counter#(enum_array_t)::next();
+    endfunction
+    typedef union packed {
+      bit [2:0] m;
+      bit [2:0] n;
+    } union_assoc_t[string];
+    function automatic int union_assoc_count();
+      return Pkg::Counter#(union_assoc_t)::next();
+    endfunction
+    localparam type local_t = struct packed {bit [2:0] m;};
+    function automatic int local_count();
+      return Pkg::Counter#(local_t)::next();
+    endfunction
   end
   initial begin
     `checkd(gen_types[0].through_box(), 5);
@@ -352,6 +394,14 @@ module t;
     `checkd(gen_types[1].anon_enum_count(), 32);
     `checkd(gen_types[0].anon_unpacked_count(), 32);
     `checkd(gen_types[1].anon_unpacked_count(), 32);
+    `checkd(gen_types[0].struct_queue_count(), 1);
+    `checkd(gen_types[1].struct_queue_count(), 1);
+    `checkd(gen_types[0].enum_array_count(), 1);
+    `checkd(gen_types[1].enum_array_count(), 1);
+    `checkd(gen_types[0].union_assoc_count(), 1);
+    `checkd(gen_types[1].union_assoc_count(), 1);
+    `checkd(gen_types[0].local_count(), 1);
+    `checkd(gen_types[1].local_count(), 1);
   end
 
   // Types of instances of a module which refers upward

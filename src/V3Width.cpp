@@ -11826,6 +11826,7 @@ class WidthVisitor final : public VNVisitor {
 
             // Move to under netlist
             UINFO(9, "iterateEditMoveDTypep child moving " << dtnodep);
+            if (m_paramsOnly) dtnodep->cacheDeclScope();  // For V3Param
             dtnodep->unlinkFrBack();
             v3Global.rootp()->typeTablep()->addTypesp(dtnodep);
         }

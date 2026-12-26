@@ -1892,6 +1892,7 @@ void AstEnumDType::dump(std::ostream& str) const {
     Super::dump(str);
     str << " enum";
     if (!m_typedefName.empty()) str << " typedefName=" << m_typedefName;
+    if (!m_declScope.empty()) str << " declScope=" << m_declScope;
     if (AstEnumDType* const enumDTypep = originalDTypep()) {
         str << " originalDTypep=" << nodeAddr(enumDTypep);
     }
@@ -1899,6 +1900,7 @@ void AstEnumDType::dump(std::ostream& str) const {
 void AstEnumDType::dumpJson(std::ostream& str) const {
     dumpJsonBoolIf(str, "enum", true);
     if (!m_typedefName.empty()) dumpJsonStr(str, "typedefName", m_typedefName);
+    if (!m_declScope.empty()) dumpJsonStr(str, "declScope", m_declScope);
     dumpJsonGen(str);
 }
 void AstEnumDType::dumpSmall(std::ostream& str) const {
@@ -3586,6 +3588,7 @@ void AstNodeUOrStructDType::dump(std::ostream& str) const {
     if (classOrPackagep()) str << " pkg=" << nodeAddr(classOrPackagep());
     if (subDTypep()) str << " refDTypep=" << nodeAddr(subDTypep());
     if (!m_typedefName.empty()) str << " typedefName=" << m_typedefName;
+    if (!m_declScope.empty()) str << " declScope=" << m_declScope;
     if (AstNodeUOrStructDType* const uOrStructDtypep = originalDTypep()) {
         str << " originalDTypep=" << nodeAddr(uOrStructDtypep);
     }
@@ -3597,6 +3600,7 @@ void AstNodeUOrStructDType::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, mimicsFourstate);
     dumpJsonBoolFuncIf(str, emitToString);
     if (!m_typedefName.empty()) dumpJsonStr(str, "typedefName", m_typedefName);
+    if (!m_declScope.empty()) dumpJsonStr(str, "declScope", m_declScope);
     dumpJsonGen(str);
 }
 string AstNodeUOrStructDType::prettyDTypeName(bool full) const {
