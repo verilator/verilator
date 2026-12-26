@@ -29,7 +29,7 @@ module t (
   logic [8:0] pipe1[7:0];
   logic [8:0] pipe1_input;
 
-  integer cyc;
+  int cyc;
 
   assign active_command[8:0] = (use_AnB) ? command_A[8:0] : command_B[8:0];
   assign active_command2 = (use_AnB) ? command_A2 : command_B2;

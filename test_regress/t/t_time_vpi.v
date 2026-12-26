@@ -12,7 +12,7 @@ module t (
   input clk
   );
 
-  integer cyc = 0;
+  int cyc;
   // verilator lint_off REALCVT
   // verilator lint_off TIMEPRECTRUNC
   time digits = 5432109876.543210ns;  // Will round to time units

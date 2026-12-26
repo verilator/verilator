@@ -8,7 +8,7 @@ module t(
   input clk
 );
 
-  integer cyc = 0;
+  int cyc;
   wire [63:0] result;
 
   Test test(/*AUTOINST*/

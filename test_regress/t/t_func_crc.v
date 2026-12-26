@@ -13,7 +13,7 @@ module t (
   wire [31:0] q = crc(d, c);
   reg [31:0] q_r;
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin

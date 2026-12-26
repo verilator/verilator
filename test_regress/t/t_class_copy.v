@@ -6,6 +6,7 @@
 
 class Cls;
   int imembera;
+  event e;
   function int inc_methoda;
     imembera += 1;
     return imembera;
@@ -33,6 +34,9 @@ module t;
     if (c1.inc_methoda() != 15) $stop;
     if (c3.inc_methoda() != 15) $stop;
     if (c1.inc_methoda() != 16) $stop;
+
+    ->c3.e;
+    if (!c1.e.triggered) $stop;
 
     $write("*-* All Finished *-*\n");
     $finish;

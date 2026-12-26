@@ -9,7 +9,7 @@ module t (
   input clk
   );
 
-  integer cyc; initial cyc=1;
+  int cyc; initial cyc=1;
 
   reg [31:0] a;
   reg [31:0] b;

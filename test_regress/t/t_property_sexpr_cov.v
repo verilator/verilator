@@ -12,7 +12,7 @@ module t;
   bit [3:0] val = 0;
   event e1;
   event e2;
-  integer cyc = 1;
+  int cyc = 1;
 
   always @(negedge clk) begin
     val <= 4'(cyc % 4);

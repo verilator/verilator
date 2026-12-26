@@ -412,7 +412,7 @@ private:
         m_logfp = std::make_unique<std::ofstream>(filename);
         if (m_logfp.get() && m_logfp.get()->fail()) m_logfp = nullptr;
         if (!m_logfp) {
-            const std::string msg = "%Error: Can't write '"s + filename + "'";
+            const std::string msg = "Can't write '"s + filename + "'";
             VL_FATAL_MT("", 0, "", msg.c_str());
             return;
         }
@@ -729,15 +729,15 @@ static std::string readUntilBalanced(std::istream& stream) {
     return result;
 }
 
-static std::string parseNestedSelect(const std::string& nested_select_expr,
-                                     std::vector<std::string>& indices) {
+static std::string parseSelectRecurse(const std::string& nested_select_expr,
+                                      std::vector<std::string>& indices) {
     std::istringstream nestedStream(nested_select_expr);
     std::string name;
     std::string idx;
     nestedStream >> name;
     if (name == "(select") {
         const std::string further_nested_expr = readUntilBalanced(nestedStream);
-        name = parseNestedSelect(further_nested_expr, indices);
+        name = parseSelectRecurse(further_nested_expr, indices);
     }
     std::getline(nestedStream, idx, ')');
     indices.push_back(idx);
@@ -1675,7 +1675,7 @@ bool VlRandomizer::parseModel(std::istream& is, size_t requested) {
         indices.clear();
         if (name == "(select") {
             const std::string selectExpr = readUntilBalanced(is);
-            name = parseNestedSelect(selectExpr, indices);
+            name = parseSelectRecurse(selectExpr, indices);
         }
         std::getline(is, value, ')');
         const auto it = m_vars.find(name);

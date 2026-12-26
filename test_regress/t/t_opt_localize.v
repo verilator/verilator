@@ -26,9 +26,15 @@ module t;
     `checks(s, "Hello");
   endtask
 
+  // Event with an optimized-away waiter must not be localized
+  event ev;
+  int unused_cnt;
+  always @(ev) unused_cnt <= unused_cnt + 1;
+
   initial begin
     Cls c;
     c = new;
+    -> ev;
     s1();
     c.cs();
     $write("*-* All Finished *-*\n");

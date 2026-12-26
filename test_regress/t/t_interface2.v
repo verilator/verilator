@@ -8,7 +8,7 @@ module t (
    input clk
 );
 
-  integer cyc=1;
+  int cyc=1;
 
   counter_io c1_data();
   counter_io c2_data();

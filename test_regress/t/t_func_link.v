@@ -20,7 +20,7 @@ module Test (  /*AUTOARG*/
   input clk;
   input [31:0] in;
   output reg [31:0] out;
-  integer cyc = 0;
+  int cyc;
 
   SubTest subtest (.out);
 

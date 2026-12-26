@@ -36,7 +36,7 @@ module t #(parameter GATED_CLK = 0) (/*AUTOARG*/
   genvar     x;
   generate
     for (x = 0; x < 2; x = x + 1) begin: gen_loop
-      integer cyc = 0;
+      int cyc;
       reg [63:0] crc = 64'h5aef0c8d_d70a4497;
       logic [31:0] accum_in;
       logic [31:0] accum_out;

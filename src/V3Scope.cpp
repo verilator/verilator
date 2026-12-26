@@ -214,13 +214,18 @@ class ScopeVisitor final : public VNVisitor {
         // ***Note m_scopep is passed back to the caller of the routine (above)
     }
     void visit(AstClass* nodep) override {
+        // A class has a single scope, even if declared in a module instantiated more than once
+        // TODO: IEEE 1800-2023 8.25 makes such a class, and so its statics, unique per instance
+        if (m_classOrPackageScopes.count(nodep)) return;
         // Create required blocks and add to module
         VL_RESTORER(m_scopep);
         VL_RESTORER(m_aboveCellp);
         VL_RESTORER(m_aboveScopep);
         VL_RESTORER(m_modp);
+        VL_RESTORER(m_last);
         m_aboveScopep = m_scopep;
         m_modp = nodep;
+        m_last = true;  // Scoped once, so move contents (method calls keep pointing to them)
 
         string scopename;
         if (!m_aboveScopep) {
@@ -326,12 +331,7 @@ class ScopeVisitor final : public VNVisitor {
     void visit(AstNodeFTask* nodep) override {
         // Add to list of blocks under this scope
         UINFO(4, "    FTASK " << nodep);
-        AstNodeFTask* const clonep = [&]() {
-            VL_RESTORER(m_last);
-            // Only one scope will be created, so avoid pointless cloning
-            if (nodep->classMethod()) m_last = true;
-            return cloneOrMove(nodep);
-        }();
+        AstNodeFTask* const clonep = cloneOrMove(nodep);
         clonep->user2p(clonep);  // For recursive self-references after cloneTree
         // We iterate under the *clone*
         iterateChildren(clonep);

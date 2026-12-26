@@ -9,7 +9,7 @@ module t;
   initial forever #1 clk = ~clk;
 
   localparam MAX = 3;
-  integer cyc = 1;
+  int cyc = 1;
 
   property p_ev;
     eventually[2: 5] clk;

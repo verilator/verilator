@@ -111,7 +111,7 @@ bind bind_rec rec_drv_if u_drv (
 module t;
   logic clk = 0;
   always #5 clk = ~clk;
-  integer cyc = 0;
+  int cyc;
 
   // Continuous assignment scenarios
   bare_if bif (.clk());

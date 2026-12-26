@@ -10,7 +10,7 @@ module t(/*AUTOARG*/
   );
   input clk;
 
-  integer cyc = 0;
+  int cyc;
 
   // Test loop
   always @ (posedge clk) begin

@@ -64,7 +64,7 @@ class HasherVisitor final : public VNVisitorConst {
             if (hashDType && nodep != nodep->dtypep())
                 iterateConstNull(nodep->dtypep());  // Node dtype
             if (hashChildren) iterateChildrenConst(nodep);  // Children
-            if (m_cacheInUser4) nodep->user4(m_hash.value());
+            if (m_cacheInUser4) nodep->user4(m_hash.combined());
             return m_hash;
         }
     }
@@ -435,7 +435,7 @@ class HasherVisitor final : public VNVisitorConst {
             m_hash += hashNodeAndIterate(nodep, HASH_DTYPE, HASH_CHILDREN, [this, nodep]() {  //
                 // We might be in a recursive function, if so on *second* call
                 // here we need to break what would be an infinite loop.
-                if (m_cacheInUser4) nodep->user4(V3Hash{1}.value());  // Set this "first" call
+                if (m_cacheInUser4) nodep->user4(V3Hash{1}.combined());  // Set this "first" call
                 // So that a second call will then exit hashNodeAndIterate
                 // Having a constant in the hash just means the recursion will
                 // end, it shouldn't change the CFunc having a unique hash itself.
@@ -496,7 +496,7 @@ class HasherVisitor final : public VNVisitorConst {
             m_hash += hashNodeAndIterate(nodep, HASH_DTYPE, HASH_CHILDREN, [this, nodep]() {  //
                 m_hash += nodep->name();
                 // See comments in AstCFunc
-                if (m_cacheInUser4) nodep->user4(V3Hash{1}.value());
+                if (m_cacheInUser4) nodep->user4(V3Hash{1}.combined());
             });
         });
     }

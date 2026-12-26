@@ -10,7 +10,7 @@ module t (
 
   localparam int N = 4096;
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc = 64'h5aef0c8d_d70a4497;
 
   always @(posedge clk) begin

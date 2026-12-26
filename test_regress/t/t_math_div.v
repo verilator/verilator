@@ -33,7 +33,7 @@ module t (  /*AUTOARG*/
     rqs = $signed(a[60:0]) % $signed(divisor);
   end
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin

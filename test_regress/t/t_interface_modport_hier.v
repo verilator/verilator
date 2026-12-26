@@ -9,6 +9,8 @@
 // - Single-level and deep hierarchical access
 // - Multiple interface instances (same modport type, different data)
 // - Interface arrays
+// - Whole interface port passed on as a modport, with another instance of
+//   the same interface declared later in the hierarchy (issue #8097)
 
 interface bus_if (
     input logic clk
@@ -54,11 +56,26 @@ module array_mod (
   end
 endmodule
 
+// Module passing a whole interface port as a modport
+module pass_mod (
+    bus_if bus
+);
+  l1_mod l1_inst (bus.slave);
+endmodule
+
+// Module declaring a later instance of the same interface
+module later_mod (
+    input clk
+);
+  bus_if bus_later (clk);
+  mod_aa inst_later (bus_later);
+endmodule
+
 module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   // Deep hierarchy test
   bus_if bus (clk);
@@ -73,6 +90,11 @@ module t (
   // Array test
   bus_if bus_arr[2] (clk);
   array_mod array_inst (bus_arr);
+
+  // Whole interface port to modport test
+  bus_if bus_pass (clk);
+  pass_mod pass_inst (bus_pass);
+  later_mod later_inst (clk);
 
   always @(posedge clk) begin
     cyc <= cyc + 1;
@@ -136,6 +158,12 @@ module t (
       end
       if (array_inst.bus[1].data !== 8'hA1) begin
         $display("%%Error: array_inst.bus[1].data = %h, expected A1", array_inst.bus[1].data);
+        $stop;
+      end
+
+      // === Whole interface port to modport test (issue #8097) ===
+      if (bus_pass.data !== 8'h5A) begin
+        $display("%%Error: bus_pass.data = %h, expected 5A", bus_pass.data);
         $stop;
       end
 

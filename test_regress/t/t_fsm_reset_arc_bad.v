@@ -17,7 +17,7 @@ module t (
 
   logic rst;
   logic start;
-  integer cyc;
+  int cyc;
   state_t state  /*verilator fsm_reset_arc*/;
 
   initial begin

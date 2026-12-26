@@ -12,7 +12,7 @@ endinterface
 
 module t;
 
-  integer cyc = 1;
+  int cyc = 1;
 
   ifc itop ();
 

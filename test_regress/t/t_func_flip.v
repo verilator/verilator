@@ -34,7 +34,7 @@ module t (
     tree_left = func_tree_left(a);
   end  // barrel_shift
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin

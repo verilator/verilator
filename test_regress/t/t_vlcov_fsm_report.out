@@ -16,7 +16,7 @@
             S3 = 2'd3
           } state_t;
         
-          integer cyc;
+          int cyc;
 %000001   logic rst;
 %000001   logic start;
 %000003   state_t state_default  /*verilator fsm_arc_include_cond*/;

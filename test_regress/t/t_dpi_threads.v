@@ -11,10 +11,8 @@ import "DPI-C" dpii_failure = function int \$dpii_failure ();
 
 module t (clk);
   input clk;
-  integer cyc;
+  int cyc;
   integer failure;
-
-  initial cyc = 0;
 
 `ifndef verilator
   `error "Only Verilator supports PLI-ish DPI calls."

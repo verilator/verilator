@@ -31,7 +31,7 @@ module t (
   wire [67:0] outu = left ** right;
   wire signed [67:0] outs = $signed(left) ** $signed(right);
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin

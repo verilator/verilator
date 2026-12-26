@@ -16,8 +16,7 @@ module t (
 
   t_case_write2_tasks tasks ();
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
 
   always @(posedge clk) begin
     $fwrite(fd, "[%0d] crc=%x ", cyc, crc);

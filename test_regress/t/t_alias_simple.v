@@ -13,7 +13,7 @@ module t (  /*AUTOARG*/
   wire [31:0] a, b;
   wire [31:0] x, y;
 
-  integer cyc = 0;
+  int cyc;
 
   alias a = b;
   assign a = cyc;
@@ -41,7 +41,7 @@ module t (  /*AUTOARG*/
 endmodule
 
 module sub (
-    input integer cyc
+    input int cyc
 );
   wire [31:0] a, b;
   assign a = cyc;

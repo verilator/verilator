@@ -10,7 +10,7 @@ module t (  /*AUTOARG*/
 );
   input clk;
 
-  integer cyc = 0;
+  int cyc;
   reg [1:0] reg_i;
   reg [1049:0] pad0;
   reg [1049:0] reg_o;

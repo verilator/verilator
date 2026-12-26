@@ -12,8 +12,7 @@ module t (
   wire signed o1;
   wire signed o2;
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
 
   sub1 sub1 (
       .i(i),

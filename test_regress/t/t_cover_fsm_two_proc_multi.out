@@ -619,7 +619,7 @@
         module t (
 %000009     input clk
         );
-          integer cyc;
+          int cyc;
 %000001   logic rst;
 %000001   logic start;
 %000001   logic bit_done;

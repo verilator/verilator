@@ -223,11 +223,6 @@ class OutlineVisitor final : public VNVisitor {
     // Move statements 'firstp' to 'lastp' into a new function, and call it in their place
     void outline(AstNodeStmt* firstp, AstNodeStmt* lastp) {
         FileLine* const flp = firstp->fileline();
-        VNRelinker relinker;
-        firstp->unlinkFrBackWithNext(&relinker);
-        AstNode* const restp = lastp->nextp();
-        if (restp) restp->unlinkFrBackWithNext();
-
         AstScope* const scopep = m_funcp->scopep();
         const std::string name = m_funcp->name() + "__outline" + cvtToStr(m_funcNum++);
         AstCFunc* const subFuncp = new AstCFunc{flp, name, scopep};
@@ -236,7 +231,15 @@ class OutlineVisitor final : public VNVisitor {
         subFuncp->isLoose(m_funcp->isLoose());
         subFuncp->slow(m_funcp->slow());
         if (m_funcp->needsVlProcess()) subFuncp->setNeedsVlProcess();
-        subFuncp->addStmtsp(firstp);
+        // Move the statements one by one, as unlinking with the rest of a list takes time linear
+        // in the length of the rest
+        VNRelinker relinker;
+        AstNode* const endp = lastp->nextp();
+        for (AstNode *nodep = firstp, *nextp; nodep != endp; nodep = nextp) {
+            nextp = nodep->nextp();
+            nodep->unlinkFrBack(nodep == firstp ? &relinker : nullptr);
+            subFuncp->addStmtsp(VN_AS(nodep, NodeStmt));
+        }
         AstCCall* const callp = new AstCCall{flp, subFuncp};
         callp->dtypeSetVoid();
         if (VN_IS(scopep->modp(), Class)) {
@@ -252,7 +255,6 @@ class OutlineVisitor final : public VNVisitor {
         } else {
             stmtp = callp->makeStmt();
         }
-        if (restp) stmtp->addNext(restp);
         relinker.relink(stmtp);
         ++m_statFuncs;
     }

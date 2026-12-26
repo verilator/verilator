@@ -1861,6 +1861,9 @@ class ConstVisitor final : public VNVisitor {
         if (!thensp || thensp->nextp()) return false;  // Must be SINGLE statement
         if (!elsesp || elsesp->nextp()) return false;
         if (thensp->type() != elsesp->type()) return false;  // Can't mix an assigndly with assign
+        // An 'if' tests its condition only when it executes, but an assign/force RHS is
+        // reevaluated whenever its operands change (IEEE 1800-2023 10.6)
+        if (VN_IS(thensp, AssignForce) || VN_IS(thensp, AssignCont)) return false;
         // The merged assignment would keep only the 'then' intra-assignment timing control
         if (!AstNode::sameGateTree(thensp->timingControlp(), elsesp->timingControlp()))
             return false;
@@ -2312,9 +2315,9 @@ class ConstVisitor final : public VNVisitor {
     void replacePowShift(AstNodeBiop* nodep) {  // Pow or PowS
         UINFO(5, "POW(2,b)->SHIFTL(1,b) " << nodep);
         AstNodeExpr* const rhsp = nodep->rhsp()->unlinkFrBack();
-        AstShiftL* const newp
-            = new AstShiftL{nodep->fileline(), new AstConst{nodep->fileline(), 1}, rhsp};
-        newp->lhsp()->dtypeFrom(nodep);
+        AstConst* const onep
+            = new AstConst{nodep->fileline(), AstConst::WidthedValue{}, nodep->width(), 1};
+        AstShiftL* const newp = new AstShiftL{nodep->fileline(), onep, rhsp};
         nodep->replaceWithKeepDType(newp);
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }

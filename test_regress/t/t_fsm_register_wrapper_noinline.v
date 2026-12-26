@@ -706,7 +706,7 @@ module t (
   logic rst_n;
   logic rst;
   logic start;
-  integer cyc;
+  int cyc;
 
   initial begin
     rst_n = 1'b0;

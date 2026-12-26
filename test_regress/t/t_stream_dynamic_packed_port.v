@@ -21,7 +21,7 @@ module t (
   // the leftmost bits
   sub u_sub (
       .iq({>>byte{din}}),
-      .oq({>>{dout}})
+      .oq({>>{dout}})  // TODO non-wire to output/ref error
   );
 
   always @(posedge clk) begin

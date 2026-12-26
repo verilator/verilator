@@ -16,7 +16,7 @@ module t (/*AUTOARG*/
   udp (o1, a1);
   udp (o2, a2);
 
-  integer cyc;  initial cyc = 0;
+  int cyc;
 
   // Test loop
   always @ (posedge clk) begin

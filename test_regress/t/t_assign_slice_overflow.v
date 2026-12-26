@@ -27,7 +27,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
   // Non-constant offsets
   reg varoffset1;
   reg [6:0] varoffset2;

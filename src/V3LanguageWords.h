@@ -48,7 +48,7 @@ public:
     static const_iterator end() { return s().s_kwdMap.end(); }
     static string isKeyword(const string& kwd) {
         const auto it = vlstd::as_const(s().s_kwdMap).find(kwd);
-        if (it == s().s_kwdMap.end()) return "";
+        if (VL_LIKELY(it == s().s_kwdMap.end())) return "";
         return it->second.why;
     }
     static bool isVerilogKeyword(const string& kwd) {
