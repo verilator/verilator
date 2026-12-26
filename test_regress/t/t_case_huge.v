@@ -137,7 +137,7 @@ module t (  /*AUTOARG*/
                       .index            (index[7:0]));
 
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   initial index = 10'h0;
 

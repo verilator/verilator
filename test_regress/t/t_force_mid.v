@@ -21,7 +21,7 @@ module t (  /*AUTOARG*/
   input [3:0] topin;
   output [3:0] topout;
 
-  integer cyc = 0;
+  int cyc;
 
   assign topout = 4'b0101;
 

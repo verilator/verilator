@@ -318,6 +318,7 @@ class DefaultSampledValueVisitor final : public VNVisitor {
     AstNodeModule* const m_modp;  // Module of the expression
     // Variable holding the default value of each data type, in this module
     std::unordered_map<const AstNodeDType*, AstVar*>& m_dtype2Defaultpr;
+    V3UniqueNames& m_handleNames;  // Shared name generator for sampled handle temporaries
     bool m_defaulted = false;  // A reference below was replaced by its default
 
     // METHODS
@@ -359,16 +360,37 @@ class DefaultSampledValueVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
         }
     }
-    bool visitHandleDefaulted(AstNodeExpr* nodep, AstNodeExpr* fromp) {
-        // A member of a class or virtual interface handle, or a method called on it, is the
-        // default of its type when a variable in the handle is replaced, as a replaced handle is
-        // null
+    void guardHandle(AstNodeExpr* nodep, AstNodeExpr* fromp) {
+        // Evaluate once: the function may already return a valid handle at static initialization.
+        FileLine* const flp = fromp->fileline();
+        AstVar* const varp
+            = new AstVar{flp, VVarType::XTEMP, m_handleNames.get(fromp), fromp->dtypep()};
+        varp->lifetime(VLifetime::STATIC_EXPLICIT);
+        m_modp->addStmtsp(varp);
+        fromp->replaceWith(new AstVarRef{flp, varp, VAccess::READ});
+        AstAssign* const assignp
+            = new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, fromp};
+        AstNeq* const validp = new AstNeq{flp, new AstVarRef{flp, varp, VAccess::READ},
+                                          new AstConst{flp, AstConst::Null{}}};
+        VNRelinker relinker;
+        nodep->unlinkFrBack(&relinker);
+        relinker.relink(
+            new AstExprStmt{flp, assignp, new AstCond{flp, validp, nodep, newTypeDefault(nodep)}});
+    }
+    template <typename T>
+    bool visitHandleDefaulted(T* nodep) {
+        // A replaced handle is null. A function result needs a runtime check instead.
         bool handleDefaulted;
         {
             VL_RESTORER(m_defaulted);
             m_defaulted = false;
+            AstNodeExpr* const fromp = nodep->fromp();
+            const bool returnsHandle = VN_IS(fromp, NodeFTaskRef)
+                                       && (fromp->isClassHandleValue()
+                                           || VN_IS(fromp->dtypep()->skipRefp(), IfaceRefDType));
             iterateAndNextNull(fromp);
             handleDefaulted = m_defaulted;
+            if (returnsHandle && !handleDefaulted) guardHandle(nodep, nodep->fromp());
         }
         if (handleDefaulted) {
             nodep->replaceWith(newTypeDefault(nodep));
@@ -384,7 +406,7 @@ class DefaultSampledValueVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
         } else if (VN_IS(nodep->fromp()->dtypep()->skipRefp(), ClassRefDType)) {
             // Built-in method of a class handle, e.g. get_randstate()
-            if (visitHandleDefaulted(nodep, nodep->fromp())) return;
+            if (visitHandleDefaulted(nodep)) return;
             iterateAndNextNull(nodep->pinsp());
         } else {
             iterateChildren(nodep);
@@ -403,18 +425,19 @@ class DefaultSampledValueVisitor final : public VNVisitor {
     }
     void visit(AstArraySel* nodep) override { visitSelect(nodep); }
     void visit(AstSel* nodep) override { visitSelect(nodep); }
-    void visit(AstMemberRef* nodep) override { visitHandleDefaulted(nodep, nodep->fromp()); }
+    void visit(AstMemberRef* nodep) override { visitHandleDefaulted(nodep); }
     void visit(AstMethodCall* nodep) override {
-        if (visitHandleDefaulted(nodep, nodep->fromp())) return;
+        if (visitHandleDefaulted(nodep)) return;
         iterateAndNextNull(nodep->argsp());
     }
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
 public:
-    DefaultSampledValueVisitor(AstNode* nodep, AstNodeModule* modp,
+    DefaultSampledValueVisitor(AstNode* nodep, AstNodeModule* modp, V3UniqueNames& handleNames,
                                std::unordered_map<const AstNodeDType*, AstVar*>& dtype2Defaultpr)
         : m_modp{modp}
-        , m_dtype2Defaultpr{dtype2Defaultpr} {
+        , m_dtype2Defaultpr{dtype2Defaultpr}
+        , m_handleNames{handleNames} {
         iterate(nodep);
     }
 };
@@ -471,6 +494,7 @@ class AssertVisitor final : public VNVisitor {
     VDouble0 m_statLiftedCaseExprs;  // Count of purified case expressions
     AstNodeFTask* m_ftaskp = nullptr;  // Current function/task
     V3UniqueNames m_caseTempNames{"__VCase"};  // Unique names for case temporaries
+    V3UniqueNames m_handleNames{"__VpastHandle"};  // Unique names for $past handle temporaries
     V3UniqueNames m_matchCountNames{"__VnfaRemainingMatchCount"};  // Match replay counter names
     V3UniqueNames m_obsNames{"__VassertObs"};  // Observed deferred assertion temp names
     // Maps from (expression, senTree) to the AstAlways that computes its delayed values.
@@ -802,8 +826,16 @@ class AssertVisitor final : public VNVisitor {
         m_modp->addStmtsp(varp);
         // Before enough clock ticks, $past returns the expression's default sampled value.
         if (initp) {
-            m_modp->addStmtsp(new AstInitialStatic{
-                flp, new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, initp}});
+            AstAssign* const assignp
+                = new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, initp};
+            m_modp->addStmtsp(new AstInitialStatic{flp, assignp});
+            // Introduce handle temporaries only after cloning the pure source expression.
+            { DefaultSampledValueVisitor{initp, m_modp, m_handleNames, m_modDType2Defaultp}; }
+            // Zero the X bits of a constant default, else V3Unknown would randomize them
+            if (!v3Global.opt.serializeOnly() && !v3Global.opt.fourstate()) {
+                AstConst* const constp = VN_CAST(V3Const::constifyEdit(assignp->rhsp()), Const);
+                if (constp && constp->num().isAnyXZ()) constp->num().opBitsOne(constp->num());
+            }
         }
         ++m_statPastVars;
         // Actually set the delayed value
@@ -1539,15 +1571,7 @@ class AssertVisitor final : public VNVisitor {
 
     //========== Past
     void visit(AstPast* nodep) override {
-        if (!nodep->propertyTiming()) {
-            nodep->initp(nodep->exprp()->cloneTreePure(false));
-            { DefaultSampledValueVisitor{nodep->initp(), m_modp, m_modDType2Defaultp}; }
-            // Zero the X bits of a constant default, else V3Unknown would randomize them
-            if (!v3Global.opt.serializeOnly() && !v3Global.opt.fourstate()) {
-                AstConst* const constp = VN_CAST(V3Const::constifyEdit(nodep->initp()), Const);
-                if (constp && constp->num().isAnyXZ()) constp->num().opBitsOne(constp->num());
-            }
-        }
+        if (!nodep->propertyTiming()) { nodep->initp(nodep->exprp()->cloneTreePure(false)); }
         AstNodeExpr* const initp = nodep->initp() ? nodep->initp()->unlinkFrBack() : nullptr;
         iterateChildren(nodep);
         uint32_t ticks = 1;

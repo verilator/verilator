@@ -10,7 +10,7 @@ module t (
 
   wire b;
   reg reset;
-  integer cyc = 0;
+  int cyc;
 
   Testit testit (  /*AUTOINST*/
       // Outputs

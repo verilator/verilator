@@ -415,6 +415,7 @@ class WidthVisitor final : public VNVisitor {
     // Function whose port default or static initial value is visited, evaluated outside it
     const AstNodeFTask* m_valueOutsideFTaskp = nullptr;
     bool m_inParamOverride = false;  // True if visiting the value of a parameter override pin
+    bool m_inAlias = false;  // True if visiting operands of an AstAlias
     // Created dimension and enum tables, mapped to a reference reading the table (always cloned)
     // (enum next tables are also keyed by how many items they move forwards, others by 0)
     std::map<std::tuple<const AstNodeDType*, VAttrType, size_t>, AstVarRef*> m_tableMap;
@@ -424,7 +425,6 @@ class WidthVisitor final : public VNVisitor {
     std::map<std::pair<const AstNodeDType*, VNumRange>, AstUnpackArrayDType*>
         m_unpackedConversionDTypes;
     ContainingClassFinder m_containingClassFinder;  // Finds the class containing a node
-    std::unordered_set<AstVar*> m_aliasedVars;  // Variables referenced in alias
     std::unordered_set<const AstVar*> m_seqUntypedFormals;  // Untyped formals of current sequence
     std::unordered_set<const AstVar*> m_curModVars;  // Variables declared in current module
     std::unordered_map<const AstNodeDType*, AstNodeDType*>
@@ -1578,7 +1578,7 @@ class WidthVisitor final : public VNVisitor {
             // If we have a width problem with GENERATE etc, this will reduce
             // it down and mask it, so we have no chance of finding a real
             // error in the future. So don't do this for them.
-            if (!m_doGenerate) {
+            if (!m_doGenerate && !m_inAlias) {
                 // lsbp() must be self-determined, however for performance
                 // we want the select to be truncated to fit within the
                 // maximum select range, e.g. turn Xs outside of the select
@@ -1727,45 +1727,66 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
+    bool checkNetAliasExprOkRecurse(AstNodeExpr* exprp) {
+        if (VN_IS(exprp, VarXRef)) {
+            exprp->v3error("Hierarchical reference used for net alias (IEEE 1800-2023 10.11)");
+            return false;
+        }
+        if (const AstConcat* const concatp = VN_CAST(exprp, Concat)) {
+            bool ok = checkNetAliasExprOkRecurse(concatp->lhsp());
+            ok &= checkNetAliasExprOkRecurse(concatp->rhsp());
+            return ok;
+        }
+        if (const AstSel* const selp = VN_CAST(exprp, Sel)) {
+            V3Const::constifyParamsNoWarnEdit(selp->lsbp());
+            const AstConst* const lsbp = VN_CAST(selp->lsbp(), Const);
+            if (lsbp && !lsbp->num().isFourState()) {
+                const int lsb = lsbp->toSInt();
+                const int fromWidth = selp->fromp()->width();
+                if (lsb < 0 || selp->widthConst() > fromWidth - lsb) {
+                    selp->v3error("Alias select out of range (IEEE 1800-2023 10.11).");
+                    return false;
+                }
+                return checkNetAliasExprOkRecurse(selp->fromp());
+            }
+        }
+        const AstVarRef* const varRefp = VN_CAST(exprp, VarRef);
+        if (!varRefp) {
+            exprp->v3warn(E_UNSUPPORTED,
+                          "Unsupported: Operand of alias statement is not a variable reference");
+            return false;
+        }
+        const AstVar* const varp = varRefp->varp();
+        if (!varp->isNet()) {
+            exprp->v3error(
+                "Only nets are allowed in alias (IEEE 1800-2023 10.11): " << varp->prettyNameQ());
+            return false;
+        }
+        if (varp->direction().isAny() && !varp->dtypep()->skipRefp()->isIntegralOrPacked()) {
+            varRefp->v3warn(E_UNSUPPORTED,
+                            "Unsupported: Unpacked port in net alias: " << varp->prettyNameQ());
+            return false;
+        }
+        return true;
+    }
     void visit(AstAlias* nodep) override {
         if (!nodep->didWidthAndSet()) {
+            VL_RESTORER(m_inAlias);
+            m_inAlias = true;
             userIterateAndNext(nodep->itemsp(), WidthVP{SELF, BOTH}.p());
         }
 
-        const auto checkIfExprOk = [this](const AstNodeExpr* const exprp) {
-            if (VN_IS(exprp, VarXRef)) {
-                exprp->v3error("Hierarchical reference used for net alias (IEEE 1800-2023 10.11)");
-                return false;
-            }
-
-            const AstVarRef* const varRefp = VN_CAST(exprp, VarRef);
-            if (!varRefp) {
-                exprp->v3warn(
-                    E_UNSUPPORTED,
-                    "Unsupported: Operand of alias statement is not a variable reference");
-                return false;
-            }
-            AstVar* const varp = varRefp->varp();
-            if (!varp->isNet()) {
-                exprp->v3error("Only nets are allowed in alias (IEEE 1800-2023 10.11): "
-                               << varp->prettyNameQ());
-                return false;
-            }
-            if (m_aliasedVars.find(varp) != m_aliasedVars.end()) {
-                varRefp->v3error("Alias is specified more than once (IEEE 1800-2023 10.11): "
-                                 << varp->prettyNameQ());
-                return false;
-            } else {
-                m_aliasedVars.insert(varp);
-            }
-            return true;
-        };
-
-        checkIfExprOk(nodep->itemsp());
-        AstNodeDType* const firstItemDtypep = nodep->itemsp()->dtypep();
-        for (AstNode* const itemp : VNList<AstNode>{nodep->itemsp()->nextp()}) {
-            checkIfExprOk(VN_AS(itemp, NodeExpr));
-            if (!firstItemDtypep->similarDType(itemp->dtypep())) {
+        AstNodeExpr* const firstItemp = nodep->itemsp();
+        checkNetAliasExprOkRecurse(firstItemp);
+        AstNodeDType* const firstItemDtypep = firstItemp->dtypep();
+        for (AstNode* const itemp : VNList<AstNode>{firstItemp->nextp()}) {
+            AstNodeExpr* const itemExprp = VN_AS(itemp, NodeExpr);
+            checkNetAliasExprOkRecurse(itemExprp);
+            const bool hasExpr = !VN_IS(firstItemp, VarRef) || !VN_IS(itemp, VarRef);
+            const bool packedOk = hasExpr && firstItemDtypep->skipRefp()->isIntegralOrPacked()
+                                  && itemp->dtypep()->skipRefp()->isIntegralOrPacked()
+                                  && firstItemDtypep->width() == itemp->dtypep()->width();
+            if (!packedOk && !firstItemDtypep->similarDType(itemp->dtypep())) {
                 itemp->v3error("Incompatible data types of nets used for net alias. First operand "
                                "has the type "
                                << firstItemDtypep->prettyDTypeNameQ() << ", other has "
@@ -2750,8 +2771,8 @@ class WidthVisitor final : public VNVisitor {
         widthCovergroupRanges(nodep->valuesp(), m_vup ? m_vup->dtypep()->width() : 0);
     }
     void visit(AstPow* nodep) override {
-        // Pow is special, output sign only depends on LHS sign, but
-        // function result depends on both signs
+        // Pow is special, output sign only depends on LHS sign (unless an unsigned
+        // context overrides it), but function result depends on both signs
         // RHS is self-determined (IEEE)
         // Real if either side is real (as with AstAdd)
         assertAtExpr(nodep);
@@ -2759,9 +2780,10 @@ class WidthVisitor final : public VNVisitor {
             userIterateAndNext(nodep->lhsp(), WidthVP{CONTEXT_DET, PRELIM}.p());
             userIterateAndNext(nodep->rhsp(), WidthVP{CONTEXT_DET, PRELIM}.p());
             if (nodep->lhsp()->isDouble() || nodep->rhsp()->isDouble()) {
-                spliceCvtD(nodep->lhsp());
-                spliceCvtD(nodep->rhsp());
-                VL_DO_DANGLING(replaceWithDVersion(nodep), nodep);
+                AstNodeBiop* const newp = replaceWithDVersion(nodep);
+                VL_DANGLING(nodep);
+                iterateCheckReal(newp, "LHS", newp->lhsp(), FINAL);
+                iterateCheckReal(newp, "RHS", newp->rhsp(), FINAL);
                 return;
             }
             checkCvtUS(nodep->lhsp(), false);
@@ -2779,21 +2801,21 @@ class WidthVisitor final : public VNVisitor {
         }
 
         if (m_vup->final()) {
+            // LHS is context determined, so its sign is that of the expected type
             AstNodeDType* expDTypep = m_vup->dtypeOverridep(nodep->dtypep());
-            AstNodeDType* const lhsDTypep = nodep->lhsp()->dtypep()->skipRefp();
             expDTypep
                 = expDTypep->findBitOrLogicDType(expDTypep->width(), expDTypep->widthMin(),
-                                                 lhsDTypep->numeric(), expDTypep->isFourstate());
+                                                 expDTypep->numeric(), expDTypep->isFourstate());
             nodep->dtypep(expDTypep);
             iterateCheck(nodep, "LHS", nodep->lhsp(), CONTEXT_DET, FINAL, expDTypep, EXTEND_EXP);
             AstNode* newp = nullptr;  // No change
-            if (nodep->lhsp()->isSigned() && nodep->rhsp()->isSigned()) {
+            if (nodep->isSigned() && nodep->rhsp()->isSigned()) {
                 newp = new AstPowSS{nodep->fileline(), nodep->lhsp()->unlinkFrBack(),
                                     nodep->rhsp()->unlinkFrBack()};
-            } else if (nodep->lhsp()->isSigned() && !nodep->rhsp()->isSigned()) {
+            } else if (nodep->isSigned() && !nodep->rhsp()->isSigned()) {
                 newp = new AstPowSU{nodep->fileline(), nodep->lhsp()->unlinkFrBack(),
                                     nodep->rhsp()->unlinkFrBack()};
-            } else if (!nodep->lhsp()->isSigned() && nodep->rhsp()->isSigned()) {
+            } else if (!nodep->isSigned() && nodep->rhsp()->isSigned()) {
                 newp = new AstPowUS{nodep->fileline(), nodep->lhsp()->unlinkFrBack(),
                                     nodep->rhsp()->unlinkFrBack()};
             }
@@ -5041,6 +5063,8 @@ class WidthVisitor final : public VNVisitor {
         nodep->refDTypep(iterateEditMoveDTypep(nodep, nodep->subDTypep()));
         nodep->widthFromSub(nodep->subDTypep());
         nodep->dtypeFrom(nodep->subDTypep());
+        // Copying or comparing the struct does so to the event
+        if (hasEventLeaf(nodep->subDTypep())) v3Global.setAssignsEvents();
         if (nodep->valuep()) {
             userIterateAndNext(nodep->valuep(),
                                WidthVP{nodep->dtypep(), PRELIM, STREAM_USE_NONE, true}.p());
@@ -5087,7 +5111,7 @@ class WidthVisitor final : public VNVisitor {
                 }
                 if (AstIfaceRefDType* const adtypep
                     = VN_CAST(nodep->fromp()->dtypep()->skipRefp(), IfaceRefDType)) {
-                    nodep->varp()->sensIfacep(adtypep->ifacep());
+                    varp->sensIfacep(adtypep->ifaceViaCellp());
                 }
                 UINFO(9, "     done clocking msel " << nodep);
                 nodep->didWidth(true);  // Must not visit again: will confuse scopes
@@ -6753,6 +6777,7 @@ class WidthVisitor final : public VNVisitor {
             return;
         }
         userIterateChildren(nodep, WidthVP{SELF, BOTH}.p());
+        v3Global.setAssignsEvents();  // The copy shares the events of the source
         // IEEE 1800-2023 8.12: The copy has the type of the source; the assignment checks it
         nodep->dtypeFrom(nodep->rhsp());
         processNewCheck(nodep);
@@ -8149,10 +8174,8 @@ class WidthVisitor final : public VNVisitor {
             }
         }
 
-        if (nodep->hasDType() && nodep->dtypep()->isEvent()) {
-            checkEventAssignment(nodep);
-            v3Global.setAssignsEvents();
-        }
+        if (nodep->hasDType() && nodep->dtypep()->isEvent()) checkEventAssignment(nodep);
+        if (hasEventLeaf(nodep->dtypep())) v3Global.setAssignsEvents();
     }
 
     void visit(AstRSRule* nodep) override {
@@ -8292,7 +8315,9 @@ class WidthVisitor final : public VNVisitor {
         nodep->dtypeFrom(m_vup->dtypep());
     }
     void visit(AstCReturn* nodep) override { nodep->v3fatalSrc("Should not exist yet"); }
-    void visit(AstConstraintRef* nodep) override { userIterateChildren(nodep, nullptr); }
+    void visit(AstConstraintRef* nodep) override {
+        userIterateChildren(nodep, WidthVP{SELF, BOTH}.p());
+    }
     void visit(AstDisplay* nodep) override {
         assertAtStatement(nodep);
         if (nodep->filep()) iterateCheckFileDesc(nodep, nodep->filep(), BOTH);
@@ -8800,6 +8825,8 @@ class WidthVisitor final : public VNVisitor {
                                     << V3Error::warnAdditionalInfo()
                                     << v3Global.opt.filePathLookedMsg(nodep->modNameFileline(),
                                                                       nodep->modName()));
+                VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+                return;
             }
             if (nodep->rangep()) userIterateAndNext(nodep->rangep(), WidthVP{SELF, BOTH}.p());
             userIterateAndNext(nodep->pinsp(), nullptr);
@@ -9923,6 +9950,12 @@ class WidthVisitor final : public VNVisitor {
         return dtypep->isAggregateType();
     }
 
+    static bool hasEventLeaf(const AstNodeDType* dtypep) {
+        if (!dtypep) return false;
+        dtypep = dtypep->skipRefp();
+        while (dtypep->isNonPackedArray()) dtypep = dtypep->subDTypep()->skipRefp();
+        return dtypep->isEvent();
+    }
     void visit_cmp_eq_gt(AstNodeBiop* nodep, const ComparisonType cmpType) {
         // CALLER: AstEq, AstGt, ..., AstLtS
         // Real allowed if and only if real_lhs set
@@ -9954,6 +9987,9 @@ class WidthVisitor final : public VNVisitor {
                 userIterateAndNext(nodep->lhsp(), WidthVP{CONTEXT_DET, PRELIM}.p());
                 userIterateAndNext(nodep->rhsp(), WidthVP{CONTEXT_DET, PRELIM}.p());
             }
+
+            // Events are equal only if the same event
+            if (hasEventLeaf(nodep->lhsp()->dtypep())) v3Global.setAssignsEvents();
 
             const string wildSuggestQ = VN_IS(nodep, EqWild) ? "'=='" : "'!='";
             AstNodeStmt* tempsp = nullptr;  // Assignments to temporaries of impure operands
@@ -10318,8 +10354,6 @@ class WidthVisitor final : public VNVisitor {
                 checkCvtUS(nodep->rhsp(), false);
             }
             if (nodep->lhsp()->isDouble() || nodep->rhsp()->isDouble()) {
-                spliceCvtD(nodep->lhsp());
-                spliceCvtD(nodep->rhsp());
                 if (AstNodeBiop* const newp = replaceWithDVersion(nodep)) {
                     VL_DANGLING(nodep);
                     nodep = newp;  // Process new node instead

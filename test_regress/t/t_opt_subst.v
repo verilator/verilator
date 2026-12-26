@@ -31,7 +31,7 @@ module t (
   reg [94:0] w95;
   reg [399:0] w400;
 
-  integer cyc = 0;
+  int cyc;
 
   // Test loop
   always @(posedge clk) begin

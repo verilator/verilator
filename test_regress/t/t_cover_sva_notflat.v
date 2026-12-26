@@ -9,7 +9,7 @@ module t (
 );
 
   reg toggle;
-  integer cyc;
+  int cyc;
   initial cyc = 1;
 
   Test suba (  /*AUTOINST*/

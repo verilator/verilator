@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: CC0-1.0
 
 module t;
-  integer cyc = 0;
+  int cyc;
 
   reg [7:0] a;
   reg [127:0] b;

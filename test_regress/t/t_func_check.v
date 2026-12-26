@@ -10,7 +10,7 @@ module t (
     clk
 );
   input clk;
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc;
   initial crc = 64'h1;
 

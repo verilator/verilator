@@ -276,7 +276,9 @@ class ExpandVisitor final : public VNVisitor {
                 fl, new AstShiftR{fl, quadfromp, new AstConst{fl, VL_EDATASIZE}, VL_EDATASIZE},
                 VL_EDATASIZE};
         } else if (!nodep->isWide() && !nodep->isQuad() && word == 0) {
-            return nodep->cloneTreePure(true);
+            AstNodeExpr* const clonep = nodep->cloneTreePure(true);
+            if (nodep->widthMin() >= VL_EDATASIZE) return clonep;
+            return new AstCCast{fl, clonep, VL_EDATASIZE, nodep->widthMin()};
         } else {  // Out of bounds
             return new AstConst{fl, 0};
         }

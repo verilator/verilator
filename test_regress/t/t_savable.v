@@ -30,7 +30,7 @@ module sub (
 
   /*verilator no_inline_module*/  // So we'll get hiearachy we can test
 
-  integer cyc = 0;
+  int cyc;
 
   reg [127:0] save128;
   reg [47:0] save48;

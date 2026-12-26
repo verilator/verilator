@@ -1532,6 +1532,10 @@ inline void _vl_insert_QQ(QData& lhsr, QData ld, int hbit, int lbit, int rbits) 
 }
 inline void _vl_insert_WI(WDataOutP iowp, IData ld, int hbit, int lbit, int rbits = 0) VL_MT_SAFE {
     // Insert value ld into iowp at bit slice [hbit:lbit]. iowp is rbits wide.
+    if (VL_UNLIKELY(rbits && hbit >= rbits)) {
+        if (lbit >= rbits) return;
+        hbit = rbits - 1;
+    }
     const int hoffset = VL_BITBIT_E(hbit);
     const int loffset = VL_BITBIT_E(lbit);
     const int roffset = VL_BITBIT_E(rbits);
@@ -1555,12 +1559,8 @@ inline void _vl_insert_WI(WDataOutP iowp, IData ld, int hbit, int lbit, int rbit
             const EData linsmask = (VL_MASK_E((VL_EDATASIZE - 1) - loffset + 1)) << loffset;
             const int nbitsonright = VL_EDATASIZE - loffset;  // bits that end up in lword
             iowp[lword] = (iowp[lword] & ~linsmask) | ((lde << loffset) & linsmask);
-            // Prevent unsafe write where lword was final writable location and hword is
-            // out-of-bounds.  rbits==0 means the caller guarantees bounds.
-            if (VL_LIKELY(!(rbits && hword >= VL_WORDS_I(rbits)))) {
-                iowp[hword]
-                    = (iowp[hword] & ~hinsmask) | ((lde >> nbitsonright) & (hinsmask & cleanmask));
-            }
+            iowp[hword]
+                = (iowp[hword] & ~hinsmask) | ((lde >> nbitsonright) & (hinsmask & cleanmask));
         }
     }
 }
@@ -1587,29 +1587,24 @@ inline void _vl_insert_IW(IData& lhsr, WDataInP const lwp, int hbit, int lbit,
 
 // INTERNAL: Stuff large LHS bit 0++ into OUTPUT at specified offset
 // lwp may be "dirty"
-inline void _vl_insert_WW(WDataOutP iowp, WDataInP const lwp, int hbit, int lbit,
-                          int rbits = 0) VL_MT_SAFE {
+inline void _vl_insert_WW_unchecked(WDataOutP iowp, WDataInP const lwp, int hbit,
+                                    int lbit) VL_MT_SAFE {
     const int hoffset = VL_BITBIT_E(hbit);
     const int loffset = VL_BITBIT_E(lbit);
-    const int roffset = VL_BITBIT_E(rbits);
     const int lword = VL_BITWORD_E(lbit);
     const int hword = VL_BITWORD_E(hbit);
-    const int rword = VL_BITWORD_E(rbits);
     const int words = VL_WORDS_I(hbit - lbit + 1);
-    // Cleaning mask, only applied to top word of the assignment.  Is a no-op
-    // if we don't assign to the top word of the destination.
-    const EData cleanmask = hword == rword ? VL_MASK_E(roffset) : VL_MASK_E(0);
 
     if (hoffset == VL_SIZEBITS_E && loffset == 0) {
         // Fast and common case, word based insertion
         for (int i = 0; i < (words - 1); ++i) iowp[lword + i] = lwp[i];
-        iowp[hword] = lwp[words - 1] & cleanmask;
+        iowp[hword] = lwp[words - 1];
     } else if (loffset == 0) {
         // Non-32bit, but nicely aligned, so stuff all but the last word
         for (int i = 0; i < (words - 1); ++i) iowp[lword + i] = lwp[i];
         // Know it's not a full word as above fast case handled it
         const EData hinsmask = (VL_MASK_E(hoffset - 0 + 1));
-        iowp[hword] = (iowp[hword] & ~hinsmask) | (lwp[words - 1] & (hinsmask & cleanmask));
+        iowp[hword] = (iowp[hword] & ~hinsmask) | (lwp[words - 1] & hinsmask);
     } else {
         const EData hinsmask = (VL_MASK_E(hoffset - 0 + 1)) << 0;
         const EData linsmask = (VL_MASK_E((VL_EDATASIZE - 1) - loffset + 1)) << loffset;
@@ -1622,7 +1617,7 @@ inline void _vl_insert_WW(WDataOutP iowp, WDataInP const lwp, int hbit, int lbit
                 const EData d = lwp[i] << loffset;
                 const EData od = (iowp[oword] & ~linsmask) | (d & linsmask);
                 if (oword == hword) {
-                    iowp[oword] = (iowp[oword] & ~hinsmask) | (od & (hinsmask & cleanmask));
+                    iowp[oword] = (iowp[oword] & ~hinsmask) | (od & hinsmask);
                 } else {
                     iowp[oword] = od;
                 }
@@ -1633,13 +1628,24 @@ inline void _vl_insert_WW(WDataOutP iowp, WDataInP const lwp, int hbit, int lbit
                     const EData d = lwp[i] >> nbitsonright;
                     const EData od = (d & ~linsmask) | (iowp[oword] & linsmask);
                     if (oword == hword) {
-                        iowp[oword] = (iowp[oword] & ~hinsmask) | (od & (hinsmask & cleanmask));
+                        iowp[oword] = (iowp[oword] & ~hinsmask) | (od & hinsmask);
                     } else {
                         iowp[oword] = od;
                     }
                 }
             }
         }
+    }
+}
+
+inline void _vl_insert_WW(WDataOutP iowp, WDataInP const lwp, int hbit, int lbit,
+                          int rbits = 0) VL_MT_SAFE {
+    // IEEE 1800-2023 11.5.1 limits a part-select write to the bits in range.
+    // Keep the original select width constant on the common in-range path.
+    if (VL_UNLIKELY(rbits && hbit >= rbits)) {
+        if (lbit < rbits) _vl_insert_WW_unchecked(iowp, lwp, rbits - 1, lbit);
+    } else {
+        _vl_insert_WW_unchecked(iowp, lwp, hbit, lbit);
     }
 }
 
@@ -3583,6 +3589,8 @@ inline void VL_SELASSIGN_WW(int rbits, int obits, WDataOutP iowp, WDataInP const
     }
     _vl_insert_WW(iowp, rwp + static_cast<size_t>(wordoff + (lsb != 0)), upperbits + obits - 1,
                   upperbits, rbits);
+    // Packed-struct setters also clear the padding in the destination field.
+    _vl_clean_inplace_w(rbits, iowp);
 }
 
 //======================================================================

@@ -34,4 +34,36 @@ module t;
     #1 $finish;
   end
 
+  // The driver chosen by if/else stays after the condition changes
+  wire [6:0] w = 7'h0;
+  reg [6:0] r;
+  bit sel;
+  initial begin
+    sel = `IMPURE_ONE;
+    if (sel) force w = 7'h11;
+    else force w = 7'h22;
+    // verilator lint_off IEEEMAYDEPRECATE
+    if (sel) assign r = 7'h33;
+    else assign r = 7'h44;
+    // verilator lint_on IEEEMAYDEPRECATE
+    #1 sel = 0;
+    #1;
+    `checkh(w, 7'h11);
+    `checkh(r, 7'h33);
+  end
+
+  // A procedural assign follows its RHS and overrides later procedural assignments
+  reg [6:0] x;
+  reg [6:0] rx;
+  initial begin
+    x = 7'h55;
+    // verilator lint_off IEEEMAYDEPRECATE
+    assign rx = x;
+    // verilator lint_on IEEEMAYDEPRECATE
+    x = 7'h66;
+    rx = 7'h77;
+    #1;
+    `checkh(rx, 7'h66);
+  end
+
 endmodule

@@ -169,7 +169,7 @@ public:
         if (name != "" && nameMapr.find(name) != nameMapr.end()) {
             // If didn't already report warning
             if (!V3Error::errorCount()) {  // LCOV_EXCL_START
-                if (debug() >= 9 || V3Error::debugDefault())
+                if (VL_UNLIKELY(debug() >= 9 || V3Error::debugDefault()))
                     dumpSelf(std::cout, "- err-dump: ", 1);
                 entp->nodep()->v3fatalSrc("Inserting two symbols with same name: " << name);
             }  // LCOV_EXCL_STOP

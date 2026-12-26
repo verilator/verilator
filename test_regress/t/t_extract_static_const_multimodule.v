@@ -88,7 +88,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   reg trig_i;
   wire trig_ab;

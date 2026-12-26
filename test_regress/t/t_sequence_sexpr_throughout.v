@@ -18,7 +18,7 @@ module t;
   bit clk;
   always #5 clk = ~clk;
 
-  integer cyc = 0;
+  int cyc;
 
   reg [63:0] crc = '0;
 

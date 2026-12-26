@@ -12,7 +12,7 @@ module t (  /*AUTOARG*/
 
   wire [15:0] a, b;
 
-  integer cyc = 0;
+  int cyc;
 
   alias a = b;
 

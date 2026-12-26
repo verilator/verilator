@@ -12,8 +12,8 @@ module t (
   reg [63:0] quad;
   reg [127:0] wide;
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
+
   reg [7:0] crc;
   reg [6:0] index;
 

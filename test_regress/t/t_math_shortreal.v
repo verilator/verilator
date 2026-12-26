@@ -16,7 +16,7 @@ module t (
   integer i;
   reg [63:0] b;
   shortreal r, r2;
-  integer cyc = 0;
+  int cyc;
 
   realtime uninit;
   initial if (uninit != 0.0) $stop;

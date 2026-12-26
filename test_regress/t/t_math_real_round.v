@@ -16,7 +16,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   real r;
   reg [31:0] v32;

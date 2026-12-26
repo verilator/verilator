@@ -10,7 +10,7 @@ module t (
 
   reg toggle;
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   wire [7:0] cyc_copy = cyc[7:0];
   typedef enum logic {CAST_ONE = 1'b1} cast_e;

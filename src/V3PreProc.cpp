@@ -1046,14 +1046,14 @@ int V3PreProcImp::getRawToken() {
             tok = VP_EOF_ERROR;
         }
 
-        if (tok == VP_EOF || tok == VP_EOF_ERROR) {
+        if (VL_UNLIKELY(tok == VP_EOF || tok == VP_EOF_ERROR)) {
             // An error might be in an unexpected point, so stop parsing
             if (tok == VP_EOF_ERROR) forceEof();
             // A EOF on an include, stream will find the EOF, after adding needed `lines
             goto next_tok;
         }
 
-        if (yyourleng()) m_rawAtBol = (yyourtext()[yyourleng() - 1] == '\n');
+        if (VL_LIKELY(yyourleng())) m_rawAtBol = (yyourtext()[yyourleng() - 1] == '\n');
         return tok;
     }
 }
@@ -1556,7 +1556,7 @@ int V3PreProcImp::getStateToken() {
                 unputString("\""s + out + "\"");
                 statePop();
                 goto next_tok;
-            } else if (tok == VP_EOF) {
+            } else if (VL_UNLIKELY(tok == VP_EOF)) {
                 fileline()->v3error("`\" not terminated at EOF");
                 break;
             } else if (tok == VP_BACKQUOTE) {
@@ -1807,7 +1807,7 @@ string V3PreProcImp::getline() {
             const string flcol = m_lexp->m_tokFilelinep->asciiLineCol();
             UINFO(0, flcol << ": GETFETC:  " << tokenName(tok) << ": " << bufcln);
         }
-        if (tok == VP_EOF) {
+        if (VL_UNLIKELY(tok == VP_EOF)) {
             // Add a final newline, if the user forgot the final \n.
             if (m_lineChars != "" && m_lineChars[m_lineChars.length() - 1] != '\n') {
                 m_lineChars.append("\n");
@@ -1822,7 +1822,7 @@ string V3PreProcImp::getline() {
     const int len = rtnp - m_lineChars.c_str() + 1;
     string theLine(m_lineChars, 0, len);
     m_lineChars = m_lineChars.erase(0, len);  // Remove returned characters
-    if (debug() >= 4) {
+    if (VL_UNLIKELY(debug() >= 4)) {
         const string lncln = V3PreLex::cleanDbgStrg(theLine);
         const string flcol = m_lexp->m_tokFilelinep->asciiLineCol();
         UINFO(0, flcol << ": GETLINE:  " << lncln);

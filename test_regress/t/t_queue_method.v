@@ -18,12 +18,35 @@ class Cls;
   endfunction
 endclass
 
-module t;
+function automatic bit [94:0] bump(input bit [94:0] value);
+  /* verilator no_inline_task */
+  return value + 95'd1;
+endfunction
+
+module t (
+    input clk
+);
   typedef struct packed {int x, y;} point;
   typedef struct packed {
     point p;
     int z;
   } point_3d;
+
+  initial begin
+    bit [94:0] wide_q[$];
+    bit [94:0] wide_qv[$];
+
+    wide_q = '{95'h1_0000_0000_0000_0000, 95'h4};
+    wide_qv = wide_q.find with ($clog2(item) > 32);
+    `checkh(wide_qv.size(), 1);
+    `checkh(wide_qv[0], 95'h1_0000_0000_0000_0000);
+    wide_qv = wide_q.find with ($clog2(bump(item)) == 65);
+    `checkh(wide_qv.size(), 1);
+    `checkh(wide_qv[0], 95'h1_0000_0000_0000_0000);
+    wide_qv = wide_q.find(vl_wide_input) with ($clog2(vl_wide_input) > 32);
+    `checkh(wide_qv.size(), 1);
+    `checkh(wide_qv[0], 95'h1_0000_0000_0000_0000);
+  end
 
   initial begin
     int q[$];
@@ -277,7 +300,9 @@ module t;
     qe.delete();
     qv = qe.map() with (item * 2);
     `checkh(qv.size, 0);
+  end
 
+  always @(posedge clk) begin
     $write("*-* All Finished *-*\n");
     $finish;
   end

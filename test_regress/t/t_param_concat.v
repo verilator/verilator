@@ -10,7 +10,7 @@ module t (
 
   parameter UNSIZED = 10;
 
-  integer cyc = 1;
+  int cyc = 1;
   always @(posedge clk) begin
     cyc <= cyc + 1;
     if (cyc == 1) begin

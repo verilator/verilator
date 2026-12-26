@@ -12,7 +12,7 @@ module t (
     input clk
 );
 
-  integer cyc = 1;
+  int cyc = 1;
   always @(posedge clk) cyc <= cyc + 1;
 
   reg [15:0] m_din;

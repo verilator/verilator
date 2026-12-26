@@ -260,6 +260,7 @@ private:
                 = std::max(s_threadBoxWidth,
                            s_threadBoxWidth * static_cast<double>(mtaskp->cost()) / segmentCost);
             const uint32_t mtaskThreadId = threadId(mtaskp) + i * schedule.m_threads.size();
+            UASSERT(mtaskThreadId < offsets.size(), "Thread row out of range");
             const double xPos = width / 2 + offsets[mtaskThreadId];
             offsets[mtaskThreadId] += width + s_horizontalGap;
             const double yPos = -s_threadBoxHeight * static_cast<double>(mtaskThreadId);
@@ -532,8 +533,10 @@ class PackThreads final {
         }
 
         // All schedules are combined on a single graph
-        if (dumpGraphLevel() >= 4)
-            ThreadSchedule::dumpDotFilePrefixedAlways(result, "schedule", m_nThreads);
+        if (dumpGraphLevel() >= 4) {
+            ThreadSchedule::dumpDotFilePrefixedAlways(result, "schedule",
+                                                      std::max(m_nThreads, m_nHierThreads));
+        }
 
         return result;
     }

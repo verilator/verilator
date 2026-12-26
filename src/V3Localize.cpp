@@ -68,6 +68,7 @@ class LocalizeVisitor final : public VNVisitor {
             || varp->isClassMember()  // Statically exists in design hierarchy
             || varp->sensIfacep()  // Not sensitive to an interface
             || varp->isVirtIface()  // Not interface pointer
+            || varp->isEvent()  // Not an event; the runtime retains its address once fired
             || varp->constPoolEntry()  // Not a const pool entry
             || varp == v3Global.rootp()->activityp()  // Not read by the runtime
             || varp->valuep())  // Does not have an initializer

@@ -44,6 +44,8 @@ public:
         VIntervalSet<uint64_t> m_mayRd;  // VAccess::READ potentially references
         VIntervalSet<uint64_t> m_mayRw;  // VAccess::READWRITE potentially references
         VIntervalSet<uint64_t> m_mayWr;  // VAccess::WRITE potentially references
+        // Part of 'm_mayRd' not potentially written by an earlier reference, in tree order
+        VIntervalSet<uint64_t> m_mayRdFirst;
         VIntervalSet<uint64_t> m_defRd;  // VAccess::READ exactly references
         VIntervalSet<uint64_t> m_defRw;  // VAccess::READWRITE exactly references
         VIntervalSet<uint64_t> m_defWr;  // VAccess::WRITE exactly references

@@ -12,7 +12,7 @@ module t (  /*AUTOARG*/
   input clk;
 
   reg [7:0] cyc;
-  initial cyc = 0;
+
   reg genclk;
   // verilator lint_off MULTIDRIVEN
   reg [7:0] set_both;

@@ -252,6 +252,11 @@ private:
 		flushValueChangeDataConstPart_(vcd, os, m_pack_type_);
 		vcd.keepOnlyTheLatestValue();
 		++m_header_.m_num_value_change_data_blocks;
+		// Keep completed blocks readable without relying on close().
+		const auto append_position = os.tellp();
+		writeHeader_(m_header_, os);
+		os.seekp(append_position);
+		os.flush();
 		m_value_change_data_usage_ = 0;
 		m_flush_pending_ = false;
 	}

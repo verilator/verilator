@@ -8,7 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   logic [2:0] cmd_ready;
   logic cmd_ready_unpack[3];

@@ -23,7 +23,7 @@ module t;
   result_t expected;
 
   localparam MAX = 15;
-  integer cyc = 0;
+  int cyc;
 
   assert property (@(posedge clk) disable iff (cyc == 5 || cyc > MAX) 1 ##1 cyc < 10)
     results[1].passs++;

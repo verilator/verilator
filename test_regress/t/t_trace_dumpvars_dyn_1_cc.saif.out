@@ -141,12 +141,6 @@
      (value\[30\] (T0 20) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
      (value\[31\] (T0 20) (T1 0) (TZ 0) (TX 0) (TB 0) (TC 0))
     )
-    (INSTANCE sub2a
-    )
-    (INSTANCE sub2b
-    )
-    (INSTANCE sub2c
-    )
    )
    (INSTANCE sub1b
     (NET

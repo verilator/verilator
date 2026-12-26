@@ -75,7 +75,7 @@ module t (
 );
   // Ignored, as the top module is the whole model
   `THREADS_GROUP
-  integer cyc = 0;
+  int cyc;
   // The feedback reads become hybrid sensitivities, so dependency edges omit them.
   // verilator lint_off UNOPTFLAT
   logic [1:0] hazard_q = 0;

@@ -27,7 +27,7 @@ module t (
   global_mod #(32'hf00d) global_cell ();
   global_mod #(32'hf22d) global_cell2 ();
 
-  integer cyc = 1;
+  int cyc = 1;
   always @(posedge clk) begin
     cyc <= cyc + 1;
 `ifdef TEST_VERBOSE

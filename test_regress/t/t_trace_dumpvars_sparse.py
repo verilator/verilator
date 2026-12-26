@@ -31,4 +31,9 @@ test.execute()
 
 test.trace_identical(test.trace_filename, test.golden_filename)
 
+# Waveform comparison ignores empty scopes. Only top and t contain cyc.
+vcd = test.expand_filename(test.trace_filename, "vcd")
+test.file_grep_count(vcd, r"^\s*\$scope ", 2)
+test.file_grep_count(vcd, r"^\s*\$upscope ", 2)
+
 test.passes()

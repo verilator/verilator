@@ -7,7 +7,7 @@
 // verilog_format: off
 `define stop $stop
 `define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
-`define checkp(gotv,expv_s) do begin string gotv_s; gotv_s = $sformatf("%p", gotv); if ((gotv_s) != (expv_s)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv_s), (expv_s)); `stop; end end while(0);
+`define checkp(gotv,expv) do begin string gotv_s, expv_s; gotv_s = $sformatf("%p", gotv); expv_s = $sformatf("%p", expv); if ((gotv_s) != (expv_s)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv_s), (expv_s)); `stop; end end while(0);
 // verilog_format: on
 
 typedef enum bit [5:0] {
@@ -15,11 +15,16 @@ typedef enum bit [5:0] {
   B = 6'b111111
 } enum_t;
 
+// TODO clean up test.
+// *Important* do not add to this test, it consists of constructs that not all simulators agree on,
+// with simulator-specific mixes of different-value returns and syntax errors
+
 module t;
   initial begin
     typedef bit [5:0] bit6_t;
     typedef bit bit6_unpacked_t[6];
     automatic bit6_unpacked_t arr;
+    automatic int exp_arr[$];
     automatic bit [1:0] arr2[3];
     automatic bit6_t arr6[1];
     automatic bit6_t [0:0] parr6;
@@ -45,10 +50,12 @@ module t;
     automatic logic [127:0] p[];
 
     {>>bit{arr}} = bit6;
-    `checkp(arr, "'{'h1, 'h1, 'h1, 'h0, 'h0, 'h0}");
+    exp_arr = '{'h1, 'h1, 'h1, 'h0, 'h0, 'h0};
+    `checkp(arr, exp_arr);
 
     arr = {>>bit{bit6}};
-    `checkp(arr, "'{'h1, 'h1, 'h1, 'h0, 'h0, 'h0}");
+    exp_arr = '{'h1, 'h1, 'h1, 'h0, 'h0, 'h0};
+    `checkp(arr, exp_arr);
 
     ans = {>>bit{arr}};
     `checkh(ans, bit6);
@@ -66,10 +73,12 @@ module t;
     `checkh(ans_enum, bit6);
 
     {<<bit{arr}} = bit6;
-    `checkp(arr, "'{'h0, 'h0, 'h0, 'h1, 'h1, 'h1}");
+    exp_arr = '{'h0, 'h0, 'h0, 'h1, 'h1, 'h1};
+    `checkp(arr, exp_arr);
 
     arr = {<<bit{bit6}};
-    `checkp(arr, "'{'h0, 'h0, 'h0, 'h1, 'h1, 'h1}");
+    exp_arr = '{'h0, 'h0, 'h0, 'h1, 'h1, 'h1};
+    `checkp(arr, exp_arr);
 
     ans = {<<bit{arr}};
     `checkh(ans, bit6);
@@ -86,11 +95,13 @@ module t;
     ans_enum = enum_t'({<<bit{arr}});
     `checkh(ans_enum, bit6);
 
-    {>>bit[1:0] {arr2}} = bit6;
-    `checkp(arr2, "'{'h3, 'h2, 'h0}");
+    {>>bit[1:0] {arr2}} = bit6;  // Not all simulators accept this syntax
+    exp_arr = '{'h3, 'h2, 'h0};
+    `checkp(arr2, exp_arr);
 
     arr2 = {>>bit[1:0] {bit6}};
-    `checkp(arr2, "'{'h3, 'h2, 'h0}");
+    exp_arr = '{'h3, 'h2, 'h0};
+    `checkp(arr2, exp_arr);
 
     ans = {>>bit[1:0] {arr2}};
     `checkh(ans, bit6);
@@ -108,7 +119,8 @@ module t;
     `checkh(ans_enum, bit6);
 
     {<<bit[1:0] {arr2}} = bit6;
-    `checkp(arr2, "'{'h0, 'h2, 'h3}");
+    exp_arr = '{'h0, 'h2, 'h3};
+    `checkp(arr2, exp_arr);
 
     ans = {<<bit[1:0] {arr2}};
     `checkh(ans, bit6);
@@ -126,10 +138,12 @@ module t;
     `checkh(ans_enum, bit6);
 
     {>>bit[5:0] {arr6}} = bit6;
-    `checkp(arr6, "'{'h38}");
+    exp_arr = '{'h38};
+    `checkp(arr6, exp_arr);
 
     arr6 = {>>bit[5:0] {bit6}};
-    `checkp(arr6, "'{'h38}");
+    exp_arr = '{'h38};
+    `checkp(arr6, exp_arr);
 
     ans = {>>bit[5:0] {arr6}};
     `checkh(ans, bit6);
@@ -147,10 +161,12 @@ module t;
     `checkh(ans_enum, bit6);
 
     {<<bit[5:0] {arr6}} = bit6;
-    `checkp(arr6, "'{'h38}");
+    exp_arr = '{'h38};
+    `checkp(arr6, exp_arr);
 
     arr6 = {<<bit[5:0] {bit6}};
-    `checkp(arr6, "'{'h38}");
+    exp_arr = '{'h38};
+    `checkp(arr6, exp_arr);
 
     ans = {<<bit[5:0] {arr6}};
     `checkh(ans, bit6);
@@ -213,15 +229,19 @@ module t;
     `checkh(d, 16'b0100110110001100);
 
     {>>{e, f}} = d;
-    `checkp(e, "'{'h4, 'hd}");
-    `checkp(f, "'{'h1, 'h0, 'h0, 'h0, 'h1, 'h1, 'h0, 'h0}");
+    exp_arr = {'h4, 'hd};
+    `checkp(e, exp_arr);
+    exp_arr = '{'h1, 'h0, 'h0, 'h0, 'h1, 'h1, 'h0, 'h0};
+    `checkp(f, exp_arr);
 
     d = {<<4{a, b, c}};
     `checkh(d, 16'b1100100011010100);
 
     {<<2{e, f}} = d;
-    `checkp(e, "'{'h1, 'h7}");
-    `checkp(f, "'{'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h1, 'h1}");
+    exp_arr = '{'h1, 'h7};
+    `checkp(e, exp_arr);
+    exp_arr = '{'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h1, 'h1};
+    `checkp(f, exp_arr);
 
     g = {<<8{16'hABCD}};
     `checkh(g, 16'hCDAB);

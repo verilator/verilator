@@ -41,10 +41,23 @@ class VirtIfaceVisitor final : public VNVisitor {
 private:
     // STATE
     using IfaceMember = std::pair<const AstIface*, std::string>;
+    // Orders members by the name of their interface, then by their own name, so the order of
+    // the triggers is that of the names. A pair without an interface goes first
+    struct IfaceMemberNameLess final {
+        bool operator()(const IfaceMember& a, const IfaceMember& b) const {
+            if (!a.first || !b.first) {
+                if (a.first != b.first) return !a.first;
+            } else if (a.first->name() != b.first->name()) {
+                return a.first->name() < b.first->name();
+            }
+            return a.second < b.second;
+        }
+    };
     using IfaceCallable = std::pair<AstIface*, AstCFunc*>;
 
-    // Set of (iface, member) pairs written through VIF -- defines which members need triggers
-    std::set<IfaceMember> m_vifWrittenMembers;
+    // Set of (iface, member) pairs written through VIF -- defines which members need triggers,
+    // in the order of their names
+    std::set<IfaceMember, IfaceMemberNameLess> m_vifWrittenMembers;
     // All candidate VarScopes of interface members (keyed by interface type + member name)
     std::map<IfaceMember, std::vector<AstVarScope*>> m_candidateVscps;
     std::set<std::pair<IfaceMember, AstVarScope*>> m_seenCandidateVscps;
@@ -76,7 +89,7 @@ private:
             AstIfaceRefDType* const dtypep
                 = VN_CAST(nodep->fromp()->dtypep()->skipRefp(), IfaceRefDType);
             if (dtypep && dtypep->isVirtual() && !nodep->varp()->isEvent()) {
-                m_vifWrittenMembers.emplace(dtypep->ifacep(), nodep->varp()->name());
+                addVifWrittenMember(nodep, dtypep->ifaceViaCellp(), nodep->varp()->name());
             }
         }
         iterateChildren(nodep);
@@ -119,6 +132,15 @@ private:
             m_candidateVscps[member].push_back(vscp);
     }
 
+    // Add a member written through a VIF; as members are told apart by the names of their
+    // interfaces, two interfaces must not have the same name
+    void addVifWrittenMember(const AstNode* const nodep, const AstIface* const ifacep,
+                             const std::string& name) {
+        const auto pair = m_vifWrittenMembers.emplace(ifacep, name);
+        UASSERT_OBJ(pair.first->first == ifacep, nodep,
+                    "Two interfaces named '" << ifacep->name() << "' written through a VIF");
+    }
+
     void addReachableIfaceCallable(AstIface* const ifacep, AstCFunc* const funcp) {
         const IfaceCallable callable{ifacep, funcp};
         if (m_seenReachableIfaceCallables.emplace(callable).second) {
@@ -155,7 +177,7 @@ public:
                         return;
                     }
                     varp->sensIfacep(callable.first);
-                    m_vifWrittenMembers.emplace(callable.first, varp->name());
+                    addVifWrittenMember(refp, callable.first, varp->name());
                     const auto it = m_vscpsByVar.find(varp);
                     UASSERT_OBJ(it != m_vscpsByVar.end(), varp,
                                 "No VarScope for interface member");

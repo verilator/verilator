@@ -63,6 +63,9 @@ void Writer::open(const string_view_pair name) {
 	FST_CHECK(!m_main_fst_file_.is_open());
 	m_main_fst_file_.open(std::string(name.m_data, name.m_size), std::ios::binary);
 	FST_CHECK(m_main_fst_file_.is_open());
+	if (m_header_.m_date[0] == '\0') {
+		setDate();
+	}
 	// Materialize the header so appending metadata cannot overwrite its reserved space.
 	writeHeader_(m_header_, m_main_fst_file_);
 }
@@ -70,10 +73,6 @@ void Writer::open(const string_view_pair name) {
 void Writer::close() {
 	if (!m_main_fst_file_.is_open()) return;
 	// Finalize header fields
-	if (m_header_.m_date[0] == '\0') {
-		// date is not set yet, set to the current date
-		setDate();
-	}
 	if (m_header_.m_start_time == kInvalidTime) {
 		m_header_.m_start_time = 0;
 	}

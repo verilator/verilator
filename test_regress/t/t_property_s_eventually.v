@@ -16,7 +16,7 @@ module t;
   initial forever #1 clk = ~clk;
 
   localparam MAX = 4;
-  integer cyc = 1;
+  int cyc = 1;
 
   assert property (@(negedge clk) disable iff (cyc < MAX - 1) s_eventually (cyc == MAX - 1)) `PROPERTY_CHECK("s_eventually before final")
 

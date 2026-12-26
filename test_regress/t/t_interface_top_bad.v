@@ -16,6 +16,6 @@ module t (  // Inputs
     ifc.counter_mp c_data
 );
 
-  integer cyc = 1;
+  int cyc = 1;
 
 endmodule

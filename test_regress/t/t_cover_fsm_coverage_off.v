@@ -26,7 +26,7 @@ module t (
 
   logic rst;
   logic start;
-  integer cyc;
+  int cyc;
 
   initial begin
     rst = 1'b1;

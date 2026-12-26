@@ -73,7 +73,7 @@ module t (
   logic rst;
   logic start;
   logic other;
-  integer cyc;
+  int cyc;
 
   ignore_sel_expr ignore_sel_expr_u (.*);
   ignore_other_selector ignore_other_selector_u (.*);

@@ -8,7 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   reg [6:0] mem1d;
   reg [6:0] mem2d[5:0];

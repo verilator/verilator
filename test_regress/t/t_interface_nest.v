@@ -58,7 +58,7 @@ module t (
       .foo(i2a)
   );
 
-  integer cyc = 0;
+  int cyc;
   always_ff @(posedge clk) begin
     cyc <= cyc + 1;
     if (cyc == 2) begin

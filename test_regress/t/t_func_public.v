@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2003 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
 // verilator lint_off UNOPTPUBLIC
 
 module t (
@@ -19,7 +24,7 @@ module t (
       .i(32'd2)
   );
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin
@@ -34,6 +39,25 @@ module t (
         $finish;
       end
     end
+  end
+
+  task automatic get_line(input int fd, output bit [94:0] x);
+    // verilator public
+    void'($fgets(x, fd));
+  endtask
+
+  initial begin
+    int fd;
+    bit [94:0] line;
+    fd = $fopen("t/t_sys_file_basic_input.dat", "r");
+    if (fd == 0) `stop;
+    get_line(fd, line);
+    `checkh(line, 95'("hi\n"));
+    get_line(fd, line);
+    `checkh(line, 95'("lquad\n"));
+    get_line(fd, line);
+    `checkh(line, 95'("widestuff\n"));
+    $fclose(fd);
   end
 
   task publicTop;
@@ -70,7 +94,7 @@ module tpub (
   reg [71:0] got_wide  /*verilator public*/;
   reg got_bool  /*verilator public*/;
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin

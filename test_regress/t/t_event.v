@@ -47,6 +47,8 @@ module t (
       //
       10: begin
         if (last_event != 0) $stop;
+        if (e1 == e2) $stop;
+        if (!(e1 != e2)) $stop;
         ->e1;
         if (!e1.triggered) $stop;
         if (e3.triggered) $stop;

@@ -63,6 +63,13 @@ static std::string expandFilename(const char* filenamep, const char* formatp) VL
     return filename;
 }
 
+// Must match a whole prefix of hierarchy levels, e.g. "t" does not match "top"
+static bool isHierPrefix(const std::string& hier, const std::string& name) VL_PURE {
+    if (name.compare(0, hier.size(), hier) != 0) return false;
+    if (name.size() > hier.size() && name[hier.size()] != '.') return false;
+    return true;
+}
+
 static double timescaleToDouble(const char* unitp) VL_PURE {
     char* endp = nullptr;
     double value = std::strtod(unitp, &endp);
@@ -133,23 +140,34 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::addSignal(const char* namep, const VlRt
 }
 
 template <>
+bool VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpvarsMatch(const std::string& name,
+                                                       bool isScope) const {
+    for (const auto& item : m_dumpvars) {
+        const int dumpvarsLevel = item.first;
+        const std::string& hier = item.second;
+        if (isScope && isHierPrefix(name, hier)) return true;
+        if (!isHierPrefix(hier, name)) continue;
+        // A signal inside a scope needs one more level
+        const int levels = std::count(name.begin() + hier.size(), name.end(), '.');
+        if (levels + isScope > dumpvarsLevel) continue;
+        return true;
+    }
+    return false;
+}
+
+template <>
+bool VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpvarsReachable() const {
+    if (m_dumpvars.empty()) return true;  // Everything is selected
+    const std::string path = pathName();
+    return path.empty() || dumpvarsMatch(path, true);
+}
+
+template <>
 bool VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpvarsSelected(const char* namep) const {
     if (m_dumpvars.empty()) return true;  // Everything is selected
     const std::string path = pathName();
     const std::string name = path.empty() ? namep : path + '.' + namep;
-    // To keep it simple, this is O(dumpvars * signals), but we expect few dumpvars
-    for (const auto& item : m_dumpvars) {
-        const int dumpvarsLevel = item.first;
-        const std::string& hier = item.second;
-        // Must match a whole prefix of hierarchy levels, e.g. "t" does not match "top"
-        if (name.compare(0, hier.size(), hier) != 0) continue;
-        if (name.size() > hier.size() && name[hier.size()] != '.') continue;
-        // Must not be too deep below it
-        const int levels = std::count(name.begin() + hier.size(), name.end(), '.');
-        if (levels > dumpvarsLevel) continue;
-        return true;
-    }
-    return false;
+    return dumpvarsMatch(name, false);
 }
 
 template <>

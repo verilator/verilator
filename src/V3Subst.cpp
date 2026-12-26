@@ -231,6 +231,7 @@ class SubstVisitor final : public VNVisitor {
     uint32_t m_assignStep = 0;  // Assignment number to determine variable lifetimes
     const AstCFunc* m_funcp = nullptr;  // Current function we are under
     size_t m_nSubst = 0;  // Number of substitutions performed - for avoiding constant folding
+    size_t m_nExprStmt = 0;  // Number of AstExprStmt visited - for avoiding constant folding
     // Statistics
     size_t m_nWordSubstituted = 0;  // Number of words substituted
     size_t m_nWholeSubstituted = 0;  // Number of whole variables substituted
@@ -256,8 +257,13 @@ class SubstVisitor final : public VNVisitor {
         if (VN_IS(exprp, Const)) return;
         // Iterate expression, then constant fold it if anything changed
         const size_t nSubstBefore = m_nSubst;
+        const size_t nExprStmtBefore = m_nExprStmt;
         exprp = VN_AS(iterateSubtreeReturnEdits(exprp), NodeExpr);
-        if (nSubstBefore != m_nSubst) V3Const::constifyEditCpp(exprp);
+        // Do not fold expressions containing AstExprStmt until a later V3Const pass,
+        // as folding could delete tracked assignments inside them
+        if (nSubstBefore != m_nSubst && nExprStmtBefore == m_nExprStmt) {
+            V3Const::constifyEditCpp(exprp);
+        }
     }
 
     // The way the analysis algorithm works based on statement numbering only works
@@ -442,6 +448,12 @@ class SubstVisitor final : public VNVisitor {
         iterateChildren(nodep);
         // Do not substitute impure expressions
         if (!nodep->isPure()) m_ops = SUBST_MAX_OPS_NA;
+    }
+
+    void visit(AstExprStmt* nodep) override {
+        if (!m_funcp) return;
+        ++m_nExprStmt;
+        visit(static_cast<AstNodeExpr*>(nodep));
     }
 
     void visit(AstWith* nodep) override {

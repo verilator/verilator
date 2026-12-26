@@ -465,44 +465,44 @@ private:
 public:
     bool bitIs0(int bit) const VL_MT_SAFE {
         if (!isNumber()) return false;
-        if (bit < 0) return false;
-        if (bit >= m_data.width()) return !bitIsXZ(m_data.width() - 1);
+        if (VL_UNLIKELY(bit < 0)) return false;
+        if (VL_UNLIKELY(bit >= m_data.width())) return !bitIsXZ(m_data.width() - 1);
         const ValueAndX v = m_data.num()[bit / 32];
         return ((v.m_value | v.m_valueX) & (1UL << (bit & 31))) == 0;
     }
     bool bitIs1(int bit) const VL_MT_SAFE {
         if (!isNumber()) return false;
-        if (bit < 0) return false;
-        if (bit >= m_data.width()) return false;
+        if (VL_UNLIKELY(bit < 0)) return false;
+        if (VL_UNLIKELY(bit >= m_data.width())) return false;
         const ValueAndX v = m_data.num()[bit / 32];
         return ((v.m_value & (1UL << (bit & 31))) && !(v.m_valueX & (1UL << (bit & 31))));
     }
     bool bitIs1Extend(int bit) const {
         // Correct number of zero bits/width matters
         if (!isNumber()) return false;
-        if (bit < 0) return false;
-        if (bit >= m_data.width()) return bitIs1Extend(m_data.width() - 1);
+        if (VL_UNLIKELY(bit < 0)) return false;
+        if (VL_UNLIKELY(bit >= m_data.width())) return bitIs1Extend(m_data.width() - 1);
         const ValueAndX v = m_data.num()[bit / 32];
         return ((v.m_value & (1UL << (bit & 31))) && !(v.m_valueX & (1UL << (bit & 31))));
     }
     bool bitIsX(int bit) const VL_MT_SAFE {
         if (!isNumber()) return false;
-        if (bit < 0) return false;
-        if (bit >= m_data.width()) return bitIsZ(m_data.width() - 1);
+        if (VL_UNLIKELY(bit < 0)) return false;
+        if (VL_UNLIKELY(bit >= m_data.width())) return bitIsZ(m_data.width() - 1);
         const ValueAndX v = m_data.num()[bit / 32];
         return ((v.m_value & (1UL << (bit & 31))) && (v.m_valueX & (1UL << (bit & 31))));
     }
     bool bitIsXZ(int bit) const VL_MT_SAFE {
         if (!isNumber()) return false;
-        if (bit < 0) return false;
-        if (bit >= m_data.width()) return bitIsXZ(m_data.width() - 1);
+        if (VL_UNLIKELY(bit < 0)) return false;
+        if (VL_UNLIKELY(bit >= m_data.width())) return bitIsXZ(m_data.width() - 1);
         const ValueAndX v = m_data.num()[bit / 32];
         return ((v.m_valueX & (1UL << (bit & 31))));
     }
     bool bitIsZ(int bit) const VL_MT_SAFE {
         if (!isNumber()) return false;
-        if (bit < 0) return false;
-        if (bit >= m_data.width()) return bitIsZ(m_data.width() - 1);
+        if (VL_UNLIKELY(bit < 0)) return false;
+        if (VL_UNLIKELY(bit >= m_data.width())) return bitIsZ(m_data.width() - 1);
         const ValueAndX v = m_data.num()[bit / 32];
         return ((~v.m_value & (1UL << (bit & 31))) && (v.m_valueX & (1UL << (bit & 31))));
     }

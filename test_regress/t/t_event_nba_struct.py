@@ -11,7 +11,8 @@ import vltest_bootstrap
 
 test.scenarios('vlt')
 
-# The generated C++ does not support structs with events, so only verilate
-test.compile(verilator_make_gmake=False)
+test.compile()
+
+test.execute()
 
 test.passes()

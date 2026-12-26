@@ -12,7 +12,7 @@ module t (/*AUTOARG*/
   );
 
   input clk;
-  integer cyc; initial cyc=1;
+  int cyc; initial cyc=1;
 
 
   reg     printclk;

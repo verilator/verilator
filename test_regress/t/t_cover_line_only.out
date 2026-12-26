@@ -16,7 +16,7 @@
 %000001   initial toggle=0;
 -000001  point: type=line comment=block hier=top.t
         
-          integer cyc;
+          int cyc;
 %000001   initial cyc=1;
 -000001  point: type=line comment=block hier=top.t
         

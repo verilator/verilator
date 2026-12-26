@@ -10,7 +10,7 @@ module t (
     input clk
 );
 
-  integer cyc = 1;
+  int cyc = 1;
 
   ifc #(1) itopa ();
   ifc #(2) itopb ();

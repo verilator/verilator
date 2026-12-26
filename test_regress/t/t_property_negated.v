@@ -46,7 +46,7 @@ module Test1 (
 
   input clk;
   input [`MAX:0] val;
-  input integer cyc;
+  input int cyc;
 
   assert property (@(posedge clk) not (&val));
 

@@ -113,7 +113,7 @@ public:
     void process() VL_MT_SAFE_EXCLUDES(m_mutex) {
         // Tracking m_depth is redundant to e.g. getting the mutex and looking at queue size,
         // but on the reader side it's 4x faster to test an atomic then getting a mutex
-        while (m_depth) {
+        while (VL_UNLIKELY(m_depth)) {
             // Wait for a message to be added to the queue
             // We don't use unique_lock as want to unlock with the message copy still in scope
             m_mutex.lock();
@@ -168,7 +168,7 @@ public:
     }
     // Push all messages to the eval's queue
     static void flush(VerilatedEvalMsgQueue* evalMsgQp) VL_MT_SAFE {
-        while (!threadton().m_queue.empty()) {
+        while (VL_UNLIKELY(!threadton().m_queue.empty())) {
             evalMsgQp->post(threadton().m_queue.front());
             threadton().m_queue.pop();
             Verilated::endOfEvalReqdDec();
@@ -595,7 +595,7 @@ public:
         const VerilatedLockGuard lock{s().m_exportMutex};
         const auto& it = s().m_exportMap.find(namep);
         if (VL_LIKELY(it != s().m_exportMap.end())) return it->second;
-        const std::string msg = "%Error: Testbench C called "s + namep
+        const std::string msg = "Testbench C called "s + namep
                                 + " but no such DPI export function name exists in ANY model";
         VL_FATAL_MT("unknown", 0, "", msg.c_str());
         return -1;
