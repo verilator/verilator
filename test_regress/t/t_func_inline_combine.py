@@ -17,6 +17,6 @@ test.execute()
 
 # The logic of the 3 instances of 'sub' is shared
 test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined\s+(\d+)',
-               13 if test.vltmt else 10)
+               8 if test.vltmt else 5)
 
 test.passes()

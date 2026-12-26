@@ -118,15 +118,18 @@ public:
 class GateLogicVertex final : public GateEitherVertex {
     VL_RTTI_IMPL(GateLogicVertex, GateEitherVertex)
     AstNode* const m_nodep;  // Logic node this vertex represents
+    const AstScope* const m_scopep;  // Scope of the logic
     AstActive* const m_activep;  // Under what active; nullptr is ok (under cfunc or such)
     const bool m_slow;  // In slow block
     // Variables read in a sensitivity of this logic, also of an event control
     std::unordered_set<const AstVarScope*> m_sensedVscps;
 
 public:
-    GateLogicVertex(V3Graph* graphp, AstNode* nodep, AstActive* activep, bool slow)
+    GateLogicVertex(V3Graph* graphp, AstNode* nodep, const AstScope* scopep, AstActive* activep,
+                    bool slow)
         : GateEitherVertex{graphp}
         , m_nodep{nodep}
+        , m_scopep{scopep}
         , m_activep{activep}
         , m_slow{slow} {}
     ~GateLogicVertex() override = default;
@@ -134,6 +137,7 @@ public:
     // ACCESSORS
     FileLine* fileline() const override { return nodep()->fileline(); }
     AstNode* nodep() const { return m_nodep; }
+    const AstScope* scopep() const { return m_scopep; }
     AstActive* activep() const { return m_activep; }
     bool slow() const { return m_slow; }
     void addSensed(const AstVarScope* vscp) { m_sensedVscps.emplace(vscp); }
@@ -173,10 +177,6 @@ public:
                 // Public signals shouldn't be changed, pli code might be messing with them
                 vVtxp->clearReducibleAndDedupable("SigPublic");
                 vVtxp->setConsumed("SigPublic");
-            }
-            if (vscp->varp()->keepPort()) {
-                // A kept port of a non-inlined module is read as itself by its instance
-                vVtxp->clearReducibleAndDedupable("KeepPort");
             }
             if (vscp->varp()->isIO() && vscp->scopep()->isTop()) {
                 // We may need to convert to/from sysc/reg sigs
@@ -229,7 +229,7 @@ class GateBuildVisitor final : public VNVisitorConst {
         VL_RESTORER(m_logicVertexp);
 
         // m_activep is null under AstCFunc's, that's ok.
-        m_logicVertexp = new GateLogicVertex{m_graphp, nodep, m_activep, slow};
+        m_logicVertexp = new GateLogicVertex{m_graphp, nodep, m_scopep, m_activep, slow};
         if (nonReducibleReason) {
             m_logicVertexp->clearReducibleAndDedupable(nonReducibleReason);
         } else if (m_inClockedActive) {
@@ -288,7 +288,7 @@ class GateBuildVisitor final : public VNVisitorConst {
         if (!nodep->refp()) return;
         UASSERT_OBJ(!m_logicVertexp, nodep, "Descriptor under logic");
         VL_RESTORER(m_logicVertexp);
-        m_logicVertexp = new GateLogicVertex{m_graphp, nodep, nullptr, true};
+        m_logicVertexp = new GateLogicVertex{m_graphp, nodep, m_scopep, nullptr, true};
         m_logicVertexp->clearReducibleAndDedupable("Rtmd");
         m_logicVertexp->setConsumed("Rtmd");
         iterateChildrenConst(nodep);
@@ -780,6 +780,13 @@ class GateInline final {
 
                 // A descriptor can only read another variable whole
                 if (VN_IS(dstVtxp->nodep(), RtmdVar) && !VN_IS(substp, VarRef)) continue;
+
+                // Only a reference or a constant may move into another scope. V3Combine can
+                // still combine instances whose code differs only in the variables it references.
+                if (!VN_IS(substp, VarRef) && !VN_IS(substp, Const)
+                    && dstVtxp->scopep() != lVtxp->scopep()) {
+                    continue;
+                }
 
                 UINFOTREE(9, dstVtxp->nodep(), "", "inside");
 

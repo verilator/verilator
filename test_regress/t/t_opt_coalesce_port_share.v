@@ -1,4 +1,4 @@
-// DESCRIPTION: Verilator: Instances in a mesh share code through kept array-of-struct ports
+// DESCRIPTION: Verilator: Instances in a mesh share code
 //
 // This file ONLY is placed under the Creative Commons Public Domain.
 // SPDX-FileCopyrightText: 2026 Michael Bedford Taylor

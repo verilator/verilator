@@ -108,8 +108,11 @@ class AstToDfgVisitor final : public VNVisitorConst {
 
     // Mark variables referenced under node
     void markReferenced(AstNode* nodep) {
-        V3DfgPasses::addAstRefs(m_dfg, nodep, [this](AstVarScope* vscp) {  //
-            return getVarVertex(vscp);
+        V3DfgPasses::addAstRefs(m_dfg, nodep, [this](AstVarScope* vscp) {
+            DfgVertexVar* const vtxp = getVarVertex(vscp);
+            // Also marks writes, which make the variable volatile anyway
+            if (vscp->scopep() != m_scopep) vtxp->setHasOtherScopeRdRefs();
+            return vtxp;
         });
     }
 
@@ -193,9 +196,13 @@ class AstToDfgVisitor final : public VNVisitorConst {
     void connect(DfgLogic& vtx, const std::vector<DfgVertexVar*>& iVarps,
                  const std::vector<DfgVertexVar*>& oVarps) {
         // Connect inputs
-        for (DfgVertexVar* const iVarp : iVarps) vtx.addInput(iVarp);
+        for (DfgVertexVar* const iVarp : iVarps) {
+            if (iVarp->vscp()->scopep() != m_scopep) iVarp->setHasOtherScopeRdRefs();
+            vtx.addInput(iVarp);
+        }
         // Connect outputs
         for (DfgVertexVar* const oVarp : oVarps) {
+            if (oVarp->vscp()->scopep() != m_scopep) oVarp->setHasOtherScopeWrRefs();
             if (!oVarp->srcp()) oVarp->srcp(new DfgUnresolved{m_dfg, oVarp});
             oVarp->srcp()->as<DfgUnresolved>()->addDriver(&vtx);
         }

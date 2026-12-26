@@ -162,6 +162,8 @@ void V3DfgPasses::inlineVars(DfgGraph& dfg) {
         if (!srcp) continue;
         // Value can differ from driver
         if (vtx.isVolatile()) continue;
+        // Driver may not move into the logic of another scope
+        if (!vtx.mayReplaceReadsWith(*srcp)) continue;
         // Partial driver cannot be inlined
         if (srcp->is<DfgVertexSplice>()) continue;
         if (srcp->is<DfgUnitArray>()) continue;

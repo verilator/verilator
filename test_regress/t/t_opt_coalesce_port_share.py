@@ -15,8 +15,8 @@ test.compile(verilator_flags2=['--binary', '--stats'])
 
 test.execute()
 
-# The logic of the 4 tiles is shared, which needs the elements of their link ports kept
+# The logic of the 4 tiles is shared
 test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined\s+(\d+)',
-               14 if test.vltmt else 9)
+               8 if test.vltmt else 3)
 
 test.passes()

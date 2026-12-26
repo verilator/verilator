@@ -4870,7 +4870,6 @@ void AstVar::dump(std::ostream& str) const {
     dumpTreeBoolIf(str, "P", isSigPublic());
     dumpTreeBoolIf(str, "PRD", isSigUserRdPublic());
     dumpTreeBoolIf(str, "PWR", isSigUserRWPublic());
-    dumpTreeBoolIf(str, "KEEPPORT", keepPort());
     dumpTreeBoolIf(str, "DPIRD", isReadByDpi());
     dumpTreeBoolIf(str, "DPIWR", isWrittenByDpi());
     dumpTreeBoolIf(str, "INTERNAL", isInternal());
@@ -4943,7 +4942,6 @@ void AstVar::dumpJson(std::ostream& str) const {
     if (dtypep()) dumpJsonStr(str, "dtypeName", dtypep()->name());
     dumpJsonBoolFuncIf(str, isSigUserRdPublic);
     dumpJsonBoolFuncIf(str, isSigUserRWPublic);
-    dumpJsonBoolFuncIf(str, keepPort);
     dumpJsonBoolFuncIf(str, isReadByDpi);
     dumpJsonBoolFuncIf(str, isWrittenByDpi);
     dumpJsonBoolFuncIf(str, isGParam);
