@@ -109,6 +109,7 @@ class OrderGraph final : public V3Graph {
     const V3Sched::TriggerKit* const m_trigKitp;
     AstVarScope* const m_trigVscp;  // The trigger vector for this graph
     std::set<OrderDomain> m_domains;  // The interned domains
+    uint32_t m_nLogicVertices = 0;  // Number of OrderLogicVertex created
 
 public:
     // CONSTRUCTOR
@@ -118,6 +119,7 @@ public:
 
     // METHODS
     AstVarScope* trigVscp() const { return m_trigVscp; }
+    uint32_t nextLogicSeqNum() { return m_nLogicVertices++; }
     bool isTriggered() const { return m_trigKitp; }
 
     // The AstSenItem the given trigger index stands for, nullptr if none
@@ -192,6 +194,7 @@ private:
     AstScope* const m_scopep;  // Scope the logic is under
     const OrderDomain* const m_hybridp;  // Additional sensitivities for hybrid combinational logic
     const bool m_comb;  // Is from combinational logic
+    const uint32_t m_seqNum;  // Position in input order
     // Every variable accessed by this logic, in order of first access, at most one record per
     // variable. Only populated for multi-threaded ordering.
     std::vector<VarAccess> m_varAccesses;
@@ -204,7 +207,8 @@ public:
           m_nodep{nodep},
           m_scopep{scopep},
           m_hybridp{hybridp},
-          m_comb{!domainp && !hybridp} {
+          m_comb{!domainp && !hybridp},
+          m_seqNum{graphp->nextLogicSeqNum()} {
         UASSERT_OBJ(scopep, nodep, "Must not be null");
         UASSERT_OBJ(!(domainp && hybridp), nodep, "Cannot have bot domainp and hybridp set");
     }
@@ -218,6 +222,7 @@ public:
     AstScope* scopep() const VL_MT_STABLE { return m_scopep; }
     const OrderDomain* hybridp() const { return m_hybridp; }
     bool comb() const { return m_comb; }
+    uint32_t seqNum() const { return m_seqNum; }
     const std::vector<VarAccess>& varAccesses() const { return m_varAccesses; }
     void addVarAccess(AstVarScope* vscp, VAccess access) {
         m_varAccesses.push_back({vscp, access});
