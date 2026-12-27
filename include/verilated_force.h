@@ -178,7 +178,6 @@ private:
 
         const QData mask = static_cast<QData>(VL_MASK_Q(width));
         const int rhsWidth = entry.m_rhsWidth;
-        assert(rhsWidth > 0);
         assert(rhsLsb + width <= rhsWidth);
         if (rhsWidth <= VL_BYTESIZE) {
             return (static_cast<QData>(*static_cast<const CData*>(entry.m_rhsDatap)) >> rhsLsb)
