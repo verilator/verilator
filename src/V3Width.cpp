@@ -1540,8 +1540,8 @@ class WidthVisitor final : public VNVisitor {
             if (indexp && !indexp->num().fitsInUInt() && !indexp->num().isFourState()) {
                 if (!m_doGenerate && !inParameterizedTemplate) {
                     nodep->v3warn(SELRANGE, "Selection index out of range: "
-                                                << indexp->prettyNameQ() << " outside "
-                                                << frommsb << ":" << fromlsb);
+                                                << indexp->prettyNameQ() << " outside " << frommsb
+                                                << ":" << fromlsb);
                 }
                 // Use the first out-of-bounds bit so truncation cannot alias a valid bit.
                 const uint32_t offset = nodep->fromp()->width();
