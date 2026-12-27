@@ -1210,7 +1210,6 @@ class AssertVisitor final : public VNVisitor {
             if (sentreep) {
                 // The process of the concurrent assertion is clocked by it
                 UASSERT_OBJ(m_assertCoverp, nodep, "Concurrent assertion not in its process");
-                m_assertCoverp->keyword(VAlwaysKwd::ALWAYS);
                 m_assertCoverp->sentreep(sentreep);
             }
             nodep->replaceWith(bodysp);
@@ -1902,9 +1901,7 @@ class AssertVisitor final : public VNVisitor {
         VL_RESTORER(m_assertCoverp);
         m_assertCoverp = nodep;
         iterateChildren(nodep);
-        if (nodep->keyword() == VAlwaysKwd::ASSERT_COVER) {
-            VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
-        }
+        if (!nodep->sentreep()) VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
     }
     void visit(AstNodeProcedure* nodep) override {
         VL_RESTORER(m_procedurep);
