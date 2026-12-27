@@ -29,6 +29,9 @@
 #include "V3Order.h"
 #include "V3OrderGraph.h"
 
+#include <queue>
+#include <vector>
+
 class OrderMoveDomScope;
 class OrderMoveGraph;
 
@@ -101,8 +104,23 @@ public:
 // that (domain, scope). OrderMoveDomScope instances are themselves organized into a global ready
 // list if they have ready vertices.
 class OrderMoveDomScope final {
+    // TYPES
+    // Comparator to yield the vertex earliest in input order first
+    struct CmpLogic final {
+        bool operator()(const OrderMoveVertex* ap, const OrderMoveVertex* bp) const {
+            return ap->logicp()->seqNum() > bp->logicp()->seqNum();
+        }
+    };
+
+public:
+    using ReadyQueue
+        = std::priority_queue<OrderMoveVertex*, std::vector<OrderMoveVertex*>, CmpLogic>;
+
+private:
     // STATE
-    OrderMoveVertex::List m_readyVertices;  // Ready vertices in this domain/scope
+    // Ready vertices in this domain/scope, in input order. That is the same in every instance of a
+    // module, so V3Combine can combine their code.
+    ReadyQueue m_readyVertices;
     V3ListLinks<OrderMoveDomScope> m_links;  // List links to store instances of this class
     V3ListLinks<OrderMoveDomScope> m_domainLinks;  // Links for the ready list of this domain
     bool m_isOnList = false;  // True if DomScope is on both global and per-domain ready lists
@@ -168,7 +186,7 @@ public:
     VL_UNMOVABLE(OrderMoveDomScope);
 
     // MEMBERS
-    OrderMoveVertex::List& readyVertices() { return m_readyVertices; }
+    ReadyQueue& readyVertices() { return m_readyVertices; }
     const OrderDomain* domainp() const { return m_domainp; }
     const AstScope* scopep() const { return m_scopep; }
 
@@ -193,7 +211,7 @@ class OrderMoveGraphSerializer final {
         if (vtxp->logicp()) {
             // Add this vertex to the ready list of its DomScope
             OrderMoveDomScope& domScope = vtxp->domScope();
-            domScope.readyVertices().linkBack(vtxp);
+            domScope.readyVertices().push(vtxp);
             // Add the DomScope to both ready lists if not there yet
             if (!domScope.isOnList()) {
                 domScope.isOnList(true);
@@ -238,11 +256,12 @@ public:
         OrderMoveDomScope::DomainList& currReadyDomainList
             = m_readyDomainDomScopeps.at(currDomScope.domainp());
 
-        OrderMoveVertex::List& currReadyList = currDomScope.readyVertices();
+        OrderMoveDomScope::ReadyQueue& currReadyList = currDomScope.readyVertices();
         UASSERT(!currReadyList.empty(), "DomScope on ready list, but has no ready vertices");
 
         // Remove vertex from ready list under the DomScope. This is the vertex we are returning.
-        OrderMoveVertex* mVtxp = currReadyList.unlinkFront();
+        OrderMoveVertex* const mVtxp = currReadyList.top();
+        currReadyList.pop();
 
         // Unlink an exhausted scope before releasing dependents, which may make it ready again.
         if (currReadyList.empty()) {

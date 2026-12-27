@@ -272,8 +272,8 @@ AstNodeStmt* V3Order::createParallel(OrderMoveGraph& moveGraph, const std::strin
         }
 
         // Add initially ready vertices within this MTask to the serializer as seeds,
-        // and unlink them from the vertex list in the MTask as we go. (The serializer
-        // uses the list links in the vertex, so must unlink it here.)
+        // and unlink them from the vertex list in the MTask as we go. (The vertices are
+        // deleted as they are emitted below, so must unlink them here.)
         while (OrderMoveVertex* const mVtxp = mTaskp->vertexList().unlinkFront()) {
             if (mVtxp->inEmpty()) serializer.addSeed(mVtxp);
         }
