@@ -575,8 +575,8 @@ class ActiveVisitor final : public VNVisitor {
         m_namer.main(nodep);  // Clear last scope's names, and collect this scope's existing names
         iterateChildren(nodep);
         // IEEE 1800-2023 16.14.1: The action of an assertion runs in the Reactive region. Add the
-        // assertions after the other processes, so ordering prefers to run them last. This is still
-        // not IEEE, but is an approximation.
+        // assertions after the other processes, so ordering prefers to run them last. This is
+        // still not IEEE, but is an approximation.
         for (AstAlways* const alwaysp : m_assertps) {
             alwaysp->keyword(VAlwaysKwd::ALWAYS);
             visit(alwaysp);
