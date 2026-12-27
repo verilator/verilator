@@ -11,7 +11,8 @@ import vltest_bootstrap
 
 test.scenarios('vlt')
 
-test.compile(verilator_flags2=["--binary", "--runtime-debug"])
+test.compile(
+    verilator_flags2=["--binary", "--runtime-debug", "-CFLAGS -fno-sanitize-recover=undefined"])
 
 test.execute()
 

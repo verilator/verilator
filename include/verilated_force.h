@@ -105,7 +105,7 @@ private:
         int m_msb;  // Inclusive upper bit for scalar path or element index for unpacked
         int m_rhsLsb;  // Destination index that maps to RHS index 0
         const void* m_rhsDatap;  // Pointer to RHS storage
-        int m_rhsWidth = 0;  // Original RHS bit width for storage type selection
+        int m_rhsWidth = 0;  // Original RHS bit width for bitwise storage selection
         int m_bitLsb = 0;  // Bit's LSB
         int m_bitMsb = 0;  // Bit's MSB
         int m_elemWidth = 0;  // Element width
@@ -118,7 +118,8 @@ private:
                                    [](const Entry& e, int bit) { return e.m_msb < bit; });
         while (it != m_entries.end() && it->m_lsb <= msb) {
             if (it->m_lsb < lsb && it->m_msb > msb) {
-                const Entry right{msb + 1, it->m_msb, it->m_rhsLsb, it->m_rhsDatap, it->m_rhsWidth};
+                const Entry right{msb + 1, it->m_msb, it->m_rhsLsb, it->m_rhsDatap,
+                                  it->m_rhsWidth};
                 it->m_msb = lsb - 1;
                 return m_entries.insert(++it, right);
             }
@@ -192,7 +193,8 @@ private:
                    & mask;
         }
         if (rhsWidth <= VL_QUADSIZE) {
-            return (*static_cast<const QData*>(entry.m_rhsDatap) >> rhsLsb) & mask;
+            const QData rhsVal = static_cast<QData>(*static_cast<const QData*>(entry.m_rhsDatap));
+            return (rhsVal >> rhsLsb) & mask;
         }
 
         WDataInP rhswp = WDataInP::external(static_cast<const EData*>(entry.m_rhsDatap));

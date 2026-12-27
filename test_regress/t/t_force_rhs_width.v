@@ -44,7 +44,8 @@ module t;
     release u.r;
   end
 
-  // Cover all storage-width buckets and partial releases that trim entry bounds.
+  // Force and release signals of various widths, including partial releases.
+  logic [1:0] rhs2 = 2'b10;
   logic [6:0] drv7 = 7'h15;
   logic [6:0] rhs7 = 7'h5a;
   logic [6:0] sig7;
@@ -97,16 +98,16 @@ module t;
     rhs31 = 31'h13579bdf;
     rhs63 = 63'h2468ace0_13579bdf;
     rhs95 = 95'h11223344_55667788_99aabbcc;
-    mem_rhs3 = 3'b010;
+    mem_rhs3 = 3'b011;
     #1;
     `checkh(sig7, 7'h33);
     `checkh(sig15, 15'h2b4d);
     `checkh(sig31, 31'h13579bdf);
     `checkh(sig63, 63'h2468ace0_13579bdf);
     `checkh(sig95, 95'h11223344_55667788_99aabbcc);
-    `checkh(mem7[0], 7'h2a);
+    `checkh(mem7[0], 7'h2e);
 
-    // Release upper slices so entries are trimmed below their original storage width.
+    // Released upper bits follow the driver; forced lower bits keep the RHS.
     release sig15[14:8];
     release sig31[30:16];
     release sig63[62:32];
@@ -119,10 +120,21 @@ module t;
     `checkh(sig95, {drv95[94:64], rhs95[63:0]});
     `checkh(mem7[0][2], mem_rhs3[0]);
 
-    // Split a wide/quad/word entry by releasing a middle slice.
+    // Released middle bits follow the driver; surrounding bits keep the RHS.
     release sig63[23:16];
     #1;
     `checkh(sig63, {drv63[62:32], rhs63[31:24], drv63[23:16], rhs63[15:0]});
+
+    force sig63[40:39] = rhs2;
+    force sig95[70:64] = rhs7;
+    #1;
+    `checkh(sig63, {drv63[62:41], rhs2, drv63[38:32], rhs63[31:24], drv63[23:16], rhs63[15:0]});
+    `checkh(sig95, {drv95[94:71], rhs7, rhs95[63:0]});
+    release sig63[40:39];
+    release sig95[70:64];
+    #1;
+    `checkh(sig63, {drv63[62:32], rhs63[31:24], drv63[23:16], rhs63[15:0]});
+    `checkh(sig95, {drv95[94:64], rhs95[63:0]});
 
     release sig7;
     release sig15;
