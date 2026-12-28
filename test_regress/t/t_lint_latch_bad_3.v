@@ -73,4 +73,12 @@ module t (  /*AUTOARG*/
       end
     end
 
+  logic held;
+  logic passthrough;
+  // Expect a latch warning only for held.
+  always_comb begin
+    if (en) held = a;
+    passthrough = a;
+  end
+
 endmodule
