@@ -391,7 +391,7 @@ module t;
       c = d.read_st_whole();
       `checkh(c.n, 11);
     end
-    // Impure receiver reading forced field (Pass 1) and assigned field (Pass 2) on same struct
+    // Each read of a forced or assigned field consumes exactly one handle.
     mod_q.push_back(bus0);
     mod_q.push_back(bus0);
     `checkr(mod_q.pop_front().st.r, 3.5);
@@ -453,6 +453,12 @@ module t;
     `checkh(d.read_f_arr_elem(0), 8'h99);
     `checkh(d.read_f_arr_elem(1), 8'h91);
     `checkh(d.read_f_arr_whole0(), 8'h99);
+    mod_q.push_back(bus1);
+    mod_q.push_back(bus0);
+    mod_q.pop_front().f_arr[0] = 8'h2a;
+    `checkh(mod_q.size(), 1);
+    `checkh(bus1.f_arr[0], 8'h2a);
+    `checkh(d.read_f_arr_whole0(), 8'h99);
     release bus0.f_bit;
     release bus0.f_real;
     release bus0.f_arr[1];
@@ -474,6 +480,18 @@ module t;
     release bus0.assign_sig;
     `checkh(d.read_assign_sig(), 8'h25);
     deassign bus0.assign_sig;
+
+    // The combinational read follows the selected instance when only the RHS changes.
+    assign bus1.assign_sig = asgn_rhs;
+    mod_vif = bus1;
+    #1;
+    `checkh(comb_asgn, 8'hC3);
+    asgn_rhs = 8'h67;
+    #1;
+    `checkh(comb_asgn, 8'h67);
+    deassign bus1.assign_sig;
+    mod_vif = bus0;
+    asgn_rhs = 8'hC3;
 
     // Forceable scalar and unpacked array with procedural assign
     assign bus0.f_bit_asgn = 8'h42;

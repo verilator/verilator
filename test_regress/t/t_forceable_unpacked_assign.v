@@ -54,6 +54,11 @@ module t;
     `checkh(copy_en[1], 1'b0);
     `checks($sformatf("%p", var_en), $sformatf("%p", copy_en));
 
+    var_en[1] = 1'b1;
+    copy_en = var_en;
+    `checkh(copy_en[0], 1'b1);
+    `checkh(copy_en[1], 1'b1);
+
     for (int cycle = 0; cycle < 3; ++cycle) begin
       foreach (matrix[i, j]) begin
         matrix[i][j] = 7'(cycle * 13 + i * 3 + j);

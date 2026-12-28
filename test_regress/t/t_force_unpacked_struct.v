@@ -31,6 +31,25 @@ module t (
   struct_t s_array[3];
   struct_t my_struct;
 
+  typedef struct {
+    real r;
+    int n;
+    logic [7:0] a[2];
+  } mixed_t;
+  mixed_t mixed;
+
+  initial begin
+    mixed.n = 0;
+    mixed.a[0] = 8'h5b;
+    force mixed.n = 32'h1234_5678;
+    `checkh(mixed.n[7:0], 8'h78);
+    for (int pos = 3; pos <= 4; ++pos) begin
+      `checkh(mixed.n[pos], 1'b1);
+    end
+    `checkh(mixed.a[0][3:0], 4'hb);
+    release mixed.n;
+  end
+
   // Test loop
   always @(posedge clk) begin
     cyc <= cyc + 1;
