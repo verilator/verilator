@@ -28,10 +28,17 @@ class Cls5Imp extends Base(5);
   // Implicit new
 endclass
 
+localparam int W = 7;
+
+// An argument declaring a structure type
+class ClsBits extends Base($bits(struct packed {bit [W-1:0] a;}));
+endclass
+
 module t;
 
   Cls5Exp ce;
   Cls5Imp ci;
+  ClsBits cb;
 
   initial begin
     ce = new(37);
@@ -40,6 +47,8 @@ module t;
     ci = new;
     `checkh(ci.m_s, 5);
     `checkh(ci.m_a, 12);
+    cb = new;
+    `checkh(cb.m_s, 7);
     $write("*-* All Finished *-*\n");
     $finish;
   end
