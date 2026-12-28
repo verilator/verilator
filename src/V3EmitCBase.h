@@ -164,6 +164,7 @@ public:
         struct Stmt final {
             std::string m_text;  // Statement text
             size_t m_cost;  // Cost of statement, for splitting
+            const AstNode* m_nodep;  // Source node for decoration
         };
 
     private:
@@ -171,11 +172,12 @@ public:
 
     public:
         // Add a statement
-        void add(const std::string& stmt) {
+        void add(const std::string& stmt, const AstNode* nodep) {
+            UASSERT(nodep, "TextStmts statement missing source node");
             const size_t cost = stmt.empty() || VString::startsWith(stmt, "//")
                                     ? 0  // Blanks and comments are free
                                     : AstNode::INSTR_COUNT_CTOR_DTOR;
-            m_stmts.push_back({stmt, cost});
+            m_stmts.push_back({stmt, cost, nodep});
         }
         size_t size() const { return m_stmts.size(); }
         const Stmt& operator[](size_t i) const { return m_stmts[i]; }
@@ -213,6 +215,7 @@ private:
         openOutputFile(cfilep, descriptionp);
     }
 
+protected:
     // Reduce 'stmts' to a single statement, via a balanced tree of loose sub-functions
     // 'void <prefix>__<n>(<params>)' of at most 'maxCost' each (see emitSplitCtorDtor).
     // Returns the declaration of the root sub-function, or empty if nothing was split.

@@ -169,7 +169,7 @@ class EmitCSyms final : EmitCBaseVisitorConst {
     void emitSymImpPreamble();
     void emitVarTables();
     void buildHierTableRows();
-    void emitScopeHier(TextStmts& stmts, bool destroy);
+    void emitScopeHier(TextStmts& stmts, bool destroy, const AstNode* nodep);
     void emitSymImp(const AstNetlist* netlistp);
     void emitDpiHdr();
     void emitDpiLinkageMacro(const std::string& name, const std::string& windowsValue);
@@ -1331,23 +1331,24 @@ void EmitCSyms::buildHierTableRows() {
     }
 }
 
-void EmitCSyms::emitScopeHier(TextStmts& stmts, bool destroy) {
+void EmitCSyms::emitScopeHier(TextStmts& stmts, bool destroy, const AstNode* nodep) {
     if (!v3Global.opt.vpi()) return;
 
     if (destroy) {
-        stmts.add("// Tear down scope hierarchy");
+        stmts.add("// Tear down scope hierarchy", nodep);
     } else {
-        stmts.add("// Set up scope hierarchy");
+        stmts.add("// Set up scope hierarchy", nodep);
     }
     if (!m_hierTableRows.empty()) {
         stmts.add("vlSymsp->__Vhier." + std::string{destroy ? "removeFromTable(" : "addFromTable("}
-                  + hierTableName() + ", " + std::to_string(m_hierTableRows.size())
-                  + ", vlSymsp);");
+                      + hierTableName() + ", " + std::to_string(m_hierTableRows.size())
+                      + ", vlSymsp);",
+                  nodep);
     }
 
     if (destroy) {
-        stmts.add("// Clear keys from hierarchy map after values have been removed");
-        stmts.add("vlSymsp->__Vhier.clear();");
+        stmts.add("// Clear keys from hierarchy map after values have been removed", nodep);
+        stmts.add("vlSymsp->__Vhier.clear();", nodep);
     }
 }
 
@@ -1362,63 +1363,67 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         V3Stats::addStat("Size prediction, Heap, from Var Scopes (bytes)", m_statVarScopeBytes);
         V3Stats::addStat(V3Stats::STAT_MODEL_SIZE, stackSize + m_statVarScopeBytes);
 
-        stmts.add("// Check resources");
-        stmts.add("Verilated::stackCheck(" + std::to_string(stackSize) + ");");
+        stmts.add("// Check resources", v3Global.rootp());
+        stmts.add("Verilated::stackCheck(" + std::to_string(stackSize) + ");", v3Global.rootp());
     }
 
-    stmts.add("// Setup names of the model and of its top module instances");
+    stmts.add("// Setup names of the model and of its top module instances", v3Global.rootp());
     // The top module instances of the instance of a library are named after the model
     for (const bool protect : {false, true}) {
         if (protect ? !v3Global.opt.protectIds() : !m_origTopNames) continue;
         const std::string names = "vlSymsp->" + EmitCUtil::topNamesVar(protect);
-        stmts.add(names + "[0] = vlSymsp->name();");
+        stmts.add(names + "[0] = vlSymsp->name();", v3Global.rootp());
         const std::vector<std::string>& tops = v3Global.rootp()->l2Names();
         for (size_t i = 0; i < tops.size(); ++i) {
             const std::string name
                 = V3OutFormatter::quoteNameControls(VIdProtect::protectWordsIf(tops[i], protect));
             stmts.add(names + "[" + std::to_string(i + 1)
-                      + "] = vlSymsp->__Vm_isRoot ? Verilated::catName(vlSymsp->name(), \"" + name
-                      + "\") : vlSymsp->name();");
+                          + "] = vlSymsp->__Vm_isRoot ? Verilated::catName(vlSymsp->name(), \""
+                          + name + "\") : vlSymsp->name();",
+                      v3Global.rootp());
         }
     }
 
-    stmts.add("// Setup sub module instances");
+    stmts.add("// Setup sub module instances", v3Global.rootp());
     for (const ScopeModPair& itpair : m_scopes) {
         const AstScope* const scopep = itpair.first;
         const AstNodeModule* const modp = itpair.second;
         if (modp->isTop()) continue;
         stmts.add("VL_INPLACE_CONSTRUCT(vlSymsp->" + instName(scopep) + ", vlSymsp, "
-                  + EmitCUtil::instNameExpr(scopep->prettyName(), scopep->protect()) + ");");
+                      + EmitCUtil::instNameExpr(scopep->prettyName(), scopep->protect()) + ");",
+                  scopep);
     }
 
     if (v3Global.opt.profPgo()) {
-        stmts.add("// Configure profiling for PGO\n");
+        stmts.add("// Configure profiling for PGO\n", v3Global.rootp());
         if (!v3Global.opt.hierChild()) {
             stmts.add("vlSymsp->_vm_pgoProfiler.writeHeader("
-                      "vlSymsp->_vm_contextp__->profVltFilename());");
+                      "vlSymsp->_vm_contextp__->profVltFilename());",
+                      v3Global.rootp());
         }
         if (v3Global.opt.mtasks()) {
             v3Global.rootp()->topModulep()->foreach([&](const AstExecGraph* execGraphp) {
                 for (const V3GraphVertex& vtx : execGraphp->depGraphp()->vertices()) {
                     const ExecMTask& mt = static_cast<const ExecMTask&>(vtx);
                     stmts.add("vlSymsp->_vm_pgoProfiler.addCounter(" + std::to_string(mt.id())
-                              + ", \"" + mt.hashName() + "\");");
+                                  + ", \"" + mt.hashName() + "\");",
+                              v3Global.rootp());
                 }
             });
         }
     }
 
-    stmts.add("// Configure time unit / time precision");
+    stmts.add("// Configure time unit / time precision", v3Global.rootp());
     if (!v3Global.rootp()->timeunit().isNone()) {
         const std::string unit = std::to_string(v3Global.rootp()->timeunit().powerOfTen());
-        stmts.add("vlSymsp->_vm_contextp__->timeunit(" + unit + ");");
+        stmts.add("vlSymsp->_vm_contextp__->timeunit(" + unit + ");", v3Global.rootp());
     }
     if (!v3Global.rootp()->timeprecision().isNone()) {
         const std::string prec = std::to_string(v3Global.rootp()->timeprecision().powerOfTen());
-        stmts.add("vlSymsp->_vm_contextp__->timeprecision(" + prec + ");");
+        stmts.add("vlSymsp->_vm_contextp__->timeprecision(" + prec + ");", v3Global.rootp());
     }
 
-    stmts.add("// Setup each module's pointers to their submodules");
+    stmts.add("// Setup each module's pointers to their submodules", v3Global.rootp());
     for (const auto& i : m_scopes) {
         const AstScope* const scopep = i.first;
         const AstNodeModule* const modp = i.second;
@@ -1437,26 +1442,29 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         stmt += protName.substr(protName.rfind('.') + 1);
         stmt += " = &vlSymsp->";
         stmt += instName(scopep) + ";";
-        stmts.add(stmt);
+        stmts.add(stmt, scopep);
     }
 
     if (!m_indirects.empty()) {
-        stmts.add("// Setup each indirect variable");
+        stmts.add("// Setup each indirect variable", v3Global.rootp());
         const auto memberName = [](const AstVarRef* refp) {
             return refp->selfPointerProtect(false) + "->" + varName(refp->varp());
         };
         for (const AstIndirect* const nodep : m_indirects) {
             stmts.add(memberName(nodep->indirectp()) + " = &(" + memberName(nodep->targetp())
-                      + ");");
+                          + ");",
+                      nodep);
         }
     }
 
     if (v3Global.opt.coverage()) {
         if (v3Global.opt.coveragePerInstance()) {
             // So the option applies whichever main writes coverage
-            stmts.add("vlSymsp->_vm_contextp__->coveragep()->forcePerInstance(true);");
+            stmts.add("vlSymsp->_vm_contextp__->coveragep()->forcePerInstance(true);",
+                      v3Global.rootp());
         }
-        stmts.add("// Setup each module's pointer back to symbol table (for public functions)");
+        stmts.add("// Setup each module's pointer back to symbol table (for public functions)",
+                  v3Global.rootp());
         for (const ScopeModPair& i : m_scopes) {
             const AstScope* const scopep = i.first;
             AstNodeModule* const modp = i.second;
@@ -1464,7 +1472,8 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
             const bool first = !modp->user1();
             modp->user1(true);
             stmts.add("vlSymsp->" + instName(scopep) + "." + protect("__Vconfigure") + "("
-                      + (first ? "true" : "false") + ");");
+                          + (first ? "true" : "false") + ");",
+                      modp);
         }
     }
 
@@ -1487,17 +1496,19 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         UASSERT_OBJ(handlep, modp, "Verilator library wrapper without 'handle__V'");
         const uint32_t hash = VN_AS(hashp->valuep(), Const)->toUInt();
         stmts.add(modp->origName() + "_protectlib_check_hash(static_cast<int>("
-                  + std::to_string(hash) + "U));");
+                      + std::to_string(hash) + "U));",
+                  modp);
         // The library model is named after the %m of the instance
         stmts.add("vlSymsp->" + instName(scopep) + "." + varName(handlep) + " = VL_CVT_VP_Q("
-                  + modp->origName() + "_protectlib_create(std::string{"
-                  + EmitCUtil::instNameExpr(scopep->prettyName(), false) + "}.c_str()));");
+                      + modp->origName() + "_protectlib_create(std::string{"
+                      + EmitCUtil::instNameExpr(scopep->prettyName(), false) + "}.c_str()));",
+                  modp);
     }
 
     // Every scope has the same construction shape, so all fold into one table with no
     // residual; offsetof bakes the target __Vscopep_* member address into each row.
     if (!m_scopeNames.empty()) {
-        stmts.add("// Setup scopes");
+        stmts.add("// Setup scopes", v3Global.rootp());
         const std::string symClass = symClassName();
         for (const auto& itpair : m_scopeNames) {
             const ScopeData& sd = itpair.second;
@@ -1519,24 +1530,26 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
         }
         m_scopeTableName = symClass + "__VpiScopeTable";
         stmts.add("VerilatedScope::scopesConstructFromTable(" + m_scopeTableName + ", "
-                  + std::to_string(m_scopeNames.size()) + ", vlSymsp, vlSymsp->"
-                  + EmitCUtil::topNamesVar(true) + ");");
+                      + std::to_string(m_scopeNames.size()) + ", vlSymsp, vlSymsp->"
+                      + EmitCUtil::topNamesVar(true) + ");",
+                  v3Global.rootp());
     }
 
     // After the scopes above, as each row points at an already-built VerilatedScope
     buildIfaceRefTable();
     if (!m_ifaceRefTableRows.empty()) {
-        stmts.add("// Setup interface references");
+        stmts.add("// Setup interface references", v3Global.rootp());
         stmts.add("VerilatedScope::ifaceRefsInsertFromTable(" + m_ifaceRefTableName + ", "
-                  + std::to_string(m_ifaceRefTableRows.size()) + ", vlSymsp, vlSymsp->"
-                  + EmitCUtil::topNamesVar(true) + ");");
+                      + std::to_string(m_ifaceRefTableRows.size()) + ", vlSymsp, vlSymsp->"
+                      + EmitCUtil::topNamesVar(true) + ");",
+                  v3Global.rootp());
     }
 
-    emitScopeHier(stmts, false);
+    emitScopeHier(stmts, false, v3Global.rootp());
 
     if (v3Global.dpi()) {
         for (const std::string vfinal : {"0", "1"}) {
-            stmts.add("// Setup export functions - final: " + vfinal);
+            stmts.add("// Setup export functions - final: " + vfinal, v3Global.rootp());
             for (const auto& itpair : m_scopeFuncs) {
                 const ScopeFuncData& sfd = itpair.second;
                 const AstScopeName* const scopep = sfd.m_scopep;
@@ -1555,7 +1568,7 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
                 stmt += "__";
                 stmt += funcp->nameProtect();
                 stmt += "));";
-                stmts.add(stmt);
+                stmts.add(stmt, funcp);
             }
         }
     }
@@ -1565,7 +1578,7 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
     // distinct scopes mapping to the same C++ class (e.g. --public-flat-rw)
     // still share a table when their rows are identical.
     if (!m_scopeVars.empty()) {
-        stmts.add("// Setup public variables");
+        stmts.add("// Setup public variables", v3Global.rootp());
         auto it = m_scopeVars.cbegin();
         while (it != m_scopeVars.cend()) {
             const std::string scopeName = it->second.m_scopeName;
@@ -1640,8 +1653,10 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
                 const size_t rowCount = rows.size();
                 const std::string tableName = varTableName(modClassName, std::move(rows));
                 stmts.add("vlSymsp->" + protect("__Vscopep_" + scopeName)
-                          + "->varsInsertFromTable(" + tableName + ", " + std::to_string(rowCount)
-                          + ", &(vlSymsp->" + instName(instScopep) + "));");
+                              + "->varsInsertFromTable(" + tableName + ", "
+                              + std::to_string(rowCount) + ", &(vlSymsp->" + instName(instScopep)
+                              + "));",
+                          instScopep);
             }
             if (!m_paramRows.empty()) {
                 const size_t rowCount = m_paramRows.size();
@@ -1649,11 +1664,12 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
                     = sharedTableName(m_paramPtrTables, m_paramPtrTableByRows,
                                       modClassName + "__VpiParamPtrs", std::move(m_paramPtrs));
                 stmts.add("vlSymsp->" + protect("__Vscopep_" + scopeName)
-                          + "->paramsInsertFromTable("
-                          + varTableName(modClassName, std::move(m_paramRows)) + ", "
-                          + std::to_string(rowCount) + ", " + ptrsName + ");");
+                              + "->paramsInsertFromTable("
+                              + varTableName(modClassName, std::move(m_paramRows)) + ", "
+                              + std::to_string(rowCount) + ", " + ptrsName + ");",
+                          instScopep);
             }
-            for (const std::string& r : residual) stmts.add(r);
+            for (const std::string& r : residual) stmts.add(r, instScopep);
         }
     }
 
@@ -1663,35 +1679,37 @@ EmitCSyms::TextStmts EmitCSyms::getSymCtorStmts() {
 EmitCSyms::TextStmts EmitCSyms::getSymDtorStmts() {
     TextStmts stmts;
 
-    emitScopeHier(stmts, true);
+    emitScopeHier(stmts, true, v3Global.rootp());
     if (v3Global.needTraceDumper()) {
-        stmts.add("if (vlSymsp->__Vm_dumping) vlSymsp->_traceDumpClose();");
+        stmts.add("if (vlSymsp->__Vm_dumping) vlSymsp->_traceDumpClose();", v3Global.rootp());
     }
     if (v3Global.opt.profPgo()) {
         stmts.add("vlSymsp->_vm_pgoProfiler.write(\"" + topClassName()
-                  + "\", vlSymsp->_vm_contextp__->profVltFilename());");
+                      + "\", vlSymsp->_vm_contextp__->profVltFilename());",
+                  v3Global.rootp());
     }
     // Before the scopes below, as each row names a scope being torn down
     if (!m_ifaceRefTableRows.empty()) {
-        stmts.add("// Tear down interface references");
+        stmts.add("// Tear down interface references", v3Global.rootp());
         stmts.add("VerilatedScope::ifaceRefsEraseFromTable(" + m_ifaceRefTableName + ", "
-                  + std::to_string(m_ifaceRefTableRows.size()) + ", vlSymsp, vlSymsp->"
-                  + EmitCUtil::topNamesVar(true) + ");");
+                      + std::to_string(m_ifaceRefTableRows.size()) + ", vlSymsp, vlSymsp->"
+                      + EmitCUtil::topNamesVar(true) + ");",
+                  v3Global.rootp());
     }
 
-    stmts.add("// Tear down scopes");
+    stmts.add("// Tear down scopes", v3Global.rootp());
     for (const auto& itpair : m_scopeNames) {
         const ScopeData& sd = itpair.second;
         const std::string id = "vlSymsp->" + protect("__Vscopep_" + sd.m_symName);
-        stmts.add("VL_DO_CLEAR(delete " + id + ", " + id + " = nullptr);");
+        stmts.add("VL_DO_CLEAR(delete " + id + ", " + id + " = nullptr);", sd.m_nodep);
     }
 
-    stmts.add("// Tear down sub module instances");
+    stmts.add("// Tear down sub module instances", v3Global.rootp());
     for (const ScopeModPair& itpair : vlstd::reverse_view(m_scopes)) {
         const AstScope* const scopep = itpair.first;
         const AstNodeModule* const modp = itpair.second;
         if (modp->isTop()) continue;
-        stmts.add("VL_INPLACE_DESTRUCT(vlSymsp->" + instName(scopep) + ");");
+        stmts.add("VL_INPLACE_DESTRUCT(vlSymsp->" + instName(scopep) + ");", scopep);
     }
     return stmts;
 }
