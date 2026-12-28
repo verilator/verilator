@@ -1130,28 +1130,16 @@ string AstClass::dtypeNameScope() const {
 }
 void AstClass::dump(std::ostream& str) const {
     Super::dump(str);
-<<<<<<< HEAD
-    if (isCovergroup()) str << " [CG]";
-    if (isExtended()) str << " [EXT]";
-    if (implChecksDeferred()) str << " [IMPLDEFER]";
-    if (inStdPackage()) str << " [STD]";
-    if (isInterfaceClass()) str << " [IFCCLS]";
-    if (isPrintedFrom()) str << " [PRINTED]";
-    if (isVirtual()) str << " [VIRT]";
-    if (needRNG()) str << " [NRNG]";
-    if (hasRandVarsUpdate()) str << "[RANDVARUPD]";
-    if (useVirtualPublic()) str << " [VIRPUB]";
-=======
     dumpTreeBoolIf(str, "CG", isCovergroup());
     dumpTreeBoolIf(str, "EXT", isExtended());
     dumpTreeBoolIf(str, "IMPLDEFER", implChecksDeferred());
+    dumpTreeBoolIf(str, "STD", inStdPackage());
     dumpTreeBoolIf(str, "IFCCLS", isInterfaceClass());
     dumpTreeBoolIf(str, "PRINTED", isPrintedFrom());
     dumpTreeBoolIf(str, "VIRT", isVirtual());
     dumpTreeBoolIf(str, "NRNG", needRNG());
     dumpTreeBoolIf(str, "RANDVARUPD", hasRandVarsUpdate());
     dumpTreeBoolIf(str, "VIRPUB", useVirtualPublic());
->>>>>>> upstream/master
     if (baseOverride().isAny()) str << " [" << baseOverride().ascii() << "]";
     if (cgAutoBinMax()) str << " cost=" << cgAutoBinMax();
     if (!m_dtypeNameFull.empty()) str << " dtypeName=" << m_dtypeNameFull;
@@ -1816,7 +1804,7 @@ void AstCvtArrayToPacked::dumpJson(std::ostream& str) const {
 }
 void AstDeferredAssertFlush::dump(std::ostream& str) const {
     Super::dump(str);
-    if (registerResumeFlush()) str << " [REGISTER_RESUME_FLUSH]";
+    dumpTreeBoolIf(str, "REGISTER_RESUME_FLUSH", registerResumeFlush());
 }
 void AstDeferredAssertFlush::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, registerResumeFlush);
@@ -1971,7 +1959,7 @@ AstNodeBiop* AstEqWild::newTyped(FileLine* fl, AstNodeExpr* lhsp, AstNodeExpr* r
 }
 void AstEventControl::dump(std::ostream& str) const {
     Super::dump(str);
-    if (isCycleDelay()) str << " [CYCLE]";
+    dumpTreeBoolIf(str, "CYCLE", isCycleDelay());
 }
 void AstEventControl::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isCycleDelay);
