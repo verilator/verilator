@@ -409,6 +409,12 @@ class Cpt:
         out = ""
         func = re.sub(r'^!', '', func)
 
+        # keepDType(AstFoo{...}) gives the replacement node the data type of the replaced node
+        match = re.match(r'^\s*keepDType\((Ast.*)\)\s*$', func)
+        keep_dtype = bool(match)
+        if match:
+            func = match.group(1)
+
         if re.match(r'^\s*[a-zA-Z0-9]+\s*\(', func):  # Function call
             outl = re.sub(r'\$([a-zA-Z0-9]+)', r'nodep->\1()', func)
             out += outl + ";"
@@ -459,7 +465,10 @@ class Cpt:
                 out += "AstNodeExpr* " + argnp + " = " + arg + "->unlinkFrBack();\n"
 
             out += "AstNodeExpr* newp = " + self._exec_new_recurse(aref) + ";\n"
-            out += "nodep->replaceWith(newp);"
+            if keep_dtype:
+                out += "nodep->replaceWithKeepDType(newp);"
+            else:
+                out += "nodep->replaceWith(newp);"
             out += "VL_DO_DANGLING(nodep->deleteTree(), nodep);"
         elif func == "NEVER":
             out += "nodep->v3fatalSrc(\"Executing transform that was NEVERed\");"
