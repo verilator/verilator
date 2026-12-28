@@ -118,7 +118,7 @@ module t (
   int cycX10;
   always_comb cycX10 = cyc * 10;  // Seq
   int latched = 0;
-  always @* if (cyc == 3) latched = cycX10;  // Seq
+  always_latch if (cyc == 3) latched = cycX10;  // Seq
 
   // Reset while 'cyc' is 0 or 6, and set while 'cyc' is 2
   // verilator lint_off UNOPTFLAT

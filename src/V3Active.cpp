@@ -609,6 +609,7 @@ class ActiveVisitor final : public VNVisitor {
             moveUnderSpecial<AstSenItem::Combo>(nodep);
             return;
         case VAlwaysKwd::ALWAYS_COMB:
+        case VAlwaysKwd::ALWAYS_STAR:
             moveUnderSpecial<AstSenItem::Combo>(nodep);
             ActiveDlyVisitor{nodep, ActiveDlyVisitor::CT_COMB};
             ActiveLatchCheckVisitor{nodep, false};
@@ -617,10 +618,6 @@ class ActiveVisitor final : public VNVisitor {
             moveUnderSpecial<AstSenItem::Combo>(nodep);
             ActiveDlyVisitor{nodep, ActiveDlyVisitor::CT_LATCH};
             ActiveLatchCheckVisitor{nodep, true};
-            return;
-        case VAlwaysKwd::ALWAYS_STAR:
-            moveUnderSpecial<AstSenItem::Combo>(nodep);
-            ActiveDlyVisitor{nodep, ActiveDlyVisitor::CT_COMB};
             return;
         case VAlwaysKwd::ALWAYS_FF: {
             AstSenTree* const sentreep = nodep->sentreep();
