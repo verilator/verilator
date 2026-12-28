@@ -71,6 +71,8 @@ public:
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     virtual void dumpSmall(std::ostream& str) const VL_MT_STABLE;
+    // Have a structure, union or enumeration cache declScope(), before it moves from there
+    virtual void cacheDeclScope() const {}
     bool hasDType() const override VL_MT_SAFE { return true; }
     /// Require VlUnpacked, instead of [] for POD elements.
     /// A non-POD object is always compound, but some POD elements
@@ -305,6 +307,8 @@ class AstNodeUOrStructDType VL_NOT_FINAL : public AstNodeDType {
     //                                                                       this is derived
     string m_name;  // Name from upper typedef, if any
     string m_typedefName;  // Typedef's dtypeName() once moved off the typedef declaring it
+    // Cached declScope(). Not copied, as a clone may be in another scope, nor in sameNode().
+    mutable string m_declScope;
     const int m_uniqueNum;  // Unique ID distinguishing this dtype instance, for hashing/naming
     bool m_packed;  // Packed struct/union, else unpacked
     bool m_isFourstate = false;  // V3Width computes; true if any member is 4-state
@@ -359,6 +363,13 @@ public:
     void name(const string& flag) override { m_name = flag; }
     // Keep the name the typedef declaring it gives, as it moves off it to the type table
     void typedefName(const string& name) { m_typedefName = name; }
+    void cacheDeclScope() const override {
+        if (m_declScope.empty()) m_declScope = declScopeLoop();
+    }
+    const string& declScope() const {  // See declScopeLoop()
+        cacheDeclScope();
+        return m_declScope;
+    }
     // Name of the C structure for DPI, empty if no typedef names it, so declared where used
     string dpiName() const;
     // C typedef of the unpacked structure for DPI (IEEE 1800-2023 H.7.3)
@@ -1008,6 +1019,8 @@ class AstEnumDType final : public AstNodeDType {
     //                                                              derived
     string m_name;  // Name from upper typedef, if any
     string m_typedefName;  // Typedef's dtypeName() once moved off the typedef declaring it
+    // Cached declScope(). Not copied, as a clone may be in another scope, nor in sameNode().
+    mutable string m_declScope;
     const int m_uniqueNum;  // Unique ID distinguishing this dtype instance, for hashing/naming
 
 public:
@@ -1049,6 +1062,13 @@ public:
     void name(const string& flag) override { m_name = flag; }
     // Keep the name the typedef declaring it gives, as it moves off it to the type table
     void typedefName(const string& name) { m_typedefName = name; }
+    void cacheDeclScope() const override {
+        if (m_declScope.empty()) m_declScope = declScopeLoop();
+    }
+    const string& declScope() const {  // See declScopeLoop()
+        cacheDeclScope();
+        return m_declScope;
+    }
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
     void dumpSmall(std::ostream& str) const override;

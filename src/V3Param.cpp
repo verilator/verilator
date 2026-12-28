@@ -485,7 +485,8 @@ class ParamProcessor final {
             }
         } else if (const AstNodeUOrStructDType* const dtypep
                    = VN_CAST(nodep, NodeUOrStructDType)) {
-            key += " ";
+            // Use the declared type, as V3Width puts a 4-state copy of it in the type table
+            key = dtypep->originalOrThisDTypep()->declScope() + key + " ";
             key += dtypep->verilogKwd();
             key += " {";
             for (const AstNode* const memberp : dtypep->memberspList()) {
@@ -553,29 +554,16 @@ class ParamProcessor final {
         } else if (const AstConsWildcard* const consp = VN_CAST(nodep, ConsWildcard)) {
             key += consItemsString(consp);
         } else if (const AstClassRefDType* const classRefp = VN_CAST(nodep, ClassRefDType)) {
-            // For parameterized class types, use the original class name (without specialization
-            // suffix) plus the actual type parameter values. This ensures equivalent class types
-            // get the same string representation regardless of which AST node is used.
             if (classRefp->classp()) {
-                const string& className = classRefp->classp()->name();
-                const string& origName = classRefp->classp()->origName();
-                const bool isSpecialized = (className != origName);
-                UINFO(9, "paramValueString ClassRefDType: name="
-                             << className << " origName=" << origName
-                             << " isSpecialized=" << isSpecialized
-                             << " hasParams=" << (classRefp->paramsp() ? "Y" : "N")
-                             << " classHasGParam=" << classRefp->classp()->hasGParam());
-
                 if (classRefp->paramsp()) {
                     // ClassRefDType should have been deparameterized (paramsp
                     // consumed) before cellPinCleanup calls paramValueString.
                     classRefp->v3fatalSrc(  // LCOV_EXCL_LINE
                         "ClassRefDType still has paramsp in paramValueString");
                 } else {
-                    // A specialized class is named in full, to distinguish specializations,
-                    // else by origName. Scope distinguishes same-named different classes.
-                    key = VString::dot(classRefp->classp()->dtypeNameScope(),
-                                       "::", isSpecialized ? className : origName);
+                    // The name() distinguishes specializations of a class, and the scopes
+                    // different classes of the same name
+                    key = classRefp->classp()->declScopeLoop() + classRefp->classp()->name();
                 }
             } else {
                 // classp() should always be set; unresolved class refs
@@ -602,7 +590,7 @@ class ParamProcessor final {
         } else if (const AstEnumDType* const dtypep = VN_CAST(nodep, EnumDType)) {
             // With the items, as prettyDTypeName() omits them, yet a specialization of a class
             // may declare an enumeration of the same name with other values
-            key += " enum {";
+            key = dtypep->originalOrThisDTypep()->declScope() + key + " enum {";
             for (const AstEnumItem* const itemp : dtypep->originalOrThisDTypep()->itemspList()) {
                 const AstConst* const constp = VN_CAST(itemp->valuep(), Const);
                 key += itemp->name() + "=" + (constp ? constp->num().ascii() : "?") + ";";
