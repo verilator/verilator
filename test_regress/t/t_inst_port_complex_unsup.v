@@ -41,3 +41,8 @@ module unsup_nansi_const_ref (
 );
   const ref int crvar;
 endmodule
+
+module unsup_empty_const_ref (
+  const ref .p()
+);
+endmodule

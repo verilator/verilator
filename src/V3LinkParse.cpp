@@ -499,31 +499,25 @@ class LinkParseVisitor final : public VNVisitor {
                 portp->addHereThisAsNext(proxyVarp);
                 return proxyVarp;
             };
-            if (!exprp) {
-                const VDirection dir = portp->direction() != VDirection::NONE
-                                           ? portp->direction()
-                                           : VDirection{VDirection::INPUT};
-                makeProxy(dir, portProxyVarType(dir),
-                          new AstBasicDType{fl, VBasicDTypeKwd::LOGIC});
-                return true;
-            }
-            // Port-header expressions legally reference declarations in the module body
-            exprp->foreach([](AstParseRef* refp) {
-                FileLine* const refFl = new FileLine{refp->fileline()};
-                refFl->modifyWarnOff(V3ErrorCode::USEBEFOREDECL, true);
-                refp->fileline(refFl);
-            });
             VDirection dir = portp->direction();
             std::vector<AstVar*> wrappedVars;
-            if (dir == VDirection::NONE) {
-                if (!resolveNonAnsi(portp, exprp, dir, wrappedVars)) {
-                    VL_DO_DANGLING(exprp->deleteTree(), exprp);
-                    return false;
-                }
-            } else if (dir == VDirection::INOUT) {
-                if (!checkAnsiInoutNets(exprp)) {
-                    VL_DO_DANGLING(exprp->deleteTree(), exprp);
-                    return false;
+            if (exprp) {
+                // Port-header expressions legally reference declarations in the module body
+                exprp->foreach([](AstParseRef* refp) {
+                    FileLine* const refFl = new FileLine{refp->fileline()};
+                    refFl->modifyWarnOff(V3ErrorCode::USEBEFOREDECL, true);
+                    refp->fileline(refFl);
+                });
+                if (dir == VDirection::NONE) {
+                    if (!resolveNonAnsi(portp, exprp, dir, wrappedVars)) {
+                        VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                        return false;
+                    }
+                } else if (dir == VDirection::INOUT) {
+                    if (!checkAnsiInoutNets(exprp)) {
+                        VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                        return false;
+                    }
                 }
             }
             if (dir == VDirection::CONSTREF) {
@@ -531,8 +525,14 @@ class LinkParseVisitor final : public VNVisitor {
                               "Unsupported: const ref in explicit/complex port expression"
                               " (IEEE 1800-2023 13.5.2): "
                                   << (portp->isUnnamed() ? "<unnamed>"s : portp->prettyNameQ()));
-                VL_DO_DANGLING(exprp->deleteTree(), exprp);
+                if (exprp) VL_DO_DANGLING(exprp->deleteTree(), exprp);
                 return false;
+            }
+            if (!exprp) {
+                if (dir == VDirection::NONE) dir = VDirection::INPUT;
+                makeProxy(dir, portProxyVarType(dir),
+                          new AstBasicDType{fl, VBasicDTypeKwd::LOGIC});
+                return true;
             }
             for (AstVar* const varp : wrappedVars) m_nansiWrappedVars.push_back(varp);
             AstNodeDType* const dtp

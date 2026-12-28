@@ -14,6 +14,9 @@
 %Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:40:4: Unsupported: const ref in explicit/complex port expression (IEEE 1800-2023 13.5.2): 'crp'
    40 |   .crp(crvar)
       |    ^~~
+%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:46:14: Unsupported: const ref in explicit/complex port expression (IEEE 1800-2023 13.5.2): 'p'
+   46 |   const ref .p()
+      |              ^
 %Error: t/t_inst_port_complex_unsup.v:42:17: Input/output/inout does not appear in port list: 'crvar'
    42 |   const ref int crvar;
       |                 ^~~~~

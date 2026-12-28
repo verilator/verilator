@@ -157,6 +157,18 @@ module nansi_concat (
   assign bo = bi + 2'd1;
 endmodule
 
+module nansi_concat_sel (
+  {ai[1:0], bi[0+:2]},
+  {ao[1:0], bo[1-:2]}
+);
+  input [1:0] ai;
+  input [1:0] bi;
+  output [1:0] ao;
+  output [1:0] bo;
+  assign ao = ~ai;
+  assign bo = bi + 2'd1;
+endmodule
+
 module nansi_concat_named (
   .abi({ai, bi}),
   .abo({ao, bo})
@@ -523,6 +535,12 @@ module t (
     nc_out
   );
 
+  wire [3:0] ncs_out;
+  nansi_concat_sel u_nansi_concat_sel (
+    {ps_hi, ps_lo},
+    ncs_out
+  );
+
   wire [3:0] ncn_out;
   nansi_concat_named u_nansi_concat_named (
     .abi({ps_hi, ps_lo}),
@@ -863,6 +881,7 @@ module t (
       `checkh(ns_o1, sp_i1 ^ 4'h5)
       `checkh(ps_out, {ps_lo, ps_hi})
       `checkh(nc_out, {~ps_hi, ps_lo + 2'd1})
+      `checkh(ncs_out, {~ps_hi, ps_lo + 2'd1})
       `checkh(ncn_out, {ps_hi ^ ps_lo, ~ps_lo})
       `checkh(emp_out, nr_a ^ 4'hC)
       // Hierarchical references must bind to internal signals, not port proxies
