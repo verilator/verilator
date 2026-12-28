@@ -16,7 +16,6 @@ test.compile(verilator_flags2=['--binary', '--stats'])
 test.execute()
 
 # The logic of the 4 tiles is shared
-test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined\s+(\d+)',
-               8 if test.vltmt else 3)
+test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined\s+(\d+)', 3)
 
 test.passes()

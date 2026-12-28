@@ -12,6 +12,8 @@
 
 `ifdef TEST_VLT
 `define THREADS_GROUP
+`elsif TEST_AUTO
+`define THREADS_GROUP /*verilator no_inline_module*/
 `else
 `define THREADS_GROUP /*verilator threads_group*/
 `endif
