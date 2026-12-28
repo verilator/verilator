@@ -99,8 +99,7 @@ public:
         static bool buildForcePathKeyRecurse(AstNodeExpr* nodep, string& out) {
             if (VN_IS(nodep, VarRef) || VN_IS(nodep, MemberRef)) return true;
             if (const AstSel* const selp = VN_CAST(nodep, Sel)) {
-                if (!VN_IS(selp->lsbp(), Const)
-                    || !buildForcePathKeyRecurse(selp->fromp(), out)) {
+                if (!VN_IS(selp->lsbp(), Const) || !buildForcePathKeyRecurse(selp->fromp(), out)) {
                     return false;
                 }
                 out += "|S" + std::to_string(selp->lsbConst()) + ":"
@@ -1520,8 +1519,8 @@ class ForceReplaceVisitor final : public VNVisitor {
         AstNodeDType* const dtypep = fromp->dtypep()->skipRefp();
         AstVarScope* vscp = nullptr;
         if (m_cfuncp) {
-            AstVar* const varp = new AstVar{flp, VVarType::BLOCKTEMP,
-                                            m_vifFuncTmpNames.get(memberRefp), dtypep};
+            AstVar* const varp
+                = new AstVar{flp, VVarType::BLOCKTEMP, m_vifFuncTmpNames.get(memberRefp), dtypep};
             varp->funcLocal(true);
             varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
             m_cfuncp->addVarsp(varp);
@@ -1549,7 +1548,8 @@ class ForceReplaceVisitor final : public VNVisitor {
 
     void appendMemberForceRdUpdates(const AstMemberRef* memberRefp,
                                     const ForceState::VarSharedForceInfo& shared) {
-        if (!m_inLogic || !m_stmtp || m_state.doingAssign() || !memberRefp->varp()->isForceable()) {
+        if (!m_inLogic || !m_stmtp || m_state.doingAssign()
+            || !memberRefp->varp()->isForceable()) {
             return;
         }
         m_stmtp->addNextHere(m_state.createForceRdUpdatesForShared(shared));
@@ -1717,8 +1717,8 @@ class ForceReplaceVisitor final : public VNVisitor {
             AstAssign* assignp = nullptr;
             AstNodeExpr* const pureFromp = extractPureMemberFrom(baseMemberp, assignp);
             replaceMemberWith(nodep, assignp,
-                              m_state.createMemberForceReadIndexExpression(
-                                  *sharedp, nodep, pureFromp, indexExprp));
+                              m_state.createMemberForceReadIndexExpression(*sharedp, nodep,
+                                                                           pureFromp, indexExprp));
             return;
         }
         AstVarRef* const baseRefp = VN_CAST(basep, VarRef);
