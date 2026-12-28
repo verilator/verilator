@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2009 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
 module t (
     input clk
 );
@@ -40,6 +45,17 @@ module t (
     if (sel1[31 : 34] != 4'h4) $stop;
     if (sel1[27+:4] != 4'h3) $stop;  //==[27:30], in memory as [23:20]
     if (sel1[26-:4] != 4'h2) $stop;  //==[23:26], in memory as [27:24]
+  end
+
+  // Bounds from a negative 64-bit parameter
+  localparam longint NEG = -8;
+  wire [NEG:-1] sel4;
+  wire [-1:NEG] sel5;
+  wire [NEG*1:-1] sel6;
+  initial begin
+    `checkd($bits(sel4), 8);
+    `checkd($bits(sel5), 8);
+    `checkd($bits(sel6), 8);
   end
 
   // Test loop

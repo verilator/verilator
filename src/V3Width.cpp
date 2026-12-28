@@ -1514,9 +1514,12 @@ class WidthVisitor final : public VNVisitor {
                 // nodep->v3fatalSrc("Should have been declRanged in V3WidthSel");
             }
             const int selwidth = V3Number::log2b(frommsb + 1 - 1) + 1;  // Width to address a bit
+            // A wider index is truncated to the bits that address the select, so is unsigned
+            const VSigning lsbNumeric = nodep->lsbp()->width() > selwidth
+                                            ? VSigning{VSigning::UNSIGNED}
+                                            : nodep->lsbp()->dtypep()->numeric();
             AstNodeDType* const selwidthDTypep = nodep->findBitOrLogicDType(
-                selwidth, selwidth, nodep->lsbp()->dtypep()->numeric(),
-                nodep->lsbp()->dtypep()->isFourstate());
+                selwidth, selwidth, lsbNumeric, nodep->lsbp()->dtypep()->isFourstate());
             userIterateAndNext(nodep->fromp(), WidthVP{SELF, FINAL}.p());
             userIterateAndNext(nodep->lsbp(), WidthVP{SELF, FINAL}.p());
             if (widthBad(nodep->lsbp(), selwidthDTypep) && nodep->lsbp()->width() != 32) {
@@ -1645,9 +1648,12 @@ class WidthVisitor final : public VNVisitor {
             if (fromlsb < 0) frommsb += -fromlsb;
             nodep->dtypeFrom(adtypep->subDTypep());  // Need to strip off array reference
             const int selwidth = V3Number::log2b(frommsb + 1 - 1) + 1;  // Width to address a bit
+            // A wider index is truncated to the bits that address the select, so is unsigned
+            const VSigning bitNumeric = nodep->bitp()->width() > selwidth
+                                            ? VSigning{VSigning::UNSIGNED}
+                                            : nodep->bitp()->dtypep()->numeric();
             AstNodeDType* const selwidthDTypep = nodep->findBitOrLogicDType(
-                selwidth, selwidth, nodep->bitp()->dtypep()->numeric(),
-                nodep->bitp()->isFourstateOrNoDtype());
+                selwidth, selwidth, bitNumeric, nodep->bitp()->isFourstateOrNoDtype());
             if (widthBad(nodep->bitp(), selwidthDTypep) && nodep->bitp()->width() != 32) {
                 nodep->v3widthWarn(selwidth, nodep->bitp()->width(),
                                    "Bit extraction of array["

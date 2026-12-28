@@ -1,4 +1,4 @@
-%Error: t/t_math_repl2_bad.v:29:28: Replication value of < 0 or X/Z not legal (IEEE 1800-2023 11.4.12.1): '32'hfffffffb'
+%Error: t/t_math_repl2_bad.v:29:28: Replication value of < 0 or X/Z not legal (IEEE 1800-2023 11.4.12.1): '32'shfffffffb'
                                   : ... note: In instance 't'
    29 |       out <= {{(P24 - P29) {1'b0}}, in};
       |                            ^

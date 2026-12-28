@@ -1841,7 +1841,7 @@ class ClsParam2__Tzc7cce3e0_P1_PB2;
     byte a;
     bit b;
     int c;
-    localparam int SUM = 32'h3;
+    localparam int SUM = 32'sh3;
     function new();
     endfunction
 endclass
@@ -2097,11 +2097,11 @@ endmodule
 package std;
     class process;
         typedef enum int{
-            FINISHED = 32'h0,
-            RUNNING = 32'h1,
-            WAITING = 32'h2,
-            SUSPENDED = 32'h3,
-            KILLED = 32'h4
+            FINISHED = 32'sh0,
+            RUNNING = 32'sh1,
+            WAITING = 32'sh2,
+            SUSPENDED = 32'sh3,
+            KILLED = 32'sh4
         } state;
         protected chandle m_process;
         function new();
@@ -2314,7 +2314,7 @@ endpackage
 package Pkg;
     localparam bit signed [31:0]  PKG_PARAM = 32'sh1;
     typedef enum int{
-        FOO = 32'h0,
+        FOO = 32'sh0,
         BAR = 32'h1,
         BAZ = 32'h2
     } enum_t;

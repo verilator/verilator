@@ -677,8 +677,7 @@ public:
         case V3NumberDataType::UNINITIALIZED: break;
         }
     }
-    // Only correct for parsing of numbers from strings, otherwise not used
-    // (use AstConst::isSigned())
+    // Kept equal to the signedness of the owning AstConst's data type
     bool isSigned() const VL_MT_SAFE { return m_data.m_signed; }
     void isSigned(bool ssigned) { m_data.m_signed = ssigned; }
     bool isDouble() const VL_MT_SAFE { return dataType() == V3NumberDataType::DOUBLE; }

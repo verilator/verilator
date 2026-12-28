@@ -1795,7 +1795,8 @@ class ConstVisitor final : public VNVisitor {
                 // Replacing nodep will make a mess above, so we replace the offender
                 replaceZero(nodep->lsbp());
             } else if (nodep->declRange().ranged()
-                       && (nodep->msbConst() > maxDeclBit || nodep->lsbConst() > maxDeclBit)) {
+                       && (nodep->msbConst() > maxDeclBit || nodep->lsbConst() > maxDeclBit
+                           || nodep->lsbConst() < 0)) {
                 // See also warning in V3Width
                 // Must adjust by element width as declRange() is in number of elements
                 string msbLsbProtected;
@@ -1981,6 +1982,8 @@ class ConstVisitor final : public VNVisitor {
         UASSERT_OBJ(!(VN_IS(oldp, Const) && !VN_AS(oldp, Const)->num().isFourState()), oldp,
                     "Already constant??");
         AstConst* const newp = new AstConst{oldp->fileline(), num};
+        // A folded number is unsigned; keep the signedness of the node it replaces
+        newp->num().isSigned(oldp->isSigned());
         if (!origParamName.empty()) newp->origParamName(origParamName);
         oldp->replaceWithKeepDType(newp);
         UINFOTREE(6, oldp, "", "const_old");
