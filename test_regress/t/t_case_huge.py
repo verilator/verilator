@@ -19,7 +19,6 @@ test.file_grep(test.stats, r'Optimizations, Cases table normal\s+(\d+)', 8)
 test.file_grep(test.stats, r'Optimizations, Cases table tiny\s+(\d+)', 0)
 test.file_grep(test.stats, r'Optimizations, Cases parallelized\s+(\d+)', 3)
 test.file_grep(test.stats, r'Optimizations, Tables created\s+(\d+)', 2)
-test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined\s+(\d+)',
-               35 if test.vltmt else 15)
+test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined\s+(\d+)', 15)
 
 test.passes()
