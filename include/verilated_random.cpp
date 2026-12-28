@@ -1646,7 +1646,14 @@ bool VlRandomizer::solveAssumingPins(VlSolverSession& sess, int npins) VL_REQUIR
         os << "))\n";
         const VlSolverStatus status = sess.readStatus();
         if (status == VlSolverStatus::SAT) return true;
-        // Unknown or failure: no model is left to read
+        if (status == VlSolverStatus::FAIL) {
+            // A rejected round, as from a solver without check-sat-assuming, leaves later
+            // replies out of step; get back in step and check again without the pins
+            sess.resync();
+            os << "(check-sat)\n";
+            return sess.readStatus() == VlSolverStatus::SAT;
+        }
+        // Unknown: no model is left to read
         if (status != VlSolverStatus::UNSAT) break;
         // get-unsat-assumptions only echoes still-active literals,
         // so the first in-range index is a live conflicting bit.

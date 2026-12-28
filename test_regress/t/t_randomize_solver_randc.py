@@ -61,6 +61,9 @@ run_case('tail_unknown', 4, 2, 'TAMPER=unknown_once TAMPER_AT=15')
 # A draw pin round the solver cannot settle leaves no model, so the call fails.
 # Unsat-assumptions reply 2: the draw pin round of call 3
 run_case('draw_pin_error', 4, 2, 'TAMPER=err_assume TAMPER_AT=2')
+# A solver without check-sat-assuming rejects every pin round, so the draw and the diversity
+# round keep the model of a plain check-sat and only the c no x admits fails
+run_case('draw_csa_unsupported', 5, 1, 'TAMPER=csa_unsupported')
 
 # The diversity round after the main solve gives up instead, keeping the solved values.
 # Status 5: the diversity check-sat-assuming of call 1
