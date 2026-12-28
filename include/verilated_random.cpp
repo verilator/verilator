@@ -925,71 +925,76 @@ size_t VlRandomizer::hashConstraints(const std::vector<std::string>& extras) con
     return h;
 }
 
-void VlRandomizer::updateRandcHistories() {
-    if (m_randcVarNames.empty()) return;
-    // Only constraints naming a randc variable change its cycle (IEEE 1800-2023 18.4.2), so
-    // hash those per variable, in one pass over the text for all variables
-    std::unordered_map<std::string, size_t> hashes;  // Per randc variable name
-    std::vector<bool> nameLengths;  // Indexed by length, to skip other symbols without lookup
-    for (const std::string& name : m_randcVarNames) {
-        hashes.emplace(name, 0);
-        if (nameLengths.size() <= name.size()) nameLengths.resize(name.size() + 1);
-        nameLengths[name.size()] = true;
-    }
-    std::string symbol;  // Reused to avoid allocating per symbol
-    for (const std::string& constraint : m_constraints) {
-        size_t constraintHash = 0;  // Computed on first match
-        size_t pos = 0;
-        while (pos < constraint.size()) {
-            // SMT-LIB symbols end at a space or parenthesis
-            const size_t end = std::min(constraint.find_first_of(" ()", pos), constraint.size());
-            const size_t len = end - pos;
-            if (len < nameLengths.size() && nameLengths[len]) {
-                symbol.assign(constraint, pos, len);
-                const auto it = hashes.find(symbol);
-                if (it != hashes.end()) {
-                    if (!constraintHash) constraintHash = std::hash<std::string>{}(constraint);
-                    size_t& h = it->second;
-                    h ^= constraintHash + 0x9e3779b9 + (h << 6) + (h >> 2);
-                }
-            }
-            pos = end + 1;
+size_t VlRandomizer::hashRelative(const std::string& constraint, const std::string& owner) const {
+    std::string relative;
+    relative.reserve(constraint.size());
+    std::string symbol;
+    size_t pos = 0;
+    while (pos < constraint.size()) {
+        const size_t end = std::min(constraint.find_first_of(" ()", pos), constraint.size());
+        symbol.assign(constraint, pos, end - pos);
+        if (m_vars.count(symbol) && symbol.compare(0, owner.size(), owner) == 0) {
+            // A tab is in no symbol, so this cannot match a name outside the owner
+            relative += '\t';
+            relative.append(symbol, owner.size(), std::string::npos);
+        } else {
+            relative += symbol;
         }
+        if (end < constraint.size()) relative += constraint[end];
+        pos = end + 1;
     }
-    for (const auto& nameHash : hashes) {
-        randcHistory(nameHash.first).updateConstraintHash(nameHash.second);
-    }
+    return std::hash<std::string>{}(relative);
 }
 
-VlRandcHistory& VlRandomizer::randcHistory(const std::string& name) const {
-    return *m_vars.at(name)->m_randcHistoryp;
+void VlRandomizer::updateRandcHistories() {
+    if (m_randcHistories.empty()) return;
+    // Only constraints naming a randc variable restart its cycle (IEEE 1800-2023 18.4.2).
+    // Hashed relative to its object, which other handles or its own randomize() may reach.
+    std::unordered_map<VlRandcHistory*, size_t> hashes;
+    for (const auto& nameHistory : m_randcHistories) hashes.emplace(nameHistory.second, 0);
+    size_t begin = 0;
+    for (size_t i = 0; i < m_constraints.size(); ++i) {
+        const size_t end = m_constraintVarEnds[i];
+        for (size_t n = begin; n < end; ++n) {
+            const auto it = m_randcHistories.find(m_constraintVarNames[n]);
+            if (it == m_randcHistories.end()) continue;
+            // Owner path, e.g. "h." of "h.v"
+            const std::string& name = it->first;
+            size_t& h = hashes[it->second];
+            h ^= hashRelative(m_constraints[i], name.substr(0, name.rfind('.') + 1)) + 0x9e3779b9
+                 + (h << 6) + (h >> 2);
+        }
+        begin = end;
+    }
+    for (const auto& historyHash : hashes) {
+        historyHash.first->updateConstraintHash(historyHash.second);
+    }
 }
 
 bool VlRandomizer::hasRandcHistory() const {
-    for (const auto& name : m_randcVarNames) {
-        if (!randcHistory(name).used().empty()) return true;
+    for (const auto& nameHistory : m_randcHistories) {
+        if (!nameHistory.second->used().empty()) return true;
     }
     return false;
 }
 
 void VlRandomizer::clearRandcHistories() {
-    for (const auto& name : m_randcVarNames) randcHistory(name).clear();
+    for (const auto& nameHistory : m_randcHistories) nameHistory.second->clear();
 }
 
 void VlRandomizer::emitRandcExclusions(std::ostream& os) const {
-    for (const auto& name : m_randcVarNames) {
-        for (const std::string& val : randcHistory(name).used()) {
-            os << "(assert (not (= " << name << ' ' << val << ")))\n";
+    for (const auto& nameHistory : m_randcHistories) {
+        for (const std::string& val : nameHistory.second->used()) {
+            os << "(assert (not (= " << nameHistory.first << ' ' << val << ")))\n";
         }
     }
 }
 
 void VlRandomizer::recordRandcValues() {
-    for (const auto& name : m_randcVarNames) {
-        const VlRandomVar& var = *m_vars.at(name);
+    for (const auto& nameHistory : m_randcHistories) {
         std::ostringstream val;
-        var.emitConcreteValue(val);
-        var.m_randcHistoryp->record(val.str());
+        m_vars.at(nameHistory.first)->emitConcreteValue(val);
+        nameHistory.second->record(val.str());
     }
 }
 
@@ -1132,7 +1137,7 @@ void VlRandomizer::emitAsserts(std::ostream& os, const std::vector<std::string>&
 bool VlRandomizer::nextFlat(VlRNG& rngr, VlSolverSession& sess,
                             const std::vector<std::string>& uniqueExprs)
     VL_REQUIRES(sess.m_mutex) {
-    if (!solverSamples() && m_randcVarNames.empty() && !m_checkOnly && !hasFrozenVar()
+    if (!solverSamples() && m_randcHistories.empty() && !m_checkOnly && !hasFrozenVar()
         && unigen2(rngr, sess, uniqueExprs)) {
         return true;
     }
@@ -1140,7 +1145,7 @@ bool VlRandomizer::nextFlat(VlRNG& rngr, VlSolverSession& sess,
     if (!txn.ok()) return false;
     std::iostream& os = sess.os();
     // Randc retry: if unsat due to randc exhaustion, clear history and retry once
-    const bool hasRandc = !m_randcVarNames.empty();
+    const bool hasRandc = !m_randcHistories.empty();
     for (int attempt = 0; attempt < (hasRandc ? 2 : 1); ++attempt) {
         os << "(set-option :produce-models true)\n";
         if (!solverSamples()) {
@@ -1802,13 +1807,12 @@ bool VlRandomizer::parseModel(std::istream& is, size_t requested) {
     return true;
 }
 
-void VlRandomizer::hard(std::string constraint, std::initializer_list<const char*> varNames,
-                        const char* filename, uint32_t linenum, const char* source) {
+void VlRandomizer::hard(std::string constraint, const char* filename, uint32_t linenum,
+                        const char* source) {
     m_constraints.emplace_back(std::move(constraint));
-    // Stored for every constraint: a randomize() with clause registers its constraints
-    // before markRandc() marks its randc variables, so whether the names are needed isn't
-    // known yet here
-    m_constraintVarNames.insert(m_constraintVarNames.end(), varNames.begin(), varNames.end());
+    // The end is recorded for every constraint: a randomize() with clause registers its
+    // constraints before markRandc() marks its randc variables, so whether the names are needed
+    // isn't known yet here
     m_constraintVarEnds.push_back(m_constraintVarNames.size());
     // Format constraint location: "filename:linenum   source"
     if (filename[0] != '\0' || source[0] != '\0') {
@@ -1850,13 +1854,12 @@ void VlRandomizer::clearConstraints() {
 void VlRandomizer::clearAll() {
     clearConstraints();
     m_vars.clear();
-    m_randcVarNames.clear();
+    m_randcHistories.clear();
 }
 
 void VlRandomizer::markRandc(const std::string& name, VlRandcHistory& history) {
-    m_randcVarNames.insert(name);
     // Called after every registration, so the history is that of the handle's current object
-    m_vars.at(name)->m_randcHistoryp = &history;
+    m_randcHistories[name] = &history;
 }
 
 void VlRandomizer::solveBefore(const std::string& beforeName, const std::string& afterName) {

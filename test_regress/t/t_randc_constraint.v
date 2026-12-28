@@ -607,6 +607,274 @@ class RandcLargeHandleArray;
   endfunction
 endclass
 
+// Object with a constrained randc variable, reached through holders below
+class RandcConstrainedItem;
+  randc bit [1:0] v;
+  rand bit [3:0] w;
+  constraint c_nonzero {
+    v != 0;  // 3 valid values: 1,2,3
+    w >= 4'(v);
+  }
+endclass
+
+// Does not constrain the item's v
+class RandcConstrainedHolder;
+  rand RandcConstrainedItem item;
+  constraint c_w {item.w < 8;}
+
+  function new(RandcConstrainedItem item);
+    this.item = item;
+  endfunction
+endclass
+
+class RandcElemsHolder;
+  rand RandcItem elems[1];
+  constraint c_nonzero {elems[0].v != 0;}  // 3 valid values: 1,2,3
+
+  function new(RandcItem item);
+    elems[0] = item;
+  endfunction
+endclass
+
+class RandcItemsHolder;
+  rand RandcItem items[1];
+  constraint c_nonzero {items[0].v != 0;}  // 3 valid values: 1,2,3
+
+  function new(RandcItem item);
+    items[0] = item;
+  endfunction
+endclass
+
+// Test: randc of an object reached through differently named paths has one cycle
+class RandcPaths;
+  function void test_cyclic;
+    automatic RandcConstrainedItem item = new;
+    automatic RandcConstrainedHolder holder = new(item);
+    automatic RandcItem elem = new;
+    automatic RandcElemsHolder elems_holder = new(elem);
+    automatic RandcItemsHolder items_holder = new(elem);
+    automatic int count[4];
+    automatic int count_elem[4];
+    automatic int domain_size = 3;
+    automatic int randomize_result;
+    $display("Test randc of an object reached through differently named paths");
+    // Run 3 full cycles, alternating between the paths
+    for (int trial = 0; trial < 3; ++trial) begin
+      count = '{0, 0, 0, 0};
+      count_elem = '{0, 0, 0, 0};
+      for (int i = 0; i < domain_size; ++i) begin
+        randomize_result = i[0] ? holder.randomize() : item.randomize();
+        `checkd(randomize_result, 1);
+        ++count[item.v];
+        randomize_result = i[0] ? items_holder.randomize() : elems_holder.randomize();
+        `checkd(randomize_result, 1);
+        ++count_elem[elem.v];
+      end
+      `checkd(count[0], 0);
+      `checkd(count_elem[0], 0);
+      for (int v = 1; v <= 3; ++v) begin
+        `checkd(count[v], 1);
+        `checkd(count_elem[v], 1);
+      end
+    end
+  endfunction
+endclass
+
+// Test: constraint changes in a foreach under an if start new cycles, for each handle array kind
+class RandcCondForeach;
+  rand RandcItem dyn[];
+  rand RandcItem q[$];
+  rand RandcItem aa[int];
+  bit enable;
+  constraint c_nonzero {
+    if (enable) {
+      foreach (dyn[i]) dyn[i].v != 0;
+      foreach (q[i]) q[i].v != 0;
+      foreach (aa[k]) aa[k].v != 0;
+    }
+  }
+
+  function new;
+    RandcItem item;
+    dyn = new[2];
+    foreach (dyn[i]) dyn[i] = new;
+    for (int i = 0; i < 2; ++i) begin
+      item = new;
+      q.push_back(item);
+    end
+    aa[5] = new;
+    aa[10] = new;
+  endfunction
+
+  function void test_mode_switch;
+    automatic int count[6][4];
+    automatic int randomize_result;
+    automatic RandcItem all[6] = '{dyn[0], dyn[1], q[0], q[1], aa[5], aa[10]};
+    $display("Test constraint change in a foreach under an if on handle array elements");
+    for (int trial = 0; trial < 3; ++trial) begin
+      // Leave the cycle half used
+      enable = 1;
+      for (int i = 0; i < 2; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        foreach (all[e]) `checkd(all[e].v == 0, 0);
+      end
+      enable = 0;
+      count = '{default: 0};
+      for (int i = 0; i < 4; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        foreach (all[e]) ++count[e][all[e].v];
+      end
+      foreach (count[e]) begin
+        for (int v = 0; v <= 3; ++v) begin
+          `checkd(count[e][v], 1);
+        end
+      end
+    end
+  endfunction
+endclass
+
+// Test: constraint changes with a unique under an if start a new cycle
+class RandcUniqueCond;
+  randc bit [1:0] v;
+  rand bit [1:0] w;
+  bit enable;
+  constraint c_unique {
+    w == 0;
+    if (enable) {
+      unique {v, w};
+    }
+  }
+
+  function void test_mode_switch;
+    automatic int count[4];
+    automatic int randomize_result;
+    $display("Test constraint change with a unique under an if");
+    for (int trial = 0; trial < 3; ++trial) begin
+      // Leave the cycle half used
+      enable = 1;
+      for (int i = 0; i < 2; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        `checkd(v == 0, 0);
+      end
+      enable = 0;
+      count = '{default: 0};
+      for (int i = 0; i < 4; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        ++count[v];
+      end
+      for (int i = 0; i <= 3; ++i) `checkd(count[i], 1);
+    end
+  endfunction
+endclass
+
+// Test: a change linked to randc only through another variable keeps the cycle until no value
+// remains (IEEE 1800-2023 18.4.2)
+class RandcLinked;
+  randc bit [1:0] v;
+  rand bit [1:0] x;
+  constraint c_eq {v == x;}
+  constraint c_zero {x == 0;}
+
+  function void test_exhaustion;
+    automatic int randomize_result;
+    $display("Test a linked change restarting the cycle through exhaustion");
+    for (int trial = 0; trial < 3; ++trial) begin
+      // Use up 0
+      c_zero.constraint_mode(0);
+      do begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+      end while (v != 0);
+      // Only 0 is valid, so the cycle restarts
+      c_zero.constraint_mode(1);
+      randomize_result = randomize();
+      `checkd(randomize_result, 1);
+      `checkd(v, 0);
+    end
+  endfunction
+endclass
+
+// Test: swapping the roles of randc variables in one constraint starts new cycles
+class RandcSwap;
+  rand RandcItem items[2];
+  bit sel;
+  constraint c_roles {items[sel].v != 0 && items[!sel].v != 1;}
+
+  function new;
+    foreach (items[i]) items[i] = new;
+  endfunction
+
+  function void test_swap;
+    automatic int count[4];
+    automatic int randomize_result;
+    $display("Test swapping the roles of randc variables in one constraint");
+    for (int trial = 0; trial < 3; ++trial) begin
+      // Leave the cycle half used
+      for (int i = 0; i < 2; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+      end
+      sel = !sel;
+      count = '{default: 0};
+      for (int i = 0; i < 3; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        ++count[items[0].v];
+      end
+      // Now items[0].v != sel
+      for (int v = 0; v <= 3; ++v) `checkd(count[v], v == int'(sel) ? 0 : 1);
+    end
+  endfunction
+endclass
+
+// Test: a holder variable named like one of the item is a different variable
+class RandcOuterItem;
+  randc bit [1:0] v;
+  rand bit [1:0] w;
+  constraint c_w {w == 1;}
+endclass
+
+class RandcOuterHolder;
+  rand RandcOuterItem item;
+  rand bit [1:0] w;
+  constraint c_w {w == 0;}
+  constraint c_item {item.v > item.w;}
+  constraint c_own {item.v > w;}
+
+  function new;
+    item = new;
+  endfunction
+
+  function void test_outer_name;
+    automatic int count[4];
+    automatic int randomize_result;
+    $display("Test a holder variable named like a variable of the item");
+    for (int trial = 0; trial < 3; ++trial) begin
+      // Use up the cycle under c_item
+      c_item.constraint_mode(1);
+      c_own.constraint_mode(0);
+      for (int i = 0; i < 2; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        `checkd(item.v > 1, 1);
+      end
+      c_item.constraint_mode(0);
+      c_own.constraint_mode(1);
+      count = '{default: 0};
+      for (int i = 0; i < 3; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        ++count[item.v];
+      end
+      for (int i = 1; i <= 3; ++i) `checkd(count[i], 1);
+    end
+  endfunction
+endclass
+
 module t;
   RandcRange rr;
   RandcSmall rs;
@@ -626,6 +894,12 @@ module t;
   RandcUnrelatedInline rui;
   RandcArrModeSwitch rams;
   RandcLargeHandleArray rlha;
+  RandcPaths rpa;
+  RandcCondForeach rcf;
+  RandcUniqueCond ruc;
+  RandcLinked rl;
+  RandcSwap rsw;
+  RandcOuterHolder roh;
 
   initial begin
     rr = new;
@@ -682,6 +956,24 @@ module t;
 
     rlha = new;
     rlha.test_cyclic();
+
+    rpa = new;
+    rpa.test_cyclic();
+
+    rcf = new;
+    rcf.test_mode_switch();
+
+    ruc = new;
+    ruc.test_mode_switch();
+
+    rl = new;
+    rl.test_exhaustion();
+
+    rsw = new;
+    rsw.test_swap();
+
+    roh = new;
+    roh.test_outer_name();
 
     $write("*-* All Finished *-*\n");
     $finish();
