@@ -267,7 +267,7 @@ class LinkParseVisitor final : public VNVisitor {
             static constexpr unsigned BIT_OUT = 2U;
             static constexpr unsigned BIT_INOUT = 4U;
             static constexpr unsigned BIT_REF = 8U;
-            unsigned m_mask = 0;
+            unsigned m_mask = 0;  // Bitmask of seen port directions
 
         public:
             void add(const AstVar* varp) {
@@ -368,10 +368,7 @@ class LinkParseVisitor final : public VNVisitor {
                     return false;
                 }
                 const VVarType netType = resolveInoutNetType(pair.second);
-                if (!hasNetType) {
-                    outNetType = netType;
-                    hasNetType = true;
-                } else if (netType != outNetType) {
+                if (hasNetType && netType != outNetType) {
                     portp->v3warn(
                         E_UNSUPPORTED,
                         "Unsupported: Inout port expression mixing different net types"
@@ -379,6 +376,8 @@ class LinkParseVisitor final : public VNVisitor {
                             << (portp->isUnnamed() ? "<unnamed>"s : portp->prettyNameQ()));
                     return false;
                 }
+                outNetType = netType;
+                hasNetType = true;
             }
             return true;
         }
@@ -649,9 +648,9 @@ class LinkParseVisitor final : public VNVisitor {
         }
         for (AstVar* const varp : ctx.m_nansiWrappedVars) {
             if (!varp->isIO()) continue;
-            const bool wasInput = varp->isInput();
+            if (varp->isInput()) varp->isPortWrappedInput(true);
             varp->direction(VDirection::NONE);
-            if (!wasInput) varp->declDirection(VDirection::NONE);
+            varp->declDirection(VDirection::NONE);
             // Untyped non-ANSI ports default to nets (IEEE 1800-2023 23.2.2.3);
             // keep PORT and order any redeclaration after it so V3LinkDot merges into PORT.
             if (varp->varType() == VVarType::PORT) {

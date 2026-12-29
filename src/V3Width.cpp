@@ -4659,18 +4659,13 @@ class WidthVisitor final : public VNVisitor {
         }
         // UINFOTREE(9, nodep, "", "VRout");
         if (nodep->access().isWriteOrRW()) nodep->varp()->icoMaybeWritten(true);
-        const auto isWrappedInput = [&]() {
-            if (nodep->varp()->isIO() || nodep->varp()->declDirection() != VDirection::INPUT) {
-                return false;
-            }
-            const AstAssignW* const writerAwp = VN_CAST(m_writerp, AssignW);
-            return !(writerAwp && AstVar::portProxyOf(writerAwp->rhsp()));
-        };
         if (nodep->access().isWriteOrRW() && nodep->varp()->direction() == VDirection::CONSTREF) {
             nodep->v3error("Assigning to const ref variable: " << nodep->prettyNameQ());
         } else if (nodep->access().isWriteOrRW()
                    && ((nodep->varp()->isInput() && nodep->varp()->isReadOnly())
-                       || isWrappedInput())
+                       || (nodep->varp()->isPortWrappedInput()
+                           && !(VN_IS(m_writerp, AssignW)
+                                && AstVar::portProxyOf(VN_AS(m_writerp, AssignW)->rhsp()))))
                    && !nodep->varp()->isFuncLocal() && !m_seqUntypedFormals.count(nodep->varp())
                    && (!m_ftaskp || !m_ftaskp->isConstructor())
                    && !VN_IS(m_procedurep, InitialAutomatic) && !VN_IS(m_procedurep, InitialStatic)

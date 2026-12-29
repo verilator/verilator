@@ -4909,6 +4909,7 @@ void AstVar::dump(std::ostream& str) const {
     dumpTreeBoolIf(str, "IGNPWR", ignorePostWrite());
     dumpTreeBoolIf(str, "IGNWR", ignoreSchedWrite());
     dumpTreeBoolIf(str, "PORTPROXY", m_isPortProxy);
+    dumpTreeBoolIf(str, "PORTWRAPPEDIN", m_isPortWrappedInput);
     dumpTreeBoolIf(str, "STDRANDARG", isStdRandomizeArg());
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
     str << " " << varType();
@@ -4952,6 +4953,7 @@ void AstVar::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isFuncReturn);
     dumpJsonBoolFuncIf(str, isFuncLocal);
     dumpJsonBoolFuncIf(str, isPortProxy);
+    dumpJsonBoolFuncIf(str, isPortWrappedInput);
     dumpJsonBoolFuncIf(str, isStdRandomizeArg);
     dumpJsonStr(str, "lifetime", lifetime().ascii());
     dumpJsonStr(str, "varType", varType().ascii());

@@ -2526,6 +2526,7 @@ class AstVar final : public AstNode {
     bool m_processQueue : 1;  // Process queue variable
     bool m_mtaskCacheLineAlign : 1;  // Start MTask affinity group on a cache line
     bool m_isPortProxy : 1;  // Synthesized external boundary proxy for complex/explicit port
+    bool m_isPortWrappedInput : 1;  // Non-ANSI input var wrapped by a complex/explicit port proxy
     void init() {
         m_libInoutEnable = false;
         m_ansi = false;
@@ -2596,6 +2597,7 @@ class AstVar final : public AstNode {
         m_processQueue = false;
         m_mtaskCacheLineAlign = false;
         m_isPortProxy = false;
+        m_isPortWrappedInput = false;
     }
 
 public:
@@ -2816,6 +2818,8 @@ public:
     bool globalConstrained() const { return m_globalConstrained; }
     bool isPortProxy() const { return m_isPortProxy; }
     void isPortProxy(bool flag) { m_isPortProxy = flag; }
+    bool isPortWrappedInput() const { return m_isPortWrappedInput; }
+    void isPortWrappedInput(bool flag) { m_isPortWrappedInput = flag; }
     static AstVar* portProxyOf(const AstNodeExpr* exprp);
     bool isStdRandomizeArg() const { return m_isStdRandomizeArg; }
     void setStdRandomizeArg() { m_isStdRandomizeArg = true; }
