@@ -16,7 +16,8 @@
 //*************************************************************************
 // V3SchedVirtIface's Transformations:
 //
-// Identify interface members written through virtual interface variables (VIF writes).
+// Identify interface members written through virtual interface variables (VIF writes)
+// and forced values observable through virtual interfaces.
 // For each such member, collect all VarScopes across all instantiations of that
 // interface type. Each VarScope gets its own value-change trigger in the scheduler.
 //
@@ -114,7 +115,11 @@ private:
         AstVar* const varp = nodep->varp();
         if (varp->isTemp()) return;
         m_vscpsByVar[varp].push_back(nodep);
-        if (const AstIface* const ifacep = varp->sensIfacep()) addCandidateVscp(ifacep, nodep);
+        if (const AstIface* const ifacep = varp->sensIfacep()) {
+            addCandidateVscp(ifacep, nodep);
+            // A virtual read observes both the original member and its force RHS shadows.
+            if (varp->isForced()) addVifWrittenMember(nodep, ifacep, varp->name());
+        }
     }
     void visit(AstNodeProcedure* nodep) override {
         // Disable lifetime optimization for variables in AlwaysPost blocks

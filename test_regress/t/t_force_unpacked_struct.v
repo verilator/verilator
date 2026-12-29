@@ -38,6 +38,20 @@ module t (
   } mixed_t;
   mixed_t mixed;
 
+  typedef struct {mixed_t inner;} nested_t;
+  nested_t nested;
+
+  initial begin
+    nested.inner.n = 0;
+    force nested.inner.n = 32'h8000_005a;
+    `checkh(nested.inner.n[31], 1'b1);
+    `checkh(nested.inner.n[5:2], 4'h6);
+    for (int pos = 0; pos < 4; ++pos) begin
+      `checkh(nested.inner.n[pos], pos[0]);
+    end
+    release nested.inner.n;
+  end
+
   initial begin
     mixed.n = 0;
     mixed.a[0] = 8'h5b;

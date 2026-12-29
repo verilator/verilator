@@ -60,8 +60,6 @@ private:
     static bool isNullableRef(const AstNodeExpr* refp) VL_MT_DISABLED;
     // Whether the node accesses a member or calls a method through a nullable reference
     static bool hasNullableBase(const AstNode* nodep) VL_MT_DISABLED;
-    // Run the statement only as far as its nullable references are not null
-    AstNodeStmt* guardStmt(AstNodeStmt* stmtp) VL_MT_DISABLED;
 
     AstVarScope* createTemp(AstNodeExpr* exprp) VL_MT_DISABLED;
     AstNodeExpr* getCurr(AstNodeExpr* exprp) VL_MT_DISABLED;
@@ -69,6 +67,9 @@ private:
     std::pair<AstNodeExpr*, bool> createTerm(const AstSenItem* senItemp) VL_MT_DISABLED;
 
 public:
+    // Run the statement only as far as its nullable references are not null
+    AstNodeStmt* guardStmt(AstNodeStmt* stmtp) VL_MT_DISABLED;
+
     // Returns the expression computing the trigger, and a bool indicating that
     // this trigger should be fired on the first evaluation (at initialization)
     std::pair<AstNodeExpr*, bool> build(const AstSenItem* senItemp) VL_MT_DISABLED;

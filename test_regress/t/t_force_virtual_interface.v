@@ -45,6 +45,9 @@ interface bus_if #(
   logic [7:0] f_arr[2]  /* verilator forceable */;
   logic [7:0] assign_sig;
   logic [7:0] assign_src;
+  bit sample_clk;
+  logic [7:0] sampled;
+  always_ff @(posedge sample_clk) sampled <= drv;
   logic [7:0] f_arr_asgn[2]  /* verilator forceable */;
   logic wait_sig;
   inner_if in ();
@@ -237,12 +240,15 @@ module t;
     if (d != null) sampled_data <= d.read_data();
   end
 
+  task automatic drive(output logic [7:0] data);
+    data = 8'h46;
+  endtask
+
   initial begin
     d = new;
     d16 = new;
     d.vif = bus0;
     d.mvif = bus0;
-    mod_vif = bus0;
     vif_arr[0] = bus1;
     vif_arr[1] = bus0;
     d16.vif = bus16;
@@ -282,6 +288,7 @@ module t;
     bus0.f_arr_asgn = '{8'h81, 8'h82};
     bus0.assign_sig = 8'h00;
     bus0.assign_src = 8'h10;
+    mod_vif = bus0;
     bus0.wait_sig = 1'b0;
     bus0.in.done = 1'b0;
     bus16.data = 16'h0001;
@@ -457,6 +464,7 @@ module t;
     mod_q.push_back(bus0);
     mod_q.pop_front().f_arr[0] = 8'h2a;
     `checkh(mod_q.size(), 1);
+    mod_q.delete();
     `checkh(bus1.f_arr[0], 8'h2a);
     `checkh(d.read_f_arr_whole0(), 8'h99);
     release bus0.f_bit;
@@ -479,6 +487,37 @@ module t;
     `checkh(comb_asgn, 8'hEE);
     release bus0.assign_sig;
     `checkh(d.read_assign_sig(), 8'h25);
+    drive(bus0.assign_src);
+    `checkh(d.read_assign_sig(), 8'h46);
+    deassign bus0.assign_sig;
+    mod_vif = null;
+    bus0.assign_src = 8'h55;
+    #1;
+    `checkh(bus0.assign_sig, 8'h46);
+    mod_vif = bus0;
+
+    // A procedural assignment follows both continuous and nonblocking drivers.
+    assign bus0.assign_sig = mod_vif.net_sig;
+    bus0.drv = 8'h3c;
+    #1;
+    `checkh(d.read_assign_sig(), 8'h3c);
+    deassign bus0.assign_sig;
+    assign bus0.assign_sig = mod_vif.sampled;
+    force bus1.data = mod_vif.sampled;
+    bus0.sample_clk = 1;
+    #1;
+    `checkh(d.read_assign_sig(), 8'h3c);
+    `checkh(bus1.data, 8'h3c);
+    bus0.sample_clk = 0;
+    bus0.drv = 8'h7e;
+    #1;
+    `checkh(d.read_assign_sig(), 8'h3c);
+    bus0.sample_clk = 1;
+    #1;
+    `checkh(d.read_assign_sig(), 8'h7e);
+    `checkh(bus1.data, 8'h7e);
+    `checkh(comb_asgn, 8'h7e);
+    release bus1.data;
     deassign bus0.assign_sig;
 
     // The combinational read follows the selected instance when only the RHS changes.
@@ -536,6 +575,36 @@ module t;
     `checkh(d.seen_wait, 1);
     `checkh(d.seen_edge, 1);
     release bus0.wait_sig;
+
+    // Arming both controls before a constant force must also observe the edge.
+    bus0.wait_sig = 0;
+    d.seen_wait = 0;
+    d.seen_edge = 0;
+    fork
+      d.run_wait();
+      d.run_edge();
+    join_none
+    #1;
+    `checkh(d.seen_wait, 0);
+    `checkh(d.seen_edge, 0);
+    force bus0.wait_sig = 1'b1;
+    #1;
+    `checkh(d.seen_wait, 1);
+    `checkh(d.seen_edge, 1);
+    release bus0.wait_sig;
+
+    // Sample the RHS before the delay and select the destination after it.
+    mod_q.push_back(bus0);
+    fork
+      mod_q.pop_front().f_bit = #2 mod_q.pop_front().drv;
+      begin
+        #1;
+        `checkh(mod_q.size(), 0);
+        mod_q.push_back(bus1);
+      end
+    join
+    `checkh(mod_q.size(), 0);
+    `checkh(bus1.f_bit, 8'h7e);
 
     $write("*-* All Finished *-*\n");
     $finish;

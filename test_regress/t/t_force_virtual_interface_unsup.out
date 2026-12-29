@@ -1,0 +1,26 @@
+%Error-UNSUPPORTED: t/t_force_virtual_interface_unsup.v:23:5: Unsupported: Force/release or procedural assign/deassign through a virtual interface or class handle
+   23 |     force vif.s = 1'b1;
+      |     ^~~~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_force_virtual_interface_unsup.v:24:5: Unsupported: Force/release or procedural assign/deassign through a virtual interface or class handle
+   24 |     release vif.s;
+      |     ^~~~~~~
+%Error-UNSUPPORTED: t/t_force_virtual_interface_unsup.v:25:5: Unsupported: Force/release or procedural assign/deassign through a virtual interface or class handle
+   25 |     force vif.data[3:0] = 4'hf;
+      |     ^~~~~
+%Error-UNSUPPORTED: t/t_force_virtual_interface_unsup.v:26:5: Unsupported: Force/release or procedural assign/deassign through a virtual interface or class handle
+   26 |     release vif.data[3:0];
+      |     ^~~~~~~
+%Error-UNSUPPORTED: t/t_force_virtual_interface_unsup.v:27:5: Unsupported: Force/release or procedural assign/deassign through a virtual interface or class handle
+   27 |     force obj.s = 1'b1;
+      |     ^~~~~
+%Error-UNSUPPORTED: t/t_force_virtual_interface_unsup.v:28:5: Unsupported: Force/release or procedural assign/deassign through a virtual interface or class handle
+   28 |     release obj.s;
+      |     ^~~~~~~
+%Error-UNSUPPORTED: t/t_force_virtual_interface_unsup.v:30:5: Unsupported: Force/release or procedural assign/deassign through a virtual interface or class handle
+   30 |     assign vif.data = 8'h5a;
+      |     ^~~~~~
+%Error-UNSUPPORTED: t/t_force_virtual_interface_unsup.v:31:5: Unsupported: Force/release or procedural assign/deassign through a virtual interface or class handle
+   31 |     deassign vif.data;
+      |     ^~~~~~~~
+%Error: Exiting due to
