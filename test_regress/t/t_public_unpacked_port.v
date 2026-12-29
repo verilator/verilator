@@ -29,7 +29,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
   logic [31:0] s1up_in[1];
   logic [31:0] s1up_out[1];
   logic [94:0] wide_unpack[2];

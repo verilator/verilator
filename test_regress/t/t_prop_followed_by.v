@@ -13,7 +13,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc = 64'h5aef0c8d_d70a4497;
   wire a = crc[0];
   wire b = crc[1];

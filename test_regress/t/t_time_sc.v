@@ -8,7 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   time texpect = `TEST_EXPECT;
 

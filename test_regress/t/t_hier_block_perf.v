@@ -57,7 +57,7 @@ module CoreHier (
     input clk
 );
   // Dummy logic to have two different hier blocks at the same level.
-  integer cyc = 0;
+  int cyc;
   always @(posedge clk) begin
     cyc += 1;
     if (cyc == 1) $display("%d", clk);
@@ -71,7 +71,7 @@ module Check (
     input logic [31:0] rdata,
     input logic [31:0] rdata2
 );  /*verilator hier_block*/
-  integer cyc = 0;
+  int cyc;
   reg [63:0] sum;
 
   always @(posedge clk) begin

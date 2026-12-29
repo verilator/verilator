@@ -2,12 +2,12 @@
    34 |   assign r = real'(a);
       |                  ^
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Error-UNSUPPORTED: t/t_math_wide_bad.v:28:17: Unsupported: operator POWSS operator of 5472 bits exceeds hardcoded limit VL_MULS_MAX_WORDS in verilatedos.h
-   28 |   assign z2 = a ** 3;
-      |                 ^~
 %Error-UNSUPPORTED: t/t_math_wide_bad.v:27:16: Unsupported: operator MULS operator of 5472 bits exceeds hardcoded limit VL_MULS_MAX_WORDS in verilatedos.h
    27 |   assign z = a * b;
       |                ^
+%Error-UNSUPPORTED: t/t_math_wide_bad.v:28:17: Unsupported: operator POWSS operator of 5472 bits exceeds hardcoded limit VL_MULS_MAX_WORDS in verilatedos.h
+   28 |   assign z2 = a ** 3;
+      |                 ^~
 %Error-UNSUPPORTED: t/t_math_wide_bad.v:29:17: Unsupported: operator DIVS operator of 5472 bits exceeds hardcoded limit VL_MULS_MAX_WORDS in verilatedos.h
    29 |   assign z3 = a / b;
       |                 ^

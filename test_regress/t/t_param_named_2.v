@@ -15,7 +15,7 @@ module t (
   //defparam m3_inst.P3 = PAR;
   defparam m3_inst.P3 = 3;
 
-  integer cyc = 1;
+  int cyc = 1;
   always @(posedge clk) begin
     cyc <= cyc + 1;
     if (cyc == 1) begin

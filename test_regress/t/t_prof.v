@@ -16,7 +16,7 @@ module t(
   initial forever begin #5; clk = !clk; end
 `endif
 
-  integer cyc = 0;
+  int cyc;
   wire [63:0] result;
 
   Test test(/*AUTOINST*/

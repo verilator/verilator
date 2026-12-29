@@ -12,7 +12,7 @@ module t (
 );
   parameter W = 104;
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc;
   reg [127:0] sum;
   wire [127:0] result;

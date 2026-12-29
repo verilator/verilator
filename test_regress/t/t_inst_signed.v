@@ -8,8 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
 
   wire signed [7:0] sgn_wide;
   wire [7:0] unsgn_wide;

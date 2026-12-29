@@ -52,6 +52,9 @@ class DfgVertexVar VL_NOT_FINAL : public DfgVertex {
     AstVarScope* const m_vscp;  // The AstVarScope associated with this vertex (not owned)
     // Location of driver of this variable. Only used for converting back to Ast. Might be nullptr.
     FileLine* m_driverFileLine = nullptr;
+    // Scope of the logic driving this variable, where it is assigned. This is its own scope,
+    // unless driven by logic in one other scope, e.g. an input port of an instance.
+    AstScope* m_driverScopep;
     // If this DfgVertexVar is a synthesized temporary, this is the original AstVarScope it stands
     // for. It might point to m_vscp itself to indicate it's a temporary without an associated
     // input AstVarScope.
@@ -65,7 +68,8 @@ protected:
                     *DfgDataType::fromAst(vscp->varp()->dtypep()),
                     m_inputs.m_edges,
                     2}
-        , m_vscp{vscp} {
+        , m_vscp{vscp}
+        , m_driverScopep{vscp->scopep()} {
         // Increment reference count
         m_vscp->user1(m_vscp->user1() + 0x80);
         UASSERT_OBJ((m_vscp->user1() >> 7) > 0, m_vscp, "Reference count overflow");
@@ -104,6 +108,9 @@ public:
     // Location of driver of variable (only used if 'srcp' is not a splice)
     FileLine* driverFileLine() const { return m_driverFileLine; }
     void driverFileLine(FileLine* flp) { m_driverFileLine = flp; }
+
+    AstScope* driverScopep() const { return m_driverScopep; }
+    void driverScopep(AstScope* scopep) { m_driverScopep = scopep; }
 
     // Variable referenced from other DFG in the same module/netlist
     bool hasDfgRefs() const { return m_vscp->user1() >> 8; }  // I.e.: (nodep()->user1() >> 7) > 1
@@ -252,12 +259,14 @@ class DfgAstRd final : public DfgVertexAst {
     friend class DfgVisitor;
 
     DfgInlineEdgeStorage<1> m_inputs{this};  // Input edges
+    AstScope* const m_scopep;  // Scope of the logic containing the reference
     const bool m_inSenItem;  // Reference is in a sensitivity list
     const bool m_inLoop;  // Reference is in a loop
 
 public:
-    DfgAstRd(DfgGraph& dfg, AstNodeExpr* exprp, bool inSenItem, bool inLoop)
+    DfgAstRd(DfgGraph& dfg, AstNodeExpr* exprp, AstScope* scopep, bool inSenItem, bool inLoop)
         : DfgVertexAst{dfg, dfgType(), exprp, m_inputs.m_edges, 1}
+        , m_scopep{scopep}
         , m_inSenItem{inSenItem}
         , m_inLoop{inLoop} {}
     ASTGEN_MEMBERS_DfgAstRd;
@@ -265,6 +274,7 @@ public:
     DfgVertex* srcp() const { return inputp(0); }
     void srcp(DfgVertex* vtxp) { inputp(0, vtxp); }
     std::string srcName(size_t) const override final { return ""; }
+    AstScope* scopep() const { return m_scopep; }
     bool inSenItem() const { return m_inSenItem; }
     bool inLoop() const { return m_inLoop; }
 };
@@ -339,6 +349,47 @@ public:
     DfgVertex* srcp() const { return inputp(0); }
     void srcp(DfgVertex* vtxp) { inputp(0, vtxp); }
     std::string srcName(size_t) const override final { return ""; }
+};
+
+class DfgFence final : public DfgVertexUnary {
+    // Identity operation, where logic in one scope reads a value computed in another scope. Only
+    // a variable or a constant may move into the logic of another scope, as in V3Gate, so
+    // V3Combine can still combine the code of instances. Regularize makes any other input a
+    // variable. Ast logic needs none, a DfgAstRd records the scope of its logic.
+    AstScope* const m_scopep;  // Scope of the logic reading the result
+
+public:
+    DfgFence(DfgGraph& dfg, FileLine* flp, const DfgDataType& dtype, AstScope* scopep)
+        : DfgVertexUnary{dfg, dfgType(), flp, dtype}
+        , m_scopep{scopep} {}
+    ASTGEN_MEMBERS_DfgFence;
+
+    AstScope* scopep() const { return m_scopep; }
+
+    // Whether logic in 'oScopep' reads a value from 'iScopep' through a fence. Values from a
+    // package are the same in all instances, so they need none.
+    static bool isNeeded(const AstScope* iScopep, const AstScope* oScopep) {
+        if (iScopep == oScopep) return false;
+        return !VN_IS(iScopep->modp(), Package);
+    }
+
+    // Whether 'vtx' may move into the logic of another scope. The input of a fence is
+    // regularized to a variable or a constant, so a fence may move too.
+    static bool mayMove(const DfgVertex& vtx) {
+        return vtx.is<DfgVertexVar>() || vtx.is<DfgConst>() || vtx.is<DfgFence>();
+    }
+
+    // Whether logic in another scope reads 'vtx', so it must be one that may move
+    static bool isReadInOtherScope(const DfgVertex& vtx) {
+        const DfgVertexVar* const varp = vtx.cast<DfgVertexVar>();
+        return vtx.foreachSink([&](const DfgVertex& sink) {
+            if (sink.is<DfgFence>()) return true;
+            // Ast logic reads a variable directly. Callers keep a variable read in another
+            // scope, so an operation only reaches Ast logic in its own scope.
+            const DfgAstRd* const rdp = sink.cast<DfgAstRd>();
+            return rdp && varp && isNeeded(varp->driverScopep(), rdp->scopep());
+        });
+    }
 };
 
 class DfgRep final : public DfgVertexUnary {

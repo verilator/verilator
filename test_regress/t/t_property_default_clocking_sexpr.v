@@ -66,7 +66,7 @@ endmodule
 module t (
   input clk
 );
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc = '0;
 
   wire a = crc[0];

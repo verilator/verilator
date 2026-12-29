@@ -27,7 +27,7 @@ module t (  /*AUTOARG*/
 );
   input clk;
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc;
 
   // Take CRC data and apply to testblock inputs

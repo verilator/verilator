@@ -171,6 +171,22 @@ module t (
     );
   end
 
+  // Unpacked unions are described, but not traced
+  typedef union {
+    logic [7:0] lo;
+    logic [7:0] hi;
+  } uni_t;
+  uni_t uni;
+  struct {
+    uni_t u;
+    logic flag;
+  } uinfo;
+  uni_t unis[2];
+  union {
+    event e;
+    int i;
+  } uni_event;
+
   // Static, so its variable is described in its own level
   task tick();
     int ticks;

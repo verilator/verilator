@@ -14,7 +14,7 @@ module t (  /*AUTOARG*/
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   logic [3:0] busa;
   logic [3:0] busb;

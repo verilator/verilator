@@ -8,7 +8,7 @@ module t (
     input wire clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   task automatic tick();
     // verilator no_inline_task

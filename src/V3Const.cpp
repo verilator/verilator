@@ -4448,6 +4448,7 @@ class ConstVisitor final : public VNVisitor {
     // Where "what_to_call" is:
     //          "function to call"
     //          "AstREPLACEMENT_TYPE{ $accessor }"
+    //          "keepDType(AstREPLACEMENT_TYPE{ $accessor })"  # Replacement gets old node's dtype
     //          "!              # Print line number when matches, so can see operations
     //          "NEVER"         # Print error message
     //          "DONE"          # Process of matching did the transform already
@@ -4703,7 +4704,7 @@ class ConstVisitor final : public VNVisitor {
     TREEOPV("AstOneHot{$lhsp.width1}",          "replaceWLhs(nodep)");
     TREEOPV("AstOneHot0{$lhsp.width1}",         "replaceNum(nodep,1)");
     // Optimizations for case pattern ((a ^ b) & mask)
-    TREEOP ("AstAnd{!nodep->isFourstateOrNoDtype(), $rhsp.castXor, VN_IS(VN_AS($rhsp,,Xor)->lhsp(),,Const), operandIsTwostate($lhsp)}", "AstXor{AstAnd{$rhsp->castXor()->lhsp(), nodep->lhsp()->cloneTree(false)}, AstAnd{$rhsp->castXor()->rhsp(), nodep->lhsp()->cloneTree(false)}}");
+    TREEOP ("AstAnd{!nodep->isFourstateOrNoDtype(), $rhsp.castXor, VN_IS(VN_AS($rhsp,,Xor)->lhsp(),,Const), operandIsTwostate($lhsp)}", "keepDType(AstXor{AstAnd{$rhsp->castXor()->lhsp(), nodep->lhsp()->cloneTree(false)}, AstAnd{$rhsp->castXor()->rhsp(), nodep->lhsp()->cloneTree(false)}})");
     TREEOP ("AstRedOr{$lhsp.castXor}", "AstNeq{$lhsp->castXor()->lhsp(), $lhsp->castXor()->rhsp()}");
     // Binary AND/OR is faster than logical and/or (usually)
     TREEOPV("AstLogAnd{matchBiopToBitwise(nodep)}", "AstAnd{$lhsp,$rhsp}");

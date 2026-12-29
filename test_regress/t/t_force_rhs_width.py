@@ -9,14 +9,11 @@
 
 import vltest_bootstrap
 
-test.scenarios('vlt_all')
+test.scenarios('vlt')
 
-test.compile(verilator_flags2=["--binary", "--stats"])
+test.compile(
+    verilator_flags2=["--binary", "--runtime-debug", "-CFLAGS -fno-sanitize-recover=undefined"])
 
 test.execute()
-
-# The inputs are kept; with several threads the clock is coalesced
-test.file_grep(test.stats, r'Optimizations, Coalesced references\s+(\d+)', 2 if test.vltmt else 0)
-test.file_grep(test.stats, r'Optimizations, Coalesced variables\s+(\d+)', 2 if test.vltmt else 0)
 
 test.passes()

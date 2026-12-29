@@ -9,12 +9,10 @@
 
 import vltest_bootstrap
 
-test.scenarios('vlt')
+test.scenarios('vlt_all')
 
-test.compile(verilator_flags2=['--binary', '--stats'])
+test.compile(verilator_flags2=["--binary", "--x-initial unique"])
 
-test.execute()
-
-test.file_grep(test.stats, r'Optimizations, Coalesced references\s+(\d+)', 0)
+test.execute(all_run_flags=["+verilator+rand+reset+1"])
 
 test.passes()

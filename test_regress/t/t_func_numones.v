@@ -31,7 +31,7 @@ module t (
     end
   endfunction
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin

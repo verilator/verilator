@@ -15,7 +15,7 @@
             input clk
         );
         
-          integer cyc;
+          int cyc;
 %000001   initial cyc = 1;
 -000001  point: type=line comment=block hier=top.t
         

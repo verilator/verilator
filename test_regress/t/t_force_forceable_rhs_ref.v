@@ -12,7 +12,7 @@
 module t (
     input clk
 );
-  integer cyc = 0;
+  int cyc;
   logic src_1 = 0;
   logic [7:0] src_8 = 8'h10;
   logic dst_1  /* verilator forceable */;

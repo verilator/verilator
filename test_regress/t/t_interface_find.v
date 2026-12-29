@@ -11,7 +11,7 @@ module t (
     input clk
 );
 
-  integer cyc = 1;
+  int cyc = 1;
 
   t_interface_find_ifc itop ();
 

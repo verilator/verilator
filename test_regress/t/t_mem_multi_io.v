@@ -17,8 +17,7 @@ module t (
       .arro(arri)
   );
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
 
   initial begin
     for (int i = 0; i < 8; i++) begin
@@ -48,8 +47,7 @@ module has_array (
     output logic [7:0] arro[7:0]
 );
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
 
   always @(posedge clk) begin
     cyc <= cyc + 1;

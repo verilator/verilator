@@ -496,6 +496,7 @@ class ActiveVisitor final : public VNVisitor {
     // STATE
     ActiveNamer m_namer;  // Tracking of active names
     VDouble0 m_statComb;  // Number of always procedures made combinational
+    std::vector<AstAlways*> m_assertps;  // Processes of assertions in the current scope
     // The blocks writing each variable, until mayChange adds their writes to m_written
     std::unordered_map<AstVarScope*, std::vector<AstNode*>> m_writerps;
     // Grains of each variable the analysed blocks might write
@@ -570,8 +571,16 @@ class ActiveVisitor final : public VNVisitor {
 
     // VISITORS
     void visit(AstScope* nodep) override {
+        VL_RESTORER_CLEAR(m_assertps);
         m_namer.main(nodep);  // Clear last scope's names, and collect this scope's existing names
         iterateChildren(nodep);
+        // IEEE 1800-2023 16.14.1: The action of an assertion runs in the Reactive region. Add the
+        // assertions after the other processes, so ordering prefers to run them last. This is
+        // still not IEEE, but is an approximation.
+        for (AstAlways* const alwaysp : m_assertps) {
+            alwaysp->keyword(VAlwaysKwd::ALWAYS);
+            visit(alwaysp);
+        }
     }
     void visit(AstActive* nodep) override {
         // Actives are being formed, so we can ignore any already made
@@ -640,9 +649,9 @@ class ActiveVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(sentreep->unlinkFrBack()), sentreep);
             break;
         }
-        case VAlwaysKwd::ASSERT_COVER:  // LCOV_EXCL_START
-            nodep->v3fatalSrc("Assertion process should have been lowered by V3Assert");
-            break;  // LCOV_EXCL_STOP
+        case VAlwaysKwd::ASSERT_COVER:  //
+            m_assertps.push_back(nodep);
+            break;
         }
     }
     void visit(AstAlwaysPostponed* nodep) override {

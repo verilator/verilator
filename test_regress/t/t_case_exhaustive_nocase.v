@@ -26,7 +26,7 @@ module t (
     E2
   } e_t;
 
-  integer cyc = 0;
+  int cyc;
 
   wire [1:0] sel_plain = cyc[1:0];
   wire [2:0] s3 = cyc[2:0];

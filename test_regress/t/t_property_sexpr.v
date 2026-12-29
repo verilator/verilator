@@ -29,7 +29,7 @@ module t;
   event e14;
   event e15;
 
-  integer cyc = 1;
+  int cyc = 1;
 
   always @(posedge clk) begin
     ++val;

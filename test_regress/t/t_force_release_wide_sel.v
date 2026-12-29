@@ -18,7 +18,7 @@ module t (
     logic [92:0] lo;
   } s_t;
 
-  integer cyc = 0;
+  int cyc;
   logic [199:0] w;
   s_t s;
   logic [39:0] src = 40'h12_3456_789a;  // Variable force RHS

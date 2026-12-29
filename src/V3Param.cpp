@@ -4265,6 +4265,12 @@ public:
                 if (refp->containsGenBlock()) refp->itemp(nullptr);
             }
         });
+        // Discard anything bound into a missing module, so it is not elaborated
+        for (AstNodeModule* const modp : netlistp->modulespList()) {
+            if (!VN_IS(modp, NotFoundModule) || !modp->stmtsp()) continue;
+            AstNode* const stmtsp = modp->stmtsp()->unlinkFrBackWithNext();
+            VL_DO_DANGLING(pushDeletep(stmtsp), stmtsp);
+        }
         // Relies on modules already being in top-down-order
         ParamVisitor paramVisitor{m_state /*ref*/, netlistp};
 

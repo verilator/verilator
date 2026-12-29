@@ -404,7 +404,8 @@ void OrderMTaskGraph::validate() const {
 class OrderMTaskGraphBuilder final {
     // NODE STATE
     // AstNode::user1()    Used by V3InstrCount::count within LogicMTask::addVertex only
-    // AstScope::user3p()  Cached group of Scope, see groupOf. Claimed in threadsGroupParts
+    // AstScope::user3p()  Cached group of Scope, see scopeGroup. Claimed in threadsGroupParts
+    // AstScope::user4()   Cost of logic in or below Scope. Claimed in threadsGroupParts
     const VNUser1InUse m_user1InUse;
 
     // TYPES
@@ -419,31 +420,34 @@ class OrderMTaskGraphBuilder final {
 
     // MEMBERS
     OrderMTaskGraph& m_mtaskGraph;  // Output OrderMTaskGraph
+    uint64_t m_threadCost = 0;  // Cost of all logic divided by the number of threads
 
     // METHODS
 
+    // The scope of the group the logic in the given scope belongs to, or the top scope if none
+    AstScope* scopeGroup(AstScope* scopep) {
+        // Result is cached in user3p
+        if (!scopep->user3p()) {
+            scopep->user3p([&]() {
+                // The top scope does not form a group, instances of marked modules always do
+                if (scopep->isTop() || scopep->modp()->threadsGroup()) return scopep;
+                AstScope* const groupp = scopeGroup(scopep->aboveScopep());
+                if (!groupp->isTop()) return groupp;
+                // Not in a group. Forms a group itself if no more than the share of one thread.
+                // The logic in a library stub is not in this model, so its cost is not known.
+                if (!v3Global.opt.threadsCoarsen() || scopep->modp()->verilatorLib())
+                    return groupp;
+                return scopep->user4() <= m_threadCost ? scopep : groupp;
+            }());
+        }
+        return VN_AS(scopep->user3p(), Scope);
+    }
+
     // The group of a move vertex, if any.
-    static const AstScope* groupOf(const OrderMoveVertex* mVtxp) {
-        // Logic vertex belongs to the nearest enclosing instance of a marked module.
+    const AstScope* groupOf(const OrderMoveVertex* mVtxp) {
+        // Logic vertex belongs to the group of its scope
         if (const OrderLogicVertex* const lVtxp = mVtxp->logicp()) {
-            const AstScope* const groupp = [&]() {
-                AstScope* const scopep = lVtxp->scopep();
-                // Result is cached in user3p
-                if (scopep->user3p()) return VN_AS(scopep->user3p(), Scope);
-                // Walk up to the nearest group
-                AstScope* resultp = scopep;
-                while (!resultp->modp()->threadsGroup() && !resultp->isTop()) {
-                    resultp = resultp->user3p() ? VN_AS(resultp->user3p(), Scope)
-                                                : resultp->aboveScopep();
-                }
-                // Cache the group in every scope walked to find it
-                resultp->user3p(resultp);
-                for (AstScope* currp = scopep; !currp->user3p(); currp = currp->aboveScopep()) {
-                    currp->user3p(resultp);
-                }
-                return resultp;
-            }();
-            // The top scope does not form a group
+            const AstScope* const groupp = scopeGroup(lVtxp->scopep());
             return groupp->isTop() ? nullptr : groupp;
         }
 
@@ -459,11 +463,17 @@ class OrderMTaskGraphBuilder final {
     }
 
     // Decide which move vertices start out in the same MTask, so the
-    // partitioner keeps the logic of each threads_group instance together.
+    // partitioner keeps the logic of each group together.
     //
-    // A group is an instance of a marked module. A logic vertex belongs to the
-    // nearest enclosing group, and a variable vertex to the group of its
-    // predecessors, if they all agree. Other vertices are in no group.
+    // A group is an instance of a module marked threads_group, or a small
+    // instance, with no more logic than the share of one thread. Splitting a
+    // small instance gains little parallelism, but V3Combine can only share the
+    // code of repeated instances if they are all partitioned the same way.
+    //
+    // A logic vertex belongs to the nearest enclosing marked instance, or else
+    // to the outermost enclosing small instance, and a variable vertex to the
+    // group of its predecessors, if they all agree. Other vertices are in no
+    // group.
     //
     // Making a whole group one MTask could create a cycle, through a path that
     // leaves the group and comes back, so groups need to be split into 'parts'.
@@ -509,13 +519,20 @@ class OrderMTaskGraphBuilder final {
     // identifies the 'part' they belong to.
     std::unordered_map<const OrderMoveVertex*, Part> threadsGroupParts() {
         std::unordered_map<const OrderMoveVertex*, Part> vtx2Part;
-        // Nothing to do unless some module is marked
-        {
-            AstNodeModule* modp = v3Global.rootp()->modulesp();
-            while (modp && !modp->threadsGroup()) modp = VN_AS(modp->nextp(), NodeModule);
-            if (!modp) return vtx2Part;
-        }
         const VNUser3InUse user3InUse;
+        const VNUser4InUse user4InUse;
+        // Compute the cost of each scope
+        uint64_t totalCost = 0;
+        for (const V3GraphVertex& vtx : m_mtaskGraph.moveGraph().vertices()) {
+            const OrderLogicVertex* const lVtxp = vtx.as<OrderMoveVertex>()->logicp();
+            if (!lVtxp) continue;
+            const uint64_t cost = V3InstrCount::count(lVtxp->nodep(), false);
+            totalCost += cost;
+            for (AstScope* scopep = lVtxp->scopep(); scopep; scopep = scopep->aboveScopep()) {
+                scopep->user4Inc(cost);
+            }
+        }
+        m_threadCost = totalCost / v3Global.opt.threads();
         // Find the group and depth of each vertex, in dependency order
         GraphStreamUnordered stream{&m_mtaskGraph.moveGraph()};
         while (const V3GraphVertex* const vtxp = stream.nextp()) {
@@ -598,7 +615,7 @@ class OrderMTaskGraphBuilder final {
     explicit OrderMTaskGraphBuilder(OrderMTaskGraph& mtaskGraph)
         : m_mtaskGraph{mtaskGraph} {
 
-        // Create the LogicMTasks for each OrderMoveVertex, or each threads_group part of them
+        // Create the LogicMTasks for each OrderMoveVertex, or each part of a group
         const std::unordered_map<const OrderMoveVertex*, Part> vtx2Part = threadsGroupParts();
         std::map<Part, LogicMTask*> partMTasks;
         size_t placedParts = 0;
@@ -606,23 +623,21 @@ class OrderMTaskGraphBuilder final {
             OrderMoveVertex& mVtx = static_cast<OrderMoveVertex&>(vtx);
 
             // If the vertex is in a group, add it to the single LogicMTask of its part
-            if (!vtx2Part.empty()) {
-                const Part part = vtx2Part.at(&mVtx);
-                if (part.groupp) {
-                    LogicMTask*& mtaskp = partMTasks[part];
-                    if (!mtaskp) {
-                        mtaskp = new LogicMTask{mtaskGraph, nullptr};
-                        // Worker 0 is the thread calling eval, the scheduler's last thread
-                        const int worker = part.groupp->threadsGroupWorker();
-                        if (worker >= 0) {
-                            mtaskp->fixedThread(worker ? worker - 1 : v3Global.opt.threads() - 1);
-                            ++placedParts;
-                        }
+            const Part part = vtx2Part.at(&mVtx);
+            if (part.groupp) {
+                LogicMTask*& mtaskp = partMTasks[part];
+                if (!mtaskp) {
+                    mtaskp = new LogicMTask{mtaskGraph, nullptr};
+                    // Worker 0 is the thread calling eval, the scheduler's last thread
+                    const int worker = part.groupp->threadsGroupWorker();
+                    if (worker >= 0) {
+                        mtaskp->fixedThread(worker ? worker - 1 : v3Global.opt.threads() - 1);
+                        ++placedParts;
                     }
-                    mtaskp->addVertex(&mVtx);
-                    mVtx.userp(mtaskp);
-                    continue;
                 }
+                mtaskp->addVertex(&mVtx);
+                mVtx.userp(mtaskp);
+                continue;
             }
 
             if (bypassOk(&mVtx)) {

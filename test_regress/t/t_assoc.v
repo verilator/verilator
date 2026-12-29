@@ -33,7 +33,7 @@ module t (
     QueueMembers inner;
   endclass
 
-  integer cyc = 0;
+  int cyc;
 
   integer i;
 

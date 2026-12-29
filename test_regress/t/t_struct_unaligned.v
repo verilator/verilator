@@ -15,7 +15,7 @@ module t (
     logic [130:0] data;
   } foo[1];
 
-  integer cyc = 0;
+  int cyc;
 
   // Test loop
   always @(posedge clk) begin

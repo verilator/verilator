@@ -31,7 +31,30 @@ class Cls;
   endfunction
 endclass
 
+// Statics of classes declared in a module instantiated twice
+module Sub;
+  class SubCls;
+    static int s_cnt;
+    static int s_id = next_id();
+    static function int next_id();
+      return ++s_cnt;
+    endfunction
+  endclass
+  class SubParamCls #(int N = 1);
+    static int s_st = N;
+  endclass
+  typedef SubParamCls#(3) SubParamCls3;
+  initial begin
+    `checkh(SubCls::s_id, 1);
+    `checkh(SubCls::s_cnt, 1);
+    `checkh(SubParamCls3::s_st, 3);
+  end
+endmodule
+
 module t;
+
+  Sub sub0 ();
+  Sub sub1 ();
 
   Cls a = new;
   Cls b = new;

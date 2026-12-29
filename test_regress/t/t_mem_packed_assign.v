@@ -10,8 +10,7 @@ module t (
 
   /* verilator lint_off WIDTH */
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
   logic [31:0] arr_c;
   initial arr_c = 0;
   logic [7:0][3:0] arr;

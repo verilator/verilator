@@ -8,7 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
 
   Test test (
@@ -52,7 +52,7 @@ endinterface
 
 module Test (
     input clk,
-    input integer cyc
+    input int cyc
 );
 
   logic rst_n;

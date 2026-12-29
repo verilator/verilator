@@ -13,7 +13,7 @@ module t (
     input clk
 );
 
-  integer cyc = 1;
+  int cyc = 1;
   integer a, b, c, d, e, f, g, h, i, j, k, l;
 
   always @(posedge clk) begin

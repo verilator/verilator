@@ -520,7 +520,7 @@ endmodule
 module t (
     input clk
 );
-  integer cyc;
+  int cyc;
   logic rst;
   logic start;
   logic bit_done;

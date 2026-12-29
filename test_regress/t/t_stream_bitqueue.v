@@ -8,6 +8,7 @@
 `define stop $stop
 `define checkh(gotv, expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 `define checks(gotv, expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define checkp(gotv,expv) do begin string gotv_s, expv_s; gotv_s = $sformatf("%p", gotv); expv_s = $sformatf("%p", expv); if ((gotv_s) != (expv_s)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv_s), (expv_s)); `stop; end end while(0);
 // verilog_format: on
 
 module t (
@@ -25,9 +26,8 @@ module t (
   typedef logic [63:0] qdata_logic_q_t[$];  // QData (64-bit)
   typedef logic [127:0] wide_q_t[$];  // VlWide (128-bit)
 
-  integer cyc = 0;
+  int cyc;
   logic [7:0] d;
-  string s;
 
   initial begin
     begin
@@ -42,6 +42,10 @@ module t (
       w96 = {{47{2'b10}}, 1'b1, clk};
       wbit_q = {>>{wvec}};
       `checkh(wbit_q.size(), 128);
+`ifndef ALDEC  // Z propagates
+`ifndef NC  // Z propagates in yet a different way
+`ifndef VCS  // Z in a third way
+      // And another simulator agrees with Verilator
       `checkh(wbit_q[0], 1'b1);
       `checkh(wbit_q[1], 1'b0);
       `checkh(wbit_q[127], 1'b0);
@@ -53,6 +57,9 @@ module t (
       `checkh(six_q.size(), 16);
       `checkh(six_q[0], 6'h2a);
       `checkh(six_q[15], 6'h2a);
+`endif
+`endif
+`endif
     end
     begin
       bit_q_t bit_q, bit_qq;
@@ -296,24 +303,24 @@ module t (
     begin
       byte_q_t bytq_init;
       byte_q_t bytq;
+      byte exp_bytq[$];
       bit_q_t bitq;
+      bit exp_bitq[$];
 
       bytq_init.push_back(8'h84);
       bytq_init.push_back(8'haa);
       `checkh(bytq_init[0], 8'h84);
       `checkh(bytq_init[1], 8'haa);
-      s = $sformatf("bytq_init=%p", bytq_init);
-      `checks(s, "bytq_init='{'h84, 'haa}");
+      exp_bytq = '{'h84, 'haa};
+      `checkp(bytq_init, exp_bytq);
 
       bytq = bytq_init;
       bitq = {<<8{bit_q_t'({<<{bytq}})}};
       bytq = {<<8{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bitq=%p", bitq);
-      `checks(
-          s,
-          "bitq='{'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1}");
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h84, 'haa}");
+      exp_bitq='{'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1};
+      `checkp(bitq, exp_bitq);
+      exp_bytq = '{'h84, 'haa};
+      `checkp(bytq, exp_bytq);
 
       /*
         Generalized block-reversal semantics for the outer left-stream when blockSize > 1.
@@ -337,25 +344,23 @@ module t (
       bitq = {<<8{bit_q_t'({<<{bytq}})}};
       bitq.push_back(1'b1);
       bytq = {<<8{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bitq=%p", bitq);
-      `checks(s,
-              "bitq='{'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h1}");
+      exp_bitq = '{'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h1};
+      `checkp(bitq, exp_bitq);
       `checkh(bytq[0], 8'h84);
       `checkh(bytq[1], 8'haa);
       `checkh(bytq[2], 8'h80);
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h84, 'haa, 'h80}");
+      exp_bytq = '{'h84, 'haa, 'h80};
+      `checkp(bytq, exp_bytq);
 
       bytq = bytq_init;
       bitq = {<<8{bit_q_t'({<<{bytq}})}};
       bitq.push_back(1'b1);
       bitq.push_back(1'b1);
       bytq = {<<8{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bitq=%p", bitq);
-      `checks(s,
-              "bitq='{'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h1, 'h1}");
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h84, 'haa, 'hc0}");
+      exp_bitq = '{'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h1, 'h1};
+      `checkp(bitq, exp_bitq);
+      exp_bytq = '{'h84, 'haa, 'hc0};
+      `checkp(bytq, exp_bytq);
 
       bytq = bytq_init;
       bitq = {<<8{bit_q_t'({<<{bytq}})}};
@@ -363,18 +368,8 @@ module t (
       bitq.push_back(1'b1);
       bitq.push_back(1'b1);
       bytq = {<<8{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h84, 'haa, 'he0}");
-
-      bytq = bytq_init;
-      bitq = {<<8{bit_q_t'({<<{bytq}})}};
-      bitq.push_back(1'b1);
-      bitq.push_back(1'b1);
-      bitq.push_back(1'b1);
-      bitq.push_back(1'b0);
-      bytq = {<<8{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h84, 'haa, 'h70}");
+      exp_bytq = '{'h84, 'haa, 'he0};
+      `checkp(bytq, exp_bytq);
 
       bytq = bytq_init;
       bitq = {<<8{bit_q_t'({<<{bytq}})}};
@@ -382,10 +377,9 @@ module t (
       bitq.push_back(1'b1);
       bitq.push_back(1'b1);
       bitq.push_back(1'b0);
-      bitq.push_back(1'b1);
       bytq = {<<8{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h84, 'haa, 'hb8}");
+      exp_bytq = '{'h84, 'haa, 'h70};
+      `checkp(bytq, exp_bytq);
 
       bytq = bytq_init;
       bitq = {<<8{bit_q_t'({<<{bytq}})}};
@@ -394,10 +388,9 @@ module t (
       bitq.push_back(1'b1);
       bitq.push_back(1'b0);
       bitq.push_back(1'b1);
-      bitq.push_back(1'b0);
       bytq = {<<8{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h84, 'haa, 'h5c}");
+      exp_bytq = '{'h84, 'haa, 'hb8};
+      `checkp(bytq, exp_bytq);
 
       bytq = bytq_init;
       bitq = {<<8{bit_q_t'({<<{bytq}})}};
@@ -407,10 +400,9 @@ module t (
       bitq.push_back(1'b0);
       bitq.push_back(1'b1);
       bitq.push_back(1'b0);
-      bitq.push_back(1'b0);
       bytq = {<<8{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h84, 'haa, 'h2e}");
+      exp_bytq = '{'h84, 'haa, 'h5c};
+      `checkp(bytq, exp_bytq);
 
       bytq = bytq_init;
       bitq = {<<8{bit_q_t'({<<{bytq}})}};
@@ -421,10 +413,9 @@ module t (
       bitq.push_back(1'b1);
       bitq.push_back(1'b0);
       bitq.push_back(1'b0);
-      bitq.push_back(1'b1);
       bytq = {<<8{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h84, 'haa, 'h97}");
+      exp_bytq = '{'h84, 'haa, 'h2e};
+      `checkp(bytq, exp_bytq);
 
       bytq = bytq_init;
       bitq = {<<8{bit_q_t'({<<{bytq}})}};
@@ -436,10 +427,24 @@ module t (
       bitq.push_back(1'b0);
       bitq.push_back(1'b0);
       bitq.push_back(1'b1);
+      bytq = {<<8{bit_q_t'({<<{bitq}})}};
+      exp_bytq = '{'h84, 'haa, 'h97};
+      `checkp(bytq, exp_bytq);
+
+      bytq = bytq_init;
+      bitq = {<<8{bit_q_t'({<<{bytq}})}};
+      bitq.push_back(1'b1);
+      bitq.push_back(1'b1);
+      bitq.push_back(1'b1);
+      bitq.push_back(1'b0);
+      bitq.push_back(1'b1);
+      bitq.push_back(1'b0);
+      bitq.push_back(1'b0);
+      bitq.push_back(1'b1);
       bitq.push_back(1'b1);
       bytq = {<<8{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h84, 'haa, 'h97, 'h80}");
+      exp_bytq = '{'h84, 'haa, 'h97, 'h80};
+      `checkp(bytq, exp_bytq);
     end
 
     // Nested stream of a byte queue, without a cast on the inner stream
@@ -472,85 +477,49 @@ module t (
     // Test StreamR (>>) operations - fairly simple since this should maintain left-to-right order.
     begin
       bit_q_t bitq;
+      bit exp_bitq[$];
       byte_q_t bytq;
+      byte exp_bytq[$];
 
       bitq = {1'b1, 1'b0, 1'b1, 1'b0, 1'b1, 1'b0, 1'b1, 1'b0};
       bitq = {>>4{bit_q_t'({<<{bitq}})}};
-      s = $sformatf("bitq=%p", bitq);
-      `checks(s, "bitq='{'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1}");
+      exp_bitq = '{'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1};
+      `checkp(bitq, exp_bitq);
 
       bytq = {8'h84, 8'haa};
       bitq = {>>{bit_q_t'({<<{bytq}})}};
-      s = $sformatf("bitq=%p", bitq);
-      `checks(
-          s,
-          "bitq='{'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h0, 'h1}");
+      exp_bitq = '{'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h0, 'h1, 'h0, 'h0, 'h0, 'h0, 'h1};
+      `checkp(bitq, exp_bitq);
 
-      bitq = {
-        1'b1,
-        1'b0,
-        1'b1,
-        1'b0,
-        1'b1,
-        1'b0,
-        1'b1,
-        1'b0,
-        1'b1,
-        1'b1,
-        1'b0,
-        1'b0,
-        1'b0,
-        1'b0,
-        1'b1,
-        1'b0
-      };
+      bitq = {1'b1, 1'b0, 1'b1, 1'b0, 1'b1, 1'b0, 1'b1, 1'b0, 1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0, 1'b1, 1'b0};
       bytq = {>>2{byte_q_t'({<<{bitq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h43, 'h55}");
+      exp_bytq = '{'h43, 'h55};
+      `checkp(bytq, exp_bytq);
 
       bytq = {8'h12, 8'h34, 8'h56};
       bytq = {>>{byte_q_t'({<<{bytq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h6a, 'h2c, 'h48}");
+      exp_bytq = '{'h6a, 'h2c, 'h48};
+      `checkp(bytq, exp_bytq);
 
       bitq = {1'b1, 1'b0, 1'b1, 1'b0, 1'b1, 1'b0, 1'b1, 1'b0};
       bitq = {>>6{bit_q_t'({>>{bitq}})}};
-      s = $sformatf("bitq=%p", bitq);
-      `checks(s, "bitq='{'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0}");
+      exp_bitq = '{'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0};
+      `checkp(bitq, exp_bitq);
 
       bytq = {8'h84, 8'haa};
       bitq = {>>{bit_q_t'({>>{bytq}})}};
-      s = $sformatf("bitq=%p", bitq);
-      `checks(
-          s,
-          "bitq='{'h1, 'h0, 'h0, 'h0, 'h0, 'h1, 'h0, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0}");
+      exp_bitq = '{'h1, 'h0, 'h0, 'h0, 'h0, 'h1, 'h0, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0, 'h1, 'h0};
+      `checkp(bitq, exp_bitq);
 
-      bitq = {
-        1'b1,
-        1'b0,
-        1'b1,
-        1'b0,
-        1'b1,
-        1'b0,
-        1'b1,
-        1'b0,
-        1'b1,
-        1'b1,
-        1'b0,
-        1'b0,
-        1'b0,
-        1'b0,
-        1'b1,
-        1'b0
-      };
+      bitq = {1'b1, 1'b0, 1'b1, 1'b0, 1'b1, 1'b0, 1'b1, 1'b0, 1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0, 1'b1, 1'b0};
       bytq = {>>8{byte_q_t'({>>{bitq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'haa, 'hc2}");
+      exp_bytq = '{'haa, 'hc2};
+      `checkp(bytq, exp_bytq);
 
       bytq = {8'h12, 8'h34, 8'h56};
       bytq = {>>{byte_q_t'({>>{bytq}})}};
-      s = $sformatf("bytq=%p", bytq);
-      `checks(s, "bytq='{'h12, 'h34, 'h56}");
+      exp_bytq = '{'h12, 'h34, 'h56};
+      `checkp(bytq, exp_bytq);
     end
 
     begin

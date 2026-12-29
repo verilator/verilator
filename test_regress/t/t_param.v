@@ -15,7 +15,7 @@ module t (
   mnooverride #(10) mno ();
   mreal #1.2 mr ();
 
-  integer cyc = 1;
+  int cyc = 1;
   reg [4:0] bitsel;
 
   always @(posedge clk) begin

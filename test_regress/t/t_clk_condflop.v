@@ -27,7 +27,7 @@ module t (
       .q({q8, q3, q1})
   );
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin

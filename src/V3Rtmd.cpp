@@ -159,7 +159,7 @@ class RtmdTypeBuilder final {
         return new AstRtmdDTUnpackedArray{flp, dtypep, elemp, l, r};
     }
 
-    AstNodeRtmdDataType* newRtmdDataType(AstStructDType* dtypep) {
+    AstNodeRtmdDataType* newRtmdDataType(AstNodeUOrStructDType* dtypep) {
         // Gather all members
         AstRtmdMember* membersp = nullptr;
         for (AstMemberDType* const memberDTypep : dtypep->memberspList()) {
@@ -177,31 +177,14 @@ class RtmdTypeBuilder final {
         }
 
         FileLine* const flp = dtypep->fileline();
-        if (dtypep->packed()) return new AstRtmdDTPackedStruct{flp, dtypep->isSigned(), membersp};
-        return new AstRtmdDTUnpackedStruct{flp, dtypep, membersp};
-    }
-
-    AstNodeRtmdDataType* newRtmdDataType(AstUnionDType* dtypep) {
-        // Only packed unions are supported for now
-        if (!dtypep->packed()) return nullptr;
-
-        // Gather all members
-        AstRtmdMember* membersp = nullptr;
-        for (AstMemberDType* const memberDTypep : dtypep->memberspList()) {
-            AstNodeRtmdDataType* const typep = dataType(memberDTypep->subDTypep());
-            // If member is not representable, the whole type is not representable
-            if (!typep) {
-                if (membersp) VL_DO_DANGLING(membersp->deleteTree(), membersp);
-                return nullptr;
-            }
-            FileLine* const flp = memberDTypep->fileline();
-            const std::string name = memberDTypep->prettyName();
-            const uint32_t lsb = memberDTypep->lsb();
-            membersp = AstNode::addNext(membersp, new AstRtmdMember{flp, name, typep, lsb});
+        const bool isSigned = dtypep->isSigned();
+        if (AstStructDType* const structp = VN_CAST(dtypep, StructDType)) {
+            if (structp->packed()) return new AstRtmdDTPackedStruct{flp, isSigned, membersp};
+            return new AstRtmdDTUnpackedStruct{flp, structp, membersp};
         }
-
-        FileLine* const flp = dtypep->fileline();
-        return new AstRtmdDTPackedUnion{flp, dtypep->isSigned(), membersp};
+        AstUnionDType* const unionp = VN_AS(dtypep, UnionDType);
+        if (unionp->packed()) return new AstRtmdDTPackedUnion{flp, isSigned, membersp};
+        return new AstRtmdDTUnpackedUnion{flp, unionp, membersp};
     }
     // Build the descriptor for the given data type
     AstNodeRtmdDataType* newDataType(AstNodeDType* dtypep) {
@@ -228,10 +211,7 @@ class RtmdTypeBuilder final {
             if (AstUnpackArrayDType* const dtp = VN_CAST(dtypep, UnpackArrayDType)) {
                 return newRtmdDataType(dtp);
             }
-            if (AstStructDType* const dtp = VN_CAST(dtypep, StructDType)) {
-                return newRtmdDataType(dtp);
-            }
-            if (AstUnionDType* const dtp = VN_CAST(dtypep, UnionDType)) {
+            if (AstNodeUOrStructDType* const dtp = VN_CAST(dtypep, NodeUOrStructDType)) {
                 return newRtmdDataType(dtp);
             }
             // Straight unsupported types (for now)
@@ -317,6 +297,23 @@ class RtmdBuilder final : public VNVisitor {
 
     static std::string rtmdName(const AstNode* nodep) {
         return AstNode::prettyName(VName::dehash(nodep->name()));
+    }
+
+    // Whether tracing can dump a value of the type
+    static bool traceable(const AstNodeRtmdDataType* typep) {
+        if (const AstRtmdDTAtom* const atomp = VN_CAST(typep, RtmdDTAtom)) {
+            return atomp->keyword() != VBasicDTypeKwd::STRING;
+        }
+        if (const AstRtmdDTUnpackedArray* const arrayp = VN_CAST(typep, RtmdDTUnpackedArray)) {
+            return traceable(arrayp->elemRtmddtp());
+        }
+        if (const AstRtmdDTUnpackedStruct* const structp = VN_CAST(typep, RtmdDTUnpackedStruct)) {
+            for (const AstRtmdMember* const memberp : structp->memberspList()) {
+                if (!traceable(memberp->rtmddtp())) return false;
+            }
+            return true;
+        }
+        return !VN_IS(typep, RtmdDTUnpackedUnion);
     }
 
     void addItem(AstNodeRtmdItem* itemp, AstRtmdHier* overridep = nullptr) {
@@ -485,8 +482,7 @@ class RtmdBuilder final : public VNVisitor {
         // Build the var type descriptor
         AstRtmdVarType* const varTypep = m_typeBuilder.varType(nodep, rtmdTypep);
         // Build the variable descriptor
-        // Tracing reads values as bits, which a string's storage is not
-        const bool traced = nodep->isTrace() && !nodep->dtypep()->containsString();
+        const bool traced = nodep->isTrace() && traceable(rtmdTypep);
         AstVarRef* const refp = traced ? new AstVarRef{flp, nodep, VAccess::READ} : nullptr;
         AstRtmdVar* const sigp = new AstRtmdVar{flp, rtmdName(nodep), varTypep, refp};
         sigp->traced(traced);

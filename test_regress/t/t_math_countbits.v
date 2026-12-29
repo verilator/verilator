@@ -75,7 +75,7 @@ module t (
 
   logic [31:0] val = 32'h70008421;
 
-  integer cyc = 0;
+  int cyc;
   // Test loop
   always @(posedge clk) begin
     cyc <= cyc + 1;

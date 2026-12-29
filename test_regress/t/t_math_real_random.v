@@ -15,7 +15,7 @@ module t(/*AUTOARG*/
   );
   input clk;
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc;
   reg [63:0] sum;
 
@@ -90,7 +90,7 @@ module check(/*AUTOARG*/
   always_comb rs = cis;
 
   input clk;
-  input integer cyc;
+  input int cyc;
   real          sum;
 
   always_ff @ (negedge clk) begin

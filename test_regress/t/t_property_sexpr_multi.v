@@ -33,7 +33,7 @@ module t (
   event e10;
   event e11;
   event e12;
-  integer cyc = 1;
+  int cyc = 1;
 
   typedef struct {
     bit fails;

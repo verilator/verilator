@@ -18,7 +18,7 @@ module fsm_caseitem_varrhs_bad (
   } state_t;
 
   logic start;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t other_d;
@@ -58,7 +58,7 @@ module fsm_caseitem_then_nonconst_bad (
   } state_t;
 
   logic sel;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t other_d;
@@ -99,7 +99,7 @@ module fsm_caseitem_else_nonconst_bad (
   } state_t;
 
   logic sel;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t other_d;
@@ -142,7 +142,7 @@ module fsm_oneblock_then_bad (
 
   logic rst;
   logic sel;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
 
@@ -185,7 +185,7 @@ module fsm_oneblock_else_bad (
 
   logic rst;
   logic sel;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
 
@@ -228,7 +228,7 @@ module fsm_combo_sel_expr_bad (
 
   logic rst;
   logic start;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
 
@@ -273,7 +273,7 @@ module fsm_normalized_if_noelse (
   } state_t;
   logic rst;
   logic start;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
 
@@ -312,7 +312,7 @@ module fsm_normalized_if_then_nonconst_bad (
     S2 = 2'd2
   } state_t;
   logic sel;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t tmp_a;
@@ -354,7 +354,7 @@ module fsm_normalized_if_else_nonconst_bad (
     S2 = 2'd2
   } state_t;
   logic sel;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t tmp_a;
@@ -396,7 +396,7 @@ module fsm_normalized_if_temp_mismatch_bad (
     S2 = 2'd2
   } state_t;
   logic sel;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t tmp_a;
@@ -436,7 +436,7 @@ module fsm_normalized_if_then_state_else_other_bad (
     S2 = 2'd2
   } state_t;
   logic sel;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t tmp_a;
@@ -476,7 +476,7 @@ module fsm_normalized_if_same_temp_nofollow_bad (
   } state_t;
   logic sel;
   logic aux;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t tmp_a;
@@ -521,7 +521,7 @@ module fsm_normalized_if_follow_nonvar_bad (
   } state_t;
   logic sel;
   logic aux;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t tmp_a;
@@ -568,7 +568,7 @@ module fsm_normalized_if_follow_wrongfrom_bad (
   } state_t;
   logic sel;
   logic aux;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t tmp_a;
@@ -616,7 +616,7 @@ module fsm_normalized_if_follow_wronglhs_bad (
   } state_t;
   logic sel;
   logic aux;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t tmp_a;
@@ -664,7 +664,7 @@ module fsm_case_next_wrongrhs_bad (
   } state_t;
   logic rst;
   logic start;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
   state_t other_d;
@@ -698,7 +698,7 @@ module fsm_forced_wide (
     input logic clk
 );
 
-  integer cyc;
+  int cyc;
   logic rst;
   logic [30:0] state  /*verilator fsm_state*/;
 
@@ -757,7 +757,7 @@ module fsm_reset_commit_mismatch_bad (
 
   logic rst;
   logic start;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t other_q;
   state_t state_d;
@@ -806,7 +806,7 @@ module fsm_reset_then_bad (
 
   logic rst;
   logic sel;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
 
@@ -852,7 +852,7 @@ module fsm_oneblock_guarded (
     S2 = 2'd2
   } state_t;
   logic rst;
-  integer cyc;
+  int cyc;
   state_t state_q;
 
   initial begin
@@ -884,7 +884,7 @@ module fsm_forced_guarded (
   localparam logic [1:0] RUN = 2'd1;
   localparam logic [1:0] DONE = 2'd2;
   logic rst;
-  integer cyc;
+  int cyc;
   logic [1:0] state_q  /*verilator fsm_state*/;
   logic [1:0] state_d;
 
@@ -915,7 +915,7 @@ module t (
     input logic clk
 );
 
-  integer cyc;
+  int cyc;
 
   fsm_caseitem_varrhs_bad caseitem_varrhs_bad_u (.clk(clk));
   fsm_caseitem_then_nonconst_bad caseitem_then_nonconst_bad_u (.clk(clk));

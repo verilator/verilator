@@ -8,7 +8,7 @@ module t(
     input clk
   );
 
-  integer cyc = 0;
+  int cyc;
 
   bit failure;
   mutex check_bus(cyc, clk, failure);

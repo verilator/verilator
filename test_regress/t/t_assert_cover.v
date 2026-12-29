@@ -9,7 +9,7 @@ module t (
 );
 
   reg toggle;
-  integer cyc; initial cyc=1;
+  int cyc; initial cyc=1;
 
   Test test (/*AUTOINST*/
              // Inputs
@@ -152,7 +152,7 @@ endmodule
 module Sub
   (
   input clk,
-  input integer cyc
+  input int cyc
   );
 
   // Simple cover, per-instance

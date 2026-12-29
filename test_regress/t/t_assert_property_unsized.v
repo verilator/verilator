@@ -9,7 +9,7 @@ module t (
 );
 
   localparam MAX = 15;
-  integer cyc = 0;
+  int cyc;
 
   assert property (@(posedge clk) always[1: 2] 1);
 

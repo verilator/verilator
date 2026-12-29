@@ -10,13 +10,12 @@
 import vltest_bootstrap
 
 test.scenarios('vlt_all')
-test.top_filename = "t/t_opt_coalesce_port_keep.v"
+test.golden_filename = 't/' + test.name + ".$VERILATOR_FORMAT.out"
 
-test.compile(verilator_flags2=["--binary", "--stats", "-fno-coalesce"])
+test.compile(verilator_flags2=["--trace-fst", "--trace-saif", "--trace-vcd"])
 
 test.execute()
 
-# Without coalescing the inputs are kept, and their copies remain
-test.file_grep_not(test.stats, r'Optimizations, Coalesced references')
+test.trace_identical(test.trace_filename, test.golden_filename)
 
 test.passes()

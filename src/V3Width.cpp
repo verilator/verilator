@@ -1466,7 +1466,9 @@ class WidthVisitor final : public VNVisitor {
             const bool inParameterizedTemplate
                 = m_modep && (m_modep->dead() || m_modep->parameterizedTemplate());
 
-            if (VN_IS(nodep->lsbp(), Const) && nodep->msbConst() < nodep->lsbConst()) {
+            const AstConst* const lsbp = VN_CAST(nodep->lsbp(), Const);
+            if (lsbp && (lsbp->num().fitsInUInt() || lsbp->num().isFourState())
+                && nodep->msbConst() < nodep->lsbConst()) {
                 // Likely impossible given above width check
                 nodep->v3warn(E_UNSUPPORTED,
                               "Unsupported: left < right of bit extract: "  // LCOV_EXCL_LINE
@@ -1534,7 +1536,23 @@ class WidthVisitor final : public VNVisitor {
             }
             if (VN_IS(nodep->fromp()->dtypep()->skipRefp(), PackArrayDType))
                 V3Const::constifyEdit(nodep->lsbp());
-            if (VN_IS(nodep->lsbp(), Const) && nodep->msbConst() > frommsb) {
+            AstConst* const indexp = VN_CAST(nodep->lsbp(), Const);
+            if (indexp && !indexp->num().fitsInUInt() && !indexp->num().isFourState()) {
+                if (!m_doGenerate && !inParameterizedTemplate) {
+                    nodep->v3warn(SELRANGE, "Selection index out of range: "
+                                                << indexp->prettyNameQ() << " outside " << frommsb
+                                                << ":" << fromlsb);
+                }
+                // Use the first out-of-bounds bit so truncation cannot alias a valid bit.
+                const uint32_t offset = nodep->fromp()->width();
+                indexp->replaceWith(new AstConst{indexp->fileline(), offset});
+                VL_DO_DANGLING(pushDeletep(indexp), indexp);
+                // Prevent V3Const from reporting the synthetic index as a second SELRANGE.
+                nodep->declRange(VNumRange{});
+                nodep->didWidth(true);
+                return;
+            }
+            if (indexp && nodep->msbConst() > frommsb) {
                 // See also warning in V3Const
                 // We need to check here, because the widthCheckSized may silently
                 // add another SEL which will lose the out-of-range check
@@ -2455,6 +2473,7 @@ class WidthVisitor final : public VNVisitor {
         }
     }
     void visit(AstUnbounded* nodep) override {
+        if (nodep->didWidth()) return;  // From a substituted parameter reference
         nodep->dtypeSetInt();  // Used in int context
         if (VN_IS(nodep->backp(), IsUnbounded)) return;  // Ok, leave
         if (VN_IS(nodep->backp(), BracketArrayDType)) return;  // Ok, leave
@@ -2771,8 +2790,8 @@ class WidthVisitor final : public VNVisitor {
         widthCovergroupRanges(nodep->valuesp(), m_vup ? m_vup->dtypep()->width() : 0);
     }
     void visit(AstPow* nodep) override {
-        // Pow is special, output sign only depends on LHS sign, but
-        // function result depends on both signs
+        // Pow is special, output sign only depends on LHS sign (unless an unsigned
+        // context overrides it), but function result depends on both signs
         // RHS is self-determined (IEEE)
         // Real if either side is real (as with AstAdd)
         assertAtExpr(nodep);
@@ -2801,21 +2820,21 @@ class WidthVisitor final : public VNVisitor {
         }
 
         if (m_vup->final()) {
+            // LHS is context determined, so its sign is that of the expected type
             AstNodeDType* expDTypep = m_vup->dtypeOverridep(nodep->dtypep());
-            AstNodeDType* const lhsDTypep = nodep->lhsp()->dtypep()->skipRefp();
             expDTypep
                 = expDTypep->findBitOrLogicDType(expDTypep->width(), expDTypep->widthMin(),
-                                                 lhsDTypep->numeric(), expDTypep->isFourstate());
+                                                 expDTypep->numeric(), expDTypep->isFourstate());
             nodep->dtypep(expDTypep);
             iterateCheck(nodep, "LHS", nodep->lhsp(), CONTEXT_DET, FINAL, expDTypep, EXTEND_EXP);
             AstNode* newp = nullptr;  // No change
-            if (nodep->lhsp()->isSigned() && nodep->rhsp()->isSigned()) {
+            if (nodep->isSigned() && nodep->rhsp()->isSigned()) {
                 newp = new AstPowSS{nodep->fileline(), nodep->lhsp()->unlinkFrBack(),
                                     nodep->rhsp()->unlinkFrBack()};
-            } else if (nodep->lhsp()->isSigned() && !nodep->rhsp()->isSigned()) {
+            } else if (nodep->isSigned() && !nodep->rhsp()->isSigned()) {
                 newp = new AstPowSU{nodep->fileline(), nodep->lhsp()->unlinkFrBack(),
                                     nodep->rhsp()->unlinkFrBack()};
-            } else if (!nodep->lhsp()->isSigned() && nodep->rhsp()->isSigned()) {
+            } else if (!nodep->isSigned() && nodep->rhsp()->isSigned()) {
                 newp = new AstPowUS{nodep->fileline(), nodep->lhsp()->unlinkFrBack(),
                                     nodep->rhsp()->unlinkFrBack()};
             }
@@ -4467,6 +4486,14 @@ class WidthVisitor final : public VNVisitor {
             // Var hasn't been widthed, so make it so.
             userIterate(nodep->varp(), nullptr);
         }
+        if (!m_paramsOnly && nodep->varp()->isParam()
+            && VN_IS(nodep->varp()->valuep(), Unbounded)) {
+            AstUnbounded* const newp = new AstUnbounded{nodep->fileline()};
+            nodep->replaceWith(newp);
+            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+            newp->didWidth(true);
+            return;
+        }
         if (!m_paramsOnly && nodep->varp()->isIfaceArraySplit()) {
             replaceSplitIfaceArrayRef(nodep);
             return;
@@ -5063,6 +5090,8 @@ class WidthVisitor final : public VNVisitor {
         nodep->refDTypep(iterateEditMoveDTypep(nodep, nodep->subDTypep()));
         nodep->widthFromSub(nodep->subDTypep());
         nodep->dtypeFrom(nodep->subDTypep());
+        // Copying or comparing the struct does so to the event
+        if (hasEventLeaf(nodep->subDTypep())) v3Global.setAssignsEvents();
         if (nodep->valuep()) {
             userIterateAndNext(nodep->valuep(),
                                WidthVP{nodep->dtypep(), PRELIM, STREAM_USE_NONE, true}.p());
@@ -6775,6 +6804,7 @@ class WidthVisitor final : public VNVisitor {
             return;
         }
         userIterateChildren(nodep, WidthVP{SELF, BOTH}.p());
+        v3Global.setAssignsEvents();  // The copy shares the events of the source
         // IEEE 1800-2023 8.12: The copy has the type of the source; the assignment checks it
         nodep->dtypeFrom(nodep->rhsp());
         processNewCheck(nodep);
@@ -8171,10 +8201,8 @@ class WidthVisitor final : public VNVisitor {
             }
         }
 
-        if (nodep->hasDType() && nodep->dtypep()->isEvent()) {
-            checkEventAssignment(nodep);
-            v3Global.setAssignsEvents();
-        }
+        if (nodep->hasDType() && nodep->dtypep()->isEvent()) checkEventAssignment(nodep);
+        if (hasEventLeaf(nodep->dtypep())) v3Global.setAssignsEvents();
     }
 
     void visit(AstRSRule* nodep) override {
@@ -8824,6 +8852,8 @@ class WidthVisitor final : public VNVisitor {
                                     << V3Error::warnAdditionalInfo()
                                     << v3Global.opt.filePathLookedMsg(nodep->modNameFileline(),
                                                                       nodep->modName()));
+                VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+                return;
             }
             if (nodep->rangep()) userIterateAndNext(nodep->rangep(), WidthVP{SELF, BOTH}.p());
             userIterateAndNext(nodep->pinsp(), nullptr);
@@ -9947,6 +9977,12 @@ class WidthVisitor final : public VNVisitor {
         return dtypep->isAggregateType();
     }
 
+    static bool hasEventLeaf(const AstNodeDType* dtypep) {
+        if (!dtypep) return false;
+        dtypep = dtypep->skipRefp();
+        while (dtypep->isNonPackedArray()) dtypep = dtypep->subDTypep()->skipRefp();
+        return dtypep->isEvent();
+    }
     void visit_cmp_eq_gt(AstNodeBiop* nodep, const ComparisonType cmpType) {
         // CALLER: AstEq, AstGt, ..., AstLtS
         // Real allowed if and only if real_lhs set
@@ -9978,6 +10014,9 @@ class WidthVisitor final : public VNVisitor {
                 userIterateAndNext(nodep->lhsp(), WidthVP{CONTEXT_DET, PRELIM}.p());
                 userIterateAndNext(nodep->rhsp(), WidthVP{CONTEXT_DET, PRELIM}.p());
             }
+
+            // Events are equal only if the same event
+            if (hasEventLeaf(nodep->lhsp()->dtypep())) v3Global.setAssignsEvents();
 
             const string wildSuggestQ = VN_IS(nodep, EqWild) ? "'=='" : "'!='";
             AstNodeStmt* tempsp = nullptr;  // Assignments to temporaries of impure operands

@@ -121,7 +121,7 @@ static void checkDataHazards(OrderMTaskGraph& mTaskGraph) {
 
 static std::unique_ptr<OrderMTaskGraph> partition(OrderMoveGraph& moveGraph) {
     // Build the initial MTask graph. Initially, each MTask just wraps one OrderMoveVertex, or a
-    // threads_group part of them. We will merge MTasks together and eventually each MTask will
+    // part of a group of them. We will merge MTasks together and eventually each MTask will
     // wrap a large number of OrderMoveVertex (and the logic nodes therein).
     std::unique_ptr<OrderMTaskGraph> mTaskGraphp = OrderMTaskGraph::build(moveGraph);
     mTaskGraphp->hashGraphDebug("initial MTask graph");
@@ -272,8 +272,8 @@ AstNodeStmt* V3Order::createParallel(OrderMoveGraph& moveGraph, const std::strin
         }
 
         // Add initially ready vertices within this MTask to the serializer as seeds,
-        // and unlink them from the vertex list in the MTask as we go. (The serializer
-        // uses the list links in the vertex, so must unlink it here.)
+        // and unlink them from the vertex list in the MTask as we go. (The vertices are
+        // deleted as they are emitted below, so must unlink them here.)
         while (OrderMoveVertex* const mVtxp = mTaskp->vertexList().unlinkFront()) {
             if (mVtxp->inEmpty()) serializer.addSeed(mVtxp);
         }

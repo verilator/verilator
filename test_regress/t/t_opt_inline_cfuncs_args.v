@@ -8,7 +8,7 @@ module t (
     input wire clk
 );
 
-  integer cyc = 0;
+  int cyc;
   reg [31:0] acc;
 
   task automatic add_pair(input [31:0] a, input [31:0] b, inout [31:0] sum);

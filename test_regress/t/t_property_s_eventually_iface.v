@@ -18,7 +18,7 @@ module t;
   bit clk = 0;
   initial forever #1 clk = ~clk;
 
-  integer cyc = 0;
+  int cyc;
 
   my_if u_if (.clk(clk));
 

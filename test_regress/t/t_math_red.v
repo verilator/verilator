@@ -13,8 +13,7 @@ module t (
     input clk
 );
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
 
   reg [67:0] r;
 

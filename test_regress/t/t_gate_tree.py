@@ -26,7 +26,7 @@ def gen(filename):
         fh.write("module t (clk);\n")
         fh.write("  input clk;\n")
         fh.write("\n")
-        fh.write("  integer cyc=0;\n")
+        fh.write("  int cyc;\n")
         fh.write("  reg reset;\n")
         fh.write("\n")
 

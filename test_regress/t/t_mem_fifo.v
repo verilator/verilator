@@ -8,8 +8,8 @@ module t (
     input clk
 );
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
+
   reg [63:0] crc;
 
   wire [65:0] outData;  // From fifo of fifo.v

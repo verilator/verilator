@@ -237,6 +237,10 @@ class DfgToAstVisitor final : DfgVisitor {
         m_resultp = new AstSel{flp, fromp, lsbp, static_cast<int>(vtxp->width())};
     }
 
+    void visit(DfgFence* vtxp) override {
+        m_resultp = convertDfgVertexToAstNodeExpr(vtxp->srcp());
+    }
+
     void visit(DfgMux* vtxp) override {
         FileLine* const flp = vtxp->fileline();
         AstNodeExpr* const fromp = convertDfgVertexToAstNodeExpr(vtxp->fromp());
@@ -269,9 +273,18 @@ class DfgToAstVisitor final : DfgVisitor {
             FileLine* const flp = vtx.driverFileLine() ? vtx.driverFileLine() : vtx.fileline();
             AstVarRef* const lhsp = new AstVarRef{flp, vtx.vscp(), VAccess::WRITE};
 
-            // Add it to the scope holding the target variable
+            // Add it to the scope of the logic driving the variable. A copy from another scope
+            // is not logic, so assign it in its own scope, or a constant, which can differ
+            // between instances, in the root scope.
+            AstScope* scopep = vtx.driverScopep();
+            const DfgVertex* valp = vtx.srcp();
+            while (const DfgFence* const fencep = valp->cast<DfgFence>()) valp = fencep->srcp();
+            if (valp != vtx.srcp()) {
+                scopep = valp->is<DfgConst>() ? v3Global.rootp()->topScopep()->scopep()
+                                              : vtx.vscp()->scopep();
+            }
             VL_RESTORER(m_activep);
-            m_activep = getCombActive(vtx.vscp()->scopep());
+            m_activep = getCombActive(scopep);
 
             // If there is a default value, render all drivers under an AstAlways
             VL_RESTORER(m_alwaysp);

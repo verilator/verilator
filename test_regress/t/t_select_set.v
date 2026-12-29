@@ -11,7 +11,7 @@ module t (
   reg [63:0] inwide;
   reg [39:0] addr;
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
 `ifdef TEST_VERBOSE

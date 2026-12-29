@@ -37,7 +37,7 @@ module t (clk);
 endmodule
 
 module Check(input clk, output logic reset, input reg [255:0] v2_0);
-  integer cyc=0;
+  int cyc;
   always @ (posedge clk) begin
     cyc <= cyc + 1;
 `ifdef TEST_VERBOSE

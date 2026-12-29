@@ -25,7 +25,7 @@ module t (
 
   logic rst;
   logic start;
-  integer cyc;
+  int cyc;
   state_t state  /*verilator fsm_state*/;
   P::A a;
   logic done;

@@ -8,7 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc = 1;
+  int cyc = 1;
 
   ifc ifc ();  // Cell name hides interface's name
   assign ifc.ifi = 55;

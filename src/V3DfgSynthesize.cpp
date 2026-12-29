@@ -1152,6 +1152,14 @@ class AstToDfgSynthesize final {
         return true;
     }
 
+    // Returns true if all paths through 'edgep' go through 'branchp', an out-edge of a branch
+    bool branchDominates(const CfgEdge* const branchp, const CfgEdge* const edgep) {
+        if (branchp == edgep) return true;
+        // The CFG is acyclic, so a join can also be reached without going through 'branchp'
+        if (branchp->dstp()->isJoin()) return false;
+        return m_domTree.dominates(branchp->dstp(), edgep->srcp());
+    }
+
     // Given two joining control flow edges, compute how to join their symbols.
     // Returns the predicaete to join over, and the 'then' and 'else' blocks.
     std::tuple<DfgVertexVar*, const CfgBlock*, const CfgBlock*>  //
@@ -1174,14 +1182,14 @@ class AstToDfgSynthesize final {
         // it's as if there was an empty block on that critical edge which
         // is dominated by that path.
 
-        if (takenEdgep == ap || m_domTree.dominates(takenEdgep->dstp(), ap->srcp())) {
-            if (untknEdgep == bp || m_domTree.dominates(untknEdgep->dstp(), bp->srcp())) {
+        if (branchDominates(takenEdgep, ap)) {
+            if (branchDominates(untknEdgep, bp)) {
                 // Taken path dominates 'ap' and untaken dominates 'bp', use the branch condition
                 ++m_ctx.m_synt.joinUsingBranchCondition;
                 return std::make_tuple(m_bbToCondp[domp], ap->srcp(), bp->srcp());
             }
-        } else if (takenEdgep == bp || m_domTree.dominates(takenEdgep->dstp(), bp->srcp())) {
-            if (untknEdgep == ap || m_domTree.dominates(untknEdgep->dstp(), ap->srcp())) {
+        } else if (branchDominates(takenEdgep, bp)) {
+            if (branchDominates(untknEdgep, ap)) {
                 // Taken path dominates 'bp' and untaken dominates 'ap', use the branch condition
                 ++m_ctx.m_synt.joinUsingBranchCondition;
                 return std::make_tuple(m_bbToCondp[domp], bp->srcp(), ap->srcp());
@@ -1587,6 +1595,40 @@ class AstToDfgSynthesize final {
         return true;
     }
 
+    // Make the synthesized logic read variables of other scopes through fences, one for each
+    // use, as an operation vertex must have only one sink
+    void addInputFences() {
+        AstScope* const scopep = m_logicp->scopep();
+        std::vector<DfgVertex*>& synth = m_logicp->synth();
+        // Note: 'make' appends the new fences to 'synth', they need no processing
+        for (size_t i = 0, n = synth.size(); i < n; ++i) {
+            DfgVertex* const vtxp = synth[i];
+            for (size_t j = 0; j < vtxp->nInputs(); ++j) {
+                DfgVertexVar* const varp
+                    = vtxp->inputp(j) ? vtxp->inputp(j)->cast<DfgVertexVar>() : nullptr;
+                if (!varp || !DfgFence::isNeeded(varp->driverScopep(), scopep)) continue;
+                DfgFence* const fencep = make<DfgFence>(varp->fileline(), varp->dtype(), scopep);
+                fencep->srcp(varp);
+                vtxp->inputp(j, fencep);
+            }
+        }
+    }
+
+    // Make the values driving 'lval' cross into 'oScopep' through fences
+    void addOutputFences(DfgVertex& lval, AstScope* oScopep) {
+        for (size_t i = 0; i < lval.nInputs(); ++i) {
+            DfgVertex* const srcp = lval.inputp(i);
+            // Nested splices and array adapters are part of the assignment target
+            if (srcp->is<DfgVertexSplice>() || srcp->is<DfgUnitArray>()) {
+                addOutputFences(*srcp, oScopep);
+                continue;
+            }
+            DfgFence* const fencep = make<DfgFence>(srcp->fileline(), srcp->dtype(), oScopep);
+            fencep->srcp(srcp);
+            lval.inputp(i, fencep);
+        }
+    }
+
     // Add the synthesized values as drivers to the output variables of the current DfgLogic
     bool addSynthesizedOutput(SymTab& oSymTab) {
         // It's possible we think a variable is written by the DfgLogic when
@@ -1604,6 +1646,8 @@ class AstToDfgSynthesize final {
             return false;
         }
 
+        addInputFences();
+
         // Add sinks to read the computed values for the target variables
         return !m_logicp->foreachSink([&](DfgVertex& sink) {
             DfgUnresolved* const unresolvedp = sink.as<DfgUnresolved>();
@@ -1614,24 +1658,27 @@ class AstToDfgSynthesize final {
             // If the output is not used further in the synthesized logic itself,
             // then resp will be deleted before we return, so we can just use
             // its splice directly without ending up with a multi-use operation.
-            if (!resp->hasSinks()) {
-                unresolvedp->addDriver(resp->srcp()->as<DfgVertexSplice>());
-                return false;  // OK, continue.
+            DfgVertexSplice* splicep = resp->srcp()->as<DfgVertexSplice>();
+            if (resp->hasSinks()) {
+                // TODO: computePropagatedDrivers cannot handle arrays, should
+                // never happen with simple continous assignments
+                if (!resp->isPacked()) {
+                    ++m_ctx.m_synt.nonSynArray;
+                    return true;  // Not OK, give up
+                }
+
+                // We need to add a new splice to avoid multi-use of the original splice
+                splicep = new DfgSplicePacked{m_dfg, resp->fileline(), resp->dtype()};
+                // Drivers are the same
+                const std::vector<Driver> drivers = computePropagatedDrivers({}, resp);
+                for (const Driver& d : drivers) splicep->addDriver(d.m_vtxp, d.m_lo, d.m_flp);
             }
 
-            // TODO: computePropagatedDrivers cannot handle arrays, should
-            // never happen with simple continous assignments
-            if (!resp->isPacked()) {
-                ++m_ctx.m_synt.nonSynArray;
-                return true;  // Not OK, give up
+            // A variable assigned in another scope is driven through fences
+            AstScope* const oScopep = varp->driverScopep();
+            if (DfgFence::isNeeded(m_logicp->scopep(), oScopep)) {
+                addOutputFences(*splicep, oScopep);
             }
-
-            // We need to add a new splice to avoid multi-use of the original splice
-            DfgSplicePacked* const splicep
-                = new DfgSplicePacked{m_dfg, resp->fileline(), resp->dtype()};
-            // Drivers are the same
-            const std::vector<Driver> drivers = computePropagatedDrivers({}, resp);
-            for (const Driver& d : drivers) splicep->addDriver(d.m_vtxp, d.m_lo, d.m_flp);
             unresolvedp->addDriver(splicep);
             return false;  // OK, continue
         });
@@ -1824,9 +1871,10 @@ class AstToDfgSynthesize final {
                 src.as<DfgVertexVar>()->vscp()->user4p(&src);
                 return false;
             });
-            V3DfgPasses::addAstRefs(m_dfg, logicp->nodep(), [](AstNode* varp) {  //
-                return varp->user4u().to<DfgVertexVar*>();
-            });
+            V3DfgPasses::addAstRefs(m_dfg, logicp->nodep(), logicp->scopep(),
+                                    [](AstNode* varp) {  //
+                                        return varp->user4u().to<DfgVertexVar*>();
+                                    });
             VL_DO_DANGLING(logicp->unlinkDelete(m_dfg), logicp);
         }
         debugDump("synth-selected");
@@ -1942,9 +1990,10 @@ class AstToDfgSynthesize final {
                     src.as<DfgVertexVar>()->vscp()->user4p(&src);
                     return false;
                 });
-                V3DfgPasses::addAstRefs(m_dfg, logicp->nodep(), [](AstNode* varp) {  //
-                    return varp->user4u().to<DfgVertexVar*>();
-                });
+                V3DfgPasses::addAstRefs(m_dfg, logicp->nodep(), logicp->scopep(),
+                                        [](AstNode* varp) {  //
+                                            return varp->user4u().to<DfgVertexVar*>();
+                                        });
             }
 
             // Delete this DfgLogic

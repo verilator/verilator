@@ -13,14 +13,14 @@ typedef struct packed {
 
 // This interface is not connected to any cells
 interface ifc_inner (
-    input integer cyc
+    input int cyc
 );
   integer value;
 endinterface
 
 interface ifc (
     input logic clk,
-    input integer cyc
+    input int cyc
 );
   integer value;
   struct_t the_struct;
@@ -31,7 +31,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   ifc intf_1 (.*);
   ifc intf_2 (.*);

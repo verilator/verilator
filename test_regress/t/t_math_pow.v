@@ -222,7 +222,7 @@ module t (
   endtask
 
   // verilog_format: off
-  integer cyc; initial cyc=1;
+  int cyc; initial cyc=1;
   integer last_cyc;
   always @ (posedge clk) begin
     if (cyc!=0) begin

@@ -24,7 +24,7 @@ module t (
 
   t_assert t_assert_i ();
 
-  integer cyc = 0;
+  int cyc;
   localparam logic [95:0] WIDE_INIT = 96'h12345678_9abcdef0_13579bdf;
   localparam logic [94:0] WIDE_FORCE95 = {3'b101, 32'h12345678, 32'h89abcdef, 28'h2468ace};
 

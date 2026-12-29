@@ -32,8 +32,6 @@
 
 #include "V3Stats.h"
 
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -45,12 +43,8 @@ class CoalesceVisitor final : public VNVisitorConst {
     // Cleared on netlist
     //  AstVarScope::user1p()  -> AstVarScope*. The signal this one is a copy of
     //  AstVarScope::user2()   -> uint64_t. Number of references that write it
-    //  AstVarScope::user3()   -> bool. Used in a sensitivity list
-    //  AstVarScope::user4p()  -> AstConst*. The constant assigned to it, if any
     const VNUser1InUse m_user1InUse;
     const VNUser2InUse m_user2InUse;
-    const VNUser3InUse m_user3InUse;
-    const VNUser4InUse m_user4InUse;
 
     // STATE
     std::vector<AstNodeVarRef*> m_refps;  // All references, to redirect at the end
@@ -80,10 +74,6 @@ class CoalesceVisitor final : public VNVisitorConst {
         // Must be a whole variable assigned from a whole variable
         const AstVarRef* const lhsp = VN_CAST(nodep->lhsp(), VarRef);
         if (!lhsp) return;
-        if (AstConst* const constp = VN_CAST(nodep->rhsp(), Const)) {
-            lhsp->varScopep()->user4p(constp);
-            return;
-        }
         const AstVarRef* const rhsp = VN_CAST(nodep->rhsp(), VarRef);
         if (!rhsp) return;
         // Check types: plain vectors of the same width, or the same type. A copy that
@@ -104,55 +94,10 @@ class CoalesceVisitor final : public VNVisitorConst {
         lVscp->user1p(rVscp);
     }
 
-    using ConstCache = std::unordered_map<const AstVarScope*, const AstConst*>;
-
-    // Resolve each copy-chain suffix once, including nonconstant and cyclic suffixes
-    static const AstConst* constOf(const AstVarScope* vscp, ConstCache& cache) {
-        std::vector<const AstVarScope*> path;
-        const AstConst* constp = nullptr;
-        // A null entry also breaks cycles while this path is being visited
-        while (!constp && vscp && vscp->user2() == 1 && cache.emplace(vscp, nullptr).second) {
-            path.push_back(vscp);
-            constp = VN_CAST(vscp->user4p(), Const);
-            vscp = VN_CAST(vscp->user1p(), VarScope);
-        }
-        // Stopped at a variable resolved before
-        if (!constp && vscp) {
-            const ConstCache::const_iterator it = cache.find(vscp);
-            if (it != cache.end()) constp = it->second;
-        }
-        for (const AstVarScope* const seenp : path) cache[seenp] = constp;
-        return constp;
-    }
-
-    // A kept port that gets the same constant in every instance has no logic to share, so
-    // it is not kept, and the constant can be folded into the instances
-    void releaseConstPorts() {
-        ConstCache cache;
-        // The constant of each kept port in all its instances so far, nullptr if they differ
-        std::unordered_map<AstVar*, const AstConst*> consts;
-        std::unordered_set<const AstVarScope*> seen;
-        for (const AstNodeVarRef* const refp : m_refps) {
-            const AstVarScope* const vscp = refp->varScopep();
-            if (!vscp->varp()->keepPort() || !seen.insert(vscp).second) continue;
-            const AstConst* const constp = constOf(vscp, cache);
-            const auto pair = consts.emplace(vscp->varp(), constp);
-            const AstConst*& seenp = pair.first->second;
-            if (!pair.second && seenp && !(constp && constp->sameTree(seenp))) seenp = nullptr;
-        }
-        for (const auto& pair : consts) {
-            if (pair.second) pair.first->keepPort(false);
-        }
-    }
-
     // The signal the given one is a copy of, or nullptr if it is not a copy of one
     static AstVarScope* driverOf(AstVarScope* vscp) {
         // Don't substitute if written more than once
         if (vscp->user2() != 1) return nullptr;
-        // A port V3Inst kept for an instance that remains a module stays a variable of its
-        // own, so the module's instances can share code. With several threads, a clock is
-        // coalesced instead, as it would otherwise add serial trigger work.
-        if (vscp->varp()->keepPort() && !(v3Global.opt.mtasks() && vscp->user3())) return nullptr;
         return VN_AS(vscp->user1p(), VarScope);
     }
 
@@ -178,10 +123,6 @@ class CoalesceVisitor final : public VNVisitorConst {
         m_refps.push_back(nodep);
         if (nodep->access().isWriteOrRW()) nodep->varScopep()->user2Inc();
     }
-    void visit(AstSenItem* nodep) override {
-        iterateChildrenConst(nodep);
-        if (const AstNodeVarRef* const refp = nodep->varrefp()) refp->varScopep()->user3(true);
-    }
     void visit(AstAssignW* nodep) override {
         iterateChildrenConst(nodep);
         // continuous assignment
@@ -201,22 +142,12 @@ class CoalesceVisitor final : public VNVisitorConst {
     explicit CoalesceVisitor(AstNetlist* nodep) {
         // Gather the references and the copy assignments
         iterateConst(nodep);
-        releaseConstPorts();
 
         // Redirect the references at the signal each chain of copies ends on
         for (AstNodeVarRef* const refp : m_refps) {
             AstVarScope* const vscp = refp->varScopep();
             AstVarScope* const rootp = findEquivalent(vscp);
             if (!rootp) continue;
-            // A reference redirected to another scope makes the code of this scope specific
-            // to that instance, so its instances can't share it. Only a clock port, whose
-            // copy costs trigger work, is redirected across scopes.
-            if (rootp->scopep() != vscp->scopep()
-                && !(vscp->varp()->direction() == VDirection::INPUT && vscp->user3())) {
-                continue;
-            }
-            // A kept clock is coalesced, so it is no longer kept
-            vscp->varp()->keepPort(false);
             // The sole write of a copy is the copy assignment itself, keep it
             if (refp->access().isWriteOrRW()) {
                 ++m_nCoalesced;

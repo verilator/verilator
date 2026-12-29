@@ -7,6 +7,7 @@
 // verilog_format: off
 `define stop $stop
 `define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define checks(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
 module t;
@@ -109,6 +110,29 @@ module t;
     cmp_z_operand = 7'h7f;
     #1;
     `checkh(cmp_z(cmp_z_operand), {6'b010011, 6'b011100});
+  end
+
+  bit [7:0] fmt_p;
+  bit [7:0] fmt_q;
+  wire fmt_a = fmt_p < fmt_q;
+  wire fmt_y = ^{fmt_a, ~fmt_a, ~fmt_a, 1'b1};
+
+  // A one bit expression formats as one digit
+  initial begin
+    string fmt_s;
+    string fmt_exp;
+    for (int i = 0; i < 100; ++i) begin
+      fmt_p = 8'(i * 3);
+      fmt_q = 8'(i * 7);
+      #1;
+      fmt_exp = fmt_a ? "0" : "1";
+      fmt_s = $sformatf("%b", fmt_y);
+      `checks(fmt_s, fmt_exp);
+      fmt_s = $sformatf("%h", fmt_y);
+      `checks(fmt_s, fmt_exp);
+      fmt_s = $sformatf("%o", fmt_y);
+      `checks(fmt_s, fmt_exp);
+    end
   end
 
   bit red_done;

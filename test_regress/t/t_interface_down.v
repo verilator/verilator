@@ -15,7 +15,7 @@ module t (
 `else  //verilator no_inline_module
 `endif
 
-  integer cyc = 1;
+  int cyc = 1;
 
   ifc itop1a ();
   ifc itop1b ();

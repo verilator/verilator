@@ -10,7 +10,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   reg [3:0] in;
   tri [3:0] bus = in;

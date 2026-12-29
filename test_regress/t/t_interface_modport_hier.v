@@ -75,7 +75,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   // Deep hierarchy test
   bus_if bus (clk);
