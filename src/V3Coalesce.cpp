@@ -88,6 +88,8 @@ class CoalesceVisitor final : public VNVisitorConst {
         // Both sides must be compatible
         AstVarScope* const lVscp = lhsp->varScopep();
         if (!isCoalescible(lVscp)) return;
+        // Can also be written from outside the model, so not just a copy
+        if (lVscp->varp()->isPrimaryInish()) return;
         AstVarScope* const rVscp = rhsp->varScopep();
         if (!isCoalescible(rVscp)) return;
         // Note the replacement
