@@ -202,6 +202,20 @@ module t (
     `checkd(c.count(), cyc[0] ? 11 : 0);
   end
 
+  // Equality with a constant, on values known only at runtime
+  always @(posedge clk) begin
+    string op;
+    op = cyc[0] ? "add" : "";
+    `checkh(op == "add", cyc[0]);
+    `checkh("add" == op, cyc[0]);
+    `checkh(op != "add", !cyc[0]);
+    `checkh("add" != op, !cyc[0]);
+    `checkh(op == "addi", 1'b0);
+    `checkh(op == "ad", 1'b0);
+    `checkh(op == "", !cyc[0]);
+    `checkh(op != "", cyc[0]);
+  end
+
   // Concatenations with formatted strings
   always @(posedge clk) begin
     string fmt;

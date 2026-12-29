@@ -3736,6 +3736,12 @@ extern std::string VL_PUTC_N(const std::string& lhs, IData rhs, CData ths) VL_PU
 extern CData VL_GETC_N(const std::string& lhs, IData rhs) VL_PURE;
 extern std::string VL_SUBSTR_N(const std::string& lhs, IData rhs, IData ths) VL_PURE;
 
+// Equality with a string literal, without constructing a std::string from the literal
+template <std::size_t N>
+inline bool VL_EQ_N_LIT(const std::string& lhs, const char (&rhsp)[N]) VL_PURE {
+    return lhs.size() == N - 1 && std::memcmp(lhs.data(), rhsp, N - 1) == 0;
+}
+
 inline IData VL_CMP_NN(const std::string& lhs, const std::string& rhs, bool ignoreCase) VL_PURE {
     // SystemVerilog does not allow a string variable to contain '\0'.
     // So C functions such as strcmp() can correctly compare strings.
