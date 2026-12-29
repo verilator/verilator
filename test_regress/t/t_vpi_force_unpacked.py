@@ -12,7 +12,7 @@ import vltest_bootstrap
 test.scenarios('simulator')
 
 test.compile(make_pli=True,
-             verilator_flags2=["--vpi --public-flat-rw", test.pli_filename])
+             verilator_flags2=["--binary --vpi --public-flat-rw", test.pli_filename])
 
 test.execute(use_libvpi=True)
 

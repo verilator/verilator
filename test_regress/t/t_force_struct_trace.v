@@ -12,6 +12,9 @@ module t;
   logic forced_sig;
   typedef struct {logic [1:0] d[0:1];} payload_t;
   payload_t s;
+  wire self[2]  /*verilator forceable*/;
+  assign self[0] = forced_sig;
+  assign self[1] = self[0];
   initial begin
     force forced_sig = 1'b1;
     $finish(0);

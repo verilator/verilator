@@ -30,6 +30,7 @@ module t (
 
   struct_t s_array[3];
   struct_t my_struct;
+  struct_t my_forceable  /*verilator forceable*/;
 
   // Test loop
   always @(posedge clk) begin
@@ -51,6 +52,7 @@ module t (
       force s_array[1].arr[2] = 2;
       force my_struct.x = 0;
       force my_struct.pt.b = 0;
+      force my_forceable.arr[2] = 2;
     end
     else if (cyc == 3) begin
       `checkh(s_array[1].x, 0);
@@ -73,6 +75,7 @@ module t (
       release s_array[1].arr[2];
       release my_struct.x;
       release my_struct.pt.b;
+      release my_forceable.arr[2];
     end
     else if (cyc == 6) begin
       `checkh(s_array[1].x, 0);
@@ -83,8 +86,10 @@ module t (
       my_struct.x <= 1;
       `checkh(my_struct.pt.b, 0);
       my_struct.pt.b <= 1;
+      my_forceable.arr[2] = 4;
     end
     else if (cyc == 7) begin
+      `checkh(my_forceable.arr[2], 4);
       `checkh(s_array[1].x, 1);
       `checkh(s_array[1].arr[2], 4);
       `checkh(my_struct.x, 1);

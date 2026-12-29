@@ -14,6 +14,12 @@ module t;
   wire single_copy[2];
   wire [6:0] narrow_copy[2];
   wire [64:0] wide_copy[2];
+  wire self[2]  /* verilator forceable */;
+  string self_str;
+
+  assign self[0] = source_value[0];
+  assign self[1] = self[0];
+  always @* self_str = $sformatf("%p", self);
 
   chain #(
       .WIDTH(1)

@@ -408,6 +408,11 @@ or "`ifdef`"'s may break other tools.
    target signal, set `__VforceEn` to all ones. To release the signal (or part
    thereof), set appropriate bits of the `__VforceEn` signal to zero.
 
+   If the design itself forces or releases elements of a forceable unpacked
+   array, a public `<signame>__VforceDesign` signal is also generated, which
+   marks the bits that the design has forced. To release those bits from C++,
+   set them to zero in both `__VforceEn` and `__VforceDesign`.
+
    Same as :option:`forceable` in configuration  files.
 
 .. option:: /*verilator&32;fsm_state*/

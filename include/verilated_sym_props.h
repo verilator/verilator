@@ -334,6 +334,7 @@ public:
 struct VerilatedForceControlSignals final {
     const VerilatedVar* forceEnableSignalp{nullptr};  // __VforceEn signal
     const VerilatedVar* forceValueSignalp{nullptr};  // __VforceVal signal
+    const VerilatedVar* forceDesignSignalp{nullptr};  // __VforceDesign signal, if any
     const VerilatedVar forceReadSignal;  // __VforceRd signal
 };
 

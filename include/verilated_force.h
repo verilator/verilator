@@ -137,11 +137,16 @@ private:
         return it;
     }
 
-    std::size_t trimElementBitRange(int elem, int bitLsb, int bitMsb) {
+    std::size_t trimElementBitRange(int elem, int bitLsb, int bitMsb, int elemWidth) {
         auto it = std::lower_bound(m_entries.begin(), m_entries.end(), elem,
                                    [](const Entry& e, int idx) { return e.m_msb < idx; });
+        if (it != m_entries.end() && it->m_lsb <= elem && it->m_elemWidth == 0) {
+            // Give the element a bit range that can be trimmed
+            assert(it->m_lsb == it->m_msb && it->m_rhsLsb == elem);
+            *it = Entry{elem, elem, 0, it->m_rhsDatap, elemWidth, 0, elemWidth - 1, elemWidth};
+        }
         while (it != m_entries.end() && it->m_lsb <= elem) {
-            if (it->m_elemWidth == 0 || it->m_bitMsb < bitLsb || it->m_bitLsb > bitMsb) {
+            if (it->m_bitMsb < bitLsb || it->m_bitLsb > bitMsb) {
                 ++it;
                 continue;
             }
@@ -165,10 +170,7 @@ private:
         }
         auto ins = std::lower_bound(m_entries.begin(), m_entries.end(), elem,
                                     [](const Entry& e, int idx) { return e.m_msb < idx; });
-        while (ins != m_entries.end() && ins->m_lsb <= elem
-               && (ins->m_elemWidth == 0 || ins->m_bitLsb <= bitLsb)) {
-            ++ins;
-        }
+        while (ins != m_entries.end() && ins->m_lsb <= elem && ins->m_bitLsb <= bitLsb) { ++ins; }
         return static_cast<std::size_t>(ins - m_entries.begin());
     }
 
@@ -285,6 +287,40 @@ private:
         }
     }
 
+    template <typename T>
+    static bool bitIsSet(const T& val, int bit) {
+        return (val >> bit) & 1;
+    }
+    template <std::size_t N_Words>
+    static bool bitIsSet(const VlWide<N_Words>& val, int bit) {
+        return VL_BITISSET_W(val, bit);
+    }
+
+    template <typename T>
+    static bool allBitsSet(const T& val, int width) {
+        return static_cast<QData>(val) == static_cast<QData>(VL_MASK_Q(width));
+    }
+    template <std::size_t N_Words>
+    static bool allBitsSet(const VlWide<N_Words>& val, int width) {
+        return VL_REDAND_IW(width, val);
+    }
+
+    // True if no bits are set above 'width'
+    template <typename T>
+    static bool isClean(const T& val, int width) {
+        return static_cast<QData>(val) <= static_cast<QData>(VL_MASK_Q(width));
+    }
+    template <std::size_t N_Words>
+    static bool isClean(const VlWide<N_Words>& val, int width) {
+        return val[N_Words - 1] <= VL_MASK_E(width);
+    }
+
+    bool isForced(int elem) const {
+        const auto it = std::lower_bound(m_entries.begin(), m_entries.end(), elem,
+                                         [](const Entry& e, int idx) { return e.m_msb < idx; });
+        return it != m_entries.end() && it->m_lsb <= elem;
+    }
+
 public:
     VlForceVec() = default;
 
@@ -373,7 +409,7 @@ public:
         assert(rhsDatap);
         assert(elemWidth > 0);
         assert(0 <= bitLsb && bitLsb <= bitMsb && bitMsb < elemWidth);
-        const std::size_t at = trimElementBitRange(lsb, bitLsb, bitMsb);
+        const std::size_t at = trimElementBitRange(lsb, bitLsb, bitMsb, elemWidth);
         const int rhsWidth = bitMsb - rhsLsb + 1;
         m_entries.insert(m_entries.begin() + at,
                          Entry{lsb, msb, rhsLsb, rhsDatap, rhsWidth, bitLsb, bitMsb, elemWidth});
@@ -384,13 +420,57 @@ public:
         trimEntries(lsb, msb);
     }
 
-    void release(int lsb, int msb, int bitLsb, int bitMsb) {
+    void release(int lsb, int msb, int bitLsb, int bitMsb, int elemWidth) {
         assert(lsb == msb);
         assert(bitLsb <= bitMsb);
-        trimElementBitRange(lsb, bitLsb, bitMsb);
+        trimElementBitRange(lsb, bitLsb, bitMsb, elemWidth);
     }
 
     void touch() {}
+
+    // Make the entries that point into 'vals' match the bits enabled in 'ens', and release
+    // other bits not set in 'designs'. A bit set in 'designs' keeps the design's force, if any.
+    template <typename T>
+    void forceEnabled(T& ens, T& vals, int elemWidth, T& designs) {
+        enum class Owner : uint8_t { NONE, DESIGN, EXTERNAL };
+        const auto isExternal = [&vals](const Entry& e) {
+            return e.m_rhsDatap >= &vals && e.m_rhsDatap < &vals + 1;
+        };
+        m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(), isExternal),
+                        m_entries.end());
+        for (std::size_t i = 0; i < VlForceArrayIndexer<T>::size; ++i) {
+            const auto& en = VlForceArrayIndexer<T>::elem(ens, i);
+            const auto& val = VlForceArrayIndexer<T>::elem(vals, i);
+            const auto& design = VlForceArrayIndexer<T>::elem(designs, i);
+            const int elem = static_cast<int>(i);
+            if (en == VlForceBaseType<decltype(en)>{}
+                && (allBitsSet(design, elemWidth) || !isForced(elem))) {
+                continue;
+            }
+            if (allBitsSet(en, elemWidth) && isClean(val, elemWidth)) {
+                addForce(elem, elem, &val, elem);
+                continue;
+            }
+            const auto ownerOf = [&](int bit) {
+                if (bitIsSet(en, bit)) return Owner::EXTERNAL;
+                return bitIsSet(design, bit) ? Owner::DESIGN : Owner::NONE;
+            };
+            for (int lsb = 0, msb; lsb < elemWidth; lsb = msb + 1) {
+                const Owner owner = ownerOf(lsb);
+                msb = lsb;
+                while (msb + 1 < elemWidth && ownerOf(msb + 1) == owner) ++msb;
+                if (owner == Owner::DESIGN) continue;
+                if (owner == Owner::EXTERNAL) {
+                    // Not addForce, as 'val' is the whole element, not only these bits
+                    const std::size_t at = trimElementBitRange(elem, lsb, msb, elemWidth);
+                    m_entries.insert(m_entries.begin() + at,
+                                     Entry{elem, elem, 0, &val, elemWidth, lsb, msb, elemWidth});
+                } else {
+                    release(elem, elem, lsb, msb, elemWidth);
+                }
+            }
+        }
+    }
 };
 
 #endif  // guard
