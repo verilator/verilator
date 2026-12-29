@@ -50,11 +50,45 @@ class Fnonrand;
   constraint c {b2 == F(k);}
 endclass
 
+module hier_src;
+  int offset;
+endmodule
+
 module t;
+  hier_src h();
+
+  class Fhier;
+    rand int a;
+    rand int b;
+    rand int c;
+    rand int d;
+    rand int e;
+    function int Fdirect();
+      return h.offset;
+    endfunction
+    function int Fexpr(input int x);
+      int tmp;
+      tmp = x + h.offset;
+      return tmp;
+    endfunction
+    function int Farg(input int x);
+      return x + h.offset;
+    endfunction
+    function int Froot(input int x);
+      return x;
+    endfunction
+    constraint c1 {a inside {[1 : 9]};}
+    constraint c2 {b == Fdirect();}
+    constraint c3 {c == Fexpr(a);}
+    constraint c4 {d == Farg(h.offset);}
+    constraint c5 {e == Froot(h.offset);}
+  endclass
+
   FassignBody o1;
   Freturn o2;
   Fmultiarg o3;
   Fnonrand o4;
+  Fhier o5;
   int rand_ok;
 
   initial begin
@@ -62,6 +96,8 @@ module t;
     o2 = new;
     o3 = new;
     o4 = new;
+    o5 = new;
+    h.offset = 5;
 
     repeat (20) begin
       rand_ok = o1.randomize();
@@ -80,6 +116,13 @@ module t;
       rand_ok = o4.randomize();
       `checkd(rand_ok, 1)
       `checkd(o4.b2, o4.k)
+
+      rand_ok = o5.randomize();
+      `checkd(rand_ok, 1)
+      `checkd(o5.b, 5)
+      `checkd(o5.c, o5.a + 5)
+      `checkd(o5.d, 10)
+      `checkd(o5.e, 5)
     end
 
     $write("*-* All Finished *-*\n");

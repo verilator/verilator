@@ -643,28 +643,108 @@ class ConstraintExprVisitor final : public VNVisitor {
         }
     }
 
+    // Clone an expression used inside a constraint function, reporting side effects as an
+    // error (IEEE 1800-2023 18.5.11 functions in constraint expressions shall have no side
+    // effects).
+    static AstNodeExpr* cloneConstraintExpr(AstNodeExpr* exprp) {
+        if (!exprp->isPure()) {
+            exprp->v3error("Side effect in constraint function expression "
+                           "(IEEE 1800-2023 18.5.11)");
+        }
+        return exprp->cloneTree(false);
+    }
+
     // Clone exprp, replacing references to variables for which valueps holds a value with a
     // copy of that value. Returns a detached expression.
     static AstNodeExpr*
     cloneSubstLocals(AstNodeExpr* exprp,
                      const std::unordered_map<const AstVar*, AstNodeExpr*>& valueps) {
-        AstNodeExpr* const clonedp = exprp->cloneTreePure(false);
+        AstNodeExpr* const clonedp = cloneConstraintExpr(exprp);
         // The root of a detached tree has no back pointer, so foreach cannot replace it
-        if (AstVarRef* const rootRefp = VN_CAST(clonedp, VarRef)) {
+        if (AstNodeVarRef* const rootRefp = VN_CAST(clonedp, NodeVarRef)) {
             const auto it = valueps.find(rootRefp->varp());
             if (it == valueps.end()) return clonedp;
-            AstNodeExpr* const valuep = it->second->cloneTreePure(false);
+            AstNodeExpr* const valuep = it->second->cloneTree(false);
             clonedp->deleteTree();
             return valuep;
         }
-        clonedp->foreach([&](AstVarRef* refp) {
+        clonedp->foreach([&](AstNodeVarRef* refp) {
             const auto it = valueps.find(refp->varp());
             if (it != valueps.end()) {
-                refp->replaceWith(it->second->cloneTreePure(false));
+                refp->replaceWith(it->second->cloneTree(false));
                 VL_DO_DANGLING(refp->deleteTree(), refp);
             }
         });
         return clonedp;
+    }
+
+    // Walk a straight-line statement list, returning the block the list jumped to, or nullptr
+    // if it ran to completion. Nested blocks are flattened in place. A jump to the end of the
+    // block being walked continues after that block, so a 'disable' skips part of the body
+    // while a 'return' ends it. Values stored in localValueps are queued for deletion by the
+    // visitor.
+    AstJumpBlock*
+    walkReturnExprStmts(AstNode* stmtp,
+                        std::unordered_map<const AstVar*, AstNodeExpr*>& localValueps,
+                        bool& simple) {
+        for (; stmtp; stmtp = stmtp->nextp()) {
+            if (const AstInitialAutomaticStmt* const initp
+                = VN_CAST(stmtp, InitialAutomaticStmt)) {
+                walkReturnExprStmts(initp->stmtsp(), localValueps, simple);
+                continue;
+            }
+            // A static local keeps its value across calls, so its initializer is not the
+            // value this call reads
+            if (const AstInitialStaticStmt* const initp = VN_CAST(stmtp, InitialStaticStmt)) {
+                for (AstNode* itemp = initp->stmtsp(); itemp; itemp = itemp->nextp()) {
+                    if (!VN_IS(VN_AS(itemp, Assign)->rhsp(), CReset)) {
+                        simple = false;
+                        return nullptr;
+                    }
+                }
+                continue;
+            }
+            if (const AstJumpBlock* const blockp = VN_CAST(stmtp, JumpBlock)) {
+                AstJumpBlock* const targetp
+                    = walkReturnExprStmts(blockp->stmtsp(), localValueps, simple);
+                if (targetp && targetp != blockp) return targetp;
+                continue;
+            }
+            if (const AstBegin* const beginp = VN_CAST(stmtp, Begin)) {
+                if (AstJumpBlock* const targetp
+                    = walkReturnExprStmts(beginp->stmtsp(), localValueps, simple)) {
+                    return targetp;
+                }
+                continue;
+            }
+            if (const AstJumpGo* const jumpp = VN_CAST(stmtp, JumpGo)) return jumpp->blockp();
+            const AstAssign* const assignp = VN_CAST(stmtp, Assign);
+            const AstNodeVarRef* const lhsp
+                = assignp ? VN_CAST(assignp->lhsp(), NodeVarRef) : nullptr;
+            if (!lhsp) {
+                // A statement that neither writes nor jumps, such as $write, does not
+                // affect the returned value; anything else means control flow matters.
+                bool affects = false;
+                stmtp->foreach([&](AstNode* nodep) {
+                    if (const AstNodeVarRef* const refp = VN_CAST(nodep, NodeVarRef)) {
+                        affects |= refp->access().isWriteOrRW();
+                    } else if (VN_IS(nodep, JumpGo)) {
+                        affects = true;
+                    }
+                });
+                if (!affects) continue;
+                simple = false;
+                return nullptr;
+            }
+            // Every automatic local gets a reset initializer, which carries no value
+            if (VN_IS(assignp->rhsp(), CReset)) continue;
+            // Substitute earlier values before replacing any, so a read of the assigned
+            // variable sees its value from before this assignment
+            AstNodeExpr* const valuep = cloneSubstLocals(assignp->rhsp(), localValueps);
+            localValueps[lhsp->varp()] = valuep;
+            pushDeletep(valuep);
+        }
+        return nullptr;
     }
 
     // Return a detached copy of the value funcp returns, with locals substituted,
@@ -675,86 +755,17 @@ class ConstraintExprVisitor final : public VNVisitor {
         UASSERT_OBJ(retVarp, funcp, "Void function in constraint expression");
         std::unordered_map<const AstVar*, AstNodeExpr*> localValueps;  // Substituted, owned values
         bool simple = true;
-
-        // Walk a straight-line statement list, returning the block the list jumped to, or
-        // nullptr if it ran to completion. Nested blocks are flattened in place. A jump to the
-        // end of the block being walked continues after that block, so a 'disable' skips part
-        // of the body while a 'return' ends it.
-        const auto process = [&](auto&& self, AstNode* stmtp) -> AstJumpBlock* {
-            for (; stmtp; stmtp = stmtp->nextp()) {
-                if (const AstInitialAutomaticStmt* const initp
-                    = VN_CAST(stmtp, InitialAutomaticStmt)) {
-                    self(self, initp->stmtsp());
-                    continue;
-                }
-                // A static local keeps its value across calls, so its initializer is not the
-                // value this call reads
-                if (const AstInitialStaticStmt* const initp = VN_CAST(stmtp, InitialStaticStmt)) {
-                    for (AstNode* itemp = initp->stmtsp(); itemp; itemp = itemp->nextp()) {
-                        if (!VN_IS(VN_AS(itemp, Assign)->rhsp(), CReset)) {
-                            simple = false;
-                            return nullptr;
-                        }
-                    }
-                    continue;
-                }
-                if (const AstJumpBlock* const blockp = VN_CAST(stmtp, JumpBlock)) {
-                    AstJumpBlock* const targetp = self(self, blockp->stmtsp());
-                    if (targetp && targetp != blockp) return targetp;
-                    continue;
-                }
-                if (const AstBegin* const beginp = VN_CAST(stmtp, Begin)) {
-                    if (AstJumpBlock* const targetp = self(self, beginp->stmtsp())) return targetp;
-                    continue;
-                }
-                if (const AstJumpGo* const jumpp = VN_CAST(stmtp, JumpGo)) return jumpp->blockp();
-                const AstAssign* const assignp = VN_CAST(stmtp, Assign);
-                const AstVarRef* const lhsp = assignp ? VN_CAST(assignp->lhsp(), VarRef) : nullptr;
-                if (!lhsp) {
-                    // A statement that neither writes nor jumps, such as $write, does not
-                    // affect the returned value; anything else means control flow matters.
-                    bool affects = false;
-                    stmtp->foreach([&](AstNode* nodep) {
-                        if (const AstNodeVarRef* const refp = VN_CAST(nodep, NodeVarRef)) {
-                            affects |= refp->access().isWriteOrRW();
-                        } else if (VN_IS(nodep, JumpGo)) {
-                            affects = true;
-                        }
-                    });
-                    if (!affects) continue;
-                    simple = false;
-                    return nullptr;
-                }
-                // Every automatic local gets a reset initializer, which carries no value
-                if (VN_IS(assignp->rhsp(), CReset)) continue;
-                // Substitute earlier values before replacing any, so a read of the assigned
-                // variable sees its value from before this assignment
-                AstNodeExpr* const valuep = cloneSubstLocals(assignp->rhsp(), localValueps);
-                AstNodeExpr*& oldValuep = localValueps[lhsp->varp()];
-                if (oldValuep) oldValuep->deleteTree();
-                oldValuep = valuep;
-            }
-            return nullptr;
-        };
-        process(process, funcp->stmtsp());
+        walkReturnExprStmts(funcp->stmtsp(), localValueps, simple);
+        if (!simple) return nullptr;
 
         AstNodeExpr* retExprp = nullptr;
         const auto retIt = localValueps.find(retVarp);
-        if (retIt != localValueps.end()) {
-            retExprp = retIt->second;
-            retIt->second = nullptr;
-        }
-        for (const auto& pair : localValueps) {
-            if (pair.second) pair.second->deleteTree();
-        }
-        if (!simple || !retExprp) {
-            if (retExprp) retExprp->deleteTree();
-            return nullptr;
-        }
+        if (retIt != localValueps.end()) retExprp = retIt->second->cloneTree(false);
+        if (!retExprp) return nullptr;
         // Anything local left unsubstituted would dangle once the function's variables are
         // dead-code eliminated; ports are substituted with the actual arguments by the caller.
         bool refsLocal = false;
-        retExprp->foreach([&](AstVarRef* refp) {
+        retExprp->foreach([&](AstNodeVarRef* refp) {
             const AstVar* const varp = refp->varp();
             refsLocal |= varp == retVarp || (varp->isFuncLocal() && !varp->isIO());
         });
@@ -2956,16 +2967,16 @@ class ConstraintExprVisitor final : public VNVisitor {
             const AstVar* const portp = tconnect.first;
             AstArg* const argp = tconnect.second;
             if (!argp || !argp->exprp()) continue;
-            if (AstVarRef* const rootRefp = VN_CAST(inlinedp, VarRef)) {
+            if (AstNodeVarRef* const rootRefp = VN_CAST(inlinedp, NodeVarRef)) {
                 if (rootRefp->varp() == portp) {
-                    inlinedp = argp->exprp()->cloneTreePure(false);
+                    inlinedp = cloneConstraintExpr(argp->exprp());
                     VL_DO_DANGLING(rootRefp->deleteTree(), rootRefp);
                     continue;
                 }
             }
-            inlinedp->foreach([&](AstVarRef* refp) {
+            inlinedp->foreach([&](AstNodeVarRef* refp) {
                 if (refp->varp() == portp) {
-                    refp->replaceWith(argp->exprp()->cloneTreePure(false));
+                    refp->replaceWith(cloneConstraintExpr(argp->exprp()));
                     VL_DO_DANGLING(refp->deleteTree(), refp);
                 }
             });

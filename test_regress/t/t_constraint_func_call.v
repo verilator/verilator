@@ -50,6 +50,12 @@ class LocalVarFuncTest;
   rand int nested_ret_val;
   rand int member_val;
   rand int member_ref_val;
+  rand int vary_arg;
+  rand int vary_val;
+  rand int const_limited_arg;
+  rand int state_limited_arg;
+  rand int arg_lhs_val;
+  int state_limit;
 
   function int max_of(int x, int y);
     int mv;
@@ -151,9 +157,10 @@ class LocalVarFuncTest;
   constraint local_con {
     a inside {[0 : 9]};
     b inside {[0 : 9]};
-    max_val == max_of(a, b);
+    max_of(a, b) <= max_val;
+    max_val <= max_of(a, b);
     chained_val == chained(a, b);
-    init_val == initialized(a);
+    initialized(a) == init_val;
     block_val == blocked(a);
     reassigned_val == reassigned(a);
     ret_assigned_val == ret_assigned(a);
@@ -166,6 +173,15 @@ class LocalVarFuncTest;
     nested_ret_val == nested_return(a);
     member_val inside {[0 : 9]};
     member_ref_val == member_ref(a);
+    vary_arg == 5;
+    vary_val > initialized(vary_arg);
+    vary_val < initialized(vary_arg) + 10;
+    const_limited_arg inside {[0 : 20]};
+    initialized(const_limited_arg) == 7;
+    state_limited_arg inside {[0 : 20]};
+    initialized(state_limited_arg) == state_limit;
+    arg_lhs_val inside {[0 : 9]};
+    arg_lhs_val == max_of(arg_lhs_val, b);
   }
 endclass
 
@@ -175,10 +191,15 @@ module t;
   int rand_ok;
   bit [7:0] min_val;
   bit [7:0] max_val;
+  int vary_val_prev;
+  int vary_val_changed;
 
   initial begin
     fct = new();
     lvf = new();
+    lvf.state_limit = 7;
+    vary_val_prev = -1;
+    vary_val_changed = 0;
 
     repeat (10) begin
       rand_ok = fct.randomize();
@@ -206,7 +227,14 @@ module t;
       `checkd(lvf.ret_begin_val, lvf.a + 1)
       `checkd(lvf.nested_ret_val, lvf.a)
       `checkd(lvf.member_ref_val, lvf.a + lvf.member_val)
+      `check_range(lvf.vary_val, 7, 15)
+      if (lvf.vary_val != vary_val_prev) vary_val_changed = 1;
+      vary_val_prev = lvf.vary_val;
+      `checkd(lvf.const_limited_arg, 6)
+      `checkd(lvf.state_limited_arg, 6)
+      `checkd(lvf.arg_lhs_val >= lvf.b, 1)
     end
+    `checkd(vary_val_changed, 1)
 
     $write("*-* All Finished *-*\n");
     $finish;
