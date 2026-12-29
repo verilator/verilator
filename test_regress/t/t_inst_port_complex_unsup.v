@@ -46,3 +46,13 @@ module unsup_empty_const_ref (
   const ref .p()
 );
 endmodule
+
+module nansi_tri1_wire_mix (
+  .p({tri1_x, wire_y}),
+  .obs(obs)
+);
+  inout tri1 [1:0] tri1_x;
+  inout wire [1:0] wire_y;
+  output [3:0] obs;
+  assign obs = {tri1_x, wire_y};
+endmodule

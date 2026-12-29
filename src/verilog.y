@@ -1475,6 +1475,7 @@ port<nodep>:                    // ==IEEE: port
         |       '{' port_expressionList '}'
                         { AstPort* const portp = new AstPort{$<fl>1, PINNUMINC(), ""};
                           portp->exprp($2);
+                          portp->unnamed(true);
                           $$ = portp; }
         ;
 

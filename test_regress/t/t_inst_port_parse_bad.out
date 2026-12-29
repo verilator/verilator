@@ -2,4 +2,7 @@
    10 |   a[]
       |    ^
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_inst_port_parse_bad.v:16:10: Indexed part-select not allowed in ANSI port declaration (IEEE 1800-2023 23.2.2.2)
+   16 |   input a[3+:2]
+      |          ^
 %Error: Exiting due to

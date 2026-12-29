@@ -11,3 +11,8 @@ module bad_nansi_unsz (
 );
   input a;
 endmodule
+
+module bad_ansi_ps (
+  input a[3+:2]
+);
+endmodule

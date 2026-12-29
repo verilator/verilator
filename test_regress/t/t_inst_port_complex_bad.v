@@ -108,11 +108,6 @@ module mix3 (
 );
 endmodule
 
-module bad_ansi_ps (
-  input a[3+:2]
-);
-endmodule
-
 module bad_param_type #(
   parameter type T = logic
 ) (

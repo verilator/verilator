@@ -57,27 +57,24 @@
 %Error: t/t_inst_port_complex_bad.v:107:7: Input/output/inout declaration not found for port: 'c'
   107 |   {b, c}
       |       ^
-%Error: t/t_inst_port_complex_bad.v:112:10: Indexed part-select not allowed in ANSI port declaration (IEEE 1800-2023 23.2.2.2)
-  112 |   input a[3+:2]
-      |          ^
-%Error: t/t_inst_port_complex_bad.v:119:4: Port name conflicts with parameter (IEEE 1800-2023 23.2.2): 'T'
-  119 |   .T(x)
+%Error: t/t_inst_port_complex_bad.v:114:4: Port name conflicts with parameter (IEEE 1800-2023 23.2.2): 'T'
+  114 |   .T(x)
       |    ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:125:13: Unsupported: Ref port expression with select or member access
-  125 |   ref .p(arr[1])
+%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:120:13: Unsupported: Ref port expression with select or member access
+  120 |   ref .p(arr[1])
       |             ^
-%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:136:11: Unsupported: Ref port expression with select or member access
-  136 |   ref .p(s.f)
+%Error-UNSUPPORTED: t/t_inst_port_complex_bad.v:131:11: Unsupported: Ref port expression with select or member access
+  131 |   ref .p(s.f)
       |           ^
-%Error: t/t_inst_port_complex_bad.v:143:10: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
-  143 |   input .b(y)
+%Error: t/t_inst_port_complex_bad.v:138:10: Mixing ANSI and non-ANSI port declarations in module header (IEEE 1800-2023 23.2.2)
+  138 |   input .b(y)
       |          ^
 %Error: t/t_inst_port_complex_bad.v:95:19: Interface port declaration 'bus' doesn't have corresponding port
                                          : ... Perhaps intended an interface instantiation but are missing parenthesis (IEEE 1800-2023 25.3)?
    95 |   bad_nansi_if.mp bus;
       |                   ^~~
-%Error: t/t_inst_port_complex_bad.v:121:9: Input/output/inout does not appear in port list: 'x'
-  121 |   input x;
+%Error: t/t_inst_port_complex_bad.v:116:9: Input/output/inout does not appear in port list: 'x'
+  116 |   input x;
       |         ^
 %Error: t/t_inst_port_complex_bad.v:79:9: Input/output/inout does not appear in port list: 'b'
    79 |   input b;

@@ -22,5 +22,16 @@ module t (
   logic [3:0] b;
   logic [3:0] p;
   unnamed_miss u_um (a[0]);
-  assign y = a;
+  logic [3:0] rv = 4'h1;
+  wire [3:0] ro;
+  ref_ro u_rro (.rp(rv), .o(ro));
+  assign y = a ^ ro;
+endmodule
+
+module ref_ro (
+  ref .rp(rvar),
+  output logic [3:0] o
+);
+  logic [3:0] rvar;
+  assign o = rvar;
 endmodule

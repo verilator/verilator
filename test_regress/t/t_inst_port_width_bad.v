@@ -154,3 +154,35 @@ module bad_ref_param (
 );
   localparam int P = 1;
 endmodule
+
+module sub_assignin_reg (
+  .a(x),
+  .o(o)
+);
+  input reg x;
+  output reg o;
+  always @(o) x = 1'b1;
+endmodule
+
+module sub_assignin_wire (
+  .a(x)
+);
+  input x;
+  assign x = 1'b0;
+endmodule
+
+module sub_assignin_split (
+  .hi(x[3:2]),
+  .lo(x[1:0])
+);
+  input [3:0] x;
+  assign x = 4'h0;
+endmodule
+
+module bad_unnamed_dyn (
+  vec[idx],
+  idx
+);
+  input [7:0] vec;
+  input [2:0] idx;
+endmodule

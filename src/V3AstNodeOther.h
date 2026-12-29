@@ -1867,9 +1867,10 @@ class AstPort final : public AstNode {
     // A port (in/out/inout) on a module
     // @astgen op1 := exprp : Optional[AstNodeExpr] // Expression connected to port
     const int m_pinNum;  // Pin number
-    string m_name;  // Name of pin (empty for unnamed non-ANSI port)
+    string m_name;  // Name of pin
     VDirection m_direction = VDirection::NONE;  // Declared ANSI explicit port direction
     bool m_explicit = false;  // Explicit .port(expr) syntax
+    bool m_unnamed = false;  // Unnamed non-ANSI port expression or repeated bare port
 public:
     AstPort(FileLine* fl, int pinnum, const string& name)
         : ASTGEN_SUPER_Port(fl)
@@ -1883,9 +1884,10 @@ public:
     int pinNum() const { return m_pinNum; }  // * = Pin number, for order based instantiation
     VDirection direction() const { return m_direction; }
     void direction(const VDirection& flag) { m_direction = flag; }
-    bool isUnnamed() const { return m_name.empty(); }
     bool isExplicit() const { return m_explicit; }
     void explicitPort(bool flag) { m_explicit = flag; }
+    bool isUnnamed() const { return m_unnamed; }
+    void unnamed(bool flag) { m_unnamed = flag; }
 };
 class AstPragma final : public AstNode {
     const VPragmaType m_pragType;  // Type of pragma
@@ -2812,13 +2814,16 @@ public:
     void setDfgAllowMultidriveTri() { m_dfgAllowMultidriveTri = true; }
     void globalConstrained(bool flag) { m_globalConstrained = flag; }
     bool globalConstrained() const { return m_globalConstrained; }
-    bool isStdRandomizeArg() const { return m_isStdRandomizeArg; }
-    void setStdRandomizeArg() { m_isStdRandomizeArg = true; }
     bool isPortProxy() const { return m_isPortProxy; }
     void isPortProxy(bool flag) { m_isPortProxy = flag; }
     static AstVar* portProxyOf(const AstNodeExpr* exprp);
+    bool isStdRandomizeArg() const { return m_isStdRandomizeArg; }
+    void setStdRandomizeArg() { m_isStdRandomizeArg = true; }
     string prettyNameMsg() const override {
-        return m_isPortProxy ? prettyName(m_origName) : prettyName();
+        if (m_isPortProxy) {
+            return m_origName == m_name ? string{"<unnamed>"} : prettyName(m_origName);
+        }
+        return prettyName();
     }
     // METHODS
     void name(const string& name) override { m_name = name; }

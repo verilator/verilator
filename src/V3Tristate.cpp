@@ -925,7 +925,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             UASSERT_OBJ(sp.m_aliasp, sp.m_a.m_varp, "Missing source alias node");
             const VVarType typeA = canonicalNetType(sp.m_a.m_varp);
             const VVarType typeB = canonicalNetType(sp.m_b.m_varp);
-            if (typeA != typeB && !sp.m_aliasp->portProxyVarp()) {
+            if (typeA != typeB) {
                 if (reportedType.emplace(sp.m_aliasp).second) {
                     sp.m_aliasp->v3error("Incompatible net types used for net alias"
                                          " (IEEE 1800-2023 10.11): '"

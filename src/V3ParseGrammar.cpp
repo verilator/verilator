@@ -321,7 +321,21 @@ AstNode* V3ParseGrammar::createPortDecl(AstPort* portp, AstNodeRange* rangep, As
                                         AstNodeExpr* valuep) {
     const bool isAnsi = (m_varIO != VDirection::NONE || m_varDecl != VVarType::PORT);
     if (isAnsi) {
-        AstVar* const vp = createVariable(portp->fileline(), portp->name(), rangep, attrsp);
+        AstNodeRange* cleanRangep = nullptr;
+        for (AstNodeRange *rp = rangep, *nextp; rp; rp = nextp) {
+            nextp = VN_CAST(rp->nextp(), NodeRange);
+            if (nextp) nextp->unlinkFrBackWithNext();
+            if (AstBracketRange* const brp = VN_CAST(rp, BracketRange)) {
+                if (VN_IS(brp->elementsp(), SelPlus) || VN_IS(brp->elementsp(), SelMinus)) {
+                    brp->v3error("Indexed part-select not allowed in ANSI port declaration"
+                                 " (IEEE 1800-2023 23.2.2.2)");
+                    VL_DO_DANGLING(brp->deleteTree(), brp);
+                    continue;
+                }
+            }
+            cleanRangep = AstNode::addNext(cleanRangep, rp);
+        }
+        AstVar* const vp = createVariable(portp->fileline(), portp->name(), cleanRangep, attrsp);
         if (valuep) vp->valuep(valuep);
         AstNode::addNext<AstNode, AstNode>(portp, vp);
         return portp;
@@ -364,7 +378,7 @@ AstNode* V3ParseGrammar::createPortDecl(AstPort* portp, AstNodeRange* rangep, As
             VL_DO_DANGLING(exprp->deleteTree(), exprp);
         } else {
             portp->exprp(exprp);
-            portp->name("");
+            portp->unnamed(true);
         }
     }
     return portp;

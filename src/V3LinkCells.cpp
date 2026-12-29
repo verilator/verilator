@@ -29,7 +29,6 @@
 
 #include "V3Control.h"
 #include "V3Graph.h"
-#include "V3LinkParse.h"
 #include "V3Parse.h"
 #include "V3Stats.h"
 #include "V3SymTable.h"
@@ -243,13 +242,46 @@ class LinkCellsVisitor final : public VNVisitor {
     LibraryVertex* m_libVertexp = nullptr;  // Vertex at root of all libraries
     const V3GraphVertex* m_topVertexp = nullptr;  // Vertex of top module
     std::unordered_set<string> m_declfnWarned;  // Files we issued DECLFILENAME on
-    std::unordered_map<const AstNodeModule*, std::unordered_set<std::string>>
-        m_dupBarePorts;  // Cached repeated bare non-ANSI port names per module
+    std::unordered_set<const AstNodeModule*>
+        m_markedDupPorts;  // Modules checked for dup bare ports
     string m_origTopModuleName;  // original name of the top module
     int m_modDepth = 0;  // Depth of the current module
     uint64_t m_statModsScanned = 0;  // Modules examined by readModNames
 
     // METHODS
+    void markDupBareNonAnsiPorts(AstNodeModule* modp) {
+        if (!m_markedDupPorts.emplace(modp).second) return;
+        // Repeated bare non-ANSI ports are unnamed positional ports (IEEE 1800-2023 23.2.2.1).
+        std::unordered_map<std::string, int> barePortCounts;
+        bool hasDupBare = false;
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            if (const AstPort* const portp = VN_CAST(stmtp, Port)) {
+                if (!portp->isExplicit() && !portp->isUnnamed()
+                    && ++barePortCounts[portp->name()] > 1) {
+                    hasDupBare = true;
+                }
+            }
+        }
+        if (!hasDupBare) return;
+        std::unordered_set<std::string> seenIoVars;
+        std::unordered_set<std::string> excluded;
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            const AstVar* const varp = VN_CAST(stmtp, Var);
+            if (!varp || !varp->isIO()) continue;
+            if (!seenIoVars.emplace(varp->name()).second || varp->isAnsi()) {
+                excluded.emplace(varp->name());
+            }
+        }
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            if (AstPort* const portp = VN_CAST(stmtp, Port)) {
+                if (!portp->isExplicit() && !portp->isUnnamed()
+                    && barePortCounts[portp->name()] > 1 && seenIoVars.count(portp->name())
+                    && !excluded.count(portp->name())) {
+                    portp->unnamed(true);
+                }
+            }
+        }
+    }
     V3GraphVertex* vertex(AstNodeModule* nodep) {
         // Return corresponding vertex for this module
         if (!nodep->user1p()) nodep->user1p(new LinkCellsVertex{&m_graph, nodep});
@@ -498,6 +530,7 @@ class LinkCellsVisitor final : public VNVisitor {
             // Need vertex to levelize even if no edges
             vertex(m_modp);
             ++m_modDepth;
+            markDupBareNonAnsiPorts(nodep);
             UINFO(4, "Link Module: " << nodep);
             if (nodep->fileline()->filebasenameNoExt() != nodep->prettyName()
                 && !v3Global.opt.isLibraryFile(nodep->fileline()->filename(), nodep->libname())
@@ -749,19 +782,12 @@ class LinkCellsVisitor final : public VNVisitor {
                 }
                 ports.insert(pinp->name());
             }
-            const auto dupEmp
-                = m_dupBarePorts.emplace(nodep->modp(), std::unordered_set<std::string>{});
-            if (dupEmp.second) {
-                dupEmp.first->second = V3LinkParse::dupBareNonAnsiPortNames(nodep->modp());
-            }
-            const std::unordered_set<std::string>& dupBareNames = dupEmp.first->second;
+            markDupBareNonAnsiPorts(nodep->modp());
             // We search ports, rather than in/out declarations as they aren't resolved yet,
             // and it's easier to do it now than in V3LinkDot when we'd need to repeat steps.
             for (AstNode* const portnodep : nodep->modp()->stmtspList()) {
                 if (const AstPort* const portp = VN_CAST(portnodep, Port)) {
-                    const bool isUnnamed
-                        = portp->isUnnamed()
-                          || (!portp->isExplicit() && dupBareNames.count(portp->name()));
+                    const bool isUnnamed = portp->isUnnamed();
                     const string posName = "__pinNumber" + std::to_string(portp->pinNum());
                     const bool connectedByName
                         = !isUnnamed && ports.find(portp->name()) != ports.end();

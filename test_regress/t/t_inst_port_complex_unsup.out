@@ -17,10 +17,19 @@
 %Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:46:14: Unsupported: const ref in explicit/complex port expression (IEEE 1800-2023 13.5.2): 'p'
    46 |   const ref .p()
       |              ^
+%Error-UNSUPPORTED: t/t_inst_port_complex_unsup.v:51:4: Unsupported: Inout port expression mixing different net types (IEEE 1800-2023 23.2.2): 'p'
+   51 |   .p({tri1_x, wire_y}),
+      |    ^
+%Error: t/t_inst_port_complex_unsup.v:54:20: Input/output/inout does not appear in port list: 'tri1_x'
+   54 |   inout tri1 [1:0] tri1_x;
+      |                    ^~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_inst_port_complex_unsup.v:55:20: Input/output/inout does not appear in port list: 'wire_y'
+   55 |   inout wire [1:0] wire_y;
+      |                    ^~~~~~
 %Error: t/t_inst_port_complex_unsup.v:42:17: Input/output/inout does not appear in port list: 'crvar'
    42 |   const ref int crvar;
       |                 ^~~~~
-        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
 %Error: t/t_inst_port_complex_unsup.v:28:9: Input/output/inout does not appear in port list: 'ai'
    28 |   input ai;
       |         ^~

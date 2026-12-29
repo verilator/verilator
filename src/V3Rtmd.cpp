@@ -275,7 +275,8 @@ public:
     // Return the canonical var type descriptor
     AstRtmdVarType* varType(const AstVar* varp, AstNodeRtmdDataType* rtmdTypep) {
         const VRtmdVarKind kind = varp->varType().rtmdVarKind();
-        const VDirection direction = varp->declDirection();
+        const VDirection direction
+            = varp->isIO() ? varp->declDirection() : VDirection{VDirection::NONE};
         FileLine* const flp = varp->fileline();
         AstRtmdVarType* const descp = new AstRtmdVarType{flp, rtmdTypep, kind, direction};
 

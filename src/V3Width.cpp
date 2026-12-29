@@ -1739,33 +1739,53 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
-    bool checkPortExprLValueRecurse(AstNodeExpr* exprp, const AstVar* portVarp, VAccess access,
-                                    bool checkOverlap, int selLsb, int selWidth,
-                                    std::vector<PortInSel>& sels, bool& failed) {
-        if (failed) return false;
-        if (AstVarRef* const refp = VN_CAST(exprp, VarRef)) {
-            AstVar* const varp = refp->varp();
+    // Checks that an explicit/complex port expression is a valid lvalue
+    // and optionally checks for overlapping inbound port bit ranges.
+    class PortExprLValueVisitor final : public VNVisitor {
+        const AstVar* const m_portVarp;  // Port proxy variable being checked
+        const VAccess m_access;  // Access mode applied to leaf VarRefs
+        const bool m_checkOverlap;  // True to detect overlapping inbound port ranges
+        std::unordered_map<const AstVar*, std::vector<PortInRange>>&
+            m_portInRanges;  // Driven bit ranges per variable in current module
+        int m_selLsb = 0;  // Accumulated packed bit offset
+        int m_selWidth = -1;  // Narrowest packed select width, or -1 for full var
+        std::vector<PortInSel> m_sels;  // Constant selectors from inner to outer
+        bool m_failed = false;  // True after an error/unsupported diagnostic
+
+        void errorNotLValue(AstNode* nodep) {
+            nodep->v3error(ucfirst(m_portVarp->direction().prettyName())
+                           << " port connection " << m_portVarp->prettyNameQ()
+                           << " must be a net or variable lvalue (IEEE 1800-2023 23.2.2).");
+            m_failed = true;
+        }
+        void errorNonConstIdx(AstNode* nodep) {
+            nodep->v3error(ucfirst(m_portVarp->direction().prettyName())
+                           << " port connection " << m_portVarp->prettyNameQ()
+                           << " requires constant selection indices"
+                              " (IEEE 1800-2023 23.3.3, 10.2, A.8.5).");
+            m_failed = true;
+        }
+        void visit(AstVarRef* nodep) override {
+            AstVar* const varp = nodep->varp();
             if (varp->isParam()) {
-                exprp->v3error(ucfirst(portVarp->direction().prettyName())
-                               << " port connection " << portVarp->prettyNameQ()
-                               << " must be a net or variable lvalue (IEEE 1800-2023 23.2.2).");
-                failed = true;
-                return false;
+                errorNotLValue(nodep);
+                return;
             }
-            refp->access(access);
-            if (access == VAccess::WRITE) varp->isContinuously(true);
-            if (checkOverlap) {
-                const int lo = selLsb;
-                const int hi = selWidth >= 0 ? selLsb + selWidth : std::numeric_limits<int>::max();
+            nodep->access(m_access);
+            if (m_access == VAccess::WRITE) varp->isContinuously(true);
+            if (m_checkOverlap) {
+                const int lo = m_selLsb;
+                const int hi
+                    = m_selWidth >= 0 ? m_selLsb + m_selWidth : std::numeric_limits<int>::max();
                 std::vector<PortInRange>& ranges = m_portInRanges[varp];
                 for (const PortInRange& prev : ranges) {
-                    const size_t minDim = std::min(prev.m_sels.size(), sels.size());
+                    const size_t minDim = std::min(prev.m_sels.size(), m_sels.size());
                     bool sameElem = true;
                     for (size_t i = 0; i < minDim; ++i) {
                         const PortInSel& a = prev.m_sels[prev.m_sels.size() - 1 - i];
-                        const PortInSel& b = sels[sels.size() - 1 - i];
+                        const PortInSel& b = m_sels[m_sels.size() - 1 - i];
                         if (a.m_memberp) {
-                            UASSERT_OBJ(b.m_memberp, exprp,
+                            UASSERT_OBJ(b.m_memberp, nodep,
                                         "Expected struct member selector at matching depth");
                             if (a.m_memberp != b.m_memberp) {
                                 if (VN_IS(a.m_memberp->parentp(), StructDType)) sameElem = false;
@@ -1777,91 +1797,83 @@ class WidthVisitor final : public VNVisitor {
                         }
                     }
                     if (sameElem && lo < prev.m_hi && prev.m_lo < hi) {
-                        exprp->v3warn(
+                        nodep->v3warn(
                             E_UNSUPPORTED,
                             "Unsupported: Overlapping input ports sharing internal signal: "
                                 << varp->prettyNameQ());
                         break;
                     }
                 }
-                ranges.push_back(PortInRange{lo, hi, sels});
+                ranges.push_back(PortInRange{lo, hi, m_sels});
             }
-            return true;
         }
-        if (const AstConcat* const concatp = VN_CAST(exprp, Concat)) {
-            std::vector<PortInSel> emptySels;
-            checkPortExprLValueRecurse(concatp->lhsp(), portVarp, access, checkOverlap, 0, -1,
-                                       emptySels, failed);
-            checkPortExprLValueRecurse(concatp->rhsp(), portVarp, access, checkOverlap, 0, -1,
-                                       emptySels, failed);
-            return !failed;
+        void visit(AstConcat* nodep) override {
+            VL_RESTORER(m_selLsb);
+            VL_RESTORER(m_selWidth);
+            VL_RESTORER_CLEAR(m_sels);
+            m_selLsb = 0;
+            m_selWidth = -1;
+            iterate(nodep->lhsp());
+            if (!m_failed) iterate(nodep->rhsp());
         }
-        if (const AstReplicate* const repp = VN_CAST(exprp, Replicate)) {
-            const AstConst* const countp = VN_CAST(repp->countp(), Const);
+        void visit(AstReplicate* nodep) override {
+            const AstConst* const countp = VN_CAST(nodep->countp(), Const);
             if (!countp || countp->toUInt() != 1) {
-                exprp->v3error(ucfirst(portVarp->direction().prettyName())
-                               << " port connection " << portVarp->prettyNameQ()
-                               << " must be a net or variable lvalue (IEEE 1800-2023 23.2.2).");
-                failed = true;
-                return false;
+                errorNotLValue(nodep);
+                return;
             }
-            return checkPortExprLValueRecurse(repp->srcp(), portVarp, access, checkOverlap, selLsb,
-                                              selWidth, sels, failed);
+            iterate(nodep->srcp());
         }
-        if (AstSel* const selp = VN_CAST(exprp, Sel)) {
-            V3Const::constifyParamsNoWarnEdit(selp->lsbp());
-            const AstConst* const lsbp = VN_CAST(selp->lsbp(), Const);
+        void visit(AstSel* nodep) override {
+            V3Const::constifyParamsNoWarnEdit(nodep->lsbp());
+            const AstConst* const lsbp = VN_CAST(nodep->lsbp(), Const);
             if (!lsbp || lsbp->num().isFourState()) {
-                selp->lsbp()->v3error(ucfirst(portVarp->direction().prettyName())
-                                      << " port connection " << portVarp->prettyNameQ()
-                                      << " requires constant selection indices"
-                                         " (IEEE 1800-2023 23.3.3, 10.2, A.8.5).");
-                failed = true;
-                return false;
+                errorNonConstIdx(nodep->lsbp());
+                return;
             }
-            const int w = selWidth >= 0 ? selWidth : selp->widthConst();
-            return checkPortExprLValueRecurse(selp->fromp(), portVarp, access, checkOverlap,
-                                              selLsb + lsbp->toSInt(), w, sels, failed);
+            VL_RESTORER(m_selLsb);
+            VL_RESTORER(m_selWidth);
+            m_selWidth = m_selWidth >= 0 ? m_selWidth : nodep->widthConst();
+            m_selLsb += lsbp->toSInt();
+            iterate(nodep->fromp());
         }
-        if (AstArraySel* const aselp = VN_CAST(exprp, ArraySel)) {
-            V3Const::constifyParamsNoWarnEdit(aselp->bitp());
-            const AstConst* const bitp = VN_CAST(aselp->bitp(), Const);
+        void visit(AstArraySel* nodep) override {
+            V3Const::constifyParamsNoWarnEdit(nodep->bitp());
+            const AstConst* const bitp = VN_CAST(nodep->bitp(), Const);
             if (!bitp || bitp->num().isFourState()) {
-                aselp->bitp()->v3error(ucfirst(portVarp->direction().prettyName())
-                                       << " port connection " << portVarp->prettyNameQ()
-                                       << " requires constant selection indices"
-                                          " (IEEE 1800-2023 23.3.3, 10.2, A.8.5).");
-                failed = true;
-                return false;
+                errorNonConstIdx(nodep->bitp());
+                return;
             }
             const int idx = bitp->toSInt();
-            sels.push_back(PortInSel{nullptr, idx, idx + 1});
-            const bool ok = checkPortExprLValueRecurse(
-                aselp->fromp(), portVarp, access, checkOverlap, selLsb, selWidth, sels, failed);
-            sels.pop_back();
-            return ok;
+            m_sels.push_back(PortInSel{nullptr, idx, idx + 1});
+            iterate(nodep->fromp());
+            m_sels.pop_back();
         }
-        if (AstSliceSel* const sselp = VN_CAST(exprp, SliceSel)) {
-            const int lo = sselp->declRange().lo();
-            sels.push_back(PortInSel{nullptr, lo, lo + sselp->declRange().elements()});
-            const bool ok = checkPortExprLValueRecurse(
-                sselp->fromp(), portVarp, access, checkOverlap, selLsb, selWidth, sels, failed);
-            sels.pop_back();
-            return ok;
+        void visit(AstSliceSel* nodep) override {
+            const int lo = nodep->declRange().lo();
+            m_sels.push_back(PortInSel{nullptr, lo, lo + nodep->declRange().elements()});
+            iterate(nodep->fromp());
+            m_sels.pop_back();
         }
-        if (AstStructSel* const sselp = VN_CAST(exprp, StructSel)) {
-            sels.push_back(PortInSel{sselp->memberp(), 0, 0});
-            const bool ok = checkPortExprLValueRecurse(
-                sselp->fromp(), portVarp, access, checkOverlap, selLsb, selWidth, sels, failed);
-            sels.pop_back();
-            return ok;
+        void visit(AstStructSel* nodep) override {
+            m_sels.push_back(PortInSel{nodep->memberp(), 0, 0});
+            iterate(nodep->fromp());
+            m_sels.pop_back();
         }
-        exprp->v3error(ucfirst(portVarp->direction().prettyName())
-                       << " port connection " << portVarp->prettyNameQ()
-                       << " must be a net or variable lvalue (IEEE 1800-2023 23.2.2).");
-        failed = true;
-        return false;
-    }
+        void visit(AstNode* nodep) override { errorNotLValue(nodep); }
+
+    public:
+        PortExprLValueVisitor(AstNodeExpr* exprp, const AstVar* portVarp, VAccess access,
+                              bool checkOverlap,
+                              std::unordered_map<const AstVar*, std::vector<PortInRange>>& ranges)
+            : m_portVarp{portVarp}
+            , m_access{access}
+            , m_checkOverlap{checkOverlap}
+            , m_portInRanges{ranges} {
+            iterate(exprp);
+        }
+        bool ok() const { return !m_failed; }
+    };
     bool checkNetAliasExprOkRecurse(AstNodeExpr* exprp, bool isRefPort = false) {
         if (VN_IS(exprp, VarXRef)) {
             exprp->v3error("Hierarchical reference used for net alias (IEEE 1800-2023 10.11)");
@@ -1885,19 +1897,21 @@ class WidthVisitor final : public VNVisitor {
                 return checkNetAliasExprOkRecurse(selp->fromp(), isRefPort);
             }
         }
-        const AstVarRef* const varRefp = VN_CAST(exprp, VarRef);
+        AstVarRef* const varRefp = VN_CAST(exprp, VarRef);
         if (!varRefp) {
             exprp->v3warn(E_UNSUPPORTED,
                           "Unsupported: Operand of alias statement is not a variable reference");
             return false;
         }
         const AstVar* const varp = varRefp->varp();
-        if (isRefPort && varp->isParam()) {
-            exprp->v3error("Ref port expression must be a variable reference"
-                           " (IEEE 1800-2023 23.2.2.2)");
-            return false;
-        }
-        if (!isRefPort && !varp->isNet()) {
+        if (isRefPort) {
+            if (varp->isParam()) {
+                exprp->v3error("Ref port expression must be a variable reference"
+                               " (IEEE 1800-2023 23.2.2.2)");
+                return false;
+            }
+            varRefp->access(VAccess::READWRITE);
+        } else if (!varp->isNet()) {
             exprp->v3error(
                 "Only nets are allowed in alias (IEEE 1800-2023 10.11): " << varp->prettyNameQ());
             return false;
@@ -1923,10 +1937,9 @@ class WidthVisitor final : public VNVisitor {
         if (isInoutPort) {
             AstNodeExpr* targetp = VN_CAST(firstItemp->nextp(), NodeExpr);
             UASSERT_OBJ(targetp, firstItemp, "Expected target expression in inout port alias");
-            std::vector<PortInSel> sels;
-            bool failed = false;
-            if (!checkPortExprLValueRecurse(targetp, proxyVarp, VAccess::READWRITE, false, 0, -1,
-                                            sels, failed)) {
+            PortExprLValueVisitor checker{targetp, proxyVarp, VAccess::READWRITE, false,
+                                          m_portInRanges};
+            if (!checker.ok()) {
                 VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
                 return;
             }
@@ -4646,11 +4659,19 @@ class WidthVisitor final : public VNVisitor {
         }
         // UINFOTREE(9, nodep, "", "VRout");
         if (nodep->access().isWriteOrRW()) nodep->varp()->icoMaybeWritten(true);
+        const auto isWrappedInput = [&]() {
+            if (nodep->varp()->isIO() || nodep->varp()->declDirection() != VDirection::INPUT) {
+                return false;
+            }
+            const AstAssignW* const writerAwp = VN_CAST(m_writerp, AssignW);
+            return !(writerAwp && AstVar::portProxyOf(writerAwp->rhsp()));
+        };
         if (nodep->access().isWriteOrRW() && nodep->varp()->direction() == VDirection::CONSTREF) {
             nodep->v3error("Assigning to const ref variable: " << nodep->prettyNameQ());
-        } else if (nodep->access().isWriteOrRW() && nodep->varp()->isInput()
-                   && !nodep->varp()->isFuncLocal() && nodep->varp()->isReadOnly()
-                   && !m_seqUntypedFormals.count(nodep->varp())
+        } else if (nodep->access().isWriteOrRW()
+                   && ((nodep->varp()->isInput() && nodep->varp()->isReadOnly())
+                       || isWrappedInput())
+                   && !nodep->varp()->isFuncLocal() && !m_seqUntypedFormals.count(nodep->varp())
                    && (!m_ftaskp || !m_ftaskp->isConstructor())
                    && !VN_IS(m_procedurep, InitialAutomatic) && !VN_IS(m_procedurep, InitialStatic)
                    && !VN_IS(m_writerp, AssignForce) && !VN_IS(m_writerp, Release)) {
@@ -8222,10 +8243,9 @@ class WidthVisitor final : public VNVisitor {
             }
             if (const AstAssignW* const awp = VN_CAST(nodep, AssignW)) {
                 if (AstVar* const proxyVarp = AstVar::portProxyOf(awp->rhsp())) {
-                    std::vector<PortInSel> sels;
-                    bool failed = false;
-                    if (!checkPortExprLValueRecurse(awp->lhsp(), proxyVarp, VAccess::WRITE, true,
-                                                    0, -1, sels, failed)) {
+                    PortExprLValueVisitor checker{awp->lhsp(), proxyVarp, VAccess::WRITE, true,
+                                                  m_portInRanges};
+                    if (!checker.ok()) {
                         VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
                         return;
                     }

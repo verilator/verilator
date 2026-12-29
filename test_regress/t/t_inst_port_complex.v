@@ -252,14 +252,26 @@ module nansi_same_output (
   assign o = d;
 endmodule
 
-module nansi_tri1_wire_mix (
-  .p({tri1_x, wire_y}),
+module via_wand (
+  .p(w),
   .obs(obs)
 );
-  inout tri1 [1:0] tri1_x;
-  inout wire [1:0] wire_y;
-  output [3:0] obs;
-  assign obs = {tri1_x, wire_y};
+  wand w;
+  inout w;
+  output obs;
+  assign obs = w;
+endmodule
+
+module via_wor (
+  .p(w),
+  .drv(drv),
+  .obs(obs)
+);
+  inout wor [1:0] w;
+  input [1:0] drv;
+  output [1:0] obs;
+  assign w = drv;
+  assign obs = w;
 endmodule
 
 module ansi_rename_collide (
@@ -454,7 +466,7 @@ module t (
     .po(prm_out)
   );
 
-  // Parameterized wrapper + generate block exercises LDS_PARAMED relinking
+  // Parameterized wrapper with generate block
   wire [5:0] wprm_out;
   wrap_param #(
     .W(6)
@@ -498,7 +510,7 @@ module t (
     nad_y
   );
 
-  // Non-ANSI bare port with attribute (exercises createPortDecl attrsp discard)
+  // Non-ANSI bare port with attribute
   wire [3:0] nap_y;
   nansi_attr_port u_nap (
     .a(nr_a),
@@ -640,12 +652,26 @@ module t (
     nr_a
   );
 
-  wire [1:0] mtw_tri;
-  wire [1:0] mtw_wire;
-  wire [3:0] mtw_obs;
-  nansi_tri1_wire_mix u_tri_wire_mix (
-    .p({mtw_tri, mtw_wire}),
-    .obs(mtw_obs)
+  wand wand_bus;
+  logic wand_drv_p;
+  logic wand_drv_s;
+  wire wand_obs;
+  // Wired-AND and wired-OR explicit inout ports
+  assign wand_bus = wand_drv_p & wand_drv_s;
+  via_wand u_via_wand (
+    .p(wand_bus),
+    .obs(wand_obs)
+  );
+
+  wor [1:0] wor_bus;
+  logic [1:0] wor_drv_p;
+  logic [1:0] wor_drv_s;
+  wire [1:0] wor_obs;
+  assign wor_bus = wor_drv_p;
+  via_wor u_via_wor (
+    .p(wor_bus),
+    .drv(wor_drv_s),
+    .obs(wor_obs)
   );
 
   logic [1:0] mms_in = 2'b01;
@@ -795,6 +821,10 @@ module t (
       ch_d0 <= 1'b0;
       ch_oe2 <= 1'b0;
       ch_d2 <= 1'b0;
+      wand_drv_p <= 1'b1;
+      wand_drv_s <= 1'b0;
+      wor_drv_p <= 2'b10;
+      wor_drv_s <= 2'b01;
     end else if (cyc == 1) begin
       `checkh(via_pad_a, 1'b0)
       `checkh(via_pad_b, 1'b0)
@@ -803,16 +833,27 @@ module t (
       `checkh(pu_a, 1'b1)
       `checkh(ch0, 1'b0)
       `checkh(ch2, 1'b0)
+      `checkh(wand_bus, 1'b0)
+      `checkh(wand_obs, 1'b0)
+      `checkh(wor_bus, 2'b11)
+      `checkh(wor_obs, 2'b11)
       // Drive a=1 -> b
       via_drv_a <= 1'b1;
       pu_oe_b <= 1'b1;
       pu_drv_b <= 1'b0;
       ch_d0 <= 1'b1;
+      wand_drv_s <= 1'b1;
+      wor_drv_p <= 2'b00;
+      wor_drv_s <= 2'b10;
     end else if (cyc == 2) begin
       `checkh(via_pad_a, 1'b1)
       `checkh(via_pad_b, 1'b1)
       `checkh(avia_pad_a, 1'b1)
       `checkh(avia_pad_b, 1'b1)
+      `checkh(wand_bus, 1'b1)
+      `checkh(wand_obs, 1'b1)
+      `checkh(wor_bus, 2'b10)
+      `checkh(wor_obs, 2'b10)
       `checkh(pu_a, 1'b0)
       `checkh(ch0, 1'b1)
       `checkh(ch2, 1'b1)
@@ -884,16 +925,13 @@ module t (
       `checkh(ncs_out, {~ps_hi, ps_lo + 2'd1})
       `checkh(ncn_out, {ps_hi ^ ps_lo, ~ps_lo})
       `checkh(emp_out, nr_a ^ 4'hC)
-      // Hierarchical references must bind to internal signals, not port proxies
+      // Hierarchical references must bind to internal signals, not external port names
       `checkh(u_nansi_shadow.a, nr_a + 4'd3)
       `checkh(u_rename_collide.x, 4'h3)
       `checkh(vs_obs, {vs_hi, vs_lo})
       `checkh(cio_obs, cio_p)
       `checkh(so_o1, nr_a)
       `checkh(so_o2, nr_a)
-      `checkh(mtw_obs, 4'b1100)
-      `checkh(mtw_tri, 2'b11)
-      `checkh(mtw_wire, 2'b00)
       `checkh(p703_p1, 4'h5)
       `checkh(p703_p2, 4'hA)
       `checkh(p703_y, 32'h42)

@@ -3790,14 +3790,14 @@ string AstPin::prettyOperatorName() const {
 void AstPort::dump(std::ostream& str) const {
     Super::dump(str);
     if (m_direction != VDirection::NONE) str << " " << m_direction;
-    dumpTreeBoolIf(str, "UNNAMED", isUnnamed());
     dumpTreeBoolIf(str, "EXPLICIT", m_explicit);
+    dumpTreeBoolIf(str, "UNNAMED", m_unnamed);
 }
 void AstPort::dumpJson(std::ostream& str) const {
     Super::dumpJson(str);
     if (m_direction != VDirection::NONE) dumpJsonStr(str, "direction", m_direction.ascii());
-    dumpJsonBoolIf(str, "unnamed", isUnnamed());
     dumpJsonBoolIf(str, "explicit", m_explicit);
+    dumpJsonBoolIf(str, "unnamed", m_unnamed);
 }
 void AstPragma::dump(std::ostream& str) const {
     Super::dump(str);
@@ -4908,8 +4908,8 @@ void AstVar::dump(std::ostream& str) const {
     dumpTreeBoolIf(str, "DPIOPENA", isDpiOpenArray());
     dumpTreeBoolIf(str, "IGNPWR", ignorePostWrite());
     dumpTreeBoolIf(str, "IGNWR", ignoreSchedWrite());
-    dumpTreeBoolIf(str, "STDRANDARG", isStdRandomizeArg());
     dumpTreeBoolIf(str, "PORTPROXY", m_isPortProxy);
+    dumpTreeBoolIf(str, "STDRANDARG", isStdRandomizeArg());
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
     str << " " << varType();
     if (forceRdVarp()) str << " forceRdVarp=" << nodeAddr(forceRdVarp());
@@ -4951,8 +4951,8 @@ void AstVar::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isDpiOpenArray);
     dumpJsonBoolFuncIf(str, isFuncReturn);
     dumpJsonBoolFuncIf(str, isFuncLocal);
-    dumpJsonBoolFuncIf(str, isStdRandomizeArg);
     dumpJsonBoolFuncIf(str, isPortProxy);
+    dumpJsonBoolFuncIf(str, isStdRandomizeArg);
     dumpJsonStr(str, "lifetime", lifetime().ascii());
     dumpJsonStr(str, "varType", varType().ascii());
     if (dtypep()) dumpJsonStr(str, "dtypeName", dtypep()->name());
