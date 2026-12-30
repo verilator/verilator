@@ -39,6 +39,7 @@
 #include <set>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -4481,11 +4482,11 @@ class FunctionalCoverageVisitor final : public VNVisitor {
         }
     }
 
-    // V3Width declares the temporaries of an impure sampled expression, such as an 'inside'
-    // operand, in the constructor, which held the coverage items; sample() now evaluates it
+    // Move to sample() the temporaries that V3Width declared in the constructor for the
+    // expressions sample() now evaluates
     void moveSampleTemps() {
-        std::set<const AstVar*> sampledVarps;
-        m_sampleFuncp->foreach([&](const AstVarRef* refp) { sampledVarps.insert(refp->varp()); });
+        std::unordered_set<const AstVar*> sampledVarps;
+        m_sampleFuncp->foreach([&](const AstVarRef* refp) { sampledVarps.emplace(refp->varp()); });
         for (AstNode *declp = m_constructorp->declsp(), *nextp; declp; declp = nextp) {
             nextp = declp->nextp();
             AstVar* const varp = VN_CAST(declp, Var);
