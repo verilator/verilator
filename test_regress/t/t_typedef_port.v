@@ -12,7 +12,7 @@ module t (
 
   typedef reg [2:0] three_t;
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc;
   reg [63:0] sum;
 

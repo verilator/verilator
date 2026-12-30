@@ -74,6 +74,7 @@ private:
 
         // Vertices with internal information
         case VDfgType::Sel: return V3Hash{vtx.as<DfgSel>()->lsb()};
+        case VDfgType::Fence: return V3Hash{vtx.as<DfgFence>()->scopep()};
 
         case VDfgType::SpliceArray:
         case VDfgType::SplicePacked: {
@@ -219,6 +220,7 @@ private:
 
         // Vertices with internal information
         case VDfgType::Sel: return a.as<DfgSel>()->lsb() == b.as<DfgSel>()->lsb();
+        case VDfgType::Fence: return a.as<DfgFence>()->scopep() == b.as<DfgFence>()->scopep();
 
         case VDfgType::SpliceArray:
         case VDfgType::SplicePacked: {

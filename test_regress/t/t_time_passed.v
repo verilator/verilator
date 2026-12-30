@@ -9,7 +9,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   time in;
   // verilator lint_off REALCVT
@@ -37,7 +37,7 @@ endmodule
 
 module ps (
     input clk,
-    input integer cyc,
+    input int cyc,
     input time in
 );
 
@@ -53,7 +53,7 @@ endmodule
 
 module ns (
     input clk,
-    input integer cyc,
+    input int cyc,
     input time in
 );
 

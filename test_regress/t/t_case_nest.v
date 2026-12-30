@@ -8,8 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
   reg [63:0] crc;
   reg [63:0] sum;
 

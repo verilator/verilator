@@ -166,7 +166,7 @@ endmodule
 module t (
     input logic clk
 );
-  integer cyc;
+  int cyc;
   logic rst;
   logic start;
 

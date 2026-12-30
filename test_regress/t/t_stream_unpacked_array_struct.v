@@ -31,7 +31,7 @@ module t (
 
   localparam int W = $bits(arr_t);
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc = 64'h5aef0c8d_d70a4497;
   wire [W-1:0] src = crc[W-1:0];
 

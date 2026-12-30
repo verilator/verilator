@@ -15,11 +15,9 @@ test.compile(verilator_flags2=["--stats"])
 
 test.execute()
 
-test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined with indirection\s+(\d+)',
-               6 if test.vltmt else 1)
+test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined with indirection\s+(\d+)', 1)
 test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined without indirection\s+(\d+)',
-               0 if test.vltmt else 3)
-test.file_grep(test.stats, r'Optimizations, Combine, indirect vars created\s+(\d+)',
-               12 if test.vltmt else 8)
+               0)
+test.file_grep(test.stats, r'Optimizations, Combine, indirect vars created\s+(\d+)', 8)
 
 test.passes()

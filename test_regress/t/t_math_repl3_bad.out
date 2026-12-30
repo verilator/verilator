@@ -1,4 +1,4 @@
-%Error: t/t_math_repl3_bad.v:15:50: Replication value of < 0 or X/Z not legal (IEEE 1800-2023 11.4.12.1): '32'hfffffff8'
+%Error: t/t_math_repl3_bad.v:15:50: Replication value of < 0 or X/Z not legal (IEEE 1800-2023 11.4.12.1): '32'shfffffff8'
                                   : ... note: In instance 't'
    15 |       link_data_reg_in = {{((NUM_LANES - 2) * 8) {1'b0}}, link_data_reg[15:8]};
       |                                                  ^

@@ -92,6 +92,69 @@ module t;
     endcase
   end
 
+  function automatic int pop_label(ref int q[$]);
+    return q.pop_front();
+  endfunction
+
+  initial begin : queue_selector_snapshot
+    int q[$];
+    bit hit;
+    q = '{2, 1};
+    case (q.size())
+      pop_label(q): hit = 1;
+      default: hit = 0;
+    endcase
+    `checkh(hit, 1);
+    `checkh(q.size(), 1);
+  end
+
+  function automatic int mutate_case_selector(ref int value);
+    value = 2;
+    return 0;
+  endfunction
+
+  initial begin : case_selector_snapshot
+    int selector;
+    int hit;
+    selector = 1;
+    // The selector is sampled before the first item changes its source variable.
+    case (selector + 1)
+      mutate_case_selector(selector): hit = 10;
+      3: hit = 20;
+      default: hit = 30;
+    endcase
+    `checkh(hit, 30);
+    `checkh(selector, 2);
+  end
+
+  task automatic check_task_selector_snapshot();
+    int selector = 1;
+    bit hit;
+    case (selector + 1)
+      mutate_case_selector(selector), 2: hit = 1;
+      default: hit = 0;
+    endcase
+    `checkh(hit, 1'b1);
+    `checkh(selector, 2);
+  endtask
+
+  initial check_task_selector_snapshot();
+
+  function automatic real recursive_case_label(bit outer_call);
+    real selector = outer_call ? 2.5 : 1.5;
+    // The inner call must not overwrite the outer call's sampled selector.
+    case (selector)
+      (outer_call ? recursive_case_label(0) : 1.5): return outer_call ? 5.5 : 2.5;
+      default: return 0.0;
+    endcase
+  endfunction
+
+  initial begin
+    real label_value;
+    label_value = recursive_case_label(1);
+    `checkh(label_value == 5.5, 1'b1);
+  end
+
   initial begin
     for (int sample = 0; sample < 128; sample ++) begin
       data = 7'(sample);

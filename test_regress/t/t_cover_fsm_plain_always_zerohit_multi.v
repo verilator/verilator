@@ -74,7 +74,7 @@ module t (
 );
   logic rst;
   logic start;
-  integer cyc;
+  int cyc;
 
   near_canonical_state_d_case near_canonical_state_d_case_u (.*);
   selector_matches_noassign selector_matches_noassign_u (.*);

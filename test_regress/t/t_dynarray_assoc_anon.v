@@ -16,7 +16,7 @@ module t (
   reg [7:0] da0[*];
   reg [7:0] da1[2] [*];
 
-  integer cyc = 0;
+  int cyc;
 
   always @(posedge clk) begin
     cyc <= cyc + 1;

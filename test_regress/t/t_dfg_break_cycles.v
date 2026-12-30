@@ -608,4 +608,19 @@ module t (
   wire logic [9:0] shiftrs_wide_amt_b = signed'(SHIFTRS_WIDE_AMT) >>> 64'h1_0000_0004;
   assign SHIFTRS_WIDE_AMT = {rand_a[1:0], shiftrs_wide_amt_b[9:2]};
 
+  // Through a non-inlined instance, crossing scopes
+  `signal(SCOPE_FENCE, 3);  // UNOPTFLAT
+  sub sub (
+      .x({SCOPE_FENCE[1:0], rand_a[0]}),
+      .o(SCOPE_FENCE)
+  );
+
+endmodule
+
+module sub (
+    input wire [2:0] x,
+    output wire [2:0] o
+);
+  /*verilator no_inline_module*/
+  assign o = ~x;
 endmodule

@@ -12,8 +12,14 @@ import vltest_bootstrap
 test.scenarios('simulator')
 test.top_filename = "t/t_assert_unique_case_bad.v"
 
-test.compile(verilator_flags2=["-x-assign 0 --assert-case --no-stop-fail +define+NO_STOP_FAIL"])
+test.compile(
+    verilator_flags2=["-x-assign 0 --assert-case --no-stop-fail --stats +define+NO_STOP_FAIL"])
 
-test.execute(expect_filename=test.golden_filename)
+test.execute()
+
+test.file_grep(test.stats, r'Optimizations, Cases proven assertions\s+(\d+)', 2)
+
+# --vltmt may reorder the assertion firings
+test.files_identical_sorted(test.obj_dir + "/vlt_sim.log", test.golden_filename, "logfile")
 
 test.passes()

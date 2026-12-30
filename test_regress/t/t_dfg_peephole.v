@@ -503,6 +503,16 @@ module t (
   end
   `signal(PUSH_SEL_THROUGH_DEFAULT, sel_from_default_bit);
 
+  // Select from a variable driven whole, kept as logic in another scope reads it
+  wire [15:0] sel_from_kept_o;
+  sel_from_kept sel_from_kept (
+    .i(rand_a[7:0]),
+    .o(sel_from_kept_o[7:0]),
+    .s(sel_from_kept_o[9:8])
+  );
+  assign sel_from_kept_o[15:10] = rand_b[5:0];
+  `signal(SEL_FROM_KEPT_VAR, sel_from_kept_o);
+
   `signal(REPLACE_SHIFTL_CAT, {31'd0, rand_a[42 +: 7]} << 31);
   `signal(REPLACE_SHIFTRL_CAT, {rand_a[13 +: 7], rand_b[8 +: 27]} >> 27 << 27);
 
@@ -591,4 +601,18 @@ module ffs(
       default:                  o = 32'hffffffff;
     endcase
   end
+endmodule
+
+module sel_from_kept(
+  input wire [7:0] i,
+  output wire [7:0] o,
+  output wire [1:0] s
+);
+  /*verilator no_inline_module*/
+  wire [7:0] z;
+  // Folds to a constant only in DFG, after 'o' is kept for the reader in another scope
+  assign o = i & z;
+  assign s = o[1:0];
+  // Assigned at the end to avoid inlining by other passes
+  assign z = '0;
 endmodule

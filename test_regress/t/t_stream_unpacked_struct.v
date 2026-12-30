@@ -8,13 +8,13 @@
 
 // Ref. to IEEE 1800-2023 11.4.14, A.8.1
 
-module t;
+// verilog_format: off
+`define stop $stop
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+`define checkp(gotv,expv) do begin string gotv_s, expv_s; gotv_s = $sformatf("%p", gotv); expv_s = $sformatf("%p", expv); if ((gotv_s) != (expv_s)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv_s), (expv_s)); `stop; end end while(0);
+// verilog_format: on
 
-  `define checkh(gotv, expv) \
-    do if ((gotv) !== (expv)) begin \
-      $write("%%Error: %s:%0d: got='h%x exp='h%x\n", `__FILE__, `__LINE__, (gotv), (expv)); \
-      $stop; \
-    end while (0);
+module t;
 
   typedef struct packed {
     logic [3:0] hi;
@@ -125,6 +125,7 @@ module t;
   logic [31:0] byteswapped_bits;
   logic [7:0] enum_bits;
   logic [263:0] real_bits;
+  logic [263:0] exp_real_bits;
   logic [15:0] packed_union_bits;
   logic [11:0] narrow_bits;
   logic [19:0] simple_streaml_src;
@@ -358,9 +359,11 @@ module t;
     real_struct.rt = 3.0;
     real_struct.ra[0] = 4.0;
     real_struct.ra[1] = 5.0;
+`ifndef ALDEC
+`ifndef NC
     real_bits = {>>{real_struct}};
-    `checkh(real_bits, {
-            8'h42, $realtobits(1.0), $realtobits(3.0), $realtobits(4.0), $realtobits(5.0)});
+    exp_real_bits = {8'h42, $realtobits(1.0), $realtobits(3.0), $realtobits(4.0), $realtobits(5.0)};
+    `checkp(real_bits, exp_real_bits);
 
     {>>{real_struct_out}} = {
       8'h99, $realtobits(2.0), $realtobits(6.0), $realtobits(7.0), $realtobits(8.0)
@@ -370,6 +373,8 @@ module t;
     `checkh($realtobits(real_struct_out.rt), $realtobits(6.0));
     `checkh($realtobits(real_struct_out.ra[0]), $realtobits(7.0));
     `checkh($realtobits(real_struct_out.ra[1]), $realtobits(8.0));
+`endif
+`endif
 
     packed_union_struct.u.byte_data = 8'hbe;
     packed_union_struct.tail = 8'hef;

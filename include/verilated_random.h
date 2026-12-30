@@ -59,6 +59,14 @@ public:
 using ArrayInfoMap = std::map<std::string, std::shared_ptr<const ArrayInfo>>;
 
 class VlRandomVar VL_NOT_FINAL {
+public:
+    // Key in ArrayInfoMap of an element of an array. Separated by a space, which is not in any
+    // identifier, so that e.g. element 10 of "m" differs from element 0 of "m1".
+    static std::string elementKey(const std::string& name, int idx) {
+        return name + ' ' + std::to_string(idx);
+    }
+
+private:
     std::string m_name;  // Variable name
     void* const m_datap;  // Reference to variable data
     const int m_width;  // Variable width in bits
@@ -102,7 +110,7 @@ public:
         if (VL_LIKELY(count_cache.find(base_name) != count_cache.end()))
             return count_cache[base_name];
         int count = 0;
-        for (int index = 0; arr_vars.find(base_name + std::to_string(index)) != arr_vars.end();
+        for (int index = 0; arr_vars.find(elementKey(base_name, index)) != arr_vars.end();
              ++index) {
             ++count;
         }
@@ -110,7 +118,7 @@ public:
         return count;
     }
     bool hasMatchingElements(const ArrayInfoMap& arr_vars, const std::string& base_name) const {
-        return arr_vars.find(base_name + "0") != arr_vars.end();
+        return arr_vars.find(elementKey(base_name, 0)) != arr_vars.end();
     }
 };
 // SMT key width per associative-array level (string = 128, integral = 8 * sizeof).
@@ -136,7 +144,7 @@ public:
         : VlRandomVar{name, width, datap, dimension, randModeIdx}
         , m_fallbackIdxWidths{idxWidths} {}
     void* datap(int idx) const override {
-        const std::string indexed_name = name() + std::to_string(idx);
+        const std::string indexed_name = elementKey(name(), idx);
         const auto it = m_arrVarsRefp->find(indexed_name);
         if (VL_LIKELY(it != m_arrVarsRefp->end())) return it->second->m_datap;
         VL_FATAL_MT(__FILE__, __LINE__, "randomize", "indexed_name not found in m_arr_vars");
@@ -173,7 +181,7 @@ public:
     void emitGetValue(std::ostream& s) const override {
         const int elementCounts = countMatchingElements(*m_arrVarsRefp, name());
         for (int i = 0; i < elementCounts; ++i) {
-            const std::string indexed_name = name() + std::to_string(i);
+            const std::string indexed_name = elementKey(name(), i);
             const auto it = m_arrVarsRefp->find(indexed_name);
             if (it != m_arrVarsRefp->end()) {
                 const std::vector<IData>& indices = it->second->m_indices;
@@ -186,7 +194,7 @@ public:
         }
     }
     void emitType(std::ostream& s) const override {
-        const std::string indexed_name = name() + std::to_string(0);
+        const std::string indexed_name = elementKey(name(), 0);
         const auto it = m_arrVarsRefp->find(indexed_name);
         if (it != m_arrVarsRefp->end()) {
             const std::vector<size_t>& idxWidths = it->second->m_idxWidths;
@@ -219,7 +227,7 @@ public:
         return width() * elementCounts;
     }
     void emitElement(std::ostream& s, int j) const override {
-        const std::string indexed_name = name() + std::to_string(j);
+        const std::string indexed_name = elementKey(name(), j);
         const auto it = m_arrVarsRefp->find(indexed_name);
         // Callers take j from totalWidth(), which counts these same keys, so the element
         // should always be there
@@ -236,7 +244,7 @@ public:
         const int j = i / width();
         i = i % width();
         s << " ((_ extract " << i << ' ' << i << ')';
-        const std::string indexed_name = name() + std::to_string(j);
+        const std::string indexed_name = elementKey(name(), j);
         const auto it = m_arrVarsRefp->find(indexed_name);
         if (it != m_arrVarsRefp->end()) {
             const std::vector<IData>& indices = it->second->m_indices;
@@ -927,14 +935,9 @@ public:
 
     // Helper: Generate unique variable key from name and index
     static std::string generateKey(const std::string& name, int idx) {
-        if (!name.empty() && name[0] == '\\') {
-            const size_t space_pos = name.find(' ');
-            return (space_pos != std::string::npos ? name.substr(0, space_pos) : name)
-                   + std::to_string(idx);
-        }
         const size_t bracket_pos = name.find('[');
-        return (bracket_pos != std::string::npos ? name.substr(0, bracket_pos) : name)
-               + std::to_string(idx);
+        return VlRandomVar::elementKey(
+            bracket_pos != std::string::npos ? name.substr(0, bracket_pos) : name, idx);
     }
 
     // Helper: Clear existing array element entries for a base name

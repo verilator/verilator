@@ -1795,7 +1795,8 @@ class ConstVisitor final : public VNVisitor {
                 // Replacing nodep will make a mess above, so we replace the offender
                 replaceZero(nodep->lsbp());
             } else if (nodep->declRange().ranged()
-                       && (nodep->msbConst() > maxDeclBit || nodep->lsbConst() > maxDeclBit)) {
+                       && (nodep->msbConst() > maxDeclBit || nodep->lsbConst() > maxDeclBit
+                           || nodep->lsbConst() < 0)) {
                 // See also warning in V3Width
                 // Must adjust by element width as declRange() is in number of elements
                 string msbLsbProtected;
@@ -1861,6 +1862,9 @@ class ConstVisitor final : public VNVisitor {
         if (!thensp || thensp->nextp()) return false;  // Must be SINGLE statement
         if (!elsesp || elsesp->nextp()) return false;
         if (thensp->type() != elsesp->type()) return false;  // Can't mix an assigndly with assign
+        // An 'if' tests its condition only when it executes, but an assign/force RHS is
+        // reevaluated whenever its operands change (IEEE 1800-2023 10.6)
+        if (VN_IS(thensp, AssignForce) || VN_IS(thensp, AssignCont)) return false;
         // The merged assignment would keep only the 'then' intra-assignment timing control
         if (!AstNode::sameGateTree(thensp->timingControlp(), elsesp->timingControlp()))
             return false;
@@ -1978,6 +1982,8 @@ class ConstVisitor final : public VNVisitor {
         UASSERT_OBJ(!(VN_IS(oldp, Const) && !VN_AS(oldp, Const)->num().isFourState()), oldp,
                     "Already constant??");
         AstConst* const newp = new AstConst{oldp->fileline(), num};
+        // A folded number is unsigned; keep the signedness of the node it replaces
+        newp->num().isSigned(oldp->isSigned());
         if (!origParamName.empty()) newp->origParamName(origParamName);
         oldp->replaceWithKeepDType(newp);
         UINFOTREE(6, oldp, "", "const_old");
@@ -4445,6 +4451,7 @@ class ConstVisitor final : public VNVisitor {
     // Where "what_to_call" is:
     //          "function to call"
     //          "AstREPLACEMENT_TYPE{ $accessor }"
+    //          "keepDType(AstREPLACEMENT_TYPE{ $accessor })"  # Replacement gets old node's dtype
     //          "!              # Print line number when matches, so can see operations
     //          "NEVER"         # Print error message
     //          "DONE"          # Process of matching did the transform already
@@ -4700,7 +4707,7 @@ class ConstVisitor final : public VNVisitor {
     TREEOPV("AstOneHot{$lhsp.width1}",          "replaceWLhs(nodep)");
     TREEOPV("AstOneHot0{$lhsp.width1}",         "replaceNum(nodep,1)");
     // Optimizations for case pattern ((a ^ b) & mask)
-    TREEOP ("AstAnd{!nodep->isFourstateOrNoDtype(), $rhsp.castXor, VN_IS(VN_AS($rhsp,,Xor)->lhsp(),,Const), operandIsTwostate($lhsp)}", "AstXor{AstAnd{$rhsp->castXor()->lhsp(), nodep->lhsp()->cloneTree(false)}, AstAnd{$rhsp->castXor()->rhsp(), nodep->lhsp()->cloneTree(false)}}");
+    TREEOP ("AstAnd{!nodep->isFourstateOrNoDtype(), $rhsp.castXor, VN_IS(VN_AS($rhsp,,Xor)->lhsp(),,Const), operandIsTwostate($lhsp)}", "keepDType(AstXor{AstAnd{$rhsp->castXor()->lhsp(), nodep->lhsp()->cloneTree(false)}, AstAnd{$rhsp->castXor()->rhsp(), nodep->lhsp()->cloneTree(false)}})");
     TREEOP ("AstRedOr{$lhsp.castXor}", "AstNeq{$lhsp->castXor()->lhsp(), $lhsp->castXor()->rhsp()}");
     // Binary AND/OR is faster than logical and/or (usually)
     TREEOPV("AstLogAnd{matchBiopToBitwise(nodep)}", "AstAnd{$lhsp,$rhsp}");

@@ -30,7 +30,7 @@ module t (
     e2 = in_a;
   end
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
   always @(posedge clk) begin
     if (cyc != 0) begin

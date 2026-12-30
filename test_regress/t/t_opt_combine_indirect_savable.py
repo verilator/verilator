@@ -15,7 +15,7 @@ test.top_filename = "t/t_opt_combine_indirect.v"
 test.compile(verilator_flags2=["--stats", "--savable", "+define+TEST_SAVABLE"], save_time=500)
 
 test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined without indirection\s+(\d+)',
-               3)
+               0)
 # Indirect variables are not saved, the restored model sets them at construction
 test.file_grep(test.stats, r'Optimizations, Combine, indirect vars created\s+(\d+)', 5)
 

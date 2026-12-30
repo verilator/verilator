@@ -14,8 +14,7 @@ module t (
   //wire  [3:3] [2:2] [1:1] wir_p; //13
   //logic [3:3] [2:2] [1:1] log_p; //14
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
 `ifdef IVERILOG
   reg [7:0] arr[3:0];
   wire [7:0] arr_w[3:0];

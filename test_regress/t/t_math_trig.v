@@ -11,7 +11,7 @@ module t (
 );
 
   real r, r2;
-  integer cyc = 0;
+  int cyc;
 
   task check(integer line, real got, real ex);
     if (got != ex) begin

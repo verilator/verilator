@@ -18,8 +18,6 @@ module t (
 
   always_ff @(posedge clk) {hi, lo} <= rst ? 4'd0 : next;
 
-  initial cyc = 0;
-
   always @(posedge clk) begin
     cyc <= cyc + 1;
     rst <= (cyc == 0);

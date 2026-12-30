@@ -14,7 +14,7 @@ module t;
   bit clk;
   always #5 clk = ~clk;
 
-  integer cyc = 0;
+  int cyc;
   reg [63:0] crc;
   reg [63:0] sum;
 
@@ -47,6 +47,18 @@ module t;
   always @(negedge clk iff (|f(wide_en))) negedge_iff_cnt <= #1 negedge_iff_cnt + 1;
   // verilator lint_on SIDEEFFECT
 
+  // Wide (>64-bit) function return in iff condition
+  function automatic logic [64:0] wide_fn(input logic [32:0] a);
+    logic [64:0] tmp = 65'h1;
+    if (tmp[0]) tmp = tmp ^ 65'((a == 33'h0) ? {3'h0, 64'h19056020410428b0, a} : 100'h1);
+    return tmp;
+  endfunction
+
+  int wide_fn_iff_cnt = 0;
+  // verilator lint_off SIDEEFFECT
+  always @(posedge clk iff (|(32'(wide_fn(33'h0))))) wide_fn_iff_cnt <= wide_fn_iff_cnt + 1;
+  // verilator lint_on SIDEEFFECT
+
   // Test loop
   always @(posedge clk) begin
 `ifdef TEST_VERBOSE
@@ -72,6 +84,7 @@ module t;
       // (IEEE 1800-2023 4.4.2.4)
       `checkd(negedge_cnt, cyc);
       `checkd(negedge_iff_cnt, cyc);
+      `checkd(wide_fn_iff_cnt, cyc);
       // What checksum will we end up with (above print should match)
       `define EXPECTED_SUM 64'hd55eb7da9ba3354a
       if (sum !== `EXPECTED_SUM) $stop;

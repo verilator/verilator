@@ -13,8 +13,7 @@ module t (
   wire [7:0] arrayNoColon[2][3];
   // verilator lint_on ASCRANGE
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
   integer i0, i1, i2;
   genvar g0, g1, g2;
 

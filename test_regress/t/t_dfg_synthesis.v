@@ -574,6 +574,38 @@ module t (
   end
   `signal(BOTH_BREAK, both_break);
 
+  logic [6:0] nested_disable;
+  always_comb begin : nested_disable_block
+    nested_disable = rand_a[8:2];
+    if (rand_a[0]) begin
+      nested_disable = rand_a[15:9];
+      if (rand_a[1]) disable nested_disable_block;
+    end
+    nested_disable[4:1] = rand_b[3:0];
+  end
+  `signal(NESTED_DISABLE, nested_disable);
+
+  logic [6:0] disable_inner_or_outer;
+  always_comb begin : outer_block
+    disable_inner_or_outer = rand_a[8:2];
+    begin : inner_block
+      if (rand_a[0]) disable inner_block;
+      disable_inner_or_outer = rand_a[15:9];
+      if (rand_a[1]) disable outer_block;
+    end
+    disable_inner_or_outer[4:1] = rand_b[3:0];
+  end
+  `signal(DISABLE_INNER_OR_OUTER, disable_inner_or_outer);
+
+  function automatic logic [6:0] nested_return(input logic [1:0] sel, input logic [13:0] data);
+    if (sel[0]) begin
+      if (sel[1]) return data[6:0];
+    end
+    return data[13:7];
+  endfunction
+  wire logic [6:0] nested_return_result = nested_return(rand_a[1:0], rand_b[13:0]);
+  `signal(NESTED_RETURN, nested_return_result);
+
   logic [1:0] uses_tmp;
   always_comb begin
     uses_tmp = 2'd0;

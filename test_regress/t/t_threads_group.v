@@ -12,6 +12,8 @@
 
 `ifdef TEST_VLT
 `define THREADS_GROUP
+`elsif TEST_AUTO
+`define THREADS_GROUP /*verilator no_inline_module*/
 `else
 `define THREADS_GROUP /*verilator threads_group*/
 `endif
@@ -75,7 +77,7 @@ module t (
 );
   // Ignored, as the top module is the whole model
   `THREADS_GROUP
-  integer cyc = 0;
+  int cyc;
   // The feedback reads become hybrid sensitivities, so dependency edges omit them.
   // verilator lint_off UNOPTFLAT
   logic [1:0] hazard_q = 0;

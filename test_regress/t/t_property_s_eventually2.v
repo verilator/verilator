@@ -16,7 +16,7 @@ module t;
   initial forever #1 clk = ~clk;
 
   localparam MAX = 1000;
-  integer cyc = 0;
+  int cyc;
   integer passed = 0;
   integer passed_until = 0;
 

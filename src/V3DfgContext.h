@@ -33,6 +33,8 @@
 #include "V3SharedTmps.h"
 #include "V3Stats.h"
 
+#include <limits>
+
 class V3DfgContext;
 
 //######################################################################
@@ -47,8 +49,8 @@ protected:
     explicit V3DfgSubContext(const std::string& name)
         : m_name{name} {}
 
-    void addStat(const std::string& what, double value) {
-        V3Stats::addStat("Optimizations, DFG, " + m_name + ", " + what, value);
+    void addStat(const std::string& what, double value, unsigned precision = 0) {
+        V3Stats::addStat("Optimizations, DFG, " + m_name + ", " + what, value, precision);
     }
 };
 
@@ -159,6 +161,8 @@ public:
     std::array<bool, VDfgPeepholePattern::_ENUM_END> m_enabled;
     // Count of applications for each optimization (for statistics)
     std::array<VDouble0, VDfgPeepholePattern::_ENUM_END> m_count;
+    // Lowest hash table uniformity of the vertex caches measured, with --debug-check
+    double m_hashTableUniformity = std::numeric_limits<double>::max();
 
 private:
     V3DfgPeepholeContext()
@@ -185,6 +189,9 @@ private:
 #define OPTIMIZATION_EMIT_STATS(id, name) emitStat(VDfgPeepholePattern::id);
         FOR_EACH_DFG_PEEPHOLE_OPTIMIZATION(OPTIMIZATION_EMIT_STATS)
 #undef OPTIMIZATION_EMIT_STATS
+        if (m_hashTableUniformity < std::numeric_limits<double>::max()) {
+            addStat("hash table uniformity ratio", m_hashTableUniformity, 3);
+        }
     }
 };
 class V3DfgPushDownSelsContext final : public V3DfgSubContext {

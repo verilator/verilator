@@ -328,6 +328,10 @@ The grammar of control commands is as follows:
    may be marked, and logic belongs to the nearest marked instance above
    it. The module is not inlined. Ignored for the top module.
 
+   Verilator does this automatically for instances that contain no more than
+   one thread's share of the logic in the design. Mark a module to group
+   larger instances.
+
    With ``-workers``, when the module has ``<instances>`` instances and
    :vlopt:`--threads` is ``<threads>``, each instance's parallel work is
    scheduled on the worker at its position in the list. Instances are
@@ -338,7 +342,7 @@ The grammar of control commands is as follows:
    and list, the instances are placed automatically.
 
    Several ``-workers`` may be given for different instance and thread
-   counts. A module with ``-workers`` is a group only at the
+   counts. A module with ``-workers`` is marked only at the
    :vlopt:`--threads` values they name, so grouping can differ between
    thread counts. If lists exist for that thread count but none match the
    elaborated instance count, Verilator reports an error. If several

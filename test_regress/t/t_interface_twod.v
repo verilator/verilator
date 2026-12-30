@@ -14,7 +14,7 @@ module t (
     input clk
 );
 
-  integer cyc = 1;
+  int cyc = 1;
 
   ifc itop1a (), itop1b ();
 

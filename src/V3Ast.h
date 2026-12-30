@@ -609,6 +609,9 @@ public:
     AstNode* backp() const VL_MT_STABLE { return m_backp; }
     AstNode* abovep() const;  // Get parent node above, only for list head and tail
     AstNode* aboveLoopp() const;  // Get parent node above, may have performance issues as loops
+    // Names of the scopes declaring this class or type. Unlike dtypeNameScope(), this also has
+    // tasks and blocks, and tells copies of a module with the same prettyDTypeName() apart.
+    string declScopeLoop() const;  // May have performance issues as loops
     AstNode* lastp() const {  // Get last node in list, only for list head
         UASSERT_OBJ(m_backp->m_nextp != this, this, "lastp() only allowed on head of list");
         return m_headtailp;
@@ -1105,6 +1108,10 @@ protected:
     static void dumpJsonBoolIf(std::ostream& os, const std::string& name, bool val);
     static void dumpJsonStr(std::ostream& os, const std::string& name, const std::string& val);
     static void dumpJsonPtr(std::ostream& os, const std::string& name, const AstNode* const valp);
+
+    static void dumpTreeNum(std::ostream& os, const std::string& name, int64_t val);
+    static void dumpTreeBoolIf(std::ostream& os, const std::string& name, bool val);
+    static void dumpTreeStr(std::ostream& os, const std::string& name, const std::string& val);
 
 protected:
     void iterateListBackwardsConst(VNVisitorConst& v);

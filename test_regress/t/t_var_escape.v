@@ -16,7 +16,7 @@ module t (  /*AUTOARG*/
 
   input clk;
 
-  integer cyc;
+  int cyc;
   initial cyc = 1;
 
   output \escaped_normal ;

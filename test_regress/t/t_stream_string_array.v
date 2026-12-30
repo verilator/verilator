@@ -73,7 +73,9 @@ module t;
     `checks(str, "BC");
     u2 = '{'{a, a + 1}, '{a + 2, a + 3}};
     str = {>>{u2}};
+`ifndef ALDEC
     `checks(str, "ABCD");
+`endif
     foreach (u12[i]) u12[i] = a + 8'(i);
     str = {>>{u12}};
     `checks(str, "ABCDEFGHIJKL");
@@ -173,8 +175,10 @@ module t;
     `checks(str, "CD");
     // A slice at least as wide as the stream does not reorder it
     bq = '{a, a + 1};
-    str = {<<32'hffffffff{bq}};
+`ifdef VERILATOR
+    str = {<<32'hffffffff{bq}};  // Some simulators take as illegal negative size
     `checks(str, "AB");
+`endif
     bq.delete();
     str = {>>{bq}};
     `checks(str, "");
@@ -212,8 +216,10 @@ module t;
     sqt = '{"ef", "gh"};
     str = {>>{sqt}};
     `checks(str, "efgh");
+`ifndef VCS
     sq[0] = {>>{sqt}};
     `checks(sq[0], "efgh");
+`endif
   endtask
 
   // The operand is evaluated once
@@ -294,8 +300,10 @@ module t;
     nq.push_back(a[7:4]);
     str = {>>{nq}};
     `checks(str, "ABCDEFGH@");
+`ifndef ALDEC
     str = {<<4{nq}};
     `checks(str, "HGFEDCBA@");
+`endif
   endtask
 
   // A fixed-size unpacked operand converts in a constant or always_comb context too
@@ -321,8 +329,10 @@ module t;
     `checks(PACKED_STR, "ABC");
   endtask
   final begin
+`ifndef VCS
     `checks(combStructStr, "DEF");
     `checks(combPairStr, "DE");
+`endif
   end
 
   initial begin

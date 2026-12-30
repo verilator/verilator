@@ -29,6 +29,11 @@ module t;
     } unu;
     int unsigned uns_int;
     logic [2:3]  ascending_packed;
+    typedef enum bit [1:0]{
+        BIT_LOW = 1'h0,
+        BIT_HIGH = 1'h1
+    } enum_pair_t;
+    localparam int LP_ENUM_PAIR_BITS = 32'h2;
     typedef int queue_t[$];
     int queue_of_t[$];
     typedef struct {
@@ -87,8 +92,8 @@ module t;
                 $write("");
             end
             $display("%p", $_EXPRSTMT(
-                    __Venum_ha0f452be__0 = in;
-                    , __Venum_ha0f452be__0);
+                    __Venum_ha0f458d3__0 = in;
+                    , __Venum_ha0f458d3__0);
             );
             if ((| $value$plusargs("TEST=%d", i1))) begin
                 $display("value was %d", i1);
@@ -403,7 +408,7 @@ module t;
                 if ((SUB_B !== 2'h1)) begin
                     begin
                         $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", "t/t_debug_emitv.v", 
-                               32'sh1a4, SUB_B, 2'h1);
+                               32'sh1ab, SUB_B, 2'h1);
                         $stop;
                     end
                 end
@@ -1614,7 +1619,7 @@ module t;
     enum logic [2:0] {
         ZERO = 3'h0,
         ONE = 3'h1
-    } __Venum_ha0f452be__0;
+    } __Venum_ha0f458d3__0;
 endmodule
 class Cls;
     bit cg_clk;
@@ -1836,7 +1841,7 @@ class ClsParam2__Tzc7cce3e0_P1_PB2;
     byte a;
     bit b;
     int c;
-    localparam int SUM = 32'h3;
+    localparam int SUM = 32'sh3;
     function new();
     endfunction
 endclass
@@ -2092,11 +2097,11 @@ endmodule
 package std;
     class process;
         typedef enum int{
-            FINISHED = 32'h0,
-            RUNNING = 32'h1,
-            WAITING = 32'h2,
-            SUSPENDED = 32'h3,
-            KILLED = 32'h4
+            FINISHED = 32'sh0,
+            RUNNING = 32'sh1,
+            WAITING = 32'sh2,
+            SUSPENDED = 32'sh3,
+            KILLED = 32'sh4
         } state;
         protected chandle m_process;
         function new();
@@ -2309,7 +2314,7 @@ endpackage
 package Pkg;
     localparam bit signed [31:0]  PKG_PARAM = 32'sh1;
     typedef enum int{
-        FOO = 32'h0,
+        FOO = 32'sh0,
         BAR = 32'h1,
         BAZ = 32'h2
     } enum_t;

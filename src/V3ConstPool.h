@@ -57,12 +57,18 @@ class V3ConstPool final {
         }
     };
 
+    // Hash of entries in 'm_varScopes', by identity
+    struct VarHash final {
+        size_t operator()(const AstVar* varp) const { return V3Hash{varp}.value(); }
+    };
+
     // MEMBERS
     Stage m_stage = Stage::UNSCOPED;  // Scoping stage of the design, see setScoped()/setDescoped()
     bool m_cacheValid = false;  // Cache below is up to date
     AstScope* m_scopep = nullptr;  // Scope of the constant pool, between V3Scope and V3Descope
     V3HashSet<AstVar*, EntryHash, EntryEqual> m_entries;  // All entries
-    V3HashMap<const AstVar*, AstVarScope*> m_varScopes;  // VarScope of each entry iff m_scopep
+    // VarScope of each entry iff m_scopep
+    V3HashMap<const AstVar*, AstVarScope*, VarHash> m_varScopes;
     std::array<uint32_t, VNType::NUM_TYPES()> m_nextNumber{};  // Sequence number for naming
 
     // METHODS

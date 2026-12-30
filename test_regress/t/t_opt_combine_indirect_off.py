@@ -18,7 +18,7 @@ test.execute()
 
 test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined with indirection\s+(\d+)', 0)
 test.file_grep(test.stats, r'Optimizations, Combine, CFuncs combined without indirection\s+(\d+)',
-               0 if test.vltmt else 3)
+               0)
 test.file_grep(test.stats, r'Optimizations, Combine, indirect vars created\s+(\d+)', 0)
 
 test.passes()

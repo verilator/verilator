@@ -184,14 +184,17 @@ class CaseVisitor final : public VNVisitor {
     V3SharedTmps m_tableOutTmps{"__VcaseTableOut", VVarType::MODULETEMP};
     // For decoder results
     V3SharedTmps m_decoderOutTmps{"__VcaseDecoderOut", VVarType::MODULETEMP};
-    // For item conditions with side effects
-    V3SharedTmps m_condTmps{"__VcaseCond", VVarType::MODULETEMP};
+    // For generic case conversion
+    V3SharedTmps m_tmps{"__VcaseTmp", VVarType::MODULETEMP};
     AstScope* m_scopep = nullptr;  // Current scope
+    AstNodeFTask* m_ftaskp = nullptr;  // Current function/task
+    size_t m_nLocalTmps = 0;  // Number of case temporaries in the current function/task
     // Coverage points of dropped implicit defaults, deleted once every clone is processed
     std::unordered_set<AstNodeCoverDecl*> m_droppedCoverDecls;
 
     // STATE - per AstCase. Update by 'analyzeCase', treat 'const' otherwise
     bool m_caseOpaque = false;  // Case statement is opaque (non-packed, or non-const conditions)
+    bool m_caseHasExprStmt = false;  // A case item condition has lifted statements
     bool m_caseHasDefault = false;  // Indicates the case statement has a default case
     bool m_caseCoverDefault = false;  // Has a coverage default item the analysis didn't see
     size_t m_caseNCaseItems = 0;  // Number of AstCaseItems in the case statement
@@ -212,6 +215,17 @@ class CaseVisitor final : public VNVisitor {
     } m_caseDetails;
 
     // METHODS
+    AstVarScope* makeTmp(FileLine* flp, V3SharedTmps& tmps, AstNodeDType* dtypep) {
+        if (!m_ftaskp) return tmps.make(flp, m_scopep, dtypep);
+        AstVar* const varp = new AstVar{
+            flp, VVarType::BLOCKTEMP, "__VcaseLocalTmp_" + std::to_string(m_nLocalTmps++), dtypep};
+        varp->funcLocal(true);
+        varp->lifetime(VLifetime::AUTOMATIC_EXPLICIT);
+        m_ftaskp->prependDeclsp(varp);
+        AstVarScope* const vscp = new AstVarScope{flp, m_scopep, varp};
+        m_scopep->addVarsp(vscp);
+        return vscp;
+    }
 
     // Xs in case or casez are impossible due to two state simulations.
     // Returns true if the item is never possible
@@ -321,13 +335,13 @@ class CaseVisitor final : public VNVisitor {
         return fullyCovered;  // enum is fully covered
     }
 
-    // Check and warn if case items are not complete over all possible values.
+    // Check and warn if case items are not complete over all possible values, unless 'noWarn'.
     // Returns true iff the case items cover all values of the case expression.
-    bool checkExhaustivePacked(AstCase* nodep) {
+    bool checkExhaustivePacked(AstCase* nodep, const bool noWarn) {
         const uint32_t numCases = 1UL << nodep->exprp()->width();
         for (uint32_t i = 0; i < numCases; ++i) {
             if (m_caseDetails.records[i].itemp) continue;  // Covered case
-            if (!nodep->unique0Pragma()) {
+            if (!noWarn && !nodep->unique0Pragma()) {
                 nodep->v3warn(CASEINCOMPLETE,
                               "Case values incompletely covered (example pattern 0x" << std::hex
                                                                                      << i << ")");
@@ -455,10 +469,12 @@ class CaseVisitor final : public VNVisitor {
             if (const AstEnumDType* const enump = getEnumCompletionCheckDType(nodep)) {
                 // Only checks enum values are covered, not all bit patterns of the case expression
                 const bool exhaustiveOverEnum = checkExhaustiveEnum(nodep, enump);
-                m_caseDetails.exhaustiveOverEnumOnly = exhaustiveOverEnum;
+                // Naming every encoding is exhaustive over all values, not only enum values
+                m_caseDetails.exhaustiveOverEnumOnly
+                    = exhaustiveOverEnum && !checkExhaustivePacked(nodep, true);
                 m_caseDetails.exhaustive = exhaustiveOverEnum;
             } else {
-                m_caseDetails.exhaustive = checkExhaustivePacked(nodep);
+                m_caseDetails.exhaustive = checkExhaustivePacked(nodep, false);
             }
         }
 
@@ -571,6 +587,7 @@ class CaseVisitor final : public VNVisitor {
     void analyzeCase(AstCase* nodep) {
         // Reset all analysis results
         m_caseOpaque = false;
+        m_caseHasExprStmt = false;
         m_caseHasDefault = false;
         m_caseCoverDefault = false;
         m_caseNCaseItems = 0;
@@ -612,6 +629,7 @@ class CaseVisitor final : public VNVisitor {
             for (AstNode* const condp : cip->condspList()) {
                 // Count conditions that can actually match.
                 if (!neverItem(nodep, VN_AS(condp, NodeExpr))) ++m_caseNConditions;
+                if (VN_IS(condp, ExprStmt)) m_caseHasExprStmt = true;
                 // Mark opaque if non-constant condition
                 if (!VN_IS(condp, Const)) {
                     m_caseOpaque = true;
@@ -656,7 +674,7 @@ class CaseVisitor final : public VNVisitor {
         }
 
         // There are multiple LHSs, store the lookup result in a temporary
-        AstVarScope* const tempVscp = tmps.make(flp, m_scopep, m_caseDecoderEntryWidth);
+        AstVarScope* const tempVscp = makeTmp(flp, tmps, exprp->dtypep());
         AstNodeExpr* const tempWritep = new AstVarRef{flp, tempVscp, VAccess::WRITE};
         AstNodeStmt* const resultp = new AstAssign{flp, tempWritep, exprp};
 
@@ -975,7 +993,8 @@ class CaseVisitor final : public VNVisitor {
     // Return an AstExprStmt 'or'-ing the given terms, evaluating them in order until one is true:
     // ExprStmt{s1; tmp = r1; if (!tmp) {s2; tmp = r2; if (!tmp) ...}; tmp}
     AstExprStmt* newOrderedOrp(FileLine* flp, const std::vector<AstNodeExpr*>& termps) {
-        AstVarScope* const vscp = m_condTmps.make(flp, m_scopep, 1);
+        AstNodeDType* const dtypep = m_scopep->findBitDType(1, 1, VSigning::UNSIGNED);
+        AstVarScope* const vscp = makeTmp(flp, m_tmps, dtypep);
         AstNodeStmt* stmtsp = nullptr;
         for (AstNodeExpr* termp : vlstd::reverse_view(termps)) {
             AstNodeStmt* termStmtsp = nullptr;
@@ -1003,10 +1022,21 @@ class CaseVisitor final : public VNVisitor {
     //                              ,istmts2, istmts3
     AstNodeStmt* convertCaseGeneric(AstCase* nodep) {
         ++m_stats.caseGeneric;
+
+        // IEEE 1800-2023 12.5: evaluate the selector before any case item expression.
+        AstNodeStmt* selectorCapturep = nullptr;
+        if (m_caseHasExprStmt && !nodep->exprp()->isConstantTree()) {
+            FileLine* const flp = nodep->exprp()->fileline();
+            AstNodeExpr* const selectorp = nodep->exprp()->unlinkFrBack();
+            AstVarScope* const vscp = makeTmp(flp, m_tmps, selectorp->dtypep());
+            selectorCapturep
+                = new AstAssign{flp, new AstVarRef{flp, vscp, VAccess::WRITE}, selectorp};
+            nodep->exprp(new AstVarRef{flp, vscp, VAccess::READ});
+        }
+
         // We'll do this in two stages.
         // First stage, convert the conditions to the appropriate IF AND terms.
         bool hasDefault = false;
-        bool hasExprStmt = false;  // Some item condition is an AstExprStmt
         for (AstCaseItem* const itemp : nodep->itemspList()) {
 
             FileLine* const flp = itemp->fileline();
@@ -1038,7 +1068,6 @@ class CaseVisitor final : public VNVisitor {
                     exprStmtp->dtypeFrom(exprStmtp->resultp());
                     termps.push_back(exprStmtp);
                     itemHasExprStmt = true;
-                    hasExprStmt = true;
                 } else {
                     termps.push_back(newCaseCompare(nodep, itemExprp));
                 }
@@ -1079,7 +1108,7 @@ class CaseVisitor final : public VNVisitor {
         }
 
         // Impure conditions must be evaluated in order, each at most once, so no grouping
-        bool dontGroup = hasExprStmt;
+        bool dontGroup = m_caseHasExprStmt;
         for (AstCaseItem* const itemp : nodep->itemspList()) {
             if (dontGroup) break;
             dontGroup = !itemp->condsp()->isPure();
@@ -1155,7 +1184,7 @@ class CaseVisitor final : public VNVisitor {
                 itemnextp = newp;
             }
         }
-        return grouprootp;
+        return AstNode::addNext(selectorCapturep, grouprootp);
     }
 
     // Convert the given case statement to a representation not using AstCase
@@ -1257,7 +1286,9 @@ class CaseVisitor final : public VNVisitor {
         // it can be removed. Otherwise insert the assertion after the case statement.
         if (AstNode* const stmtp = nodep->notParallelp()) {
             stmtp->unlinkFrBackWithNext();
-            if (m_caseDetailsValid && m_caseDetails.exhaustive && m_caseDetails.noOverlaps) {
+            // Enum-only exhaustiveness does not prove out-of-enum values cannot reach the case
+            if (m_caseDetailsValid && m_caseDetails.exhaustive
+                && !m_caseDetails.exhaustiveOverEnumOnly && m_caseDetails.noOverlaps) {
                 ++m_stats.provenAssertions;
                 VL_DO_DANGLING(stmtp->deleteTree(), stmtp);
             } else {
@@ -1272,6 +1303,14 @@ class CaseVisitor final : public VNVisitor {
             nodep->unlinkFrBack();
         }
         VL_DO_DANGLING(nodep->deleteTree(), nodep);
+    }
+
+    void visit(AstNodeFTask* nodep) override {
+        VL_RESTORER(m_ftaskp);
+        VL_RESTORER(m_nLocalTmps);
+        m_ftaskp = nodep;
+        m_nLocalTmps = 0;
+        iterateChildren(nodep);
     }
 
     void visit(AstScope* nodep) override {

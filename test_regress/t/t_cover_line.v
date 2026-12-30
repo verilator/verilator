@@ -14,7 +14,7 @@ module t (/*AUTOARG*/
   reg  toggle;
   initial toggle=0;
 
-  integer cyc;
+  int cyc;
   initial cyc=1;
 
   wire [7:0] cyc_copy = cyc[7:0];

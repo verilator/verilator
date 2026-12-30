@@ -61,7 +61,7 @@
 -000000  point: type=toggle comment=ptoggle[1][1]:1->0 hier=top.t
           initial ptoggle = 0;
         
-          integer cyc;
+          int cyc;
           initial cyc = 1;
 %000006   wire [7:0] cyc_copy = cyc[7:0];
 -000006  point: type=toggle comment=cyc_copy[0]:0->1 hier=top.t

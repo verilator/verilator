@@ -59,9 +59,24 @@ class UnpackedStructTest;
   endfunction
 endclass
 
+// Structure type declared in a constraint
+class InlineStructTest;
+  rand int x;
+  constraint inline_struct_constraint {
+    x == $bits(
+        struct packed {bit [2:0] a;}
+    );
+  }
+
+  function void check();
+    if (x != 3) $stop;
+  endfunction
+endclass
+
 module t_constraint_struct;
   PackedStructTest packed_struct_test;
   UnpackedStructTest unpacked_struct_test;
+  InlineStructTest inline_struct_test;
   int success;
 
   initial begin
@@ -80,6 +95,12 @@ module t_constraint_struct;
       if (success == 0) $stop;
       unpacked_struct_test.check();  // Self-check for unpacked struct
     end
+
+    // Test structure type declared in a constraint
+    inline_struct_test = new();
+    success = inline_struct_test.randomize();
+    if (success == 0) $stop;
+    inline_struct_test.check();
 
     $write("*-* All Finished *-*\n");
     $finish;

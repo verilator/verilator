@@ -10,7 +10,7 @@ endinterface
 
 module t_sched_act;
   logic clk = 0;
-  integer cyc = 0;
+  int cyc;
   Bus intf ();
   virtual Bus vif = intf;
   logic [15:0] data;

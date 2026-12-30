@@ -533,6 +533,10 @@ void DfgVertex::typeCheck(const DfgGraph& dfg) const {
         CHECK(v.dtype() == DfgDataType::select(v.srcp()->dtype(), v.lsb(), v.size()), "sel");
         return;
     }
+    case VDfgType::Fence: {
+        CHECK(inputp(0)->dtype() == dtype(), "Input should be same type");
+        return;
+    }
     case VDfgType::MatchMasked: {
         const DfgMatchMasked& v = *as<DfgMatchMasked>();
         CHECK(v.isPacked(), "Should be Packed type");
@@ -710,9 +714,12 @@ DfgVertexVar* DfgVertex::getResultVar() {
     // Inspect existing variables written by this vertex, and choose one
     DfgVertexVar* resp = nullptr;
     // cppcheck-has-bug-suppress constParameter
-    this->foreachSink([&resp](DfgVertex& sink) {
+    this->foreachSink([&](DfgVertex& sink) {
         DfgVertexVar* const varp = sink.cast<DfgVertexVar>();
         if (!varp) return false;
+
+        // Only the default value of this variable, not its driver
+        if (varp->srcp() != this) return false;
 
         // Do not use it if value might differ from its drivers
         if (varp->isVolatile()) return false;
@@ -765,15 +772,13 @@ DfgVertexVar* DfgVertex::getResultVar() {
 
 AstScope* DfgVertex::scopep(ScopeCache& cache, bool tryResultVar) VL_MT_DISABLED {
     // If this is a variable, we are done
-    if (const DfgVertexVar* const varp = this->cast<DfgVertexVar>()) {
-        return varp->vscp()->scopep();
-    }
+    if (const DfgVertexVar* const varp = this->cast<DfgVertexVar>()) return varp->driverScopep();
+    // A fence belongs to the logic reading it
+    if (const DfgFence* const fencep = this->cast<DfgFence>()) return fencep->scopep();
 
     // Try the result var first if instructed (usully only in the recursive case)
     if (tryResultVar) {
-        if (const DfgVertexVar* const varp = this->getResultVar()) {
-            return varp->vscp()->scopep();
-        }
+        if (const DfgVertexVar* const varp = this->getResultVar()) return varp->driverScopep();
     }
 
     AstScope* const rootp = v3Global.rootp()->topScopep()->scopep();

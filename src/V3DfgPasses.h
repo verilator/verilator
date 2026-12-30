@@ -75,8 +75,8 @@ void dumpPatterns(const std::vector<std::unique_ptr<DfgGraph>>&,
 
 // Add DfgVertexAst to the given DfgGraph for all references in the given AstNode.
 // The function 'getVarVertex' is used to get the DfgVertexVar for an AstVarScope.
-// If it returns nullptr, the reference will be ignored.
-void addAstRefs(DfgGraph& dfg, AstNode* nodep,
+// If it returns nullptr, the reference will be ignored. 'scopep' is the scope of the logic.
+void addAstRefs(DfgGraph& dfg, AstNode* nodep, AstScope* scopep,
                 std::function<DfgVertexVar*(AstVarScope*)> getVarVertex) VL_MT_DISABLED;
 // Populates the given DfgUserMap for all vertext to:
 // - 0, if the vertex is not part of a non-trivial strongly connected component

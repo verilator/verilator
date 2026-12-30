@@ -9,7 +9,7 @@ module t;
   initial forever #1 clk = ~clk;
 
   localparam MAX = 3;
-  integer cyc = 1;
+  int cyc = 1;
   int a = 0, b = 3;
 
   assert property (@(posedge clk) eventually[0: b] 1'b0);

@@ -15,7 +15,7 @@ module t (
     S3 = 2'd3
   } state_t;
 
-  integer cyc;
+  int cyc;
   logic rst;
   logic start;
   state_t state_default  /*verilator fsm_arc_include_cond*/;

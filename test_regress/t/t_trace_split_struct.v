@@ -14,7 +14,7 @@ module t (
 );
   input clk;
   input clk2;
-  integer cyc = 0;
+  int cyc;
 
   typedef struct packed {
     bit b1;

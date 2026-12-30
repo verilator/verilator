@@ -1,19 +1,23 @@
-[0] %Error: t_assert_unique_case_bad.v:56: Assertion failed in top.t: priority case, but non-match found
-match_item0
-[20] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
-match_item0
-match_item0
-[40] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
-match_item0
-match_item0
-[60] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
-match_item0
-match_item0
-[80] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
-match_item0
-[90] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
-match_item0
-[90] %Error: t_assert_unique_case_bad.v:38: Assertion failed in top.t: unique case, but multiple matches found for '12'h388'
 *-* All Finished *-*
+[0] %Error: t_assert_unique_case_bad.v:56: Assertion failed in top.t: priority case, but non-match found
 [100] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
-match_item0
+[100] match_item0
+[10] match_item0
+[20] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
+[20] match_item0
+[30] %Error: t_assert_unique_case_bad.v:129: Assertion failed in top.t.unnamedblk5: unique case, but none matched for '96'hc00000000000000000000000'
+[30] %Error: t_assert_unique_case_bad.v:73: Assertion failed in top.t.unnamedblk1: unique case, but none matched for '2'h3'
+[30] match_item0
+[40] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
+[40] match_item0
+[50] match_item0
+[60] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
+[60] match_item0
+[70] %Error: t_assert_unique_case_bad.v:129: Assertion failed in top.t.unnamedblk5: unique case, but none matched for '96'hc00000000000000000000000'
+[70] %Error: t_assert_unique_case_bad.v:73: Assertion failed in top.t.unnamedblk1: unique case, but none matched for '2'h3'
+[70] match_item0
+[80] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
+[80] match_item0
+[90] %Error: t_assert_unique_case_bad.v:38: Assertion failed in top.t: unique case, but multiple matches found for '12'h388'
+[90] %Error: t_assert_unique_case_bad.v:47: Assertion failed in top.t: unique case, but none matched
+[90] match_item0

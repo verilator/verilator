@@ -96,7 +96,7 @@ module unknown_reset (
   } state_t;
 
   logic rst;
-  integer cyc;
+  int cyc;
   state_t state_q  /*verilator fsm_state*/;
   state_t state_d;
 

@@ -35,7 +35,7 @@ module t (
 
   // verilog_format: off
 
-  integer cyc; initial cyc=1;
+  int cyc; initial cyc=1;
   always @ (posedge clk) begin
     if (cyc!=0) begin
       cyc <= cyc + 1;

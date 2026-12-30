@@ -228,6 +228,7 @@ class ExtractCyclicComponents final {
             UASSERT_OBJ(clonep, &vtx, "Unhandled 'DfgVertexVar' sub-type");
             m_component[clonep] = component;
             clonep->tmpForp(vtx.tmpForp());
+            clonep->driverScopep(vtx.driverScopep());
         }
         return clonep;
     }

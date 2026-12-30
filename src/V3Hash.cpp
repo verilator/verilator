@@ -35,7 +35,7 @@ V3Hash::V3Hash(double val) {
 }
 
 std::ostream& operator<<(std::ostream& os, const V3Hash& rhs) VL_MT_SAFE {
-    return os << 'h' << std::hex << std::setw(8) << std::setfill('0') << rhs.value();
+    return os << 'h' << std::hex << std::setw(8) << std::setfill('0') << rhs.combined();
 }
 
 std::string V3Hash::toString() const VL_MT_SAFE {

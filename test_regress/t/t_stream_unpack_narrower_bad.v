@@ -12,11 +12,11 @@ module t;
 
   initial begin
     packed_data = 31'h12345678;
-    {>>{stream}} = packed_data;
-    packed_data = {>>{stream}};
-    stream = {>>{packed_data2}};
-    {>>{packed_data2}} = stream;
-    packed_data = {>>{packed_data2}};
+    {>>{stream}} = packed_data;  // IEEE 11.4.14 stream width error
+    packed_data = {>>{stream}};  // IEEE 11.4.14 stream width error
+    stream = {>>{packed_data2}};  // IEEE 11.4.14 stream width error
+    {>>{packed_data2}} = stream;  // IEEE 11.4.14 stream width error
+    packed_data = {>>{packed_data2}};  // IEEE 11.4.14 stream width error
   end
 
 endmodule

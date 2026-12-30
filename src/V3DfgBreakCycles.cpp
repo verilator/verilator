@@ -703,6 +703,17 @@ class TraceDriver final : public DfgVisitor {
         RETURN_RESULT_TAIL(vtxp->srcp(), m_msb + lsb, m_lsb + lsb);
     }
 
+    void visit(DfgFence* vtxp) override {
+        // The traced bits still cross the same fence
+        DfgVertex* const srcp = vtxp->srcp();
+        DfgVertex* const tracedp = m_idxs.empty() ? trace(srcp, m_msb, m_lsb) : traceSameIdx(srcp);
+        DfgFence* const resp
+            = new DfgFence{m_dfg, vtxp->fileline(), tracedp->dtype(), vtxp->scopep()};
+        m_sccInfo.add(*resp, 0);
+        resp->srcp(tracedp);
+        RETURN_RESULT(resp);
+    }
+
     void visit(DfgNot* vtxp) override {
         DfgNot* const resp = make<DfgNot>(vtxp, m_msb - m_lsb + 1);
         resp->srcp(trace(vtxp->srcp(), m_msb, m_lsb));
@@ -1149,6 +1160,8 @@ class IndependentBits final : public DfgVisitor {
         const uint32_t msb = lsb + vtxp->width() - 1;
         MASK(vtxp).num().opSel(MASK(vtxp->fromp()).num(), msb, lsb);
     }
+
+    void visit(DfgFence* vtxp) override { MASK(vtxp) = MASK(vtxp->srcp()); }
 
     void visit(DfgExtend* vtxp) override {
         const DfgVertex* const srcp = vtxp->srcp();

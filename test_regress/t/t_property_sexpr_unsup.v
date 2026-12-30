@@ -8,7 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc = 1;
+  int cyc = 1;
   bit val = 0;
 
   Ieee ieee();

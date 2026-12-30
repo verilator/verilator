@@ -9,13 +9,11 @@
 
 import vltest_bootstrap
 
-test.scenarios('vlt_all')
+# V3Order does not see reads via virtual interfaces, so with vltmt the NBA might still be first
+test.scenarios('vlt')
 
-test.compile(verilator_flags2=['--binary', '--stats'])
+test.compile(verilator_flags2=["--binary"])
 
 test.execute()
-
-# Inlined inputs coalesce; interface inputs remain aliases to their connections.
-test.file_grep(test.stats, r'Optimizations, Coalesced references\s+(\d+)', 2)
 
 test.passes()

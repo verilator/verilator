@@ -8,8 +8,8 @@ module t (
     input wire clk
 );
 
-  integer cyc;
-  initial cyc = 0;
+  int cyc;
+
   integer unchanged;
   initial unchanged = 42;
 

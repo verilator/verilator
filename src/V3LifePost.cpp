@@ -219,6 +219,8 @@ class LifePostDlyVisitor final : public VNVisitorConst {
                 // V3Order always serializes writes so they cannot be concurrent
                 UASSERT_OBJ(dWrites[0] < dWrites[1], dVscp, "Concurrent writes");
                 const bool qRdOK = [&]() {
+                    // Reads through a virtual interface are not in 'm_reads'
+                    if (qVscp->varp()->sensIfacep()) return false;
                     for (const Location<AstVarRef>& qRead : m_reads[qVscp]) {
                         if (assign < qRead) continue;
                         // Check from 2nd write of 'd'

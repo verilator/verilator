@@ -19,7 +19,7 @@
                               : ... note: In instance 't'
    16 |     packed_data_32 = {<<0{byte_in}};
       |                       ^~
-%Error: t/t_stream_bad.v:17:23: Slice size must be a positive 32-bit value (IEEE 1800-2023 11.4.14.2): '32'hffffffff'
+%Error: t/t_stream_bad.v:17:23: Slice size must be a positive 32-bit value (IEEE 1800-2023 11.4.14.2): '32'shffffffff'
                               : ... note: In instance 't'
    17 |     packed_data_32 = {<<-1{byte_in}};
       |                       ^~

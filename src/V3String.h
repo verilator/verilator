@@ -265,7 +265,8 @@ public:
     void pushCandidate(const string& str) { pushCandidate(str, str); }
     // First argument is string to be matched, the second one is message to print on success
     void pushCandidate(const string& str, const string& msg) {
-        if (m_candidates.size() < NUM_CANDIDATE_LIMIT) m_candidates.push_back({str, msg});
+        if (VL_LIKELY(m_candidates.size() < NUM_CANDIDATE_LIMIT))
+            m_candidates.push_back({str, msg});
     }
     // Return candidate is closest to provided string, or "" for none
     VSpellCheck::Candidate bestCandidate(const string& goal) const {

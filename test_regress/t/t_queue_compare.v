@@ -91,6 +91,17 @@ module t;
       `check_eq(q1, q2)
     end
 
+    begin  // events
+      typedef struct {event q[$];} events_t;
+      event e;
+      events_t s1;
+      events_t s2;
+      s1.q.push_back(e);
+      `check_ne(s1, s2)
+      s2 = s1;
+      `check_eq(s1, s2)
+    end
+
     begin  // base and derived queues holding the same handle
       automatic Derived h = new;
       Cls bases[$];

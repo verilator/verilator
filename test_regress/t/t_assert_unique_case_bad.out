@@ -1,12 +1,12 @@
-match_item0
-match_item0
-match_item0
-match_item0
-match_item0
-match_item0
-match_item0
-match_item0
-match_item0
+[10] match_item0
+[20] match_item0
+[30] match_item0
+[40] match_item0
+[50] match_item0
+[60] match_item0
+[70] match_item0
+[80] match_item0
+[90] match_item0
 [90] %Error: t_assert_unique_case_bad.v:38: Assertion failed in top.t: unique case, but multiple matches found for '12'h388'
 %Error: t/t_assert_unique_case_bad.v:38: Verilog $stop
 Aborting...

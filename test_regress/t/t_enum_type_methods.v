@@ -20,7 +20,7 @@ module t (
                 E04 = 4
                 } my_t;
 
-  integer cyc = 0;
+  int cyc;
   my_t e;
 
   int arrayfits[e.num];  // Check can use as constant

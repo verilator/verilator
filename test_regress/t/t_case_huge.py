@@ -11,8 +11,7 @@ import vltest_bootstrap
 
 test.scenarios('simulator')
 
-# This tests combining CFuncs, but Dfg would inline the submodule, disabling
-test.compile(verilator_flags2=["--stats", "-fno-dfg"])
+test.compile(verilator_flags2=["--stats"])
 
 test.execute()
 

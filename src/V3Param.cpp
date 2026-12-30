@@ -317,6 +317,8 @@ class ParamProcessor final {
     //   AstVar::user3()        // int    Global parameter number (for naming new module)
     //                          //        (0=not processed, 1=iterated, but no number,
     //                          //         65+ parameter numbered)
+    //   AstVar::user4()        // int    1-based position among parameters and ifc ports
+    //   AstParamTypeDType::user4() // int    1-based position, as above
     // NODE STATE - Shared with ParamVisitor
     //   AstNodeModule::user2() // bool   True if processed
     //   AstGenFor::user2()     // bool   True if processed
@@ -398,7 +400,8 @@ class ParamProcessor final {
     static void makeSmallNames(AstNodeModule* modp) {
         std::vector<int> usedLetter;
         usedLetter.resize(256);
-        // Pass 1, assign first letter to each gparam's name
+        int declPos = 0;
+        // Pass 1, assign first letter to each gparam's name, and its position for sortParamPins
         for (AstNode* const stmtp : modp->stmtspList()) {
             if (AstVar* const varp = VN_CAST(stmtp, Var)) {
                 if (varp->isGParam() || varp->isIfaceRef()) {
@@ -407,13 +410,43 @@ class ParamProcessor final {
                     if (ch < 'A' || ch > 'Z') ch = 'Z';
                     varp->user3(usedLetter[static_cast<int>(ch)] * 256 + ch);
                     usedLetter[static_cast<int>(ch)]++;
+                    varp->user4(++declPos);
                 }
             } else if (AstParamTypeDType* const typep = VN_CAST(stmtp, ParamTypeDType)) {
                 const char ch = 'T';
                 typep->user3(usedLetter[static_cast<int>(ch)] * 256 + ch);
                 usedLetter[static_cast<int>(ch)]++;
+                typep->user4(++declPos);
             }
         }
+    }
+    // Reorder parameter pins as their parameters are declared, returning the new head, so
+    // the specialization named from the pins does not depend on the order overrides are given
+    static AstPin* sortParamPins(AstNodeModule* srcModp, AstPin* paramsp) {
+        if (!paramsp || !paramsp->nextp()) return paramsp;
+        std::vector<std::pair<int, AstPin*>> pins;
+        for (AstPin* const pinp : VNList<AstPin>{paramsp}) {
+            AstNode* const declp
+                = pinp->modVarp() ? static_cast<AstNode*>(pinp->modVarp()) : pinp->modPTypep();
+            UASSERT_OBJ(declp, pinp, "Parameter pin not linked");
+            if (declp->user3() <= 1) makeSmallNames(srcModp);
+            UASSERT_OBJ(declp->user4(), pinp, "Parameter pin not to the module's parameter");
+            pins.emplace_back(declp->user4(), pinp);
+        }
+        const auto lessPos = [](const std::pair<int, AstPin*>& a,
+                                const std::pair<int, AstPin*>& b) { return a.first < b.first; };
+        if (std::is_sorted(pins.begin(), pins.end(), lessPos)) return paramsp;
+        VNRelinker relinker;
+        for (const std::pair<int, AstPin*>& pin : pins) {
+            pin.second->unlinkFrBack(pin.second == paramsp ? &relinker : nullptr);
+        }
+        std::stable_sort(pins.begin(), pins.end(), lessPos);
+        AstPin* sortedp = nullptr;
+        for (const std::pair<int, AstPin*>& pin : pins) {
+            sortedp = AstNode::addNext(sortedp, pin.second);
+        }
+        relinker.relink(sortedp);
+        return sortedp;
     }
     static string paramSmallName(AstNodeModule* modp, AstNode* varp) {
         if (varp->user3() <= 1) makeSmallNames(modp);
@@ -452,7 +485,8 @@ class ParamProcessor final {
             }
         } else if (const AstNodeUOrStructDType* const dtypep
                    = VN_CAST(nodep, NodeUOrStructDType)) {
-            key += " ";
+            // Use the declared type, as V3Width puts a 4-state copy of it in the type table
+            key = dtypep->originalOrThisDTypep()->declScope() + key + " ";
             key += dtypep->verilogKwd();
             key += " {";
             for (const AstNode* const memberp : dtypep->memberspList()) {
@@ -520,29 +554,16 @@ class ParamProcessor final {
         } else if (const AstConsWildcard* const consp = VN_CAST(nodep, ConsWildcard)) {
             key += consItemsString(consp);
         } else if (const AstClassRefDType* const classRefp = VN_CAST(nodep, ClassRefDType)) {
-            // For parameterized class types, use the original class name (without specialization
-            // suffix) plus the actual type parameter values. This ensures equivalent class types
-            // get the same string representation regardless of which AST node is used.
             if (classRefp->classp()) {
-                const string& className = classRefp->classp()->name();
-                const string& origName = classRefp->classp()->origName();
-                const bool isSpecialized = (className != origName);
-                UINFO(9, "paramValueString ClassRefDType: name="
-                             << className << " origName=" << origName
-                             << " isSpecialized=" << isSpecialized
-                             << " hasParams=" << (classRefp->paramsp() ? "Y" : "N")
-                             << " classHasGParam=" << classRefp->classp()->hasGParam());
-
                 if (classRefp->paramsp()) {
                     // ClassRefDType should have been deparameterized (paramsp
                     // consumed) before cellPinCleanup calls paramValueString.
                     classRefp->v3fatalSrc(  // LCOV_EXCL_LINE
                         "ClassRefDType still has paramsp in paramValueString");
                 } else {
-                    // A specialized class is named in full, to distinguish specializations,
-                    // else by origName. Scope distinguishes same-named different classes.
-                    key = VString::dot(classRefp->classp()->dtypeNameScope(),
-                                       "::", isSpecialized ? className : origName);
+                    // The name() distinguishes specializations of a class, and the scopes
+                    // different classes of the same name
+                    key = classRefp->classp()->declScopeLoop() + classRefp->classp()->name();
                 }
             } else {
                 // classp() should always be set; unresolved class refs
@@ -569,7 +590,7 @@ class ParamProcessor final {
         } else if (const AstEnumDType* const dtypep = VN_CAST(nodep, EnumDType)) {
             // With the items, as prettyDTypeName() omits them, yet a specialization of a class
             // may declare an enumeration of the same name with other values
-            key += " enum {";
+            key = dtypep->originalOrThisDTypep()->declScope() + key + " enum {";
             for (const AstEnumItem* const itemp : dtypep->originalOrThisDTypep()->itemspList()) {
                 const AstConst* const constp = VN_CAST(itemp->valuep(), Const);
                 key += itemp->name() + "=" + (constp ? constp->num().ascii() : "?") + ";";
@@ -2069,15 +2090,16 @@ private:
         for (const AstNode* nodep = pinsp; nodep; nodep = nodep->nextp()) {
             if (const AstPin* const pinp = VN_CAST(nodep, Pin)) {
                 if (AstVar* const varp = pinp->modVarp()) {
+                    const auto iter = paramspMap.find(varp->name());
+                    if (iter == paramspMap.end()) continue;
+                    const AstPin* const paramp = iter->second;
+                    paramspMap.erase(iter);
+                    // A reused specialization's port was already set by its first use
                     AstNodeDType* dtypep = varp->childDTypep()->elemDTypep();
                     if (AstIfaceGenericDType* const ifaceGDTypep
                         = VN_CAST(dtypep, IfaceGenericDType)) {
-                        const auto iter = paramspMap.find(varp->name());
-                        if (iter == paramspMap.end()) continue;
                         AstNode* const backp = ifaceGDTypep->backp();
                         ifaceGDTypep->unlinkFrBack();
-                        const AstPin* const paramp = iter->second;
-                        paramspMap.erase(iter);
                         const AstIfaceRefDType* const ifacerefp
                             = VN_AS(paramp->exprp(), IfaceRefDType);
                         AstIfaceRefDType* const newIfacerefp = new AstIfaceRefDType{
@@ -2093,8 +2115,8 @@ private:
                             varp->childDTypep(newIfacerefp);
                         }
                         VL_DO_DANGLING(m_deleter.pushDeletep(ifaceGDTypep), ifaceGDTypep);
-                        if (paramspMap.empty()) return;
                     }
+                    if (paramspMap.empty()) return;
                 }
             }
         }
@@ -2223,6 +2245,7 @@ private:
     AstNodeModule* nodeDeparamCommon(AstNode* nodep, AstNodeModule* srcModp, AstPin* paramsp,
                                      AstPin* pinsp, bool any_overrides) {
         // Returns new or reused module
+        paramsp = sortParamPins(srcModp, paramsp);
         // Make sure constification worked
         // Must be a separate loop, as constant conversion may have changed some pointers.
         string longname = srcModp->name() + "_";
@@ -4230,6 +4253,12 @@ public:
                 if (refp->containsGenBlock()) refp->itemp(nullptr);
             }
         });
+        // Discard anything bound into a missing module, so it is not elaborated
+        for (AstNodeModule* const modp : netlistp->modulespList()) {
+            if (!VN_IS(modp, NotFoundModule) || !modp->stmtsp()) continue;
+            AstNode* const stmtsp = modp->stmtsp()->unlinkFrBackWithNext();
+            VL_DO_DANGLING(pushDeletep(stmtsp), stmtsp);
+        }
         // Relies on modules already being in top-down-order
         ParamVisitor paramVisitor{m_state /*ref*/, netlistp};
 

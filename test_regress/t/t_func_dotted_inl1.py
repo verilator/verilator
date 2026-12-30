@@ -14,7 +14,8 @@ test.top_filename = "t/t_func_dotted.v"
 
 out_filename = test.obj_dir + "/V" + test.name + ".tree.json"
 
-test.compile(v_flags2=["--no-json-edit-nums", '+define+ATTRIBUTES', '+define+USE_INLINE'])
+test.compile(
+    v_flags2=["--binary", "--no-json-edit-nums", '+define+ATTRIBUTES', '+define+USE_INLINE'])
 
 if test.vlt_all:
     test.file_grep_not(out_filename, r'"ma0"')

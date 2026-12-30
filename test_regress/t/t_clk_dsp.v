@@ -12,7 +12,7 @@ module t (  /*AUTOARG*/
   input clk;
 
   reg [7:0] cyc;
-  initial cyc = 0;
+
   reg [7:0] padd;
   reg dsp_ph1, dsp_ph2, dsp_reset;
 

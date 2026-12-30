@@ -9,13 +9,8 @@
 
 import vltest_bootstrap
 
-test.scenarios('vlt_all')
+test.scenarios('linter')
 
-test.compile(verilator_flags2=['--binary', '--stats'])
-
-test.execute()
-
-# 'k' is folded into both instances; 'id' differs, so it stays a variable of each
-test.file_grep(test.stats, r'Optimizations, DFG, DfgToAst, output variables\s+(\d+)', 6)
+test.lint(fails=True, expect_filename=test.golden_filename)
 
 test.passes()

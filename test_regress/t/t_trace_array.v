@@ -8,7 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   // Trace would overflow at 256KB which is 256 kb dump, 16 kb in a chunk
 

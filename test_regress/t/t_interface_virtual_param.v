@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2023 Antmicro Ltd
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
 interface Bus #(
     parameter int W = 1,
     X = 2
@@ -29,6 +34,11 @@ module t;
       .X(2)
   ) vintf2 = intf2;
 
+  Bus #(
+      .X(5),
+      .W(7)
+  ) intf4 ();  // Pins out of declaration order
+
   BusTyped #(my_logic_t) intf3 ();
   virtual BusTyped #(my_logic_t) vintf3 = intf3;
 
@@ -40,6 +50,17 @@ module t;
     intf2.data = '1;
     if (vintf2.data != 1'b1) $stop;
     if (vintf2.X != 2) $stop;
+
+    begin
+      virtual Bus #(.W(7), .X(5)) vintf4;
+      virtual Bus #(.X(5), .W(7)) vintf4o;  // Out of declaration order
+      vintf4 = intf4;
+      vintf4o = intf4;
+      intf4.data = '1;
+      `checkd(vintf4.data, 7'h7f);
+      `checkd(vintf4.X, 5);
+      `checkd(vintf4o.X, 5);
+    end
 
     intf3.data.x = '1;
     if (vintf3.data.x != 1'b1) $stop;

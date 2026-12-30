@@ -18,7 +18,7 @@ module t (/*AUTOARG*/
   mnooverride #10 mno();
 
   input clk;
-  integer cyc=1;
+  int cyc=1;
   reg [4:0] bitsel;
 
   always @ (posedge clk) begin

@@ -15,7 +15,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
 
   reg [1*8:1] vstr1;
   reg [2*8:1] vstr2;

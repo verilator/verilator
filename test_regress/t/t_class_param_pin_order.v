@@ -3,6 +3,7 @@
 // A class specialization whose parameter's type depends on a parameter given
 // after it, or on a type parameter, is named from every pin's folded value,
 // so specializations with equal values are one class, and others are not.
+// Equal values given in any order, or by default, are also one class.
 //
 // This file ONLY is placed under the Creative Commons Public Domain.
 // SPDX-FileCopyrightText: 2026 Michael Bedford Taylor
@@ -61,6 +62,15 @@ module t;
   clta_t clta;
   cltb_t cltb;
 
+  // B's default is A
+  class cld #(
+      parameter type A = int,
+      parameter type B = A,
+      parameter type C = int
+  );
+    static int count;
+  endclass
+
   initial begin
     `checkh(clw81_t::value(), 'h81);
     `checkh(clw01_t::value(), 'h01);
@@ -69,6 +79,17 @@ module t;
     clw4a_t::count = 7;
     `checkd(clw4b_t::count, 7);
     `checkh(clw4b_t::value(), 'h1);
+
+    begin
+      typedef clw#(.N(TWO * 4), .P(8'h81)) clw81o_t;  // As clw81_t, in declaration order
+      clw81_t clw81;
+      clw81o_t clw81o;
+      clw81 = new;
+      clw81o = clw81;  // One specialization, so one type
+      clw81_t::count = 5;
+      `checkd(clw81o_t::count, 5);
+      `checkd(clw#(.P(8'h81), .N(TWO * 4))::count, 5);
+    end
 
     clta = new;
     cltb = clta;  // One specialization, so one type
@@ -79,6 +100,17 @@ module t;
     `checkd(cltd_t::count, 2);
     `checkd(cltf_t::count, 3);
     `checkh(cltb_t::value(), 'h1);
+
+    begin
+      typedef cld#(.C(byte), .A(shortint)) clda_t;  // Equal to cldb_t once B is defaulted
+      typedef cld#(.A(shortint), .B(shortint), .C(byte)) cldb_t;
+      clda_t clda;
+      cldb_t cldb;
+      clda = new;
+      cldb = clda;  // One specialization, so one type
+      clda_t::count = 4;
+      `checkd(cldb_t::count, 4);
+    end
 
     $write("*-* All Finished *-*\n");
     $finish;

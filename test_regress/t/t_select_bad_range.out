@@ -1,11 +1,21 @@
-%Warning-SELRANGE: t/t_select_bad_range.v:17:13: Selection index out of range: 44:44 outside 43:0
+%Warning-SELRANGE: t/t_select_bad_range.v:18:13: Selection index out of range: 44:44 outside 43:0
                                                : ... note: In instance 't'
-   17 |     sel = mi[44];
+   18 |     sel = mi[44];
       |             ^
                    ... For warning description see https://verilator.org/warn/SELRANGE?v=latest
                    ... Use "/* verilator lint_off SELRANGE */" and lint_on around source to disable this message.
-%Warning-SELRANGE: t/t_select_bad_range.v:18:14: Selection index out of range: 44:41 outside 43:0
+%Warning-SELRANGE: t/t_select_bad_range.v:19:14: Selection index out of range: 44:41 outside 43:0
                                                : ... note: In instance 't'
-   18 |     sel2 = mi[44:41];
+   19 |     sel2 = mi[44:41];
       |              ^
+%Warning-WIDTHEXPAND: t/t_select_bad_range.v:20:13: Bit extraction of var[43:0] requires 6 bit index, not 3 bits.
+                                                  : ... note: In instance 't'
+   20 |     sel = mi[NEG];
+      |             ^
+                      ... For warning description see https://verilator.org/warn/WIDTHEXPAND?v=latest
+                      ... Use "/* verilator lint_off WIDTHEXPAND */" and lint_on around source to disable this message.
+%Warning-SELRANGE: t/t_select_bad_range.v:20:13: Selection index out of range: -1:-1 outside 43:0
+                                               : ... note: In instance 't'
+   20 |     sel = mi[NEG];
+      |             ^
 %Error: Exiting due to

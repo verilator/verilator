@@ -41,7 +41,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
   logic [63:0] crc;
   logic [63:0] sum;
 

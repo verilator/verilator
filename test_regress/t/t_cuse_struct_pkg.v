@@ -27,7 +27,7 @@ module t (
   hwif_t hwif_out;
   hwif_t storage;
 
-  integer cyc = 0;
+  int cyc;
 
   always_ff @(posedge clk) begin
     storage.R0.f0.value <= hwif_in.R0.f0.value;

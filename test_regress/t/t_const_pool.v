@@ -150,7 +150,7 @@ module t;
   logic clk = 0;
   always #5 clk = ~clk;
 
-  integer cyc = 0;
+  int cyc;
   color_e color;
   string names[3] = '{"RED", "GREEN", "BLUE"};
   sparse_e sparse;

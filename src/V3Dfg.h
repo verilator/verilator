@@ -40,6 +40,7 @@
 #include "V3Global.h"
 #include "V3Hash.h"
 #include "V3List.h"
+#include "V3PoolAllocator.h"
 
 #include "V3Dfg__gen_forward_class_decls.h"  // From ./astgen
 
@@ -241,11 +242,11 @@ public:
     using ScopeCache = std::unordered_map<const DfgVertex*, AstScope*>;
 
     // Retrieve the prefred AstScope this vertex belongs to. For variable
-    // vertices this is defined. For operation vertices, we try to find a
-    // scope based on variables in the upstream logic cone (inputs). If
-    // there isn't one, (beceuse the whole upstream cone is constant...),
-    // then the root scope is returned. If 'tryResultVar' is true, we will
-    // condier the scope of 'getResultVar' first, if it exists.
+    // and fence vertices this is defined. For operation vertices,
+    // we try to find a scope based on variables in the upstream logic cone
+    // (inputs). If there isn't one, (beceuse the whole upstream cone is
+    // constant...), then the root scope is returned. If 'tryResultVar' is
+    // true, we will condier the scope of 'getResultVar' first, if it exists.
     // Only call this with a scoped DfgGraph
     AstScope* scopep(ScopeCache& cache, bool tryResultVar = false) VL_MT_DISABLED;
 
@@ -699,6 +700,12 @@ public:
     }
     // Same as above with pointer as key
     T_Value& at(const DfgVertex* vtxp) const { return (*this).at(*vtxp); }
+
+    // Remove mapped value of 'vtx', must be present
+    void erase(const DfgVertex& vtx) {
+        at(vtx).~T_Value();
+        vtx.m_userGeneration = 0;
+    }
 };
 
 // Specialization where T_Value does not fit in DfgVertex::m_userStorage directly
@@ -709,7 +716,7 @@ class DfgUserMap<T_Value, false> final : public DfgUserMapBase {
     friend class DfgGraph;
 
     // STATE
-    std::deque<T_Value> m_storage;  // Storage for T_Value instances
+    PoolAllocator<T_Value> m_pool;  // Storage for T_Value instances
 
     // CONSTRUCTOR
     explicit DfgUserMap(const DfgGraph* dfgp)
@@ -729,8 +736,7 @@ public:
 #endif
         T_Value*& storagepr = reinterpret_cast<T_Value*&>(vtx.m_userStoragep);
         if (vtx.m_userGeneration != m_currentGeneration) {
-            m_storage.emplace_back();
-            storagepr = &m_storage.back();
+            storagepr = m_pool.alloc();
             vtx.m_userGeneration = m_currentGeneration;
         }
         return *storagepr;
@@ -748,6 +754,12 @@ public:
     }
     // Same as above with pointer as key
     T_Value& at(const DfgVertex* vtxp) const { return (*this).at(*vtxp); }
+
+    // Remove mapped value of 'vtx', must be present
+    void erase(const DfgVertex& vtx) {
+        m_pool.free(&at(vtx));
+        vtx.m_userGeneration = 0;
+    }
 };
 
 //------------------------------------------------------------------------------
@@ -860,6 +872,8 @@ bool DfgVertex::isCheaperThanLoad() const {
     // Variables
     if (is<DfgVertexVar>()) return true;
     if (is<DfgPrev>()) return true;
+    // A fence reads the variable or constant its input is regularized to
+    if (is<DfgFence>()) return true;
     // Array sels are just address computation, but the address itself can be expensive
     if (const DfgArraySel* aselp = cast<DfgArraySel>()) {
         if (aselp->bitp()->is<DfgMatchMasked>()) return false;
@@ -867,7 +881,8 @@ bool DfgVertex::isCheaperThanLoad() const {
     }
     // Small select from variable
     if (const DfgSel* const selp = cast<DfgSel>()) {
-        if (!selp->fromp()->is<DfgVarPacked>()) return false;
+        const DfgVertex* const fromp = selp->fromp();
+        if (!fromp->is<DfgVarPacked>() && !fromp->is<DfgFence>()) return false;
         if (selp->fromp()->width() <= VL_QUADSIZE) return true;
         const uint32_t lsb = selp->lsb();
         const uint32_t msb = lsb + selp->width() - 1;

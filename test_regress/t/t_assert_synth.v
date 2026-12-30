@@ -62,7 +62,7 @@ module t (
   // cadence one_cold "a_l, b_oc_l"
 `endif
 
-  integer cyc; initial cyc=1;
+  int cyc; initial cyc=1;
   always @ (posedge clk) begin
     if (cyc!=0) begin
       cyc <= cyc + 1;

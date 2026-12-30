@@ -8,7 +8,7 @@ module t (
     input clk
 );
 
-  integer cyc = 0;
+  int cyc;
   reg [4095:0] crc;
 
   // Test loop

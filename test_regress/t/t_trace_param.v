@@ -27,6 +27,8 @@ module t
     output logic [MY_PARAM-1:0] o_q
 );
 
+  localparam int UNBOUNDED = $;
+
   always_ff @(posedge i_clk) o_q <= i_d;
 
   initial begin

@@ -23,7 +23,7 @@ module t;
   result_t expected;
 
   localparam MAX = 15;
-  integer cyc = 1;
+  int cyc = 1;
 
   assert property (@(posedge clk) 0 until 1) results[1].passs++;
   else results[1].fails++;

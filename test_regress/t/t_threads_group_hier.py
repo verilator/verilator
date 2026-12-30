@@ -26,7 +26,7 @@ test.execute()
 
 test.file_grep(
     test.obj_dir + "/" + test.vm_prefix + "__hier.dir/" + test.vm_prefix + "__stats.txt",
-    r'MTask graph, threads_group parts\s+(\d+)', 2)
+    r'MTask graph, threads_group parts\s+(\d+)', 4)
 test.file_grep(test.obj_dir + "/Vtile/Vtile__stats.txt",
                r'MTask graph, threads_group parts\s+(\d+)', 1)
 

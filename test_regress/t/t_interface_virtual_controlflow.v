@@ -16,7 +16,7 @@ endinterface
 
 module t_controlflow;
   logic clk = 0;
-  integer cyc = 0;
+  int cyc;
   Bus1 intf1 ();
   Bus2 intf2 ();
   Bus3 intf3 (), intf4 ();

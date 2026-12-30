@@ -19,7 +19,7 @@ module t (
     ELARGE = 'hf00d
   } my_t;
 
-  integer cyc = 0;
+  int cyc;
   my_t e;
 
   string s;

@@ -14,7 +14,7 @@ module t (
 );
 
   integer action_hits = 0;
-  integer cyc = 0;
+  int cyc;
 
   assert property (@(posedge clk) ##1 1'b1) action_hits++;
   else action_hits--;

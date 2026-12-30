@@ -27,7 +27,7 @@
                                             : ... note: In instance 't'
    57 |     s = s15_t'({<<i{v15}});   
       |                 ^~
-%Error: t/t_cast_unpacked_struct_bad.v:58:17: Slice size must be a positive 32-bit value (IEEE 1800-2023 11.4.14.2): '32'hffffffff'
+%Error: t/t_cast_unpacked_struct_bad.v:58:17: Slice size must be a positive 32-bit value (IEEE 1800-2023 11.4.14.2): '32'shffffffff'
                                             : ... note: In instance 't'
    58 |     s = s15_t'({<<-1{v15}});   
       |                 ^~

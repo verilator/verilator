@@ -333,7 +333,7 @@ size_t V3ParseImp::ppInputToLex(char* buf, size_t max_size) {
         std::memcpy(buf + got, front.c_str(), len);
         got += len;
     }
-    if (debug() >= 9) {
+    if (VL_UNLIKELY(debug() >= 9)) {
         const string out = std::string{buf, got};
         cout << "   inputToLex  got=" << got << " '" << out << "'\n";
     }
@@ -509,7 +509,7 @@ void V3ParseImp::tokenPull() {
     yylexReadTok();  // sets yylval
     UINFO(9, "tokenPulled " << yylval);
     m_tokensAhead.push_back(yylval);
-    if (debug() >= 10) dumpTokensAhead(__LINE__);
+    if (VL_UNLIKELY(debug() >= 10)) dumpTokensAhead(__LINE__);
 }
 
 const V3ParseBisonYYSType* V3ParseImp::tokenPeekp(size_t depth) {
@@ -765,7 +765,7 @@ void V3ParseImp::tokenPipeline() {
         || token == yWITH__LEX  //
         || token == yaID__LEX  //
     ) {
-        if (debugFlex() >= 6) UINFO(0, "tokenPipeline: reading ahead");
+        if (VL_UNLIKELY(debugFlex() >= 6)) UINFO(0, "tokenPipeline: reading ahead");
         const V3ParseBisonYYSType curValue = yylval;  // Remember value, as about to read ahead
         const V3ParseBisonYYSType* nexttokp = tokenPeekp(0);
         const int nexttok = nexttokp->token;
@@ -946,8 +946,8 @@ int V3ParseImp::tokenToBison() {
     }
     m_tokenLastBison = yylval;
 
-    if (debug() >= 6 || debugFlex() >= 6
-        || debugBison() >= 6) {  // --debugi-flex and --debugi-bison
+    if (VL_UNLIKELY(debug() >= 6 || debugFlex() >= 6
+                    || debugBison() >= 6)) {  // --debugi-flex and --debugi-bison
         if (debug() >= 10) dumpTokensAhead(__LINE__);
         cout << "tokenToBison  " << yylval << endl;
     }

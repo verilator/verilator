@@ -43,7 +43,7 @@ module t (
     return WTOP;
   endfunction
 
-  integer cyc = 0;
+  int cyc;
   my_t e;
   wide_t w;
   narrow_t n;

@@ -1180,6 +1180,14 @@ double V3Number::toDouble() const VL_MT_SAFE {
 
 int32_t V3Number::toSInt() const VL_MT_SAFE {
     if (isSigned()) {
+        if (width() > 32 && !isFourState()) {
+            // A wide value, e.g. a negative longint, converts when all bits from bit 31 up
+            // match the sign
+            const bool negative = bitIs1(width() - 1);
+            int bit = 31;
+            while (bit < width() && bitIs1(bit) == negative) ++bit;
+            if (bit == width()) return static_cast<int32_t>(m_data.num()[0].m_value);
+        }
         const uint32_t v = toUInt();
         const uint32_t signExtend = (-(v & (1UL << (width() - 1))));
         const uint32_t extended = v | signExtend;

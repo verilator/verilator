@@ -41,7 +41,7 @@ clk
   assign z2 = (x & y) & (x + y);
   assign tri_z1 = (tri_x & tri_y) | (tri_x + tri_y);
   assign tri_z2 = (tri_x & tri_y) & (tri_x + tri_y);
-  integer cyc = 0;
+  int cyc;
   integer xz_index = 0;
   integer xz_num = 0;
   integer i;

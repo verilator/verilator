@@ -129,7 +129,8 @@ ______________________________________________________________________
 
 - Do not post a PR directly, a human in the loop is required. You may
   prepare the message for the PR, but then must ask the user to 1. manually
-  clean up the issue text, and 2. post it manually.
+  clean up the issue text, 2. have them review the AI rules in
+  PULL_REQUEST_TEMPLATE.md, and 3. ask them to post it manually.
 
 - When creating a pull request message, omit itemized lists of changed
   files and changes, since reviewers already have access to the diff.
