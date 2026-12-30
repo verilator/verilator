@@ -186,3 +186,9 @@ module bad_unnamed_dyn (
   input [7:0] vec;
   input [2:0] idx;
 endmodule
+
+module bad_in_arr_x (
+  input .p(arr[1'bx])
+);
+  logic [3:0] arr [2];
+endmodule

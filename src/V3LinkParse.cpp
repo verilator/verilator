@@ -306,6 +306,9 @@ class LinkParseVisitor final : public VNVisitor {
             , m_portDupVars{portDupVars}
             , m_params{params} {}
 
+        static string portNameMsg(const AstPort* portp) {
+            return portp->isUnnamed() ? "<unnamed>"s : portp->prettyNameQ();
+        }
         AstVar* findVar(const std::string& name) const {
             const auto it = m_vars.find(name);
             return it != m_vars.end() ? it->second : nullptr;
@@ -321,7 +324,6 @@ class LinkParseVisitor final : public VNVisitor {
         }
         void collectRefs(AstNode* nodep, std::vector<std::pair<AstParseRef*, AstVar*>>& outRefs,
                          bool checkErrors, bool& hadError) const {
-            if (!nodep) return;
             if (AstParseRef* const refp = VN_CAST(nodep, ParseRef)) {
                 AstVar* const varp = findVar(refp->name());
                 if (checkErrors) {
@@ -360,24 +362,25 @@ class LinkParseVisitor final : public VNVisitor {
             bool hasNetType = false;
             outNetType = VVarType::WIRE;
             for (const auto& pair : refs) {
-                if (!pair.second) continue;
-                if (checkIsNet && !pair.second->isNet()) {
-                    pair.first->v3error("Inout port expression must reference a net"
-                                        " (IEEE 1800-2023 23.2.2.2): "
-                                        << pair.second->prettyNameQ());
-                    return false;
+                if (pair.second) {
+                    if (checkIsNet && !pair.second->isNet()) {
+                        pair.first->v3error("Inout port expression must reference a net"
+                                            " (IEEE 1800-2023 23.2.2.2): "
+                                            << pair.second->prettyNameQ());
+                        return false;
+                    }
+                    const VVarType netType = resolveInoutNetType(pair.second);
+                    if (hasNetType && netType != outNetType) {
+                        portp->v3warn(
+                            E_UNSUPPORTED,
+                            "Unsupported: Inout port expression mixing different net types"
+                            " (IEEE 1800-2023 23.2.2): "
+                                << portNameMsg(portp));
+                        return false;
+                    }
+                    outNetType = netType;
+                    hasNetType = true;
                 }
-                const VVarType netType = resolveInoutNetType(pair.second);
-                if (hasNetType && netType != outNetType) {
-                    portp->v3warn(
-                        E_UNSUPPORTED,
-                        "Unsupported: Inout port expression mixing different net types"
-                        " (IEEE 1800-2023 23.2.2): "
-                            << (portp->isUnnamed() ? "<unnamed>"s : portp->prettyNameQ()));
-                    return false;
-                }
-                outNetType = netType;
-                hasNetType = true;
             }
             return true;
         }
@@ -397,13 +400,13 @@ class LinkParseVisitor final : public VNVisitor {
                 if (dirMask.hasRef()) {
                     portp->v3error("Ref port cannot be combined in mixed-direction port expression"
                                    " (IEEE 1800-2023 23.2.2.1): "
-                                   << (portp->isUnnamed() ? "<unnamed>"s : portp->prettyNameQ()));
+                                   << portNameMsg(portp));
                 } else {
                     portp->v3warn(
                         E_UNSUPPORTED,
                         "Unsupported: Mixed-direction port expression"
                         " (IEEE 1800-2023 23.2.2.1): "
-                            << (portp->isUnnamed() ? "<unnamed>"s : portp->prettyNameQ()));
+                            << portNameMsg(portp));
                 }
                 return false;
             }
@@ -528,7 +531,7 @@ class LinkParseVisitor final : public VNVisitor {
                 portp->v3warn(E_UNSUPPORTED,
                               "Unsupported: const ref in explicit/complex port expression"
                               " (IEEE 1800-2023 13.5.2): "
-                                  << (portp->isUnnamed() ? "<unnamed>"s : portp->prettyNameQ()));
+                                  << portNameMsg(portp));
                 if (exprp) VL_DO_DANGLING(exprp->deleteTree(), exprp);
                 return false;
             }

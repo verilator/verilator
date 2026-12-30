@@ -3,11 +3,21 @@
   106 |   aa
       |   ^~
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Warning-SELRANGE: t/t_inst_port_width_bad.v:191:15: Selection index out of range: 1'bx outside 1:0
+                                                   : ... note: In instance 'bad_in_arr_x'
+  191 |   input .p(arr[1'bx])
+      |               ^
+                   ... For warning description see https://verilator.org/warn/SELRANGE?v=latest
+                   ... Use "/* verilator lint_off SELRANGE */" and lint_on around source to disable this message.
+%Error: t/t_inst_port_width_bad.v:191:16: Input port connection 'p' requires constant selection indices (IEEE 1800-2023 23.3.3, 10.2, A.8.5).
+                                        : ... note: In instance 'bad_in_arr_x'
+  191 |   input .p(arr[1'bx])
+      |                ^~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
 %Error: t/t_inst_port_width_bad.v:183:7: Input port connection '<unnamed>' requires constant selection indices (IEEE 1800-2023 23.3.3, 10.2, A.8.5).
                                        : ... note: In instance 'bad_unnamed_dyn'
   183 |   vec[idx],
       |       ^~~
-        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
 %Error-ASSIGNIN: t/t_inst_port_width_bad.v:179:10: Assigning to input/const variable: 'x'
                                                  : ... note: In instance 'sub_assignin_split'
   179 |   assign x = 4'h0;

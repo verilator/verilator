@@ -97,7 +97,8 @@ endmodule
 
 module mix2 (
   .a(x),
-  input b
+  input b,
+  input c
 );
   input x;
 endmodule
@@ -143,6 +144,46 @@ endmodule
 
 module bad_dup_io_with_explicit (
   .p(a),
+  a
+);
+  input a;
+  input a;
+endmodule
+
+module bad_io_undef (
+  inout .p(undef)
+);
+endmodule
+
+module bad_ref_undef (
+  ref .r(undef)
+);
+endmodule
+
+module bad_param_empty #(
+  parameter int P = 1
+) (
+  .P()
+);
+endmodule
+
+module bad_bare_nonio_undef (
+  .a(x),
+  undef_bare,
+  loc
+);
+  input x;
+  logic loc;
+endmodule
+
+module bad_dup_bare_undef (
+  u,
+  u
+);
+endmodule
+
+module bad_dup_bare_dup_io (
+  a,
   a
 );
   input a;

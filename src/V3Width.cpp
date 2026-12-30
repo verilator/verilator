@@ -4663,9 +4663,7 @@ class WidthVisitor final : public VNVisitor {
             nodep->v3error("Assigning to const ref variable: " << nodep->prettyNameQ());
         } else if (nodep->access().isWriteOrRW()
                    && ((nodep->varp()->isInput() && nodep->varp()->isReadOnly())
-                       || (nodep->varp()->isPortWrappedInput()
-                           && !(VN_IS(m_writerp, AssignW)
-                                && AstVar::portProxyOf(VN_AS(m_writerp, AssignW)->rhsp()))))
+                       || nodep->varp()->isPortWrappedInput())
                    && !nodep->varp()->isFuncLocal() && !m_seqUntypedFormals.count(nodep->varp())
                    && (!m_ftaskp || !m_ftaskp->isConstructor())
                    && !VN_IS(m_procedurep, InitialAutomatic) && !VN_IS(m_procedurep, InitialStatic)

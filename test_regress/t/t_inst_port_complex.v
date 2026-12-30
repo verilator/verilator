@@ -421,6 +421,51 @@ module svt_inout_dup (w, w);
   inout w;
 endmodule
 
+module via_tri (
+  .p(w),
+  .obs(obs)
+);
+  inout tri w;
+  output obs;
+  assign obs = w;
+endmodule
+
+module nansi_same_output_exp (
+  o,
+  o,
+  .d(d)
+);
+  output [3:0] o;
+  input [3:0] d;
+  assign o = d;
+endmodule
+
+module nansi_arr_disjoint_rev (
+  arr[1],
+  arr[0],
+  .y(y)
+);
+  input [3:0] arr [0:1];
+  output [7:0] y;
+  assign y = {arr[1], arr[0]};
+endmodule
+
+module ansi_multidim (
+  input a [0:1][0:1],
+  output logic y
+);
+  assign y = a[0][0] ^ a[1][1];
+endmodule
+
+module ansi_nested_psel (
+  input .p0(v[1][1:0]),
+  input .p1(v[1][3:2]),
+  output logic [3:0] y
+);
+  logic [1:0][3:0] v;
+  assign y = v[1];
+endmodule
+
 module nansi_int (
   .p(x),
   .y(yo)
@@ -788,6 +833,43 @@ module t (
   assign iod_w1 = cyc[0] ? iod_drv : 1'bz;
   assign iod_w2 = !cyc[0] ? ~iod_drv : 1'bz;
   svt_inout_dup u_iod (iod_w1, iod_w2);
+  wire tri_bus = via_drv_a;
+  wire tri_obs;
+  via_tri u_via_tri (
+    .p(tri_bus),
+    .obs(tri_obs)
+  );
+  wire [3:0] soe_o1;
+  wire [3:0] soe_o2;
+  nansi_same_output_exp u_same_out_exp (
+    soe_o1,
+    soe_o2,
+    nr_a
+  );
+  wire [7:0] nadr_y;
+  nansi_arr_disjoint_rev u_nadr (
+    nr_b,
+    nr_a,
+    nadr_y
+  );
+  logic md_a [0:1][0:1];
+  always_comb begin
+    md_a[0][0] = in_a1;
+    md_a[0][1] = 1'b0;
+    md_a[1][0] = 1'b0;
+    md_a[1][1] = in_b1;
+  end
+  wire md_y;
+  ansi_multidim u_ansi_md (
+    .a(md_a),
+    .y(md_y)
+  );
+  wire [3:0] np_y;
+  ansi_nested_psel u_ansi_np (
+    .p0(ps_lo),
+    .p1(ps_hi),
+    .y(np_y)
+  );
   int ni_out;
   nansi_int u_nansi_int (
     .p(cyc),
@@ -947,6 +1029,12 @@ module t (
       `checkh(pr319_obs, {4'hB, 3'h5})
       `checkh(iod_w1, iod_w2)
       `checkh(ni_out, cyc + 3)
+      `checkh(tri_obs, via_drv_a)
+      `checkh(soe_o1, nr_a)
+      `checkh(soe_o2, nr_a)
+      `checkh(nadr_y, {nr_b, nr_a})
+      `checkh(md_y, in_a1 ^ in_b1)
+      `checkh(np_y, {ps_hi, ps_lo})
       `checkh(mms_y, mms_in)
       `checkh(rc_obs, 4'h9)
       `checkh(vts_obs, 4'hF)
