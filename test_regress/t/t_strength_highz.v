@@ -29,6 +29,11 @@ module open_drain_no_kind (
   buf (highz0, strong1) (q, d);
 endmodule
 
+interface bus_if;
+  wire open;
+  tri1 up;
+endinterface
+
 module t;
 
   logic [63:0] crc = 64'h5aef0c8d_d70a4497;
@@ -235,6 +240,22 @@ module t;
     `checkb(plain_from_up, a | !en);
     `checkb(plain_from_down, a & en);
     `checkb(plain_from_bits, {b, vec[1] | !en, vec[0] & en});
+  end
+
+  // Nets of an interface, read into other tristate nets
+  bus_if bus ();
+  assign bus.open = en ? a : 1'bz;
+  assign bus.up = en ? a : 1'bz;
+  tri0 if_open_h0;
+  assign (highz0, strong1) if_open_h0 = bus.open;
+  tri1 if_open_h1;
+  assign (highz1, strong0) if_open_h1 = bus.open;
+  tri0 if_up;
+  assign (highz0, strong1) if_up = bus.up;
+  always @(posedge check) begin
+    `checkb(if_open_h0, a & en);
+    `checkb(if_open_h1, a | !en);
+    `checkb(if_up, a | !en);
   end
 
   // Wide

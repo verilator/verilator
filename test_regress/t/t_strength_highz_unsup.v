@@ -21,4 +21,15 @@ module t (
 
   wire array_delay[1:0];
   assign (highz0, strong1) #(1, 2) array_delay = '{a, b};
+
+  wire #1 net_delay;
+  assign (highz0, strong1) net_delay = a;
+
+  wire rise_fall;
+  assign (highz0, strong1) #(1, 2) rise_fall = a;
+
+  wire (strong0, highz1) #(1, 2) rise_fall_decl = a;
+
+  wire rise_fall_gate;
+  buf (strong0, highz1) #(1, 2) gate (rise_fall_gate, a);
 endmodule

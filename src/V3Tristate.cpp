@@ -2688,6 +2688,23 @@ class TristateVisitor final : public TristateBaseVisitor {
     void visit(AstAnd* nodep) override { visitAndOr(nodep, true); }
     void visit(AstOr* nodep) override { visitAndOr(nodep, false); }
 
+    void checkHighzSupported(AstAssignW* const nodep) {
+        // Includes the delayed assignments that graphing skips, as those get no enable
+        if (!nodep->lhsp()->dtypep()->skipRefp()->isIntegralOrPacked()) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: highz strength on assignment to "
+                                         "unpacked array or structure.");
+        } else if (nodep->getLhsNetDelay()) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: highz strength on assignment to "
+                                         "net declared with a delay.");
+        } else if (m_currentDelayp && m_currentDelayp->fallDelay()) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: highz strength on assignment with "
+                                         "separate rise and fall delays.");
+        } else {
+            return;
+        }
+        nodep->strengthSpecp()->unlinkFrBack()->deleteTree();
+    }
+
     void insertHighzEnable(AstAssignW* const nodep) {
         // Bits with the value that has highz strength are not driven (IEEE 1800-2023 10.3.4),
         // so the driven value is constant, and the RHS only selects which bits are driven.
@@ -2711,12 +2728,7 @@ class TristateVisitor final : public TristateBaseVisitor {
         if (assignWp) m_currentDelayp = VN_CAST(assignWp->timingControlp(), Delay);
         if (m_graphing) {
             if (assignWp) {
-                if (hasHighzStrength(assignWp)
-                    && !nodep->lhsp()->dtypep()->skipRefp()->isIntegralOrPacked()) {
-                    nodep->v3warn(E_UNSUPPORTED, "Unsupported: highz strength on assignment to "
-                                                 "unpacked array or structure");
-                    assignWp->strengthSpecp()->unlinkFrBack()->deleteTree();
-                }
+                if (hasHighzStrength(assignWp)) checkHighzSupported(assignWp);
                 if (assignWp->getLhsNetDelay()) return;
                 if (assignWp->timingControlp() && !m_currentDelayp) return;
                 // Separate data and enable assignments cannot preserve distinct rise/fall delays.
