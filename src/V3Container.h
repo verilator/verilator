@@ -60,6 +60,7 @@ public:
     bool empty() const { return m_keys.empty(); }
     size_t size() const { return m_keys.size(); }
     bool exists(const T_Key& key) const { return m_keySet.find(key) != m_keySet.end(); }
+    const T_Key& operator[](size_t index) const { return m_keys[index]; }
 
     // ITERATORS
     using const_iterator = typename std::vector<T_Key>::const_iterator;

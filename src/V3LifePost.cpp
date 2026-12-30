@@ -69,6 +69,7 @@
 #include "V3LifePost.h"
 
 #include "V3CallTargets.h"
+#include "V3Container.h"
 #include "V3ExecGraph.h"
 #include "V3GraphPathChecker.h"
 #include "V3Stats.h"
@@ -76,7 +77,6 @@
 #include <algorithm>
 #include <memory>
 #include <unordered_map>
-#include <unordered_set>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
@@ -196,8 +196,7 @@ class LifePostDlyVisitor final : public VNVisitorConst {
             AstVarScope* const qVscp = VN_AS(assign.nodep()->lhsp(), VarRef)->varScopep();
 
             // We are considering deleting 'y', don't do it if referenced external to _eval__nba
-            // or if 'q' is accessed by a callee (virtual/DPI) invoked in _eval__nba
-            if (dVscp->user1() || qVscp->user2()) continue;
+            if (dVscp->user1()) continue;
 
             const std::vector<Location<AstVarRef>>& dWrites = m_writes[dVscp];
             UASSERT_OBJ(!dWrites.empty(), dVscp, "NBA shadow variable read but never written");
@@ -219,8 +218,8 @@ class LifePostDlyVisitor final : public VNVisitorConst {
                 // V3Order always serializes writes so they cannot be concurrent
                 UASSERT_OBJ(dWrites[0] < dWrites[1], dVscp, "Concurrent writes");
                 const bool qRdOK = [&]() {
-                    // Reads through a virtual interface are not in 'm_reads'
-                    if (qVscp->varp()->sensIfacep()) return false;
+                    // Accesses via virtual interface or callee (virtual/DPI) are not tracked
+                    if (qVscp->varp()->sensIfacep() || qVscp->user2()) return false;
                     for (const Location<AstVarRef>& qRead : m_reads[qVscp]) {
                         if (assign < qRead) continue;
                         // Check from 2nd write of 'd'
@@ -257,25 +256,20 @@ class LifePostDlyVisitor final : public VNVisitorConst {
     // invoked in _eval__nba so squashAssignposts() preserves their NBA shadow copies.
     void markNbaCalleeVars() {
         const std::unique_ptr<V3CallTargets> callTargetsp = V3CallTargets::build();
-        std::vector<AstCFunc*> worklist;
-        std::unordered_set<AstCFunc*> visited;
+        VInsertionSet<AstCFunc*> worklist;
         bool dpiExportsQueued = false;
-        const auto enqueue = [&](AstCFunc* funcp) {
-            if (visited.insert(funcp).second) worklist.push_back(funcp);
-        };
         const auto enqueueDpiExports = [&]() {
             if (dpiExportsQueued) return;
             dpiExportsQueued = true;
-            for (AstCFunc* const exportp : m_dpiExportImplps) enqueue(exportp);
+            worklist.insert(m_dpiExportImplps.begin(), m_dpiExportImplps.end());
         };
         for (const AstNodeCCall* const callp : m_nbaCallps) {
-            for (AstCFunc* const targetp : callTargetsp->getTargets(callp)) enqueue(targetp);
+            const std::vector<AstCFunc*>& targets = callTargetsp->getTargets(callp);
+            worklist.insert(targets.begin(), targets.end());
         }
         if (m_nbaCallsDpiContext) enqueueDpiExports();
-        while (!worklist.empty()) {
-            AstCFunc* const funcp = worklist.back();
-            worklist.pop_back();
-            funcp->foreach([&](AstNode* subp) {
+        for (size_t i = 0; i < worklist.size(); ++i) {
+            worklist[i]->foreach([&](AstNode* subp) {
                 if (const AstVarRef* const refp = VN_CAST(subp, VarRef)) {
                     if (refp->varScopep()->optimizeLifePost()) refp->varScopep()->user2(true);
                     return;
@@ -286,9 +280,8 @@ class LifePostDlyVisitor final : public VNVisitorConst {
                         if (calleep->dpiContext()) enqueueDpiExports();
                         return;
                     }
-                    for (AstCFunc* const targetp : callTargetsp->getTargets(callp)) {
-                        enqueue(targetp);
-                    }
+                    const std::vector<AstCFunc*>& targets = callTargetsp->getTargets(callp);
+                    worklist.insert(targets.begin(), targets.end());
                 }
             });
         }

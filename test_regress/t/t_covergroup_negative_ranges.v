@@ -34,38 +34,38 @@ module t;
     cyc <= cyc + 1;
 
     case (cyc)
-      0: value = -50;  // Hit negative bin
-      1: value = 0;  // Hit zero bin
-      2: value = 50;  // Hit positive bin
-      3: value = -5;  // Hit mixed bin (also negative)
-      4: value = 5;  // Hit mixed bin (also positive)
-      5: begin
+      0: value <= -50;  // Hit negative bin
+      1: value <= 0;  // Hit zero bin
+      2: value <= 50;  // Hit positive bin
+      3: value <= -5;  // Hit mixed bin (also negative)
+      4: value <= 5;  // Hit mixed bin (also positive)
+      6: begin
         $write("*-* All Finished *-*\n");
         $finish;
       end
     endcase
 
-    cg_inst.sample();
+    if (cyc > 0) cg_inst.sample();
 
-    // Coverage progression (value is assigned before sample() within the always block)
-    // cyc=0: value=-50 -> hits 'negative' only -> 1/4=25%
-    // cyc=1: value=0   -> hits 'zero' + 'mixed' (both match) -> 3/4=75%
-    // cyc=2: value=50  -> hits 'positive' -> 4/4=100%
-    // cyc=3: value=-5  -> 'negative' + 'mixed' already hit -> 4/4=100%
-    // cyc=4: value=5   -> 'positive' + 'mixed' already hit -> 4/4=100%
-    if (cyc == 0) begin
+    // Coverage progression (sample() observes the value committed by the previous cycle's NBA)
+    // cyc=1: value=-50 -> hits 'negative' only -> 1/4=25%
+    // cyc=2: value=0   -> hits 'zero' + 'mixed' (both match) -> 3/4=75%
+    // cyc=3: value=50  -> hits 'positive' -> 4/4=100%
+    // cyc=4: value=-5  -> 'negative' + 'mixed' already hit -> 4/4=100%
+    // cyc=5: value=5   -> 'positive' + 'mixed' already hit -> 4/4=100%
+    if (cyc == 1) begin
       `checkr(cg_inst.get_inst_coverage(), 25.0);
     end
-    if (cyc == 1) begin
-      `checkr(cg_inst.get_inst_coverage(), 75.0);
-    end
     if (cyc == 2) begin
-      `checkr(cg_inst.get_inst_coverage(), 100.0);
+      `checkr(cg_inst.get_inst_coverage(), 75.0);
     end
     if (cyc == 3) begin
       `checkr(cg_inst.get_inst_coverage(), 100.0);
     end
     if (cyc == 4) begin
+      `checkr(cg_inst.get_inst_coverage(), 100.0);
+    end
+    if (cyc == 5) begin
       `checkr(cg_inst.get_inst_coverage(), 100.0);
     end
   end

@@ -20,6 +20,7 @@ package pkg;
   bit [6:0] q_dag = 7'h15;
   bit [14:0] r_mrec_a = 15'h0456;
   bit [14:0] r_mrec_b = 15'h0789;
+  bit [127:0] q_wide = 128'hdead_beef_cafe_babe_0123_4567_89ab_cdef;
   /* verilator lint_off BLKANDNBLK */
   bit [6:0] q_blk = 7'h10;
   /* verilator lint_on BLKANDNBLK */
@@ -27,6 +28,9 @@ package pkg;
   class Base;
     virtual function bit [6:0] get_q();
       return 7'h00;
+    endfunction
+    virtual function bit [127:0] get_wide();
+      return 128'h0;
     endfunction
     virtual function void poke_q_blk();
     endfunction
@@ -60,6 +64,9 @@ package pkg;
     virtual function bit [6:0] get_q();
       return q_virt;
     endfunction
+    virtual function bit [127:0] get_wide();
+      return q_wide;
+    endfunction
     virtual function void poke_q_blk();
       q_blk = 7'h5a;
     endfunction
@@ -92,6 +99,13 @@ module t;
   always @(posedge clk) begin
     q_virt <= q_virt + 7'h13;
     o_virt <= h.get_q();
+  end
+
+  // Wide variable with partial NBA read via virtual method (exercises narrowCopies)
+  bit [127:0] o_wide = 0;
+  always @(posedge clk) begin
+    q_wide[31:0] <= q_wide[31:0] + 32'h1;
+    o_wide <= h.get_wide();
   end
 
   // Non-virtual method
@@ -176,6 +190,7 @@ module t;
   always @(negedge clk) begin
     if (cyc > 0) begin
       `checkh(o_virt, q_virt - 7'h13);
+      `checkh(o_wide, {q_wide[127:32], q_wide[31:0] - 32'h1});
       `checkh(o_nonvirt, q_nonvirt - 7'h15);
       `checkh(o_static, q_static - 7'h17);
       `checkh(o_super, q_super - 7'h19 + 7'h1);
