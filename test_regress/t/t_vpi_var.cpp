@@ -1585,6 +1585,38 @@ int _mon_check_getput() {
     vpi_get_value(vh3, &v);
     TEST_CHECK_REAL_EQ(v.value.real, 123456.789, 0.0005);
 
+    // real array, each element independent
+    TestVpiHandle vh5 = VPI_HANDLE("real_array");
+    CHECK_RESULT_NZ(vh5);
+    v.format = vpiRealVal;
+    for (int i = 1; i <= 3; ++i) {
+        TestVpiHandle vhe = vpi_handle_by_index(vh5, i);
+        CHECK_RESULT_NZ(vhe);
+        vpi_get_value(vhe, &v);
+        TEST_CHECK_REAL_EQ(v.value.real, (i + 0.25), 0.0005);
+        v.value.real = i + 100.75;
+        vpi_put_value(vhe, &v, &t, vpiNoDelay);
+    }
+    for (int i = 1; i <= 3; ++i) {
+        TestVpiHandle vhe = vpi_handle_by_index(vh5, i);
+        vpi_get_value(vhe, &v);
+        TEST_CHECK_REAL_EQ(v.value.real, (i + 100.75), 0.0005);
+    }
+
+    // real multidimensional array
+    for (int i = 0; i <= 1; ++i) {
+        for (int j = 2; j <= 4; ++j) {
+            const std::string name
+                = "real_matrix[" + std::to_string(i) + "][" + std::to_string(j) + "]";
+            TestVpiHandle vhe = VPI_HANDLE(name.c_str());
+            CHECK_RESULT_NZ(vhe);
+            vpi_get_value(vhe, &v);
+            TEST_CHECK_REAL_EQ(v.value.real, (i * 10 + j + 0.5), 0.0005);
+            v.value.real = i * 10 + j + 200.5;
+            vpi_put_value(vhe, &v, &t, vpiNoDelay);
+        }
+    }
+
     // string
     TestVpiHandle vh4 = VPI_HANDLE("str1");
     CHECK_RESULT_NZ(vh4);
@@ -1597,6 +1629,26 @@ int _mon_check_getput() {
     v.value.str = 0;
     vpi_get_value(vh4, &v);
     TEST_CHECK_CSTR(v.value.str, "something a lot longer than hello");
+
+    // string array, each element independent
+    TestVpiHandle vh6 = VPI_HANDLE("str_array");
+    CHECK_RESULT_NZ(vh6);
+    v.format = vpiStringVal;
+    static const char* const initial[] = {"one", "two", "three"};
+    static const char* const updated[] = {"uno", "dos", "tres"};
+    for (int i = 1; i <= 3; ++i) {
+        TestVpiHandle vhe = vpi_handle_by_index(vh6, i);
+        CHECK_RESULT_NZ(vhe);
+        vpi_get_value(vhe, &v);
+        TEST_CHECK_CSTR(v.value.str, initial[i - 1]);
+        v.value.str = const_cast<char*>(updated[i - 1]);
+        vpi_put_value(vhe, &v, &t, vpiNoDelay);
+    }
+    for (int i = 1; i <= 3; ++i) {
+        TestVpiHandle vhe = vpi_handle_by_index(vh6, i);
+        vpi_get_value(vhe, &v);
+        TEST_CHECK_CSTR(v.value.str, updated[i - 1]);
+    }
 
     return errors;
 }

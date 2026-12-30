@@ -103,7 +103,10 @@ module t
   int int1;
   longint long1;
   real real1;
+  real real_array[3:1];
+  real real_matrix[1:0][2:4];
   string str1;
+  string str_array[3:1];
   localparam int nullptr = 123;
   logic [31:0] some_mem[4] = {0, 0, 0, 432};
   /*verilator public_off*/
@@ -136,7 +139,14 @@ module t
     int1 = 123;
     long1 = 123;
     real1 = 1.0;
+    for (int i = 1; i <= 3; i++) real_array[i] = i + 0.25;
+    for (int i = 0; i <= 1; i++) begin
+      for (int j = 2; j <= 4; j++) real_matrix[i][j] = i * 10 + j + 0.5;
+    end
     str1 = "hello";
+    str_array[1] = "one";
+    str_array[2] = "two";
+    str_array[3] = "three";
     \escaped_with_brackets[3] = 8'h5a;
 
     rev = 12'habc;
@@ -193,6 +203,17 @@ module t
     `checks(text, "lorem ipsum");
     `checks(str1, "something a lot longer than hello");
     `checkr(real1, 123456.789);
+    `checks(str_array[1], "uno");
+    `checks(str_array[2], "dos");
+    `checks(str_array[3], "tres");
+    for (int i = 1; i <= 3; i++) begin
+      `checkr(real_array[i], i + 100.75);
+    end
+    for (int i = 0; i <= 1; i++) begin
+      for (int j = 2; j <= 4; j++) begin
+        `checkr(real_matrix[i][j], i * 10 + j + 200.5);
+      end
+    end
   end
 
   always @(posedge clk) begin
