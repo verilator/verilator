@@ -4481,6 +4481,18 @@ class FunctionalCoverageVisitor final : public VNVisitor {
         }
     }
 
+    // V3Width declares the temporaries of an impure sampled expression, such as an 'inside'
+    // operand, in the constructor, which held the coverage items; sample() now evaluates it
+    void moveSampleTemps() {
+        std::set<const AstVar*> sampledVarps;
+        m_sampleFuncp->foreach([&](const AstVarRef* refp) { sampledVarps.insert(refp->varp()); });
+        for (AstNode *declp = m_constructorp->declsp(), *nextp; declp; declp = nextp) {
+            nextp = declp->nextp();
+            AstVar* const varp = VN_CAST(declp, Var);
+            if (varp && sampledVarps.count(varp)) m_sampleFuncp->addDeclsp(varp->unlinkFrBack());
+        }
+    }
+
     void deleteCoverageItems() {
         for (AstCoverpoint* const cpp : m_coverpoints) {
             VL_DO_DANGLING(pushDeletep(cpp->unlinkFrBack()), cpp);
@@ -4766,6 +4778,7 @@ class FunctionalCoverageVisitor final : public VNVisitor {
             installEmbeddedEventTriggers(embeddedEventTriggers, constructps);
             if (embeddedEventForkp) installEmbeddedEventFork(embeddedEventForkp, constructps);
             processCovergroup();
+            moveSampleTemps();
             // Remove lowered coverpoints/crosses from the class - they have been
             // fully translated into C++ code and must not reach downstream passes
             deleteCoverageItems();
