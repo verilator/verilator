@@ -13,6 +13,29 @@
 
 module t;
 
+  class Inc;
+    static function int inc(inout int x);
+      x = x + 1;
+      return x;
+    endfunction
+  endclass
+  task inc(inout int x);
+    x = x + 1;
+  endtask
+  int assoc[int];
+  int wild[*];
+  int queue[$] = '{10};
+  initial begin
+    inc(assoc[1]);
+    `checkd(assoc[1], 1);
+    void'(Inc::inc(assoc[1]));
+    `checkd(assoc[1], 2);
+    inc(wild[1]);
+    `checkd(wild[1], 1);
+    inc(queue[0]);
+    `checkd(queue[0], 11);
+  end
+
   // dist
   class Cls;
     rand bit dict[int unsigned];
