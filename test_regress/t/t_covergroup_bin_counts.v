@@ -231,4 +231,43 @@ module t;
     $finish;
   end
 
+  // Single-value bins of consecutive values: each bin counts only its own value
+  logic [3:0] run_u;
+  logic signed [3:0] run_s;
+  bit run_en;
+  covergroup cg_single_runs;
+    cp_u: coverpoint run_u {
+      bins b14 = {14};
+      bins b15 = {15};  // Maximum value, not followed by 0
+      bins b0 = {0};
+      bins b1 = {1};
+      bins b3 = {3};
+      bins b4 = {4} iff (run_en);
+      bins b5 = {5};
+      bins b67 = {6, 7};
+      bins b8 = {8};
+      bins b8_again = {8};
+      bins b9 = {9};
+    }
+    cp_s: coverpoint run_s {
+      bins p6 = {6};
+      bins p7 = {7};
+      bins m8 = {-8};
+      bins m1 = {-1};
+      bins z = {0};
+      bins p1 = {1};
+    }
+  endgroup
+
+  initial begin
+    cg_single_runs cg_single_runs_inst;
+    cg_single_runs_inst = new;
+    for (int i = 0; i < 16; ++i) begin
+      run_u = 4'(i);
+      run_s = 4'(i);
+      run_en = i != 4;
+      repeat (i % 3 + 1) cg_single_runs_inst.sample();
+    end
+  end
+
 endmodule
