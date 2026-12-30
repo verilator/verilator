@@ -2822,8 +2822,17 @@ public:
 #define VL_KEEP_THIS \
     VlClassRef<std::remove_pointer<decltype(this)>::type> __Vthisref { this }
 
-template <typename T>  // T typically of type VlClassRef<x>
-inline T VL_NULL_CHECK(T t, const char* filename, int linenum) {
+// Forward rather than copy: a VlClassRef copy costs two atomic reference count updates.
+// VlDeleter deletes objects only at the end of an eval, so not within an expression that does
+// not suspend.
+template <typename T>
+inline T&& VL_NULL_CHECK(T&& t, const char* filename, int linenum) {
+    if (VL_UNLIKELY(!t)) Verilated::nullPointerError(filename, linenum);
+    return std::forward<T>(t);
+}
+// As VL_NULL_CHECK, but the copy keeps the object across the suspension of a co_await expression
+template <typename T>
+inline T VL_NULL_CHECK_COPY(T t, const char* filename, int linenum) {
     if (VL_UNLIKELY(!t)) Verilated::nullPointerError(filename, linenum);
     return t;
 }
