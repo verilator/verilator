@@ -361,7 +361,8 @@ class LinkParseVisitor final : public VNVisitor {
                                 bool checkIsNet, VVarType& outNetType) const {
             bool hasNetType = false;
             outNetType = VVarType::WIRE;
-            for (const auto& pair : refs) {
+            for (size_t i = 0; i < refs.size(); ++i) {
+                const auto& pair = refs[i];
                 if (pair.second) {
                     if (checkIsNet && !pair.second->isNet()) {
                         pair.first->v3error("Inout port expression must reference a net"
