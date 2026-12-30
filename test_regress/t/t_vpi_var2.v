@@ -8,6 +8,14 @@
 
 // verilator lint_off UNOPTPUBLIC
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%0x exp='h%0x (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
+`define checkr(gotv,expv) do if ((((gotv) - (expv)) > 0.001) || (((expv) - (gotv)) > 0.001)) begin $write("%%Error: %s:%0d:  got=%g exp=%g (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
+`define checks(gotv,expv) do if ((gotv) != (expv)) begin $write("%%Error: %s:%0d:  got='%s' exp='%s'\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
 // Call the C++-linkage wrapper of a test function, as $c cannot declare an extern "C" function
 `define CPP_CALL(f) $c32(`"[] { extern int f``_cpp(); return f``_cpp(); }()`")
 
@@ -172,19 +180,19 @@ module t
 `endif
     if (status != 0) begin
       $write("%%Error: t_vpi_var.cpp:%0d: C Test failed\n", status);
-      $stop;
+      `stop;
     end
     $write("%%Info: Checking results\n");
-    if (onebit != 1'b1) $stop;
-    if (quads[2] != 62'h12819213_abd31a1c) $stop;
-    if (quads[3] != 62'h1c77bb9b_3784ea09) $stop;
-    if (text_byte != "A") $stop;
-    if (text_half != "T2") $stop;
-    if (text_word != "Tree") $stop;
-    if (text_long != "44Four44") $stop;
-    if (text != "lorem ipsum") $stop;
-    if (str1 != "something a lot longer than hello") $stop;
-    if (real1 > 123456.7895 || real1 < 123456.7885) $stop;
+    `checkh(onebit, 1'b1);
+    `checkh(quads[2], 62'h12819213_abd31a1c);
+    `checkh(quads[3], 62'h1c77bb9b_3784ea09);
+    `checks(text_byte, "A");
+    `checks(text_half, "T2");
+    `checks(text_word, "Tree");
+    `checks(text_long, "44Four44");
+    `checks(text, "lorem ipsum");
+    `checks(str1, "something a lot longer than hello");
+    `checkr(real1, 123456.789);
   end
 
   always @(posedge clk) begin
@@ -192,8 +200,8 @@ module t
     if (count[1]) half_count <= half_count + 2;
 
     if (count == 1000) begin
-      if (delayed != 123) $stop;
-      if (delayed_mem[7] != 456) $stop;
+      `checkd(delayed, 123);
+      `checkd(delayed_mem[7], 456);
       $write("*-* All Finished *-*\n");
       $finish;
     end
@@ -215,7 +223,7 @@ module t
 
   arr #(.LENGTH(8)) \escaped.inst[0] ();
 
-endmodule : t
+endmodule
 
 module sub;
   reg subsig1  /*verilator public_flat_rw*/;
@@ -224,7 +232,7 @@ module sub;
   // stop icarus optimizing signals away
   wire redundant = subsig1 | subsig2;
 `endif
-endmodule : sub
+endmodule
 
 module arr;
 
@@ -246,8 +254,10 @@ module arr;
 
   always @(posedge check) begin
     if (verbose) $display("%m : %x %x", sig, rfr);
-    if (check && sig != rfr) $stop;
+    if (check) begin
+      `checkh(sig, rfr);
+    end
     check <= 0;
   end
 
-endmodule : arr
+endmodule
