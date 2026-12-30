@@ -21,14 +21,20 @@ module t (clk1, clk2);
   assign (weak0, supply1) c = '0;
   assign (weak0, pull1) c = 'z;
 
+  wire d;
+  wire [1:0] e;
+  assign (weak0, weak1) {d, e} = {3{!clk1}};
+  assign (pull0, pull1) {d, e} = {clk1, clk2, clk1};
+
   always_comb begin
-    if (a === clk1 && b === clk1 ^ clk2 && c[0] === clk1) begin
+    if (a === clk1 && b === clk1 ^ clk2 && c[0] === clk1 && {d, e} === {clk1, clk2, clk1}) begin
       $write("*-* All Finished *-*\n");
       $finish;
     end
     else begin
       $write("Error: a = %b, b = %b, c[0] = %b, ", a, b, c[0]);
       $write("expected: a = %b, b = %b, c[0] = %b\n", clk1, clk1 ^ clk2, clk1);
+      $write("Error: {d, e} = %b, expected: %b\n", {d, e}, {clk1, clk2, clk1});
       $stop;
     end
   end
