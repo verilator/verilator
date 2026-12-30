@@ -140,6 +140,7 @@ protected:
     const AstNodeModule* m_modp = nullptr;  // Current module being emitted
     const AstCFunc* m_cfuncp = nullptr;  // Current function being emitted
     bool m_instantiatesOwnProcess = false;  // Statement that instantiates its own process
+    bool m_inCAwait = false;  // Under a co_await, whose expression may span time steps
     // Current class's ClassPackage (or the class itself if it has none), or current ClassPackage
     const AstNodeModule* m_classOrPackagep = nullptr;
     string m_classOrPackageHash;  // Hash of class or package name
@@ -916,6 +917,8 @@ public:
             puts(" = ");
         }
         putns(nodep, "co_await ");
+        VL_RESTORER(m_inCAwait);
+        m_inCAwait = true;
         iterateConst(nodep->exprp());
         puts(";\n");
     }
@@ -1776,7 +1779,7 @@ public:
         puts(nodep->nameProtect());
     }
     void visit(AstNullCheck* nodep) override {
-        putns(nodep, "VL_NULL_CHECK(");
+        putns(nodep, m_inCAwait ? "VL_NULL_CHECK_COPY(" : "VL_NULL_CHECK(");
         iterateAndNextConstNull(nodep->lhsp());
         puts(", ");
         putsQuoted(protect(nodep->fileline()->filename()));
