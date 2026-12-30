@@ -32,8 +32,11 @@
 //        variable vertices (variables read by described signals). Edges go
 //        from each activity point to the CFuncs it enters, and from each CFunc
 //        to the variables it writes.
-//      - Remove the CFunc vertices, so each flag vertex connects directly to
-//        the variables it may change.
+//      - A coroutine can write its reference arguments after the activity
+//        point of its caller. Add a vertex for each such argument, with edges
+//        from the CFuncs writing it, and to the variables passed to it.
+//      - Remove the CFunc and reference argument vertices, so each flag vertex
+//        connects directly to the variables it may change.
 //      - Allocate a flag to each flag vertex, and insert its setter.
 //      - Give each signal the set of flags reaching its variable. The distinct
 //        sets are recorded in AstNetlist::actSets().
@@ -45,6 +48,7 @@
 #include "V3Trace.h"
 
 #include "V3Ast.h"
+#include "V3CallTargets.h"
 #include "V3Graph.h"
 #include "V3Stats.h"
 #include "V3VNUserAllocator.h"
@@ -94,6 +98,21 @@ public:
     std::string dotColor() const override { return "yellow"; }
 };
 
+class TraceRefArgVertex final : public V3GraphVertex {
+    VL_RTTI_IMPL(TraceRefArgVertex, V3GraphVertex)
+    const AstVar* const m_varp;  // Reference argument this vertex represents
+
+public:
+    TraceRefArgVertex(V3Graph* graphp, const AstVar* nodep)
+        : V3GraphVertex{graphp}
+        , m_varp{nodep} {}
+    ~TraceRefArgVertex() override = default;
+
+    // For Graphviz dump only
+    std::string name() const override { return m_varp->name(); }
+    std::string dotColor() const override { return "orange"; }
+};
+
 class TraceVarVertex final : public V3GraphVertex {
     VL_RTTI_IMPL(TraceVarVertex, V3GraphVertex)
     AstVarScope* const m_vscp;  // Variable scope this vertex represents
@@ -132,12 +151,14 @@ class TraceVisitor final : public VNVisitor {
     //  AstVarScope::user1p()           // V3GraphVertex* for this node
     //  AstVar::user1p()                // Via m_ifaceMemberVscps
     //  AstStmtExpr::user2()            // bool; already part of a gathered run of calls
+    //  AstVar::user2p()                // TraceRefArgVertex* for this node
     const VNUser1InUse m_inuser1;
     const VNUser2InUse m_inuser2;
 
     // STATE
-    AstCFunc* m_cfuncp = nullptr;  // C function adding to graph
+    V3GraphVertex* m_writerp = nullptr;  // CFunc or reference argument vertex adding to graph
     V3Graph m_graph;  // Var/CFunc tracking
+    const std::unique_ptr<V3CallTargets> m_callTargetsp;  // For the methods a call may run
 
     // Statistics tracking
     VDouble0 m_statSettersFast;  // Number of activity flag setters inserted in fast code
@@ -164,6 +185,16 @@ class TraceVisitor final : public VNVisitor {
         return vtxp;
     }
 
+    // Lazy constructs a vertex for the given reference argument, if not already done
+    TraceRefArgVertex* getRefArgVertexp(AstVar* nodep) {
+        TraceRefArgVertex* vtxp = nodep->user2u().to<TraceRefArgVertex*>();
+        if (!vtxp) {
+            vtxp = new TraceRefArgVertex{&m_graph, nodep};
+            nodep->user2p(vtxp);
+        }
+        return vtxp;
+    }
+
     // Create a vertex for each variable read by an AstRtmdVar
     void createVarVertices(AstNetlist* netlistp) {
         netlistp->topScopep()->rtmdp()->foreach([this](AstRtmdVar* sigp) {
@@ -185,31 +216,47 @@ class TraceVisitor final : public VNVisitor {
         });
     }
 
-    // Record that the current CFunc writes the given variable
+    // Record that the current writer writes the given variable
     void addWriteEdge(AstVarScope* vscp) {
         TraceVarVertex* const varVtxp = getVarVertexp(vscp);
         // Only variables of described signals have a vertex
         if (!varVtxp) return;
         // Always active variables need no writers
         if (varVtxp->always()) return;
-        new V3GraphEdge{&m_graph, getCFuncVertexp(m_cfuncp), varVtxp, 1};
+        new V3GraphEdge{&m_graph, m_writerp, varVtxp, 1};
     }
 
     void graphSimplify() {
-        // Remove duplicate edges. We do this twice, as then we have fewer edges
-        // to multiply out in the below expansion.
-        m_graph.removeRedundantEdgesMax(&V3GraphEdge::followAlwaysTrue);
-
-        // Remove all CFunc vertices, they only serve as connectors
-        for (V3GraphVertex* const vtxp : m_graph.vertices().unlinkable()) {
-            if (TraceCFuncVertex* const fVtxp = vtxp->cast<TraceCFuncVertex>()) {
-                fVtxp->rerouteEdges(&m_graph);
-                fVtxp->unlinkDelete(&m_graph);
+        // Connect each flag vertex directly to the variables reachable from it
+        m_graph.userClearVertices();
+        uint32_t walk = 0;  // V3GraphVertex::user() of the vertices visited from this flag vertex
+        std::vector<V3GraphVertex*> pending;
+        for (V3GraphVertex& vtx : m_graph.vertices()) {
+            if (!vtx.is<TraceFlagVertex>()) continue;
+            ++walk;
+            pending.push_back(&vtx);
+            while (!pending.empty()) {
+                V3GraphVertex* const fromp = pending.back();
+                pending.pop_back();
+                for (V3GraphEdge& edge : fromp->outEdges()) {
+                    V3GraphVertex* const top = edge.top();
+                    if (top->user() == walk) continue;
+                    top->user(walk);
+                    if (top->is<TraceVarVertex>()) {
+                        new V3GraphEdge{&m_graph, &vtx, top, 1};
+                    } else {
+                        pending.push_back(top);
+                    }
+                }
             }
         }
 
-        // Remove duplicate edges
-        m_graph.removeRedundantEdgesMax(&V3GraphEdge::followAlwaysTrue);
+        // Remove all CFunc and reference argument vertices, they only serve as connectors
+        for (V3GraphVertex* const vtxp : m_graph.vertices().unlinkable()) {
+            if (vtxp->is<TraceCFuncVertex>() || vtxp->is<TraceRefArgVertex>()) {
+                VL_DO_DANGLING(vtxp->unlinkDelete(&m_graph), vtxp);
+            }
+        }
 
         // Flag vertices that reach no variable can be removed
         for (V3GraphVertex* const vtxp : m_graph.vertices().unlinkable()) {
@@ -401,14 +448,38 @@ class TraceVisitor final : public VNVisitor {
             TraceFlagVertex* const flagVtxp = new TraceFlagVertex{&m_graph, nodep, slow};
             new V3GraphEdge{&m_graph, flagVtxp, funcVtxp, 1};
         }
-        VL_RESTORER(m_cfuncp);
-        m_cfuncp = nodep;
+        VL_RESTORER(m_writerp);
+        m_writerp = funcVtxp;
         iterateChildren(nodep);
     }
 
+    void visit(AstNodeCCall* nodep) override {
+        iterateChildren(nodep);
+        // A function that does not suspend only runs while its caller does, and the caller is
+        // recorded as writing the arguments
+        if (!nodep->funcp()->isCoroutine()) return;
+
+        // Connect each reference argument to what is passed to it
+        for (AstCFunc* const funcp : m_callTargetsp->getTargets(nodep)) {
+            AstNode* argp = nodep->argsp();
+            for (AstVar* const portp : VNList<AstVar>{funcp->argsp()}) {
+                if (!argp) break;  // Illegal override with more arguments, not checked earlier
+                if (portp->isRef()) {
+                    VL_RESTORER(m_writerp);
+                    m_writerp = getRefArgVertexp(portp);
+                    iterate(argp);
+                }
+                argp = argp->nextp();
+            }
+        }
+    }
+
     void visit(AstVarRef* nodep) override {
-        if (!m_cfuncp || !nodep->access().isWriteOrRW()) return;
+        if (!m_writerp || !nodep->access().isWriteOrRW()) return;
         // Record writes
+        if (nodep->varp()->isRef()) {
+            new V3GraphEdge{&m_graph, m_writerp, getRefArgVertexp(nodep->varp()), 1};
+        }
         addWriteEdge(nodep->varScopep());
     }
 
@@ -416,7 +487,7 @@ class TraceVisitor final : public VNVisitor {
         iterateChildren(nodep);
 
         // Record writes through virtual interface handles
-        if (!m_cfuncp || !nodep->access().isWriteOrRW()) return;
+        if (!m_writerp || !nodep->access().isWriteOrRW()) return;
         AstIfaceRefDType* const dtypep
             = VN_CAST(nodep->fromp()->dtypep()->skipRefp(), IfaceRefDType);
         if (!dtypep || !dtypep->isVirtual()) return;  // Not virtual interface handle
@@ -429,7 +500,8 @@ class TraceVisitor final : public VNVisitor {
 
 public:
     // CONSTRUCTORS
-    explicit TraceVisitor(AstNetlist* nodep) {
+    explicit TraceVisitor(AstNetlist* nodep)
+        : m_callTargetsp{V3CallTargets::build()} {
         iterate(nodep);
         V3Stats::addStat("Tracing, Activity setters fast", m_statSettersFast);
         V3Stats::addStat("Tracing, Activity setters slow", m_statSettersSlow);
