@@ -16,6 +16,6 @@ test.compile(
 test.execute(all_run_flags=["+verilator+coverage+file+" + test.coverage_filename])
 
 # c2 coverage is credited once, not for the glitch b1 flushes
-test.file_grep(test.coverage_filename, r"\x01o\x02c2\x01.*' (\d+)$", 1)
+test.file_grep(test.coverage_filename, r"\x01o\x02b1.c2\x01.*' (\d+)$", 1)
 
 test.passes()
