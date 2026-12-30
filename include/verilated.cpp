@@ -1118,6 +1118,7 @@ void _vl_vsformat(std::string& output, const std::string& format, int argc,
             pctit = pos;
             inPct = true;
             widthSet = false;
+            left = false;
             width = 0;
         } else if (!inPct) {  // Normal text
             // Fast-forward to next escape and add to output
