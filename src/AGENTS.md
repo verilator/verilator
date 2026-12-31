@@ -201,8 +201,8 @@ ______________________________________________________________________
 
 - Append `nodep->prettyNameQ()` for user-facing names; use `name()` only in
   debug/UINFO output. Enclose specific values in single quotes: `'value'`.
-- End messages with periods, never exclamation marks; do not write "Error:" in the
-  text -- the macro prints the prefix.
+- Error messages do not require an ending period, and never exclamation
+  marks; do not write "Error:" in the text -- the macro prints the prefix.
 - State what was attempted and what was found: "Instance attempts to connect to
   'PARAM' as a parameter, but it is a variable". Add a `warnMore()` suggestion
   where possible.

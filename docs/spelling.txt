@@ -21,6 +21,7 @@ Antwerpen
 Arasanipalai
 Araweelo
 Arjen
+Arnav
 Arshid
 Asciidoc
 Ashutosh
@@ -126,6 +127,7 @@ Embecosm
 Engstrom
 Enzo
 Eugen
+Eze
 Fabre
 Fabrizio
 Faucher
@@ -367,6 +369,7 @@ Noack
 Nodine
 Nurczyński
 Ober
+Obinna
 Oleg
 Oler
 Olof
