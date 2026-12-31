@@ -1,6 +1,12 @@
 $unit::CrossIffEmbedded::cg.cp_a.one: 1
 $unit::CrossIffEmbedded::cg.cp_b.one: 2
 $unit::CrossIffEmbedded::cg.cross_ab.<one,one> [cross]: 1
+$unit::InsideImpure::cg.cp_bin.five: 1
+$unit::InsideImpure::cg.cp_expr.hit: 2
+$unit::InsideImpure::cg.cp_iff.five: 1
+$unit::InsideImpure::cg.cp_iff.three: 1
+$unit::InsideImpure::cg.cr.<five,five> [cross]: 1
+$unit::InsideImpure::cg.cr.<three,five> [cross]: 0
 t.cg_and.cp_concat.b00: 0
 t.cg_and.cp_concat.b01: 1
 t.cg_and.cp_concat.b10: 0

@@ -53,6 +53,40 @@ class CrossIffEmbedded;
   endfunction
 endclass
 
+class InsideImpure;
+  int value;
+  int calls;  // Evaluations of next()
+
+  function int next();
+    ++calls;
+    return value;
+  endfunction
+
+  // 'inside' of an impure operand in coverpoint, bin and cross expressions
+  covergroup cg;
+    cp_expr: coverpoint (next() inside {3, 5}) {
+      bins hit = {1};
+    }
+    cp_iff: coverpoint value iff (next() inside {3, 5}) {
+      bins three = {3};
+      bins five = {5};
+    }
+    cp_bin: coverpoint value {
+      bins five = {5} iff (next() inside {5, 6});
+    }
+    cr: cross cp_iff, cp_bin iff (next() inside {5, 7});
+  endgroup
+
+  function new();
+    cg = new;
+  endfunction
+
+  function void observe(int next_value);
+    value = next_value;
+    cg.sample();
+  endfunction
+endclass
+
 module t;
   logic enable;
   int value;
@@ -304,6 +338,7 @@ module t;
   cg_cross_iff cx = new;
   cg_cross_iff_unnamed cxu = new;
   CrossIffEmbedded cxe = new;
+  InsideImpure inside_impure = new;
   cg_state_bin_iff state_bins = new;
   cg_bin_cross cxb = new;
   cg_default_bin_iff default_bin_iff = new;
@@ -320,6 +355,12 @@ module t;
     cxu.sample(1, 1, 0);
     cxe.observe(1, 1, 0);
     cxe.observe(1, 1, 1);
+    inside_impure.observe(4);
+    `checkd(inside_impure.calls, 4);  // Evaluated once per item and sample
+    inside_impure.observe(3);
+    `checkd(inside_impure.calls, 8);
+    inside_impure.observe(5);
+    `checkd(inside_impure.calls, 12);
 
     cxb.sample(1, 1, 0, 0);
     `checkr(cxb.get_inst_coverage(), 0.0);

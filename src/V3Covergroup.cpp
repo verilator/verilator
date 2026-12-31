@@ -39,6 +39,7 @@
 #include <set>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -4481,6 +4482,18 @@ class FunctionalCoverageVisitor final : public VNVisitor {
         }
     }
 
+    // Move to sample() the temporaries that V3Width declared in the constructor for the
+    // expressions sample() now evaluates
+    void moveSampleTemps() {
+        std::unordered_set<const AstVar*> sampledVarps;
+        m_sampleFuncp->foreach([&](const AstVarRef* refp) { sampledVarps.emplace(refp->varp()); });
+        for (AstNode *declp = m_constructorp->declsp(), *nextp; declp; declp = nextp) {
+            nextp = declp->nextp();
+            AstVar* const varp = VN_CAST(declp, Var);
+            if (varp && sampledVarps.count(varp)) m_sampleFuncp->addDeclsp(varp->unlinkFrBack());
+        }
+    }
+
     void deleteCoverageItems() {
         for (AstCoverpoint* const cpp : m_coverpoints) {
             VL_DO_DANGLING(pushDeletep(cpp->unlinkFrBack()), cpp);
@@ -4766,6 +4779,7 @@ class FunctionalCoverageVisitor final : public VNVisitor {
             installEmbeddedEventTriggers(embeddedEventTriggers, constructps);
             if (embeddedEventForkp) installEmbeddedEventFork(embeddedEventForkp, constructps);
             processCovergroup();
+            moveSampleTemps();
             // Remove lowered coverpoints/crosses from the class - they have been
             // fully translated into C++ code and must not reach downstream passes
             deleteCoverageItems();
