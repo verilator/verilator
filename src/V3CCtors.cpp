@@ -64,7 +64,8 @@ class V3CCtorsBuilder final {
         funcp->isLoose(!m_type.isClass());
         funcp->keepIfEmpty(true);  // TODO relax
         funcp->declPrivate(true);
-        funcp->slow(!m_type.isClass());  // Only classes construct on fast path
+        // Only classes, other than covergroups, construct on fast path
+        funcp->slow(!m_type.isClass() || VN_AS(m_modp, Class)->isCovergroup());
         if (!m_type.isCoverage()) m_modp->ctorVarReset(true);
         string preventUnusedStmt;
         if (m_type.isClass()) {

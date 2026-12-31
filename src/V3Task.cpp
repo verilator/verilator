@@ -1837,7 +1837,11 @@ class TaskVisitor final : public VNVisitor {
         }
         cfuncp->isVirtual(nodep->isVirtual());
         cfuncp->dpiPure(nodep->dpiPure());
-        if (nodep->name() == "new") cfuncp->isConstructor(true);
+        if (nodep->name() == "new") {
+            cfuncp->isConstructor(true);
+            // A covergroup is usually constructed only when the testbench is built
+            cfuncp->slow(VN_AS(m_modp, Class)->isCovergroup());
+        }
         if (nodep->isCovergroupSample()) cfuncp->isCovergroupSample(true);
         if (cfuncp->dpiExportImpl()) cfuncp->cname(nodep->cname());
 
