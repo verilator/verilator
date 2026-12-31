@@ -106,6 +106,13 @@ static inline unsigned vlTraceCtz64(uint64_t mask) VL_PURE {
 #endif
 }
 
+template <typename T>
+static inline T vlTraceLoadUnaligned(const void* p) VL_PURE {
+    T val = 0;
+    std::memcpy(&val, p, sizeof(val));
+    return val;
+}
+
 //=========================================================================
 // Hierarchy building
 
@@ -134,8 +141,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::addSignal(const char* namep, const VlRt
             Whole w{};
             w.m_datap = addrp;
             w.m_code = code;
-            if (dumpKind == DumpKind::BIT1 || dumpKind == DumpKind::CDATA
-                || dumpKind == DumpKind::SDATA) {
+            if (isSmallDumpKind(dumpKind)) {
                 w.m_small.m_old = 0;
                 w.m_small.m_bits = static_cast<uint8_t>(bits);
             } else {
@@ -288,8 +294,8 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
               : 1;
 
     // Split the groups into contiguous shards of about the same number of codes, splitting
-    // groups at shard boundaries (keeping all slices of a packed value together). Codes start
-    // from 1.
+    // groups at shard boundaries. Committing the shards in order gives the same output as
+    // dumping serially. Codes start from 1.
     const uint32_t maxCodes = std::max((m_nextCode - 1 + nShards - 1) / nShards, 1U);
     // Codes of the value 'i' of a group, the whole values first, then the slices
     const auto valueCodes = [](const Group& group, size_t i) -> uint32_t {
@@ -316,18 +322,6 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
                     const uint32_t codes = valueCodes(group, n);
                     if (shardCodes && shardCodes + codes > maxCodes) break;
                     shardCodes += codes;
-                }
-                // Keep all slices of a packed value together in one shard
-                const size_t nWholes = group.m_wholes.size();
-                if (n > nWholes && n < nValues) {
-                    const size_t sIdx = n - nWholes;
-                    const void* const splitDatap = group.m_slices[sIdx].m_datap;
-                    const uint32_t splitBits = group.m_slices[sIdx].m_valueBits;
-                    while (n < nValues && group.m_slices[n - nWholes].m_datap == splitDatap
-                           && group.m_slices[n - nWholes].m_valueBits == splitBits) {
-                        shardCodes += valueCodes(group, n);
-                        ++n;
-                    }
                 }
             }
             // All fit, continue with the next group
@@ -363,12 +357,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
     for (auto& pair : m_groupVec) {
         Group& group = pair.second;
         if (!group.m_wholes.empty()) {
-            const size_t elemBytes
-                = (group.m_dumpKind == DumpKind::BIT1 || group.m_dumpKind == DumpKind::CDATA) ? 1
-                  : group.m_dumpKind == DumpKind::SDATA                                       ? 2
-                  : group.m_dumpKind == DumpKind::IDATA                                       ? 4
-                  : group.m_dumpKind == DumpKind::QDATA                                       ? 8
-                                                                                              : 0;
+            const size_t elemBytes = dumpKindBytes(group.m_dumpKind);
             if (elemBytes) {
                 const size_t minRunCount = std::max<size_t>(2, 8 / elemBytes);
                 std::vector<Whole> scattered;
@@ -419,7 +408,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
                 group.m_wholeOld32.assign(totalWords, 0);
                 break;
             }
-            default: break;
+            default: assert(false); break;  // LCOV_EXCL_LINE
             }
         }
         if (!group.m_slices.empty()) {
@@ -431,22 +420,29 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
                 const void* const datap = group.m_slices[i].m_datap;
                 const uint32_t valueBits = group.m_slices[i].m_valueBits;
                 const uint32_t sliceBegin = static_cast<uint32_t>(group.m_sliceItems.size());
+                uint32_t minWord = VL_BITWORD_E(group.m_slices[i].m_lsb);
+                uint32_t maxWord = 0;
                 while (i < group.m_slices.size() && group.m_slices[i].m_datap == datap
                        && group.m_slices[i].m_valueBits == valueBits) {
                     const Slice& s = group.m_slices[i];
+                    minWord = std::min(minWord, static_cast<uint32_t>(VL_BITWORD_E(s.m_lsb)));
+                    maxWord = std::max(
+                        maxWord, static_cast<uint32_t>(VL_BITWORD_E(s.m_lsb + s.m_bits - 1)));
                     group.m_sliceItems.push_back({s.m_code, s.m_bits, s.m_lsb, s.m_dumpKind});
                     ++i;
                 }
                 const uint32_t sliceEnd = static_cast<uint32_t>(group.m_sliceItems.size());
+                const uint32_t blockWords = maxWord - minWord + 1;
                 uint32_t oldOff = 0;
                 if (group.m_dumpKind == DumpKind::SLICE_WDATA) {
                     oldOff = static_cast<uint32_t>(oldWords32);
-                    oldWords32 += VL_WORDS_I(valueBits);
+                    oldWords32 += blockWords;
                 } else {
                     oldOff = static_cast<uint32_t>(oldWords64);
                     ++oldWords64;
                 }
-                group.m_sliceBlocks.push_back({datap, valueBits, sliceBegin, sliceEnd, oldOff});
+                group.m_sliceBlocks.push_back(
+                    {datap, valueBits, minWord, blockWords, sliceBegin, sliceEnd, oldOff});
             }
             if (oldWords32) group.m_wholeOld32.assign(oldWords32, 0);
             if (oldWords64) group.m_wholeOld64.assign(oldWords64, 0);
@@ -461,7 +457,8 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
         for (size_t idx = 0; idx < m_modelps.size(); ++idx) {
             if (m_modelps[idx]->rtmd() == rtmdp) return static_cast<uint32_t>(idx);
         }
-        return 0;
+        assert(false);  // LCOV_EXCL_LINE
+        return 0;  // LCOV_EXCL_LINE
     };
     for (Shard& shard : m_shards) {
         // Room in each shard for extracting new + old wide slices
@@ -473,8 +470,8 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
             size_t spanEnd = idx + 1;
             while (spanEnd < shard.m_end && m_groupVec[spanEnd].first == actSet) ++spanEnd;
             if (!actSet.isEmpty()) {
-                ActSpan span{actSet, idx, spanEnd, 0, 0, actSet.isAlwaysActive()};
-                if (!span.m_alwaysActive) {
+                ActSpan span{actSet, idx, spanEnd, 0, 0};
+                if (!actSet.isAlwaysActive()) {
                     const VlRtmd* const rtmdp = actSet.rtmdp();
                     span.m_modelIdx = findModelIdx(rtmdp);
                     const VlRtmdActSetRow::Range r = actSet.range();
@@ -710,7 +707,7 @@ VerilatedTrace<VL_SUB_T, VL_BUF_T>::emitSliceSmallCold(Buffer* bufp, const Slice
     case DumpKind::SDATA: bufp->emitSData(item.m_code, static_cast<SData>(val), bits); break;
     case DumpKind::IDATA: bufp->emitIData(item.m_code, static_cast<IData>(val), bits); break;
     case DumpKind::QDATA: bufp->emitQData(item.m_code, val, bits); break;
-    default: break;
+    default: assert(false); break;  // LCOV_EXCL_LINE
     }
 }
 
@@ -725,16 +722,21 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& gr
     if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::WDATA) {
         uint32_t* const baseOldp = group.m_wholeOld32.data();
         for (const SliceBlock& block : group.m_sliceBlocks) {
-            const int valueBits = static_cast<int>(block.m_valueBits);
-            const int valueWords = VL_WORDS_I(valueBits);
-            const EData* const curp = static_cast<const EData*>(block.m_datap);
+            const int valueWords = VL_WORDS_I(static_cast<int>(block.m_valueBits));
+            const int blockWords = static_cast<int>(block.m_words);
+            const uint32_t baseBit = block.m_minWord * VL_EDATASIZE;
+            const int rangeBits = blockWords * VL_EDATASIZE;
+            const EData* const curp = static_cast<const EData*>(block.m_datap) + block.m_minWord;
             uint32_t* const oldp = baseOldp + block.m_oldOffset;
-            const EData topMask = VL_MASK_E(valueBits);
+            const EData topMask
+                = (block.m_minWord + block.m_words == static_cast<uint32_t>(valueWords))
+                      ? VL_MASK_E(block.m_valueBits)
+                      : ~EData{0};
             if VL_CONSTEXPR_CXX17 (!T_Full) {
                 bool anyChanged = false;
                 int w = 0;
 #ifdef VL_HAVE_SSE2
-                for (; w + 4 <= valueWords - 1; w += 4) {
+                for (; w + 4 <= blockWords - 1; w += 4) {
                     const __m128i cv = _mm_loadu_si128(reinterpret_cast<const __m128i*>(curp + w));
                     const __m128i ov = _mm_loadu_si128(reinterpret_cast<const __m128i*>(oldp + w));
                     if (VL_UNLIKELY(_mm_movemask_epi8(_mm_cmpeq_epi8(cv, ov)) != 0xFFFF)) {
@@ -744,7 +746,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& gr
                 }
 #endif
                 if (!anyChanged) {
-                    for (; w < valueWords - 1; ++w) {
+                    for (; w < blockWords - 1; ++w) {
                         if (VL_UNLIKELY(curp[w] ^ oldp[w])) {
                             anyChanged = true;
                             break;
@@ -752,7 +754,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& gr
                     }
                 }
                 if (!anyChanged
-                    && VL_UNLIKELY(((curp[valueWords - 1] & topMask) != oldp[valueWords - 1]))) {
+                    && VL_UNLIKELY(((curp[blockWords - 1] & topMask) != oldp[blockWords - 1]))) {
                     anyChanged = true;
                 }
                 if (!anyChanged) continue;
@@ -760,11 +762,12 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& gr
             for (uint32_t idx = block.m_sliceBegin; idx < block.m_sliceEnd; ++idx) {
                 const SliceItem& s = items[idx];
                 const int bits = static_cast<int>(s.m_bits);
+                const uint32_t relLsb = s.m_lsb - baseBit;
+                const uint32_t firstWord = VL_BITWORD_E(relLsb);
+                const uint32_t lastWord = VL_BITWORD_E(relLsb + s.m_bits - 1);
                 if (VL_LIKELY(s.m_dumpKind != DumpKind::WDATA)) {
-                    const uint32_t firstWord = VL_BITWORD_E(s.m_lsb);
-                    const uint32_t lastWord = VL_BITWORD_E(s.m_lsb + s.m_bits - 1);
                     if (VL_LIKELY(firstWord == lastWord)) {
-                        const uint32_t shift = VL_BITBIT_E(s.m_lsb);
+                        const uint32_t shift = VL_BITBIT_E(relLsb);
                         const EData mask = VL_MASK_E(bits);
                         if VL_CONSTEXPR_CXX17 (T_Full) {
                             emitSliceSmallCold(bufp, s, (curp[firstWord] >> shift) & mask);
@@ -777,13 +780,13 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& gr
                     } else {
                         const QData mask = VL_MASK_Q(bits);
                         const QData newVal
-                            = VL_SEL_QWII(valueBits, WDataInP::external(curp), s.m_lsb, s.m_bits)
+                            = VL_SEL_QWII(rangeBits, WDataInP::external(curp), relLsb, s.m_bits)
                               & mask;
                         if VL_CONSTEXPR_CXX17 (T_Full) {
                             emitSliceSmallCold(bufp, s, newVal);
                         } else {
-                            const QData oldVal = VL_SEL_QWII(valueBits, WDataInP::external(oldp),
-                                                             s.m_lsb, s.m_bits)
+                            const QData oldVal = VL_SEL_QWII(rangeBits, WDataInP::external(oldp),
+                                                             relLsb, s.m_bits)
                                                  & mask;
                             if (VL_UNLIKELY(newVal != oldVal)) {
                                 emitSliceSmallCold(bufp, s, newVal);
@@ -791,8 +794,6 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& gr
                         }
                     }
                 } else {
-                    const uint32_t firstWord = VL_BITWORD_E(s.m_lsb);
-                    const uint32_t lastWord = VL_BITWORD_E(s.m_lsb + s.m_bits - 1);
                     if VL_CONSTEXPR_CXX17 (!T_Full) {
                         bool wordDiff = false;
                         for (uint32_t w = firstWord; w <= lastWord; ++w) {
@@ -805,15 +806,15 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& gr
                     }
                     const int sliceWords = VL_WORDS_I(bits);
                     EData* const newSlicep = wideSlicep;
-                    VL_SEL_WWII(bits, valueBits, WDataOutP::external(newSlicep),
-                                WDataInP::external(curp), s.m_lsb, s.m_bits);
+                    VL_SEL_WWII(bits, rangeBits, WDataOutP::external(newSlicep),
+                                WDataInP::external(curp), relLsb, s.m_bits);
                     if (VL_BITBIT_E(bits)) newSlicep[sliceWords - 1] &= VL_MASK_E(bits);
                     if VL_CONSTEXPR_CXX17 (T_Full) {
                         bufp->emitWData(s.m_code, WDataInP::external(newSlicep), bits);
                     } else {
                         EData* const oldSlicep = wideSlicep + sliceWords;
-                        VL_SEL_WWII(bits, valueBits, WDataOutP::external(oldSlicep),
-                                    WDataInP::external(oldp), s.m_lsb, s.m_bits);
+                        VL_SEL_WWII(bits, rangeBits, WDataOutP::external(oldSlicep),
+                                    WDataInP::external(oldp), relLsb, s.m_bits);
                         if (VL_BITBIT_E(bits)) oldSlicep[sliceWords - 1] &= VL_MASK_E(bits);
                         for (int w = 0; w < sliceWords; ++w) {
                             if (VL_UNLIKELY(newSlicep[w] ^ oldSlicep[w])) {
@@ -824,8 +825,8 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& gr
                     }
                 }
             }
-            std::memcpy(oldp, curp, static_cast<size_t>(valueWords) * sizeof(EData));
-            oldp[valueWords - 1] &= topMask;
+            std::memcpy(oldp, curp, static_cast<size_t>(blockWords) * sizeof(EData));
+            oldp[blockWords - 1] &= topMask;
         }
     } else {
         uint64_t* old64p = group.m_wholeOld64.data();
@@ -834,17 +835,11 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& gr
             if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::CDATA) {
                 rawVal = *static_cast<const CData*>(block.m_datap);
             } else if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::SDATA) {
-                SData v;
-                std::memcpy(&v, block.m_datap, sizeof(v));
-                rawVal = v;
+                rawVal = vlTraceLoadUnaligned<SData>(block.m_datap);
             } else if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::IDATA) {
-                IData v;
-                std::memcpy(&v, block.m_datap, sizeof(v));
-                rawVal = v;
+                rawVal = vlTraceLoadUnaligned<IData>(block.m_datap);
             } else if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::QDATA) {
-                QData v;
-                std::memcpy(&v, block.m_datap, sizeof(v));
-                rawVal = v;
+                rawVal = vlTraceLoadUnaligned<QData>(block.m_datap);
             }
             const QData curVal = rawVal & VL_MASK_Q(block.m_valueBits);
             if VL_CONSTEXPR_CXX17 (T_Full) {
@@ -875,11 +870,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& gr
 template <>
 template <bool T_Full, VerilatedTrace<VL_SUB_T, VL_BUF_T>::DumpKind T_DumpKind>
 void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpContigRuns(Buffer* bufp, Group& group) VL_MT_UNSAFE {
-    constexpr uint32_t elemBytes = (T_DumpKind == DumpKind::BIT1 || T_DumpKind == DumpKind::CDATA)
-                                       ? 1
-                                   : T_DumpKind == DumpKind::SDATA ? 2
-                                   : T_DumpKind == DumpKind::IDATA ? 4
-                                                                   : 8;
+    constexpr uint32_t elemBytes = dumpKindBytes(T_DumpKind);
     const uint32_t* const allCodes = group.m_contigCodes.data();
     const uint8_t* const allBits = group.m_contigBits.data();
     uint8_t* const allOld = group.m_contigOldBytes.data();
@@ -900,8 +891,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpContigRuns(Buffer* bufp, Group& gro
                 emitCDataCold(bufp, code, *valp, bits);
             }
         } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::SDATA) {
-            SData val;
-            std::memcpy(&val, valp, sizeof(val));
+            const SData val = vlTraceLoadUnaligned<SData>(valp);
             const int bits = allBits[metaIdx];
             if VL_CONSTEXPR_CXX17 (T_Full) {
                 bufp->emitSData(code, val, bits);
@@ -909,8 +899,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpContigRuns(Buffer* bufp, Group& gro
                 emitSDataCold(bufp, code, val, bits);
             }
         } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::IDATA) {
-            IData val;
-            std::memcpy(&val, valp, sizeof(val));
+            const IData val = vlTraceLoadUnaligned<IData>(valp);
             const int bits = allBits[metaIdx];
             if VL_CONSTEXPR_CXX17 (T_Full) {
                 bufp->emitIData(code, val, bits);
@@ -918,8 +907,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpContigRuns(Buffer* bufp, Group& gro
                 emitIDataCold(bufp, code, val, bits);
             }
         } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::QDATA) {
-            QData val;
-            std::memcpy(&val, valp, sizeof(val));
+            const QData val = vlTraceLoadUnaligned<QData>(valp);
             const int bits = allBits[metaIdx];
             if VL_CONSTEXPR_CXX17 (T_Full) {
                 bufp->emitQData(code, val, bits);
@@ -969,10 +957,8 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpContigRuns(Buffer* bufp, Group& gro
         }
 #endif
         while (byteOff + 8 <= totalBytes) {
-            uint64_t curW;
-            uint64_t oldW;
-            std::memcpy(&curW, curp + byteOff, 8);
-            std::memcpy(&oldW, oldp + byteOff, 8);
+            const uint64_t curW = vlTraceLoadUnaligned<uint64_t>(curp + byteOff);
+            const uint64_t oldW = vlTraceLoadUnaligned<uint64_t>(oldp + byteOff);
             uint64_t diff = curW ^ oldW;
             if (VL_UNLIKELY(diff)) {
                 std::memcpy(oldp + byteOff, &curW, 8);
@@ -1042,8 +1028,8 @@ VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpGroupWholes(Buffer* bufp, Group& group) 
     } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::SDATA) {
         if (!group.m_contigRuns.empty()) dumpContigRuns<T_Full, DumpKind::SDATA>(bufp, group);
         for (Whole& whole : group.m_wholes) {
-            SData val;
-            std::memcpy(&val, whole.m_datap, sizeof(val));  // Might be unaligned, see addSignal
+            const SData val
+                = vlTraceLoadUnaligned<SData>(whole.m_datap);  // Might be unaligned, see addSignal
             if VL_CONSTEXPR_CXX17 (T_Full) {
                 whole.m_small.m_old = val;
                 bufp->emitSData(whole.m_code, val, whole.m_small.m_bits);
@@ -1056,8 +1042,8 @@ VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpGroupWholes(Buffer* bufp, Group& group) 
         if (!group.m_contigRuns.empty()) dumpContigRuns<T_Full, DumpKind::IDATA>(bufp, group);
         uint32_t* oldp = group.m_wholeOld32.data();
         for (const Whole& whole : group.m_wholes) {
-            IData val;
-            std::memcpy(&val, whole.m_datap, sizeof(val));  // Might be unaligned, see addSignal
+            const IData val
+                = vlTraceLoadUnaligned<IData>(whole.m_datap);  // Might be unaligned, see addSignal
             if VL_CONSTEXPR_CXX17 (T_Full) {
                 *oldp = val;
                 bufp->emitIData(whole.m_code, val, static_cast<int>(whole.m_bits));
@@ -1071,8 +1057,8 @@ VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpGroupWholes(Buffer* bufp, Group& group) 
         if (!group.m_contigRuns.empty()) dumpContigRuns<T_Full, DumpKind::QDATA>(bufp, group);
         uint64_t* oldp = group.m_wholeOld64.data();
         for (const Whole& whole : group.m_wholes) {
-            QData val;
-            std::memcpy(&val, whole.m_datap, sizeof(val));  // Might be unaligned, see addSignal
+            const QData val
+                = vlTraceLoadUnaligned<QData>(whole.m_datap);  // Might be unaligned, see addSignal
             if VL_CONSTEXPR_CXX17 (T_Full) {
                 *oldp = val;
                 bufp->emitQData(whole.m_code, val, static_cast<int>(whole.m_bits));
@@ -1106,14 +1092,12 @@ VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpGroupWholes(Buffer* bufp, Group& group) 
         uint64_t* oldp = group.m_wholeOld64.data();
         for (const Whole& whole : group.m_wholes) {
             const double val = *static_cast<const double*>(whole.m_datap);
-            uint64_t valBits;
-            std::memcpy(&valBits, &val, sizeof(valBits));
+            const uint64_t valBits = vlTraceLoadUnaligned<uint64_t>(&val);
             if VL_CONSTEXPR_CXX17 (T_Full) {
                 *oldp = valBits;
                 bufp->emitDouble(whole.m_code, val);
             } else {
-                double oldVal;
-                std::memcpy(&oldVal, oldp, sizeof(oldVal));
+                const double oldVal = vlTraceLoadUnaligned<double>(oldp);
                 if (VL_UNLIKELY(oldVal != val)) {
                     *oldp = valBits;
                     emitDoubleCold(bufp, whole.m_code, val);
@@ -1197,7 +1181,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpShard(Buffer* bufp, Shard& shard) V
     // Dump the changed values, skipping empty activity sets and inactive spans.
     const uint64_t* const modelMasksp = m_modelActMasks.data();
     for (const ActSpan& span : shard.m_activeSpans) {
-        if (!span.m_alwaysActive) {
+        if (!span.m_actSet.isAlwaysActive()) {
             if (VL_LIKELY(span.m_flagMask)) {
                 if (!(span.m_flagMask & modelMasksp[span.m_modelIdx])) continue;
             } else {
@@ -1325,7 +1309,6 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dump(uint64_t timeui) VL_MT_SAFE_EXCLUD
             wd.m_bufp = getTraceBuffer();
             wd.m_full = full;
             wd.m_ready.store(false, std::memory_order_relaxed);
-            wd.m_waiting = false;
             if (i) {
                 threadPoolp->workerp(static_cast<int>(i - 1))->addTask(parallelWorkerTask, &wd);
             }

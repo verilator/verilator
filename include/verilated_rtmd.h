@@ -170,9 +170,8 @@ class VlRtmdActSet final {
         , m_index{index} {}
 
 public:
-    // Underlying descriptor table and set index
+    // Underlying descriptor table
     const VlRtmd* rtmdp() const { return m_rtmdp; }
-    uint32_t index() const { return m_index; }
     bool isAlwaysActive() const { return m_index == VlRtmd::NOIDX; }
     bool isEmpty() const {
         return m_index != VlRtmd::NOIDX && row().range().m_begin == row().range().m_end;
@@ -188,15 +187,8 @@ public:
     // an activity set, it might change at any time. An empty set never changes.
     bool active() const {
         if (m_index == VlRtmd::NOIDX) return true;
-        const VlRtmdActSetRow* const tabp = m_rtmdp->m_actSetsTabp;
-        const VlRtmdActSetRow::Range r = tabp[m_index].range();
-        const uint32_t begin = r.m_begin;
-        const uint32_t end = r.m_end;
-        if (begin == end) return false;
-        const CData* const flagsp = m_rtmdp->m_activityFlagsp;
-        if (begin + 1 == end) return flagsp[tabp[begin].flag().m_flag] != 0;
-        for (uint32_t i = begin; i != end; ++i) {
-            if (flagsp[tabp[i].flag().m_flag]) return true;
+        for (uint32_t i = row().range().m_begin; i != row().range().m_end; ++i) {
+            if (m_rtmdp->m_activityFlagsp[m_rtmdp->m_actSetsTabp[i].flag().m_flag]) return true;
         }
         return false;
     }
@@ -973,11 +965,9 @@ protected:
     virtual void exitRoot(const VerilatedModel& model) = 0;
     // Enter and exit an instance, aka AstCell, but partition aware
     virtual bool enterInstance(InstanceKind kind, const char* namep, const char* modNamep,
-                               HierFlags flags)
-        = 0;
+                               HierFlags flags) = 0;
     virtual void exitInstance(InstanceKind kind, const char* namep, const char* modNamep,
-                              HierFlags flags)
-        = 0;
+                              HierFlags flags) = 0;
     // Enter and exit an interface reference scope
     virtual bool enterIfaceRef(const char* namep, const char* modNamep, HierFlags flags) = 0;
     virtual void exitIfaceRef(const char* namep, const char* modNamep, HierFlags flags) = 0;
@@ -991,8 +981,7 @@ protected:
     // of an array, struct or union value, otherwise the return value is ignored.
     virtual bool onVar(const char* namep, const VlRtmdVarType& varType,
                        const VlRtmdDataType& dtype, const VlRtmdActSet& actSet, const void* datap,
-                       VarFlags flags)
-        = 0;
+                       VarFlags flags) = 0;
 
     // Enter and exit the components of an array, struct or union value, around their reports,
     // if 'onVar' or 'onComponent' returned true for it. 'namep' is the name it was reported as.
@@ -1015,8 +1004,7 @@ protected:
     // at 'datap', which is that of the outermost packed value. Otherwise 'lsb' is NOLSB.
     virtual bool onComponent(const char* namep, const VlRtmdVarType& varType,
                              const VlRtmdDataType& dtype, const VlRtmdActSet& actSet,
-                             const void* datap, uint32_t lsb)
-        = 0;
+                             const void* datap, uint32_t lsb) = 0;
 };
 
 #endif  // Guard

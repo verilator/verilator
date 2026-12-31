@@ -199,7 +199,7 @@ class VerilatedVcdBuffer VL_NOT_FINAL {
 
     // Write pointer into output buffer (set up in 'getTraceBuffer')
     char* m_writep = nullptr;
-    // Buffer flush / grow trigger limit (serial: m_wrFlushp, parallel: m_growp - 1)
+    // Buffer flush / grow trigger limit (serial: m_wrFlushp, parallel: resize limit - 1)
     char* m_limitp = nullptr;
 
     // VCD line end string codes + metadata
@@ -210,12 +210,10 @@ class VerilatedVcdBuffer VL_NOT_FINAL {
     // Additional data for parallel tracing only
     char* m_bufp = nullptr;  // The beginning of the trace buffer
     size_t m_size = 0;  // The size of the buffer at m_bufp
-    char* m_growp = nullptr;  // Resize limit pointer
 
-    void adjustGrowp() {
-        m_growp = (m_bufp + m_size) - (2 * m_maxSignalBytes);
-        assert(m_growp >= m_bufp + m_maxSignalBytes);
-        m_limitp = m_growp - 1;
+    void adjustLimitp() {
+        m_limitp = (m_bufp + m_size) - (2 * m_maxSignalBytes) - 1;
+        assert(m_limitp + 1 >= m_bufp + m_maxSignalBytes);
     }
 
     void flushOrGrow();
@@ -229,7 +227,7 @@ class VerilatedVcdBuffer VL_NOT_FINAL {
     //=========================================================================
     // Implementation of VerilatedTraceBuffer interface
     // Implementations of duck-typed methods for VerilatedTraceBuffer. These are
-    // called from only one place (the full* methods), so always inline them.
+    // called from VerilatedTrace::dump* (including the *Cold helpers), so inline them.
     VL_ATTR_ALWINLINE void emitEvent(uint32_t code);
     VL_ATTR_ALWINLINE void emitBit(uint32_t code, CData newval);
     VL_ATTR_ALWINLINE void emitCData(uint32_t code, CData newval, int bits);

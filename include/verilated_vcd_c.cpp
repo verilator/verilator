@@ -435,7 +435,7 @@ VerilatedVcd::Buffer* VerilatedVcd::getTraceBuffer() {
             bufp->m_size = startingSize;
         }
         bufp->m_writep = bufp->m_bufp;
-        bufp->adjustGrowp();
+        bufp->adjustLimitp();
     } else {
         bufp->m_writep = m_writep;
         bufp->m_limitp = m_wrFlushp;
@@ -504,7 +504,7 @@ VL_ATTR_NOINLINE void VerilatedVcdBuffer::flushOrGrow() {
         delete[] m_bufp;
         m_bufp = newBufp;
         m_writep = m_bufp + usedSize;
-        adjustGrowp();
+        adjustLimitp();
     } else {
         // Serial mode: flush the output buffer
         m_owner.m_writep = m_writep;
@@ -530,9 +530,8 @@ void VerilatedVcdBuffer::finishLine(uint32_t code, char* writep) {
 //=============================================================================
 // emit* trace routines
 
-// Note: emit* are only ever called from one place (full* in
-// verilated_trace_imp.h, which is included in this file at the top),
-// so always inline them.
+// Note: emit* are called from VerilatedTrace::dump* in
+// verilated_trace_imp.h (included at the top of this file), so inline them.
 
 VL_ATTR_ALWINLINE
 void VerilatedVcdBuffer::emitEvent(uint32_t code) {

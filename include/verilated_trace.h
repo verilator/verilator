@@ -148,7 +148,7 @@ private:
         case StorageKind::DOUBLE: return DumpKind::DOUBLE;
         case StorageKind::EVENT: return DumpKind::EVENT;
         }
-        return DumpKind::CDATA;
+        return DumpKind::CDATA;  // LCOV_EXCL_LINE
     }
 
     static constexpr DumpKind sliceDumpKindOf(StorageKind valueStorage) {
@@ -158,10 +158,22 @@ private:
         case StorageKind::IDATA: return DumpKind::SLICE_IDATA;
         case StorageKind::QDATA: return DumpKind::SLICE_QDATA;
         case StorageKind::WDATA: return DumpKind::SLICE_WDATA;
-        case StorageKind::DOUBLE:
+        case StorageKind::DOUBLE:  // LCOV_EXCL_LINE
         case StorageKind::EVENT: break;  // LCOV_EXCL_LINE
         }
-        return DumpKind::SLICE_CDATA;
+        return DumpKind::SLICE_CDATA;  // LCOV_EXCL_LINE
+    }
+
+    static constexpr bool isSmallDumpKind(DumpKind kind) {
+        return kind == DumpKind::BIT1 || kind == DumpKind::CDATA || kind == DumpKind::SDATA;
+    }
+
+    static constexpr uint32_t dumpKindBytes(DumpKind kind) {
+        return (kind == DumpKind::BIT1 || kind == DumpKind::CDATA) ? 1
+               : kind == DumpKind::SDATA                           ? 2
+               : kind == DumpKind::IDATA                           ? 4
+               : kind == DumpKind::QDATA                           ? 8
+                                                                   : 0;
     }
 
     // One whole value to dump (16 bytes; small types embed previous value inline)
@@ -177,9 +189,7 @@ private:
         };
     };
     static uint32_t wholeBits(const Whole& w, DumpKind kind) {
-        return (kind == DumpKind::BIT1 || kind == DumpKind::CDATA || kind == DumpKind::SDATA)
-                   ? static_cast<uint32_t>(w.m_small.m_bits)
-                   : w.m_bits;
+        return isSmallDumpKind(kind) ? static_cast<uint32_t>(w.m_small.m_bits) : w.m_bits;
     }
     // One slice of a packed value to dump (temporary during traceInit)
     struct Slice final {
@@ -201,6 +211,8 @@ private:
     struct SliceBlock final {
         const void* m_datap;  // Address of the packed value
         uint32_t m_valueBits;  // Width of the packed value
+        uint32_t m_minWord;  // First 32-bit word touched by slices (SLICE_WDATA)
+        uint32_t m_words;  // Number of 32-bit words in [minWord, maxWord] (SLICE_WDATA)
         uint32_t m_sliceBegin;  // First index in Group::m_sliceItems
         uint32_t m_sliceEnd;  // One past last index in Group::m_sliceItems
         uint32_t m_oldOffset;  // Offset into Group::m_wholeOld64 or m_wholeOld32
@@ -234,7 +246,6 @@ private:
         size_t m_groupEnd = 0;  // One past last group in this span
         uint32_t m_modelIdx = 0;  // Index into m_modelActMasks (when m_flagMask != 0)
         uint64_t m_flagMask = 0;  // Bitmask of activity flags if all < 64
-        bool m_alwaysActive = false;  // True when actSet has NOIDX
     };
     // A contiguous range of 'm_groupVec', dumped by one thread, see 'dump'
     struct Shard final {
@@ -582,8 +593,7 @@ protected:
     // 'varType' is the signal's declaration, 'dtype' the type of the value. An enum type was
     // declared with 'declareEnum' already.
     virtual void declareSignal(uint32_t code, const char* namep, const VlRtmdVarType& varType,
-                               const VlRtmdDataType& dtype)
-        = 0;
+                               const VlRtmdDataType& dtype) = 0;
 
     //=========================================================================
     // Virtual functions to be provided by the format - dumping
@@ -665,6 +675,25 @@ protected:
 
     explicit VerilatedTraceBuffer(Trace& owner);
     ~VerilatedTraceBuffer() override = default;
+
+    //=========================================================================
+    // Hot path internal interface to VerilatedTrace::dump*
+
+    // Implementation note: We rely on the following duck-typed implementations
+    // in the derived class T_Buffer. These emit* functions record a format-
+    // specific trace entry. Normally one would use pure virtual functions for
+    // these here, but we cannot afford dynamic dispatch for calling these as
+    // this is very hot code during tracing.
+
+    // duck-typed void emitEvent(uint32_t code) = 0;
+    // duck-typed void emitBit(uint32_t code, CData newval) = 0;
+    // duck-typed void emitCData(uint32_t code, CData newval, int bits) = 0;
+    // duck-typed void emitSData(uint32_t code, SData newval, int bits) = 0;
+    // duck-typed void emitIData(uint32_t code, IData newval, int bits) = 0;
+    // duck-typed void emitQData(uint32_t code, QData newval, int bits) = 0;
+    // duck-typed void emitWData(uint32_t code, WDataInP newval, int bits) = 0;
+    // duck-typed void emitDouble(uint32_t code, double newval) = 0;
+    // duck-typed void emitX(uint32_t code, int bits) = 0;
 };
 
 #endif  // guard
