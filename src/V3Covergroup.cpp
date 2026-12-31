@@ -2390,11 +2390,11 @@ class FunctionalCoverageVisitor final : public VNVisitor {
         uint64_t idx = 0;  // Runtime index of the next bin; 32-bit once checked below
         // Consecutive single-value bins of consecutive values, such as the automatic bins of
         // an enum, sample as one run, so their code does not grow with their number
-        std::unique_ptr<BinRun> singlesp;
-        AstCoverBin* singlesBinp = nullptr;  // First bin of singlesp
+        BinRun singles{coverpointp, 1, 0};
+        AstCoverBin* singlesBinp = nullptr;  // First bin of singles, while a run is open
         const auto flushSingles = [&]() {
-            if (singlesp) emitRunHit(coverpointp, singlesBinp, cpVarp, exprp, *singlesp);
-            singlesp.reset();
+            if (singlesBinp) emitRunHit(coverpointp, singlesBinp, cpVarp, exprp, singles);
+            singlesBinp = nullptr;
         };
         for (AstNode* const binp : coverpointp->binspList()) {
             AstCoverBin* const cbinp = VN_AS(binp, CoverBin);
@@ -2500,16 +2500,16 @@ class FunctionalCoverageVisitor final : public VNVisitor {
                 namerStmts.push_back(makeNamer(cpVarp, cbinp, -1, static_cast<uint32_t>(idx)));
                 if (single) {
                     V3Number next{cbinp, singleValue.width()};
-                    if (singlesp) next.opAdd(singlesp->m_hi, V3Number{cbinp, next.width(), 1});
-                    if (singlesp && next.isCaseEq(singleValue)) {
-                        singlesp->m_hi = singleValue;
-                        ++singlesp->m_count;
+                    if (singlesBinp) next.opAdd(singles.m_hi, V3Number{cbinp, next.width(), 1});
+                    if (singlesBinp && next.isCaseEq(singleValue)) {
+                        singles.m_hi = singleValue;
+                        ++singles.m_count;
                     } else {
                         flushSingles();
-                        singlesp.reset(new BinRun{cbinp, singleValue.width(), 1});
-                        singlesp->m_lo = singleValue;
-                        singlesp->m_hi = singleValue;
-                        singlesp->m_declared = static_cast<uint32_t>(idx);
+                        singles = BinRun{cbinp, singleValue.width(), 1};
+                        singles.m_lo = singleValue;
+                        singles.m_hi = singleValue;
+                        singles.m_declared = static_cast<uint32_t>(idx);
                         singlesBinp = cbinp;
                     }
                 } else if (AstNodeExpr* const condp = buildBinCondition(cbinp, exprp)) {

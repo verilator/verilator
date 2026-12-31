@@ -232,13 +232,23 @@ module t;
   end
 
   // Single-value bins of consecutive values: each bin counts only its own value
-  logic [3:0] run_u;
-  logic signed [3:0] run_s;
+  typedef enum logic [2:0] {
+    EA,
+    EB,
+    EC,
+    ED,
+    EF = 5,
+    EG
+  } run_e_t;
+  logic [6:0] run_u;
+  logic signed [6:0] run_s;
+  logic [64:0] run_w;
+  run_e_t run_e;
   bit run_en;
   covergroup cg_single_runs;
     cp_u: coverpoint run_u {
-      bins b14 = {14};
-      bins b15 = {15};  // Maximum value, not followed by 0
+      bins b126 = {126};
+      bins b127 = {127};  // Maximum value, not followed by 0
       bins b0 = {0};
       bins b1 = {1};
       bins b3 = {3};
@@ -250,21 +260,34 @@ module t;
       bins b9 = {9};
     }
     cp_s: coverpoint run_s {
-      bins p6 = {6};
-      bins p7 = {7};
-      bins m8 = {-8};
+      bins p62 = {62};
+      bins p63 = {63};
+      bins m64 = {-64};
       bins m1 = {-1};
       bins z = {0};
       bins p1 = {1};
     }
+    cp_w: coverpoint run_w {
+      bins w0 = {65'h1_0000_0000_0000_0000};
+      bins w1 = {65'h1_0000_0000_0000_0001};
+      bins w2 = {65'h1_0000_0000_0000_0002};
+    }
+    cp_e: coverpoint run_e;
+    cp_en: coverpoint run_en {
+      bins off = {0};
+      bins on = {1};
+    }
+    cr_e_en: cross cp_e, cp_en;
   endgroup
 
   initial begin
     cg_single_runs cg_single_runs_inst;
     cg_single_runs_inst = new;
     for (int i = 0; i < 16; ++i) begin
-      run_u = 4'(i);
-      run_s = 4'(i);
+      run_u = 7'(i);
+      run_s = 7'(i);
+      run_w = 65'h1_0000_0000_0000_0000 + 65'(i) - 65'd2;
+      run_e = run_e_t'(3'(i));
       run_en = i != 4;
       repeat (i % 3 + 1) cg_single_runs_inst.sample();
     end
