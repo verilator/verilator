@@ -489,21 +489,14 @@ void EmitCFunc::emitConstantString(const AstConst* nodep) {
 }
 
 bool EmitCFunc::emitEqNLiteral(AstNodeBiop* nodep, bool negate) {
-    // Compare a string with a constant without making a std::string of the constant
-    AstNodeExpr* exprp = nodep->lhsp();
-    const AstConst* constp = VN_CAST(nodep->rhsp(), Const);
-    if (!constp) {
-        exprp = nodep->rhsp();
-        constp = VN_CAST(nodep->lhsp(), Const);
-    }
+    // Compare a string with a constant without making a std::string of the constant.
+    // V3Const moves a constant to the lhs.
+    const AstConst* const constp = VN_CAST(nodep->lhsp(), Const);
     if (!constp || !constp->num().isString()) return false;
-    const string str = constp->num().toString();
-    UASSERT_OBJ(str.find('\0') == string::npos, constp, "String constant with NUL");
     putnbs(nodep, negate ? "!VL_EQ_N_LIT(" : "VL_EQ_N_LIT(");
-    iterateConst(exprp);
-    puts(", ");
-    putsQuoted(str);
-    puts(")");
+    iterateAndNextConstNull(nodep->rhsp());
+    // A literal, not a std::string, also for a NUL, which an octal escape keeps in its size
+    puts(", \"" + V3OutFormatter::quoteNameControls(constp->num().toString()) + "\")");
     return true;
 }
 
