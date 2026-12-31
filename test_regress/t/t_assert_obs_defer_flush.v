@@ -534,7 +534,7 @@ module t;
 // verilog_format: off
 `line 70 "include/verilated_std.sv" 0
     @(posedge line_remap_wake);
-`line 1000 "t/t_assert_obs_defer_flush.v" 0
+`line 538 "t/t_assert_obs_defer_flush.v" 0
 // verilog_format: on
     line_remap_resumed++;
   end
@@ -692,7 +692,7 @@ module t;
       end
       #0 life_flush_clk = 1;
     join
-    // Unflushed branch must still preserve the non-SSO string payload when flush is reachable
+    // Unflushed branch reports the string payload
     fork
       begin
         assert #0 (0)

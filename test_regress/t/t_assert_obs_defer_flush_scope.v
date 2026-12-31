@@ -20,6 +20,7 @@ module t;
   Waiter waiter = new;
   bit clk;
   int deferred_reports;
+  int own_wait_done;
   int waiter_reports;
   int woke;
   int unrelated_ok;
@@ -34,11 +35,12 @@ module t;
 
   always #1 clk = !clk;
 
-  // Registers deferred assertion flush and waits on @(posedge clk)
+  // Own @(posedge clk) flushes deferred assertion
   initial begin
     assert #0 (0)
     else report_deferred();
     @(posedge clk);
+    own_wait_done = 1;
   end
 
   // Unrelated process::self() caller must not flush deferred assertions
@@ -69,6 +71,7 @@ module t;
     ->waiter.ready;
     #6;
     `checkd(deferred_reports, 1);
+    `checkd(own_wait_done, 1);
     `checkd(waiter_reports, 1);
     `checkd(woke, 1);
     `checkd(unrelated_ok, 1);

@@ -547,8 +547,9 @@ public:
     ASTGEN_MEMBERS_AstDeassign;
 };
 class AstDeferredAssertFlush final : public AstNodeStmt {
-    // Deferred assertion flush point created by V3Assert. V3Timing converts registerResumeFlush
-    // nodes into per-process flush callbacks and lowers inline nodes to their statements.
+    // Deferred assertion flush point created by V3Assert. V3Timing uses registerResumeFlush
+    // nodes to inline flushes at the process's own event controls, install per-process flush
+    // callbacks for callees/disable wrappers, and emit initsp; other nodes lower to stmtsp.
     // @astgen op1 := stmtsp : List[AstNodeStmt] // Clear the process's pending calls
     // @astgen op2 := initsp : List[AstNodeStmt] // Fork-process entry initialization statements
     const bool m_registerResumeFlush;  // True to register a process-resume flush callback

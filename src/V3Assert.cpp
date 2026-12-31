@@ -670,9 +670,9 @@ class AssertVisitor final : public VNVisitor {
             scopep->addStmtsp(new AstIf{flp, new AstVarRef{flp, m_obsDoneVarp, VAccess::READ},
                                         clearp, newDeferredAssertFlush(flp)});
         }
-        // IEEE 1800-2023 16.4.2: V3Timing installs a per-process resume flush callback if the
-        // process can reach a flush point, covering event controls/waits in called tasks and
-        // blocking intra-assigns.
+        // IEEE 1800-2023 16.4.2: V3Timing inlines flushes at the process's own event controls
+        // and installs a per-process resume flush callback when a callee or disable wrapper can
+        // reach a flush point.
         addResumeFlush(procp, /*registerResumeFlush=*/true);
         VL_DO_DANGLING(m_obsFlushp->deleteTree(), m_obsFlushp);
         if (m_obsInitp) VL_DO_DANGLING(m_obsInitp->deleteTree(), m_obsInitp);
@@ -993,14 +993,6 @@ class AssertVisitor final : public VNVisitor {
                 new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
                               new AstAdd{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
                                          new AstConst{flp, 1}}});
-            // Guard against underflow if pendingp was already drained before flush
-            m_obsFlushp = AstNode::addNext(
-                m_obsFlushp,
-                new AstIf{flp,
-                          new AstGt{flp, new AstVarRef{flp, curPendingp, VAccess::READ},
-                                    new AstVarRef{flp, pendingp, VAccess::READ}},
-                          new AstAssign{flp, new AstVarRef{flp, curPendingp, VAccess::WRITE},
-                                        new AstVarRef{flp, pendingp, VAccess::READ}}});
             m_obsFlushp = AstNode::addNext(
                 m_obsFlushp,
                 new AstAssign{flp, new AstVarRef{flp, pendingp, VAccess::WRITE},

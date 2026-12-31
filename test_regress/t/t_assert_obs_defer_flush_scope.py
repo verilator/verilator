@@ -21,7 +21,19 @@ for f in test.glob_some(test.obj_dir + "/*.cpp"):
     with open(f, encoding="utf-8") as fh:
         cpp_chunks.append(fh.read())
 cpp_all = "\n".join(cpp_chunks)
-funcs = dict(re.findall(r"VlCoroutine\s+(\w+)\([^)]*\)\s*\{(.*?)\n\}", cpp_all, re.S))
+coros = re.findall(r"VlCoroutine\s+(\w+)\(([^)]*)\)\s*\{(.*?)\n\}", cpp_all, re.S)
+funcs = {name: body for name, _, body in coros}
+
+own_wait_funcs = [
+    (params, body) for _, params, body in coros
+    if re.search(r"own_wait_done\s*=", body)
+]
+if len(own_wait_funcs) != 1:
+    test.error(f"Expected 1 own-wait coroutine, found {len(own_wait_funcs)}")
+if ("VlProcess" in own_wait_funcs[0][0] or "vlProcess" in own_wait_funcs[0][1]
+        or "setDeferredAssertFlush" in own_wait_funcs[0][1]
+        or "flushDeferredAsserts" in own_wait_funcs[0][1]):
+    test.error("Own-event-control process should flush inline without VlProcess or callback")
 
 proc_self_funcs = [
     body for body in funcs.values()
