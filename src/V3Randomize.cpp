@@ -2462,6 +2462,14 @@ class RandomizeVisitor final : public VNVisitor {
             randomizep->addStmtsp((new AstTaskRef{fl, preTaskp})->makeStmt());
         }
 
+        // Base-class constraints are consumed below even if not visited yet; lower size() first
+        nodep->foreachMember([&](AstClass* const classp, AstConstraint* const constrp) {
+            if (classp == nodep) return;
+            VL_RESTORER(m_modp);
+            m_modp = classp;
+            iterate(constrp);
+        });
+
         // Both IS_RANDOMIZED and IS_RANDOMIZED_GLOBAL classes need full constraint support
         // IS_RANDOMIZED_GLOBAL classes can be randomized independently
         AstNodeExpr* const beginValp

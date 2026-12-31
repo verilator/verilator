@@ -63,9 +63,45 @@ package q_pkg;
   endclass
 endpackage
 
+// Scenario C: inherited size() constraints set the sizes for `randomize() with`
+// on a subclass that adds no constraints.
+class c_base;
+  rand bit [6:0] d[];
+  rand int d_len;
+  rand bit [14:0] q[$];
+  rand int q_len;
+  constraint c_len {
+    d_len == d.size();
+    q_len == q.size();
+    d_len inside {[3 : 9]};
+    q_len inside {[1 : 7]};
+  }
+endclass
+
+class c_derived extends c_base;
+endclass
+
+// Scenario D: inherited size() constraints set the sizes for a subclass declared
+// in a module, and for its base class randomized on its own.
+class d_base;
+  rand bit [6:0] d[];
+  rand int d_len;
+  rand bit [14:0] q[$];
+  rand int q_len;
+  constraint c_len {
+    d_len == d.size();
+    q_len == q.size();
+    d_len inside {[3 : 9]};
+    q_len inside {[1 : 7]};
+  }
+endclass
+
 module t;
   import s_t_pkg::*;
   import q_pkg::*;
+
+  class d_local extends d_base;
+  endclass
 
   initial begin
     // Scenario A: solomatnikov reproducer
@@ -86,6 +122,34 @@ module t;
         `checkd(randomize_result, 1);
         `checkd(qd.q.size(), 3);
         foreach (qd.q[i]) `checkd(qd.q[i], i * 10);
+      end
+    end
+
+    // Scenario C: `randomize() with` on a subclass without constraints
+    begin
+      automatic c_derived cd = new();
+      repeat (10) begin
+        randomize_result = cd.randomize() with {d_len != 5;};
+        `checkd(randomize_result, 1);
+        `checkd(cd.d_len != 5, 1);
+        `checkd(cd.d.size(), cd.d_len);
+        `checkd(cd.q.size(), cd.q_len);
+      end
+    end
+
+    // Scenario D: subclass declared in the module, then its base class
+    begin
+      automatic d_local dl = new();
+      automatic d_base db = new();
+      repeat (10) begin
+        randomize_result = dl.randomize();
+        `checkd(randomize_result, 1);
+        `checkd(dl.d.size(), dl.d_len);
+        `checkd(dl.q.size(), dl.q_len);
+        randomize_result = db.randomize();
+        `checkd(randomize_result, 1);
+        `checkd(db.d.size(), db.d_len);
+        `checkd(db.q.size(), db.q_len);
       end
     end
 
