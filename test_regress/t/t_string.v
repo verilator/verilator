@@ -217,6 +217,8 @@ module t (
     `checkh(op == "ad", 1'b0);
     `checkh(op == "", !cyc[0]);
     `checkh(op != "", cyc[0]);
+    `checkh((op != "") & cyc[1], cyc[0] & cyc[1]);
+    `checkh(cyc[1] & (op != ""), cyc[0] & cyc[1]);
     op_nul = cyc[0] ? WITH_NUL : "ab";
     `checkh(op_nul == WITH_NUL, cyc[0]);
     `checkh(op_nul != WITH_NUL, !cyc[0]);
