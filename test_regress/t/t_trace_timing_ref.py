@@ -13,7 +13,7 @@ test.scenarios('simulator')
 
 test.compile(verilator_flags2=[
     '--binary --trace-vcd',
-    '--dumpi-V3Trace 9'  # Dev coverage of the V3DumpFinder debug code
+    '--dumpi-V3Trace 9'  # Dev coverage of the graph dump
 ])
 
 test.execute()

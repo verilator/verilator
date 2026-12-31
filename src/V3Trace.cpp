@@ -227,6 +227,9 @@ class TraceVisitor final : public VNVisitor {
     }
 
     void graphSimplify() {
+        // Remove duplicate edges, so the walks below visit fewer
+        m_graph.removeRedundantEdgesMax(&V3GraphEdge::followAlwaysTrue);
+
         // Connect each flag vertex directly to the variables reachable from it
         m_graph.userClearVertices();
         uint32_t walk = 0;  // V3GraphVertex::user() of the vertices visited from this flag vertex
@@ -462,7 +465,7 @@ class TraceVisitor final : public VNVisitor {
         // Connect each reference argument to what is passed to it
         for (AstCFunc* const funcp : m_callTargetsp->getTargets(nodep)) {
             AstNode* argp = nodep->argsp();
-            for (AstVar* const portp : VNList<AstVar>{funcp->argsp()}) {
+            for (AstVar* const portp : funcp->argspList()) {
                 if (!argp) break;  // Illegal override with more arguments, not checked earlier
                 if (portp->isRef()) {
                     VL_RESTORER(m_writerp);
