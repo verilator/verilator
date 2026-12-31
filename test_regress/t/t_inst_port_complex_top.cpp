@@ -22,20 +22,20 @@ int main(int argc, char** argv) {
 
     // External top-level port names (a, y, p) must be exposed directly on the model
     topp->a = 0xA;
-    topp->p = 0x3;
     topp->eval();
     tfp->dump(1);
-    if (topp->y != (0xA ^ 0x5)) {
-        VL_PRINTF("%%Error: got y=%x exp=%x\n", topp->y, (0xA ^ 0x5));
+    if (topp->y != (0xA ^ 0x5) || topp->p != (0xA ^ 0x3)) {
+        VL_PRINTF("%%Error: got y=%x p=%x exp y=%x p=%x\n", topp->y, topp->p, (0xA ^ 0x5),
+                  (0xA ^ 0x3));
         return 1;
     }
 
     topp->a = 0x6;
-    topp->p = 0x9;
     topp->eval();
     tfp->dump(2);
-    if (topp->y != (0x6 ^ 0x5)) {
-        VL_PRINTF("%%Error: got y=%x exp=%x\n", topp->y, (0x6 ^ 0x5));
+    if (topp->y != (0x6 ^ 0x5) || topp->p != (0x6 ^ 0x3)) {
+        VL_PRINTF("%%Error: got y=%x p=%x exp y=%x p=%x\n", topp->y, topp->p, (0x6 ^ 0x5),
+                  (0x6 ^ 0x3));
         return 1;
     }
 

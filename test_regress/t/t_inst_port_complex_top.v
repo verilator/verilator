@@ -14,5 +14,6 @@ module t (
   wire [3:0] w;
   logic [3:0] a;
   assign a = x ^ 4'h5;
-  assign yo = a ^ w;
+  assign w = x ^ 4'h3;
+  assign yo = a;
 endmodule
