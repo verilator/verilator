@@ -36,10 +36,10 @@ endmodule
 module t;
   typedef logic T;
   localparam type PT = logic;
-  m u(T);
-  m v(.a(pkg::T));
-  mc w(C);
-  m x(PT);
-  mp #(T) y(.a(T));
-  mo z(T);
+  m u (T);
+  m v (.a(pkg::T));
+  mc w (C);
+  m x (PT);
+  mp #(T) y (.a(T));
+  mo z (T);
 endmodule

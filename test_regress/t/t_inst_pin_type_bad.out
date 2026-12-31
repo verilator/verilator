@@ -1,20 +1,20 @@
-%Error: t/t_inst_pin_type_bad.v:39:7: Data type used where a non-data type is expected: 'T'
-   39 |   m u(T);
-      |       ^
+%Error: t/t_inst_pin_type_bad.v:39:8: Data type used where a non-data type is expected: 'T'
+   39 |   m u (T);
+      |        ^
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
-%Error: t/t_inst_pin_type_bad.v:40:15: Data type used where a non-data type is expected: 'T'
-   40 |   m v(.a(pkg::T));
-      |               ^
-%Error: t/t_inst_pin_type_bad.v:41:8: Data type used where a non-data type is expected: 'C'
-   41 |   mc w(C);
-      |        ^
-%Error: t/t_inst_pin_type_bad.v:42:7: Data type used where a non-data type is expected: 'PT'
-   42 |   m x(PT);
-      |       ^~
-%Error: t/t_inst_pin_type_bad.v:43:16: Data type used where a non-data type is expected: 'T'
-   43 |   mp #(T) y(.a(T));
+%Error: t/t_inst_pin_type_bad.v:40:16: Data type used where a non-data type is expected: 'T'
+   40 |   m v (.a(pkg::T));
       |                ^
-%Error: t/t_inst_pin_type_bad.v:44:8: Data type used where a non-data type is expected: 'T'
-   44 |   mo z(T);
-      |        ^
+%Error: t/t_inst_pin_type_bad.v:41:9: Data type used where a non-data type is expected: 'C'
+   41 |   mc w (C);
+      |         ^
+%Error: t/t_inst_pin_type_bad.v:42:8: Data type used where a non-data type is expected: 'PT'
+   42 |   m x (PT);
+      |        ^~
+%Error: t/t_inst_pin_type_bad.v:43:17: Data type used where a non-data type is expected: 'T'
+   43 |   mp #(T) y (.a(T));
+      |                 ^
+%Error: t/t_inst_pin_type_bad.v:44:9: Data type used where a non-data type is expected: 'T'
+   44 |   mo z (T);
+      |         ^
 %Error: Exiting due to
