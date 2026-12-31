@@ -120,39 +120,135 @@ private:
     friend T_Buffer;
     friend Buffer;
 
-    // One whole value to dump
+    // How a group of values is stored and dumped (splits 1-bit scalars from multi-bit CDATA,
+    // and groups packed slices by their underlying packed storage kind)
+    enum class DumpKind : uint8_t {
+        BIT1,
+        CDATA,
+        SDATA,
+        IDATA,
+        QDATA,
+        WDATA,
+        DOUBLE,
+        EVENT,
+        SLICE_CDATA,
+        SLICE_SDATA,
+        SLICE_IDATA,
+        SLICE_QDATA,
+        SLICE_WDATA
+    };
+
+    static constexpr DumpKind dumpKindOf(StorageKind storage, uint32_t bits) {
+        switch (storage) {
+        case StorageKind::CDATA: return bits == 1 ? DumpKind::BIT1 : DumpKind::CDATA;
+        case StorageKind::SDATA: return DumpKind::SDATA;
+        case StorageKind::IDATA: return DumpKind::IDATA;
+        case StorageKind::QDATA: return DumpKind::QDATA;
+        case StorageKind::WDATA: return DumpKind::WDATA;
+        case StorageKind::DOUBLE: return DumpKind::DOUBLE;
+        case StorageKind::EVENT: return DumpKind::EVENT;
+        }
+        return DumpKind::CDATA;
+    }
+
+    static constexpr DumpKind sliceDumpKindOf(StorageKind valueStorage) {
+        switch (valueStorage) {
+        case StorageKind::CDATA: return DumpKind::SLICE_CDATA;
+        case StorageKind::SDATA: return DumpKind::SLICE_SDATA;
+        case StorageKind::IDATA: return DumpKind::SLICE_IDATA;
+        case StorageKind::QDATA: return DumpKind::SLICE_QDATA;
+        case StorageKind::WDATA: return DumpKind::SLICE_WDATA;
+        case StorageKind::DOUBLE:
+        case StorageKind::EVENT: break;  // LCOV_EXCL_LINE
+        }
+        return DumpKind::SLICE_CDATA;
+    }
+
+    // One whole value to dump (16 bytes; small types embed previous value inline)
     struct Whole final {
         const void* m_datap;  // Address of the value
         uint32_t m_code;  // Trace code
-        uint32_t m_bits;  // Width of the value
+        union {
+            uint32_t m_bits;  // Width for IDATA/QDATA/WDATA/DOUBLE/EVENT
+            struct {
+                uint16_t m_old;  // Previous value for BIT1/CDATA/SDATA
+                uint8_t m_bits;  // Width (1..16) for BIT1/CDATA/SDATA
+            } m_small;
+        };
     };
-    // One slice of a packed value to dump
+    static uint32_t wholeBits(const Whole& w, DumpKind kind) {
+        return (kind == DumpKind::BIT1 || kind == DumpKind::CDATA || kind == DumpKind::SDATA)
+                   ? static_cast<uint32_t>(w.m_small.m_bits)
+                   : w.m_bits;
+    }
+    // One slice of a packed value to dump (temporary during traceInit)
     struct Slice final {
         const void* m_datap;  // Address of the packed value it is a slice of
         uint32_t m_code;  // Trace code
         uint32_t m_bits;  // Width of the slice
         uint32_t m_lsb;  // Bit offset of the slice within the packed value
         uint32_t m_valueBits;  // Width of the packed value
+        DumpKind m_dumpKind;  // How the slice value itself is formatted
+    };
+    // Compact slice descriptor within a SliceBlock
+    struct SliceItem final {
+        uint32_t m_code;  // Trace code
+        uint32_t m_bits;  // Width of the slice
+        uint32_t m_lsb;  // Bit offset of the slice within the packed value
+        DumpKind m_dumpKind;  // How the slice value itself is formatted
+    };
+    // Coalesced slices sharing one packed value at m_datap
+    struct SliceBlock final {
+        const void* m_datap;  // Address of the packed value
+        uint32_t m_valueBits;  // Width of the packed value
+        uint32_t m_sliceBegin;  // First index in Group::m_sliceItems
+        uint32_t m_sliceEnd;  // One past last index in Group::m_sliceItems
+        uint32_t m_oldOffset;  // Offset into Group::m_wholeOld64 or m_wholeOld32
+    };
+    // Coalesced run of contiguous Whole values (same DumpKind, stride == sizeof(T))
+    struct ContigRun final {
+        const void* m_datap;  // Base address of contiguous values
+        uint32_t m_count;  // Number of values in run
+        uint32_t m_metaOffset;  // Start index in Group::m_contigCodes / m_contigBits
+        uint32_t m_oldOffset;  // Start byte offset in Group::m_contigOldBytes
     };
     // The values of a group
     struct Group final {
-        StorageKind m_storage;  // How the values are stored
-        StorageKind m_valueStorage;  // How the packed values of its slices are stored
-        std::vector<Whole> m_wholes;  // The whole values
-        std::vector<Slice> m_slices;  // The slices of packed values
+        DumpKind m_dumpKind;  // How the values are stored and dumped
+        std::vector<Whole> m_wholes;  // Scattered whole values
+        std::vector<ContigRun> m_contigRuns;  // Contiguous runs of whole values
+        std::vector<uint32_t> m_contigCodes;  // Trace codes for m_contigRuns
+        std::vector<uint8_t> m_contigBits;  // Bit widths for m_contigRuns (empty for BIT1)
+        std::vector<uint8_t> m_contigOldBytes;  // Previous values for m_contigRuns
+        std::vector<Slice> m_slices;  // Temporary slices collected before SliceBlock build
+        std::vector<SliceBlock> m_sliceBlocks;  // Coalesced packed-value slice blocks
+        std::vector<SliceItem> m_sliceItems;  // Flattened slice descriptors for m_sliceBlocks
+        // Sequential previous-value storage (disjoint per shard, zero false sharing)
+        std::vector<uint32_t> m_wholeOld32;  // IDATA / WDATA wholes, or SLICE_WDATA packed oldvals
+        std::vector<uint64_t> m_wholeOld64;  // QDATA / DOUBLE wholes, or <=64b SLICE_* oldvals
+    };
+    // Contiguous run of non-empty-activity groups sharing an activity set within a shard
+    struct ActSpan final {
+        VlRtmdActSet m_actSet;  // Activity set for [m_groupBegin, m_groupEnd)
+        size_t m_groupBegin = 0;  // Index into m_groupVec
+        size_t m_groupEnd = 0;  // One past last group in this span
+        uint32_t m_modelIdx = 0;  // Index into m_modelActMasks (when m_flagMask != 0)
+        uint64_t m_flagMask = 0;  // Bitmask of activity flags if all < 64
+        bool m_alwaysActive = false;  // True when actSet has NOIDX
     };
     // A contiguous range of 'm_groupVec', dumped by one thread, see 'dump'
     struct Shard final {
         size_t m_begin = 0;  // Index of its first group
         size_t m_end = 0;  // Index after its last group
+        std::vector<ActSpan> m_activeSpans;  // Non-empty spans for incremental dump
         std::vector<EData> m_wideSlice;  // Wide slices are extracted here when dumped
     };
     // Dumping a shard on a worker thread
     struct ParallelWorkerData final {
         VerilatedTrace& m_trace;  // The trace file being dumped
         Shard& m_shard;  // The shard to dump
-        Buffer* const m_bufp;  // The buffer to dump it into
-        const bool m_full;  // Dump all values, not only the changed ones
+        Buffer* m_bufp = nullptr;  // The buffer to dump it into
+        bool m_full = false;  // Dump all values, not only the changed ones
         std::atomic<bool> m_ready{false};  // The ready flag
         mutable VerilatedMutex m_mutex;  // Mutex for suspension until ready
         std::condition_variable_any m_cv;  // Condition variable for suspension
@@ -160,17 +256,14 @@ private:
 
         void wait();
 
-        ParallelWorkerData(VerilatedTrace& trace, Shard& shard, Buffer* bufp, bool full)
+        ParallelWorkerData(VerilatedTrace& trace, Shard& shard)
             : m_trace{trace}
-            , m_shard{shard}
-            , m_bufp{bufp}
-            , m_full{full} {}
+            , m_shard{shard} {}
     };
 
     // Passed a ParallelWorkerData*
     static void parallelWorkerTask(void*);
 
-    uint32_t* m_sigs_oldvalp = nullptr;  // Previous value store
     bool m_fullDump = true;  // Whether a full dump is required on the next call to 'dump'
     uint32_t m_nextCode = 0;  // Next code number to assign
     uint32_t m_maxBits = 0;  // Number of bits in the widest signal
@@ -185,16 +278,20 @@ private:
     bool m_dumpOnReq VL_GUARDED_BY(m_mutex) = true;
     VerilatedContext* m_contextp = nullptr;  // The context being traced
     std::vector<VerilatedModel*> m_modelps;  // The traced models
+    std::vector<uint32_t> m_modelMaxFlags;  // Max activity flag index + 1 per model
+    std::vector<uint64_t> m_modelActMasks;  // Cached bitmask of low-64 activity flags per model
 
     // The values to dump, grouped by activity set and how to dump them, in that order
     std::vector<std::pair<VlRtmdActSet, Group>> m_groupVec;
     // The groups dumped by each thread, a single one unless dumping in parallel
     std::vector<Shard> m_shards;
+    // Reusable worker descriptors for parallel dumps
+    std::vector<std::unique_ptr<ParallelWorkerData>> m_workerData;
 
     // State while declaring the signals
     // The values to dump, grouped by activity set and how to dump them, moved to 'm_groupVec'
-    // when all declared. Keyed by how the values, and the packed values of slices, are stored.
-    std::map<VlRtmdActSet, std::map<std::pair<StorageKind, StorageKind>, Group>> m_groupMap;
+    // when all declared.
+    std::map<VlRtmdActSet, std::map<DumpKind, Group>> m_groupMap;
     // Trace code of each (address, bit offset, width), shared by aliases of the same value. The
     // width is only needed for packed unions, whose members split differently share an address
     // and bit offset, e.g. a vector member and the lowest member of a struct member.
@@ -280,6 +377,22 @@ private:
     //=========================================================================
     // Hot path internals
 
+    // Out-of-line cold emit helpers to keep hot change-detection loops compact in I-cache
+    VL_ATTR_NOINLINE static void emitBitCold(Buffer* bufp, uint32_t code, CData val) VL_MT_UNSAFE;
+    VL_ATTR_NOINLINE static void emitCDataCold(Buffer* bufp, uint32_t code, CData val,
+                                               int bits) VL_MT_UNSAFE;
+    VL_ATTR_NOINLINE static void emitSDataCold(Buffer* bufp, uint32_t code, SData val,
+                                               int bits) VL_MT_UNSAFE;
+    VL_ATTR_NOINLINE static void emitIDataCold(Buffer* bufp, uint32_t code, IData val,
+                                               int bits) VL_MT_UNSAFE;
+    VL_ATTR_NOINLINE static void emitQDataCold(Buffer* bufp, uint32_t code, QData val,
+                                               int bits) VL_MT_UNSAFE;
+    VL_ATTR_NOINLINE static void emitWDataCold(Buffer* bufp, uint32_t code, const EData* valp,
+                                               int bits) VL_MT_UNSAFE;
+    VL_ATTR_NOINLINE static void emitDoubleCold(Buffer* bufp, uint32_t code,
+                                                double val) VL_MT_UNSAFE;
+    VL_ATTR_NOINLINE static void emitEventCold(Buffer* bufp, uint32_t code) VL_MT_UNSAFE;
+
     // Dump all values as x
     void dumpX(Buffer* bufp) VL_MT_UNSAFE;
     // Dump the groups of a shard, in full, or only those that might have changed
@@ -288,22 +401,20 @@ private:
     // Dump the values of a group, in full, or only if changed, dispatching on how they are stored.
     // Wide slices are extracted into 'wideSlicep'.
     template <bool T_Full>
-    void dumpGroupDispatch(Buffer* bufp, const Group& group, EData* wideSlicep) VL_MT_UNSAFE;
-    // Dump the whole values of a group, stored as 'T_Storage', in full, or only if changed
-    template <bool T_Full, StorageKind T_Storage>
-    void dumpGroupWholes(Buffer* bufp, const Group& group) VL_MT_UNSAFE;
-    // Dump the slices of a group, stored as 'T_Storage', in full, or only if changed,
-    // dispatching on how their packed values are stored
-    template <bool T_Full, StorageKind T_Storage>
-    void dumpGroupSlices(Buffer* bufp, const Group& group, EData* wideSlicep) VL_MT_UNSAFE;
-    // Dump the slices of a group, of packed values stored as 'T_Value'
-    template <bool T_Full, StorageKind T_Storage, StorageKind T_Value>
-    void dumpSlices(Buffer* bufp, const Group& group, EData* wideSlicep) VL_MT_UNSAFE;
-    // The wider of two storage kinds. A slice is never wider than its packed value.
-    static constexpr StorageKind wider(StorageKind a, StorageKind b) { return a < b ? b : a; }
-    // Dump one value at 'datap', stored as 'T_Storage', in full, or only if changed
-    template <bool T_Full, StorageKind T_Storage>
-    void dumpValue(Buffer* bufp, uint32_t code, const void* datap, int bits) VL_MT_UNSAFE;
+    VL_ATTR_ALWINLINE void dumpGroupDispatch(Buffer* bufp, Group& group,
+                                             EData* wideSlicep) VL_MT_UNSAFE;
+    // Dump the whole values of a group, stored as 'T_DumpKind', in full, or only if changed
+    template <bool T_Full, DumpKind T_DumpKind>
+    VL_ATTR_ALWINLINE void dumpGroupWholes(Buffer* bufp, Group& group) VL_MT_UNSAFE;
+    // Dump contiguous whole runs of a group using SIMD/word-at-a-time comparison
+    template <bool T_Full, DumpKind T_DumpKind>
+    void dumpContigRuns(Buffer* bufp, Group& group) VL_MT_UNSAFE;
+    // Dump the coalesced slice blocks of a group whose packed values have 'T_Value' storage
+    template <bool T_Full, StorageKind T_Value>
+    void dumpSliceBlocks(Buffer* bufp, Group& group, EData* wideSlicep) VL_MT_UNSAFE;
+    // Helper to emit a changed slice of width <= 64
+    VL_ATTR_NOINLINE static void emitSliceSmallCold(Buffer* bufp, const SliceItem& item,
+                                                    QData val) VL_MT_UNSAFE;
 
     //=========================================================================
     // VlRtmdHierListener callbacks, building the hierarchy
@@ -500,7 +611,6 @@ public:
         set_time_resolution(Verilated::threadContextp()->timeprecisionString());
     }
     ~VerilatedTrace() {
-        if (m_sigs_oldvalp) VL_DO_CLEAR(delete[] m_sigs_oldvalp, m_sigs_oldvalp = nullptr);
         Verilated::removeFlushCb(onFlush, this);
         Verilated::removeExitCb(onExit, this);
     }
@@ -550,82 +660,11 @@ protected:
     static_assert(std::is_base_of<VerilatedTrace<Trace, T_Buffer>, Trace>::value, "");
 
     friend Trace;  // Give the trace file access to the private bits
-    friend VerilatedTrace<Trace, T_Buffer>;  // Calls full* and chg* from dumpValue
+    friend VerilatedTrace<Trace, T_Buffer>;  // Calls emit* from dump*
     friend std::default_delete<VerilatedTraceBuffer<T_Buffer>>;
-
-    uint32_t* const m_sigs_oldvalp;  // Previous value store
 
     explicit VerilatedTraceBuffer(Trace& owner);
     ~VerilatedTraceBuffer() override = default;
-
-    //=========================================================================
-    // Hot path internal interface to VerilatedTrace::dumpValue
-
-    // Implementation note: We rely on the following duck-typed implementations
-    // in the derived class T_Derived. These emit* functions record a format-
-    // specific trace entry. Normally one would use pure virtual functions for
-    // these here, but we cannot afford dynamic dispatch for calling these as
-    // this is very hot code during tracing.
-
-    // duck-typed void emitBit(uint32_t code, CData newval) = 0;
-    // duck-typed void emitCData(uint32_t code, CData newval, int bits) = 0;
-    // duck-typed void emitSData(uint32_t code, SData newval, int bits) = 0;
-    // duck-typed void emitIData(uint32_t code, IData newval, int bits) = 0;
-    // duck-typed void emitQData(uint32_t code, QData newval, int bits) = 0;
-    // duck-typed void emitWData(uint32_t code, WDataInP newval, int bits) = 0;
-    // duck-typed void emitDouble(uint32_t code, double newval) = 0;
-    // duck-typed void emitX(uint32_t code, int bits) = 0;
-
-    // Write to previous value buffer value and emit trace entry.
-    void fullBit(uint32_t code, CData newval);
-    void fullCData(uint32_t code, CData newval, int bits);
-    void fullSData(uint32_t code, SData newval, int bits);
-    void fullIData(uint32_t code, IData newval, int bits);
-    void fullQData(uint32_t code, QData newval, int bits);
-    void fullWData(uint32_t code, WDataInP newval, int bits);
-    void fullDouble(uint32_t code, double newval);
-    void fullEvent(uint32_t code, const VlEventBase* newvalp);
-
-    // Check previous dumped value of signal. If changed, then emit trace entry
-    VL_ATTR_ALWINLINE void chgBit(uint32_t code, CData newval) {
-        const uint32_t diff = m_sigs_oldvalp[code] ^ newval;
-        if (VL_UNLIKELY(diff)) fullBit(code, newval);
-    }
-    VL_ATTR_ALWINLINE void chgCData(uint32_t code, CData newval, int bits) {
-        const uint32_t diff = m_sigs_oldvalp[code] ^ newval;
-        if (VL_UNLIKELY(diff)) fullCData(code, newval, bits);
-    }
-    VL_ATTR_ALWINLINE void chgSData(uint32_t code, SData newval, int bits) {
-        const uint32_t diff = m_sigs_oldvalp[code] ^ newval;
-        if (VL_UNLIKELY(diff)) fullSData(code, newval, bits);
-    }
-    VL_ATTR_ALWINLINE void chgIData(uint32_t code, IData newval, int bits) {
-        const uint32_t diff = m_sigs_oldvalp[code] ^ newval;
-        if (VL_UNLIKELY(diff)) fullIData(code, newval, bits);
-    }
-    VL_ATTR_ALWINLINE void chgQData(uint32_t code, QData newval, int bits) {
-        QData old;
-        std::memcpy(&old, m_sigs_oldvalp + code, sizeof(old));
-        const uint64_t diff = old ^ newval;
-        if (VL_UNLIKELY(diff)) fullQData(code, newval, bits);
-    }
-    VL_ATTR_ALWINLINE void chgWData(uint32_t code, WDataInP newval, int bits) {
-        const uint32_t* const oldp = m_sigs_oldvalp + code;
-        for (int i = 0; i < (bits + 31) / 32; ++i) {
-            if (VL_UNLIKELY(oldp[i] ^ newval[i])) {
-                fullWData(code, newval, bits);
-                return;
-            }
-        }
-    }
-    VL_ATTR_ALWINLINE void chgEvent(uint32_t code, const VlEventBase* newvalp) {
-        if (newvalp->isTriggered()) fullEvent(code, newvalp);
-    }
-    VL_ATTR_ALWINLINE void chgDouble(uint32_t code, double newval) {
-        double old;  // LCOV_EXCL_LINE  // lcov bug
-        std::memcpy(&old, m_sigs_oldvalp + code, sizeof(old));
-        if (VL_UNLIKELY(old != newval)) fullDouble(code, newval);
-    }
 };
 
 #endif  // guard

@@ -68,9 +68,8 @@ private:
     // enclosing it within the innermost scope, as arrays are not scopes, e.g. 'mem[3]'
     std::vector<std::string> m_namePrefixes{""};
 
-    // Vector of free trace buffers as (pointer, size) pairs.
-    std::vector<std::pair<char*, size_t>> m_freeBuffers;
-    size_t m_numBuffers = 0;  // Number of trace buffers allocated
+    // Pool of reusable trace buffers (each holds its own char* buffer in parallel mode)
+    std::vector<Buffer*> m_freeTraceBuffers;
 
     void bufferResize(size_t minsize);
     void bufferFlush() VL_MT_UNSAFE_ONE;
@@ -198,15 +197,15 @@ class VerilatedVcdBuffer VL_NOT_FINAL {
 
     VerilatedVcd& m_owner;  // Trace file owning this buffer. Required by subclasses.
 
-    // Write pointer into output buffer (in parallel mode, this is set up in 'getTraceBuffer')
-    char* m_writep = m_owner.parallel() ? nullptr : m_owner.m_writep;
-    // Output buffer flush trigger location (only used when not parallel)
-    char* const m_wrFlushp = m_owner.parallel() ? nullptr : m_owner.m_wrFlushp;
+    // Write pointer into output buffer (set up in 'getTraceBuffer')
+    char* m_writep = nullptr;
+    // Buffer flush / grow trigger limit (serial: m_wrFlushp, parallel: m_growp - 1)
+    char* m_limitp = nullptr;
 
     // VCD line end string codes + metadata
-    const char* const m_suffixes = m_owner.m_suffixes.data();
+    const char* m_suffixes = m_owner.m_suffixes.data();
     // The maximum number of bytes a single signal can emit
-    const size_t m_maxSignalBytes = m_owner.m_maxSignalBytes;
+    size_t m_maxSignalBytes = m_owner.m_maxSignalBytes;
 
     // Additional data for parallel tracing only
     char* m_bufp = nullptr;  // The beginning of the trace buffer
@@ -216,9 +215,11 @@ class VerilatedVcdBuffer VL_NOT_FINAL {
     void adjustGrowp() {
         m_growp = (m_bufp + m_size) - (2 * m_maxSignalBytes);
         assert(m_growp >= m_bufp + m_maxSignalBytes);
+        m_limitp = m_growp - 1;
     }
 
-    void finishLine(uint32_t code, char* writep);
+    void flushOrGrow();
+    VL_ATTR_ALWINLINE void finishLine(uint32_t code, char* writep);
 
     // CONSTRUCTOR
     explicit VerilatedVcdBuffer(VerilatedVcd& owner)

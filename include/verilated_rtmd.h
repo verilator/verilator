@@ -170,6 +170,15 @@ class VlRtmdActSet final {
         , m_index{index} {}
 
 public:
+    // Underlying descriptor table and set index
+    const VlRtmd* rtmdp() const { return m_rtmdp; }
+    uint32_t index() const { return m_index; }
+    bool isAlwaysActive() const { return m_index == VlRtmd::NOIDX; }
+    bool isEmpty() const {
+        return m_index != VlRtmd::NOIDX && row().range().m_begin == row().range().m_end;
+    }
+    VlRtmdActSetRow::Range range() const { return row().range(); }
+
     // Number of activity flags in the set, 0 if the variable has no activity set
     uint32_t size() const {
         if (m_index == VlRtmd::NOIDX) return 0;
@@ -179,8 +188,15 @@ public:
     // an activity set, it might change at any time. An empty set never changes.
     bool active() const {
         if (m_index == VlRtmd::NOIDX) return true;
-        for (uint32_t i = row().range().m_begin; i != row().range().m_end; ++i) {
-            if (m_rtmdp->m_activityFlagsp[m_rtmdp->m_actSetsTabp[i].flag().m_flag]) return true;
+        const VlRtmdActSetRow* const tabp = m_rtmdp->m_actSetsTabp;
+        const VlRtmdActSetRow::Range r = tabp[m_index].range();
+        const uint32_t begin = r.m_begin;
+        const uint32_t end = r.m_end;
+        if (begin == end) return false;
+        const CData* const flagsp = m_rtmdp->m_activityFlagsp;
+        if (begin + 1 == end) return flagsp[tabp[begin].flag().m_flag] != 0;
+        for (uint32_t i = begin; i != end; ++i) {
+            if (flagsp[tabp[i].flag().m_flag]) return true;
         }
         return false;
     }
