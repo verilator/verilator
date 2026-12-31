@@ -28,9 +28,9 @@
 #include <algorithm>
 #include <cstdarg>
 #include <iomanip>
-#include <map>
 #include <memory>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 class VSymGraph;
@@ -43,12 +43,216 @@ using VSymConstMap = std::unordered_set<const VSymEnt*>;
 
 class VSymEnt final {
     // Symbol table that can have a "superior" table for resolving upper references
-    // MEMBERS
-    using IdNameMap = std::multimap<std::string, VSymEnt*>;
+    // TYPES
+    // Open-addressed flat hash map keyed by symbol name, using a case-insensitive hash so
+    // exact lookups and case-similar diagnostics share the same probe chain without a
+    // separate lowercased set. Insert-only (reinsert overwrites values in place).
+    class IdNameMap final {
+    public:
+        struct Entry final {
+            std::string first;  // Symbol key name
+            VSymEnt* second = nullptr;  // Entry pointer (nullptr marks an empty slot)
+            uint64_t hash = 0;  // Case-insensitive hash of first
+        };
+
+        class const_iterator final {
+            const Entry* m_ptr = nullptr;  // Current slot pointer
+            const Entry* m_endp = nullptr;  // End-of-table sentinel pointer
+            void advance() {
+                while (m_ptr != m_endp && !m_ptr->second) ++m_ptr;
+            }
+
+        public:
+            using iterator_category = std::forward_iterator_tag;
+            using value_type = const Entry;
+            using difference_type = std::ptrdiff_t;
+            using pointer = const Entry*;
+            using reference = const Entry&;
+
+            const_iterator() = default;
+            const_iterator(const Entry* ptr, const Entry* endp)
+                : m_ptr{ptr}
+                , m_endp{endp} {
+                advance();
+            }
+            const Entry& operator*() const { return *m_ptr; }
+            const Entry* operator->() const { return m_ptr; }
+            const_iterator& operator++() {
+                ++m_ptr;
+                advance();
+                return *this;
+            }
+            const_iterator operator++(int) {
+                const const_iterator tmp = *this;
+                ++(*this);
+                return tmp;
+            }
+            bool operator==(const const_iterator& other) const { return m_ptr == other.m_ptr; }
+            bool operator!=(const const_iterator& other) const { return m_ptr != other.m_ptr; }
+        };
+
+    private:
+        friend class VSymEnt;
+        static constexpr size_t INITIAL_CAPACITY = 8;
+        std::vector<Entry> m_entries;  // Open-addressed hash table slots
+        size_t m_size = 0;  // Number of occupied entries
+
+        static unsigned char toLowerAscii(unsigned char c) VL_PURE {
+            return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c | 0x20) : c;
+        }
+
+        void rehash(size_t newCap) {
+            std::vector<Entry> next(newCap);
+            const size_t mask = newCap - 1;
+            for (Entry& entry : m_entries) {
+                if (!entry.second) continue;
+                size_t idx = static_cast<size_t>(entry.hash) & mask;
+                while (next[idx].second) idx = (idx + 1) & mask;
+                next[idx] = std::move(entry);
+            }
+            m_entries.swap(next);
+        }
+
+        void ensureCapacity() {
+            if (m_entries.empty()) {
+                m_entries.resize(INITIAL_CAPACITY);
+            } else if ((m_size + 1) * 4 > m_entries.size() * 3) {
+                rehash(m_entries.size() * 2);
+            }
+        }
+
+    public:
+        static uint64_t ciHash(const std::string& str) VL_PURE {
+            uint64_t h = 0xcbf29ce484222325ULL;
+            for (const unsigned char c : str) {
+                h ^= toLowerAscii(c);
+                h *= 0x100000001b3ULL;
+            }
+            h ^= h >> 33;
+            h *= 0xff51afd7ed558ccdULL;
+            h ^= h >> 33;
+            return h;
+        }
+
+        static bool ciEqual(const std::string& a, const std::string& b) VL_PURE {
+            if (a.size() != b.size()) return false;
+            for (size_t i = 0; i < a.size(); ++i) {
+                if (toLowerAscii(static_cast<unsigned char>(a[i]))
+                    != toLowerAscii(static_cast<unsigned char>(b[i]))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        bool empty() const { return m_size == 0; }
+        size_t size() const { return m_size; }
+
+        const_iterator begin() const {
+            if (m_entries.empty()) return end();
+            return const_iterator{m_entries.data(), m_entries.data() + m_entries.size()};
+        }
+        const_iterator end() const {
+            const Entry* const endp
+                = m_entries.empty() ? nullptr : (m_entries.data() + m_entries.size());
+            return const_iterator{endp, endp};
+        }
+
+        VSymEnt* findWithHash(const std::string& key, uint64_t hash) const {
+            if (m_entries.empty()) return nullptr;
+            const size_t mask = m_entries.size() - 1;
+            size_t idx = static_cast<size_t>(hash) & mask;
+            while (true) {
+                const Entry& entry = m_entries[idx];
+                if (!entry.second) return nullptr;
+                if (entry.hash == hash && entry.first == key) return entry.second;
+                idx = (idx + 1) & mask;
+            }
+        }
+
+        const_iterator find(const std::string& key) const {
+            if (m_entries.empty()) return end();
+            const uint64_t hash = ciHash(key);
+            const size_t mask = m_entries.size() - 1;
+            size_t idx = static_cast<size_t>(hash) & mask;
+            while (true) {
+                const Entry& entry = m_entries[idx];
+                if (!entry.second) return end();
+                if (entry.hash == hash && entry.first == key) {
+                    return const_iterator{&entry, m_entries.data() + m_entries.size()};
+                }
+                idx = (idx + 1) & mask;
+            }
+        }
+
+        size_t count(const std::string& key) const {
+            return findWithHash(key, ciHash(key)) ? 1 : 0;
+        }
+
+        void insertNew(const std::string& key, VSymEnt* entp, uint64_t hash) {
+            ensureCapacity();
+            const size_t mask = m_entries.size() - 1;
+            size_t idx = static_cast<size_t>(hash) & mask;
+            while (m_entries[idx].second) idx = (idx + 1) & mask;
+            m_entries[idx].first = key;
+            m_entries[idx].second = entp;
+            m_entries[idx].hash = hash;
+            ++m_size;
+        }
+
+        VSymEnt* findOrInsert(const std::string& key, VSymEnt* entp, uint64_t hash, bool replace,
+                              VSymEnt*& existingOutp) {
+            ensureCapacity();
+            const size_t mask = m_entries.size() - 1;
+            size_t idx = static_cast<size_t>(hash) & mask;
+            while (true) {
+                Entry& entry = m_entries[idx];
+                if (!entry.second) {
+                    entry.first = key;
+                    entry.second = entp;
+                    entry.hash = hash;
+                    ++m_size;
+                    existingOutp = nullptr;
+                    return nullptr;
+                }
+                if (entry.hash == hash && entry.first == key) {
+                    existingOutp = entry.second;
+                    if (replace) {
+                        VSymEnt* const replacedp = entry.second;
+                        entry.second = entp;
+                        return replacedp;
+                    }
+                    return nullptr;
+                }
+                idx = (idx + 1) & mask;
+            }
+        }
+
+        VSymEnt* findSimilar(const std::string& name) const {
+            if (m_entries.empty()) return nullptr;
+            const uint64_t hash = ciHash(name);
+            const size_t mask = m_entries.size() - 1;
+            size_t idx = static_cast<size_t>(hash) & mask;
+            VSymEnt* bestp = nullptr;
+            const std::string* bestKeyp = nullptr;
+            while (true) {
+                const Entry& entry = m_entries[idx];
+                if (!entry.second) break;
+                if (entry.hash == hash && entry.first != name && ciEqual(entry.first, name)
+                    && checkSimilarname(entry.second->nodep()) && !entry.second->m_wildImported) {
+                    if (!bestKeyp || entry.first < *bestKeyp) {
+                        bestKeyp = &entry.first;
+                        bestp = entry.second;
+                    }
+                }
+                idx = (idx + 1) & mask;
+            }
+            return bestp;
+        }
+    };
     // Most entries (variables, imported symbols) never get children, so only allocate on insert
     struct Names final {
         IdNameMap m_idName;  // Hash of variables by name
-        std::unordered_set<std::string> m_idNameSimilar;  // Variables by name with same case
     };
     std::unique_ptr<Names> m_namesp;
     // Packages imported with 'import pkg::*', in import order. Per IEEE 1800-2023 26.3 their
@@ -89,6 +293,20 @@ public:
         return nameMapr.end();
     }
 
+    std::vector<std::pair<std::string, VSymEnt*>> sortedEntries() const {
+        std::vector<std::pair<std::string, VSymEnt*>> out;
+        if (!m_namesp) return out;
+        out.reserve(m_namesp->m_idName.size());
+        for (const IdNameMap::Entry& itr : m_namesp->m_idName) {
+            out.emplace_back(itr.first, itr.second);
+        }
+        std::stable_sort(
+            out.begin(), out.end(),
+            [](const std::pair<std::string, VSymEnt*>& a,
+               const std::pair<std::string, VSymEnt*>& b) { return a.first < b.first; });
+        return out;
+    }
+
     void dumpIterate(std::ostream& os, VSymConstMap& doneSymsr, const string& indent,
                      int numLevels, const string& searchName) const {
         os << indent << "+ " << std::left << std::setw(30) << ("'"s + searchName + "'"s)
@@ -106,8 +324,8 @@ public:
         if (VL_UNCOVERABLE(!doneSymsr.insert(this).second)) {
             os << indent << "| ^ duplicate, so no children printed\n";  // LCOV_EXCL_LINE
         } else {
-            for (const auto& itr : idNameMap()) {
-                if (numLevels >= 1) {
+            if (numLevels >= 1) {
+                for (const std::pair<std::string, VSymEnt*>& itr : sortedEntries()) {
                     itr.second->dumpIterate(os, doneSymsr, indent + "| ", numLevels - 1,
                                             itr.first);
                 }
@@ -165,67 +383,164 @@ public:
     VSymEnt* insert(const string& name, VSymEnt* entp) {
         UINFO(9, "     SymInsert se" << cvtToHex(this) << " '" << name << "' se" << cvtToHex(entp)
                                      << "  " << entp->nodep());
-        const IdNameMap& nameMapr = idNameMap();
-        if (name != "" && nameMapr.find(name) != nameMapr.end()) {
-            // If didn't already report warning
-            if (!V3Error::errorCount()) {  // LCOV_EXCL_START
-                if (VL_UNLIKELY(debug() >= 9 || V3Error::debugDefault()))
-                    dumpSelf(std::cout, "- err-dump: ", 1);
-                entp->nodep()->v3fatalSrc("Inserting two symbols with same name: " << name);
-            }  // LCOV_EXCL_STOP
+        IdNameMap& nameMap = namesWritable().m_idName;
+        const uint64_t hash = IdNameMap::ciHash(name);
+        if (name.empty()) {
+            nameMap.insertNew(name, entp, hash);
         } else {
-            namesWritable().m_idName.emplace(name, entp);
+            VSymEnt* existingp = nullptr;
+            nameMap.findOrInsert(name, entp, hash, false, existingp);
+            if (existingp) {
+                // If didn't already report warning
+                if (!V3Error::errorCount()) {  // LCOV_EXCL_START
+                    if (VL_UNLIKELY(debug() >= 9 || V3Error::debugDefault())) {
+                        dumpSelf(std::cout, "- err-dump: ", 1);
+                    }
+                    entp->nodep()->v3fatalSrc("Inserting two symbols with same name: " << name);
+                }  // LCOV_EXCL_STOP
+            }
         }
-        if (!name.empty() && name.find("__DOT__") == std::string::npos  // ignore hierarchical
-            && checkSimilarname(entp->nodep())) {
-            string lc = name;
-            for (auto& c : lc) c = (char)tolower(c);
-            namesWritable().m_idNameSimilar.insert(lc);
-        }
-
         return entp;
     }
     VSymEnt* reinsert(const string& name, VSymEnt* entp) {  // Returns entry replaced, if any
         IdNameMap& nameMap = namesWritable().m_idName;
-        const auto it = nameMap.find(name);
-        if (name != "" && it != nameMap.end()) {
+        const uint64_t hash = IdNameMap::ciHash(name);
+        if (name.empty()) {
+            UINFO(9, "     SymInsert se" << cvtToHex(this) << " '" << name << "' se"
+                                         << cvtToHex(entp) << "  " << entp->nodep());
+            nameMap.insertNew(name, entp, hash);
+            return nullptr;
+        }
+        VSymEnt* existingp = nullptr;
+        VSymEnt* const replacedp = nameMap.findOrInsert(name, entp, hash, true, existingp);
+        if (replacedp) {
             UINFO(9, "     SymReinsert se" << cvtToHex(this) << " '" << name << "' se"
                                            << cvtToHex(entp) << "  " << entp->nodep());
-            VSymEnt* const replacedp = it->second;
-            it->second = entp;  // Replace
             return replacedp;
         }
-        insert(name, entp);
+        UINFO(9, "     SymInsert se" << cvtToHex(this) << " '" << name << "' se" << cvtToHex(entp)
+                                     << "  " << entp->nodep());
         return nullptr;
     }
-    VSymEnt* findIdFlat(const string& name) {
+    // Lookup `name` (exact and optional case-similar) and insert/replace with `entp` in one
+    // probe. Sets `existingOutp` to any pre-existing or wildcard-imported entry before
+    // replacement.
+    VSymEnt* reinsertWithCheck(const string& name, VSymEnt* entp, bool wantSimilar,
+                               const VSymEnt*& existingOutp, const VSymEnt*& similarOutp) {
+        UINFO(9, "     SymReinsertChk se" << cvtToHex(this) << " '" << name << "' se"
+                                          << cvtToHex(entp) << "  " << entp->nodep());
+        IdNameMap& nameMap = namesWritable().m_idName;
+        const uint64_t hash = IdNameMap::ciHash(name);
+        nameMap.ensureCapacity();
+        const size_t mask = nameMap.m_entries.size() - 1;
+        size_t idx = static_cast<size_t>(hash) & mask;
+        const std::string* bestSimKeyp = nullptr;
+        const VSymEnt* bestSimp = nullptr;
+        while (true) {
+            IdNameMap::Entry& entry = nameMap.m_entries[idx];
+            if (!entry.second) {
+                for (const VSymEnt* const pkgSymp : m_wildImportps) {
+                    VSymEnt* const pkgEntp = pkgSymp->idNameMap().findWithHash(name, hash);
+                    if (pkgEntp && pkgEntp->exported()) {
+                        VSymEnt* const impSymp = newImportedSymbol(pkgEntp);
+                        impSymp->m_wildImported = true;
+                        entry.first = name;
+                        entry.second = entp;
+                        entry.hash = hash;
+                        ++nameMap.m_size;
+                        existingOutp = impSymp;
+                        similarOutp = nullptr;
+                        return impSymp;
+                    }
+                }
+                entry.first = name;
+                entry.second = entp;
+                entry.hash = hash;
+                ++nameMap.m_size;
+                existingOutp = nullptr;
+                similarOutp = bestSimp;
+                return nullptr;
+            }
+            if (entry.hash == hash) {
+                if (entry.first == name) {
+                    VSymEnt* const replacedp = entry.second;
+                    entry.second = entp;
+                    existingOutp = replacedp;
+                    similarOutp = nullptr;
+                    return replacedp;
+                }
+                if (wantSimilar && IdNameMap::ciEqual(entry.first, name)
+                    && checkSimilarname(entry.second->nodep()) && !entry.second->m_wildImported) {
+                    if (!bestSimKeyp || entry.first < *bestSimKeyp) {
+                        bestSimKeyp = &entry.first;
+                        bestSimp = entry.second;
+                    }
+                }
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
+    void insertIfAbsent(const string& name, VSymEnt* entp) {
+        IdNameMap& nameMap = namesWritable().m_idName;
+        const uint64_t hash = IdNameMap::ciHash(name);
+        nameMap.ensureCapacity();
+        const size_t mask = nameMap.m_entries.size() - 1;
+        size_t idx = static_cast<size_t>(hash) & mask;
+        while (true) {
+            IdNameMap::Entry& entry = nameMap.m_entries[idx];
+            if (!entry.second) {
+                for (const VSymEnt* const pkgSymp : m_wildImportps) {
+                    VSymEnt* const pkgEntp = pkgSymp->idNameMap().findWithHash(name, hash);
+                    if (pkgEntp && pkgEntp->exported()) {
+                        VSymEnt* const impSymp = newImportedSymbol(pkgEntp);
+                        impSymp->m_wildImported = true;
+                        entry.first = name;
+                        entry.second = impSymp;
+                        entry.hash = hash;
+                        ++nameMap.m_size;
+                        return;
+                    }
+                }
+                entry.first = name;
+                entry.second = entp;
+                entry.hash = hash;
+                ++nameMap.m_size;
+                return;
+            }
+            if (entry.hash == hash && entry.first == name) return;
+            idx = (idx + 1) & mask;
+        }
+    }
+    VSymEnt* findIdFlatWithHash(const string& name, uint64_t hash) {
         // Find identifier without looking upward through symbol hierarchy
         // First, scan this begin/end block or module for the name
-        const IdNameMap& nameMapr = idNameMap();
-        const auto it = nameMapr.find(name);
-        UINFO(9, "     SymFind   se"
-                     << cvtToHex(this) << " '" << name << "' -> "
-                     << (it == nameMapr.end() ? "NONE"
-                                              : "se" + cvtToHex(it->second)
-                                                    + " n=" + cvtToHex(it->second->nodep())));
-        if (it != nameMapr.end()) return it->second;
+        VSymEnt* const entp = idNameMap().findWithHash(name, hash);
+        UINFO(
+            9, "     SymFind   se"
+                   << cvtToHex(this) << " '" << name << "' -> "
+                   << (!entp ? "NONE" : "se" + cvtToHex(entp) + " n=" + cvtToHex(entp->nodep())));
+        if (entp) return entp;
         // Then import it from the first wildcard imported package that exports it
         for (const VSymEnt* const pkgSymp : m_wildImportps) {
-            const IdNameMap& pkgNameMapr = pkgSymp->idNameMap();
-            const auto pkgIt = pkgNameMapr.find(name);
-            if (pkgIt != pkgNameMapr.end() && pkgIt->second->exported()) {
-                VSymEnt* const symp = insert(name, newImportedSymbol(pkgIt->second));
+            VSymEnt* const pkgEntp = pkgSymp->idNameMap().findWithHash(name, hash);
+            if (pkgEntp && pkgEntp->exported()) {
+                VSymEnt* const symp = newImportedSymbol(pkgEntp);
                 symp->m_wildImported = true;
+                namesWritable().m_idName.insertNew(name, symp, hash);
                 return symp;
             }
         }
         return nullptr;
     }
+    VSymEnt* findIdFlat(const string& name) {
+        return findIdFlatWithHash(name, IdNameMap::ciHash(name));
+    }
     VSymEnt* findIdFlatOrShadowed(const string& name) {
         // Find identifier without looking upward, also in the same-named entries of earlier
         // generate alternatives, as V3Param has yet to choose between them (IEEE 1800-2023 27.5)
+        const uint64_t hash = IdNameMap::ciHash(name);
         for (VSymEnt* symp = this; symp; symp = symp->m_shadowedp) {
-            if (VSymEnt* const foundp = symp->findIdFlat(name)) return foundp;
+            if (VSymEnt* const foundp = symp->findIdFlatWithHash(name, hash)) return foundp;
         }
         return nullptr;
     }
@@ -244,42 +559,31 @@ public:
         // Find identifier without looking upward through symbol hierarchy
         // Were looking for symbols that are the same when compared without
         // caring about case, but that are not the same name
+        if (!m_namesp || m_namesp->m_idName.empty()) return nullptr;
         if (name.find("__DOT__") != std::string::npos)  // ignore hierarchical equivalents
             return nullptr;
-        string s = name;
-        for (auto& c : s) c = (char)tolower(c);
-        if (!m_namesp || !m_namesp->m_idNameSimilar.count(s)) return nullptr;
-        for (const auto& itr : idNameMap()) {
-            // Only report a declaration that is itself checked, otherwise we
-            // might point at e.g. a localparam that merely sorts first
-            if (!checkSimilarname(itr.second->nodep())) continue;
-            // Not a wildcard import, which is only here if some lookup happened to import it
-            if (itr.second->m_wildImported) continue;
-            string t = itr.first;
-            for (auto& c : t) c = (char)tolower(c);
-            if (t == s && name != itr.first) return itr.second;
-        }
-        return nullptr;
+        return m_namesp->m_idName.findSimilar(name);
     }
     VSymEnt* findIdFallback(const string& name) {
         // Find identifier looking upward through symbol hierarchy
-        // First, scan this begin/end block or module for the name
-        if (VSymEnt* const entp = findIdFlat(name)) return entp;
-        // Then scan the upper begin/end block or module for the name
-        if (m_fallbackp) return m_fallbackp->findIdFallback(name);
+        const uint64_t hash = IdNameMap::ciHash(name);
+        for (VSymEnt* curp = this; curp; curp = curp->m_fallbackp) {
+            if (VSymEnt* const entp = curp->findIdFlatWithHash(name, hash)) return entp;
+        }
         return nullptr;
     }
     void candidateIdFlat(VSpellCheck* spellerp, const VNodeMatcher* matcherp,
                          bool includeType) const {
         // Suggest alternative symbol candidates without looking upward through symbol
-        // hierarchy
-        for (const auto& itr : idNameMap()) {
+        // hierarchy. Sort by name to keep VSpellCheck tie-breaking deterministic.
+        for (const std::pair<std::string, VSymEnt*>& itr : sortedEntries()) {
             candidateId(spellerp, matcherp, includeType, itr.second->nodep());
         }
         for (const VSymEnt* const pkgSymp : m_wildImportps) {
-            for (const auto& itr : pkgSymp->idNameMap()) {
-                if (itr.second->exported())
+            for (const std::pair<std::string, VSymEnt*>& itr : pkgSymp->sortedEntries()) {
+                if (itr.second->exported()) {
                     candidateId(spellerp, matcherp, includeType, itr.second->nodep());
+                }
             }
         }
     }
@@ -421,7 +725,7 @@ public:
     string cellErrorScopes(const AstNode* lookp, string prettyName = "") {
         if (prettyName == "") prettyName = lookp->prettyName();
         string scopes;
-        for (const auto& itr : idNameMap()) {
+        for (const std::pair<std::string, VSymEnt*>& itr : sortedEntries()) {
             const AstNode* const itemp = itr.second->nodep();
             if (VN_IS(itemp, Cell) || (VN_IS(itemp, Module) && VN_AS(itemp, Module)->isTop())) {
                 if (scopes != "") scopes += ", ";
