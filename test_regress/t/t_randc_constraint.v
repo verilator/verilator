@@ -875,6 +875,121 @@ class RandcOuterHolder;
   endfunction
 endclass
 
+// Constrains the item's v against a variable of the holder itself
+class RandcLimHolder;
+  rand RandcItem item;
+  rand bit [1:0] lim;
+  constraint c_lim {item.v != lim;}
+
+  function new(RandcItem item);
+    this.item = item;
+  endfunction
+endclass
+
+class RandcRootA;
+  rand RandcLimHolder a;
+
+  function new(RandcLimHolder holder);
+    a = holder;
+  endfunction
+endclass
+
+class RandcRootB;
+  rand RandcLimHolder b;
+
+  function new(RandcLimHolder holder);
+    b = holder;
+  endfunction
+endclass
+
+// Test: a constraint naming randc and a variable of another object has one cycle through
+// differently named paths
+class RandcOtherObject;
+  function void test_cyclic;
+    automatic RandcItem item = new;
+    automatic RandcLimHolder holder = new(item);
+    automatic RandcRootA root_a = new(holder);
+    automatic RandcRootB root_b = new(holder);
+    automatic int count[4];
+    automatic int randomize_result;
+    $display("Test randc constrained against another object through differently named paths");
+    for (int trial = 0; trial < 3; ++trial) begin
+      count = '{default: 0};
+      for (int i = 0; i < 4; ++i) begin
+        randomize_result = i[0] ? root_b.randomize() : root_a.randomize();
+        `checkd(randomize_result, 1);
+        ++count[item.v];
+      end
+      for (int v = 0; v <= 3; ++v) `checkd(count[v], 1);
+    end
+    for (int trial = 0; trial < 3; ++trial) begin
+      count = '{default: 0};
+      for (int i = 0; i < 4; ++i) begin
+        randomize_result = i[0] ? root_b.randomize() with {b.item.v != b.lim;}
+                                : root_a.randomize() with {a.item.v != a.lim;};
+        `checkd(randomize_result, 1);
+        ++count[item.v];
+      end
+      for (int v = 0; v <= 3; ++v) `checkd(count[v], 1);
+    end
+  endfunction
+endclass
+
+// Test: one randc variable running out of values restarts only its own cycle
+class RandcExhaustOne;
+  randc bit [1:0] v;
+  randc bit [1:0] w;
+  constraint c_v {v < 2;}  // 2 valid values: 0,1
+  constraint c_w {w != 0;}  // 3 valid values: 1,2,3
+
+  function void test_cyclic;
+    automatic int count[4];
+    automatic int randomize_result;
+    $display("Test one randc variable running out of values");
+    for (int trial = 0; trial < 3; ++trial) begin
+      count = '{default: 0};
+      for (int i = 0; i < 3; ++i) begin
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        ++count[w];
+      end
+      `checkd(count[0], 0);
+      for (int v = 1; v <= 3; ++v) `checkd(count[v], 1);
+    end
+  endfunction
+endclass
+
+// Test: an unsatisfiable randomize() not caused by the cycle does not restart it
+class RandcUnsat;
+  randc bit [1:0] v;
+  rand bit [1:0] x;
+  bit [1:0] lim = 3;
+  constraint c_nonzero {v != 0;}  // 3 valid values: 1,2,3
+  constraint c_lim {x < lim;}
+
+  function void test_cyclic;
+    automatic int count[4];
+    automatic int randomize_result;
+    $display("Test an unsatisfiable randomize keeping the randc cycle");
+    for (int trial = 0; trial < 3; ++trial) begin
+      count = '{default: 0};
+      for (int i = 0; i < 3; ++i) begin
+        if (i == 1) begin
+          lim = 0;
+          randomize_result = randomize();
+          `checkd(randomize_result, 0);
+          lim = 3;
+        end
+        randomize_result = randomize();
+        `checkd(randomize_result, 1);
+        ++count[v];
+      end
+      `checkd(count[0], 0);
+      for (int v = 1; v <= 3; ++v) `checkd(count[v], 1);
+    end
+  endfunction
+endclass
+
 module t;
   RandcRange rr;
   RandcSmall rs;
@@ -900,6 +1015,9 @@ module t;
   RandcLinked rl;
   RandcSwap rsw;
   RandcOuterHolder roh;
+  RandcOtherObject roo;
+  RandcExhaustOne reo;
+  RandcUnsat ru;
 
   initial begin
     rr = new;
@@ -974,6 +1092,15 @@ module t;
 
     roh = new;
     roh.test_outer_name();
+
+    roo = new;
+    roo.test_cyclic();
+
+    reo = new;
+    reo.test_cyclic();
+
+    ru = new;
+    ru.test_cyclic();
 
     $write("*-* All Finished *-*\n");
     $finish();

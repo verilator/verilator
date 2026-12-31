@@ -311,17 +311,18 @@ class VlRandomizer VL_NOT_FINAL {
     }
     // Assert the maximal compatible soft-constraint set onto the open session.
     void relaxSoftConstraints(VlSolverSession& sess);
-    // Indices of the "__Va<N>" literals named by (get-unsat-assumptions).
+    // Indices of the assumption literals named by (get-unsat-assumptions).
     std::vector<int> readUnsatAssumptions(VlSolverSession& sess);
     void reportUnsatSetup(VlSolverSession& sess, const std::vector<std::string>& uniqueExprs);
     void reportUnsatCore(VlSolverSession& sess);
     void emitRandcExclusions(std::ostream& os) const;  // Emit randc exclusion constraints
     void recordRandcValues();  // Record solved randc values for future exclusion
     bool hasRandcHistory() const;  // Whether any randc variable has used values
-    void clearRandcHistories();  // Start new randc cycles
+    // Restart the randc cycles that make an unsatisfiable solve fail; false if none do
+    bool clearExhaustedRandc(VlSolverSession& sess, const std::vector<std::string>& uniqueExprs);
     size_t hashConstraints(const std::vector<std::string>& extras) const;
-    // Hash of constraint, with variables under the owner path made relative to it
-    size_t hashRelative(const std::string& constraint, const std::string& owner) const;
+    // Hash of constraint, with variables replaced by their address relative to basep
+    size_t hashByAddress(const std::string& constraint, const void* basep) const;
     // Start new randc cycles for variables whose constraints changed (e.g. constraint_mode)
     void updateRandcHistories();
     bool nextRandomize(VlRNGReseeds& rngr, bool checkOnly);
