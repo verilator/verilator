@@ -189,3 +189,16 @@ module bad_dup_bare_dup_io (
   input a;
   input a;
 endmodule
+
+module bad_nansi_io_logic (
+  .p(r)
+);
+  inout logic r;
+endmodule
+
+module bad_nansi_io_reg (
+  .p(r)
+);
+  inout r;
+  reg r;
+endmodule

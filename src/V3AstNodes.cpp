@@ -4909,6 +4909,7 @@ void AstVar::dump(std::ostream& str) const {
     dumpTreeBoolIf(str, "IGNPWR", ignorePostWrite());
     dumpTreeBoolIf(str, "IGNWR", ignoreSchedWrite());
     dumpTreeBoolIf(str, "PORTPROXY", m_isPortProxy);
+    dumpTreeBoolIf(str, "PORTPROXYUNNAMED", m_isPortProxyUnnamed);
     dumpTreeBoolIf(str, "PORTWRAPPEDIN", m_isPortWrappedInput);
     dumpTreeBoolIf(str, "STDRANDARG", isStdRandomizeArg());
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
@@ -4953,6 +4954,7 @@ void AstVar::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isFuncReturn);
     dumpJsonBoolFuncIf(str, isFuncLocal);
     dumpJsonBoolFuncIf(str, isPortProxy);
+    dumpJsonBoolFuncIf(str, isPortProxyUnnamed);
     dumpJsonBoolFuncIf(str, isPortWrappedInput);
     dumpJsonBoolFuncIf(str, isStdRandomizeArg);
     dumpJsonStr(str, "lifetime", lifetime().ascii());
@@ -4996,6 +4998,12 @@ bool AstVar::isSigPublic() const {
 AstVar* AstVar::portProxyOf(const AstNodeExpr* exprp) {
     const AstVarRef* const refp = VN_CAST(exprp, VarRef);
     return (refp && refp->varp() && refp->varp()->isPortProxy()) ? refp->varp() : nullptr;
+}
+string AstVar::prettyNameMsg() const {
+    if (m_isPortProxy) {
+        return m_isPortProxyUnnamed ? string{"<unnamed>"} : prettyName(m_origName);
+    }
+    return prettyName();
 }
 string AstVar::scType() const {
     if (isScBigUint()) {

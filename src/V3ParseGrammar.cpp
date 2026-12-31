@@ -322,18 +322,18 @@ AstNode* V3ParseGrammar::createPortDecl(AstPort* portp, AstNodeRange* rangep, As
     const bool isAnsi = (m_varIO != VDirection::NONE || m_varDecl != VVarType::PORT);
     if (isAnsi) {
         AstNodeRange* cleanRangep = nullptr;
-        for (AstNodeRange *rp = rangep, *nextp; rp; rp = nextp) {
-            nextp = VN_CAST(rp->nextp(), NodeRange);
+        for (AstNodeRange *curRangep = rangep, *nextp; curRangep; curRangep = nextp) {
+            nextp = VN_CAST(curRangep->nextp(), NodeRange);
             if (nextp) nextp->unlinkFrBackWithNext();
-            if (AstBracketRange* const brp = VN_CAST(rp, BracketRange)) {
+            if (AstBracketRange* const brp = VN_CAST(curRangep, BracketRange)) {
                 if (VN_IS(brp->elementsp(), SelPlus) || VN_IS(brp->elementsp(), SelMinus)) {
                     brp->v3error("Indexed part-select not allowed in ANSI port declaration"
-                                 " (IEEE 1800-2023 23.2.2.2)");
+                                 " (IEEE 1800-2023 23.2.2.2).");
                     VL_DO_DANGLING(brp->deleteTree(), brp);
                     continue;
                 }
             }
-            cleanRangep = AstNode::addNext(cleanRangep, rp);
+            cleanRangep = AstNode::addNext(cleanRangep, curRangep);
         }
         AstVar* const vp = createVariable(portp->fileline(), portp->name(), cleanRangep, attrsp);
         if (valuep) vp->valuep(valuep);
@@ -347,11 +347,11 @@ AstNode* V3ParseGrammar::createPortDecl(AstPort* portp, AstNodeRange* rangep, As
     if (rangep) {
         AstNodeExpr* exprp = new AstParseRef{portp->fileline(), portp->name()};
         AstNodeRange* invalidRangep = nullptr;
-        for (AstNodeRange *rp = rangep, *nextp; rp; rp = nextp) {
-            nextp = VN_CAST(rp->nextp(), NodeRange);
+        for (AstNodeRange *curRangep = rangep, *nextp; curRangep; curRangep = nextp) {
+            nextp = VN_CAST(curRangep->nextp(), NodeRange);
             if (nextp) nextp->unlinkFrBackWithNext();
-            AstBracketRange* const brp = VN_CAST(rp, BracketRange);
-            if (AstRange* const rrp = VN_CAST(rp, Range)) {
+            AstBracketRange* const brp = VN_CAST(curRangep, BracketRange);
+            if (AstRange* const rrp = VN_CAST(curRangep, Range)) {
                 exprp = new AstSelExtract{rrp->fileline(), exprp, rrp->leftp()->unlinkFrBack(),
                                           rrp->rightp()->unlinkFrBack()};
             } else if (AstNodeExpr* const elemExprp
@@ -366,14 +366,14 @@ AstNode* V3ParseGrammar::createPortDecl(AstPort* portp, AstNodeRange* rangep, As
                     exprp = new AstSelBit{brp->fileline(), exprp, elemExprp->unlinkFrBack()};
                 }
             } else {
-                invalidRangep = AstNode::addNext(invalidRangep, rp);
+                invalidRangep = AstNode::addNext(invalidRangep, curRangep);
                 continue;
             }
-            VL_DO_DANGLING(rp->deleteTree(), rp);
+            VL_DO_DANGLING(curRangep->deleteTree(), curRangep);
         }
         if (invalidRangep) {
-            invalidRangep->v3error("Illegal array dimension in non-ANSI port expression "
-                                   "(IEEE 1800-2023 23.2.2.1)");
+            invalidRangep->v3error("Illegal array dimension in non-ANSI port expression"
+                                   " (IEEE 1800-2023 23.2.2.1).");
             VL_DO_DANGLING(invalidRangep->deleteTree(), invalidRangep);
             VL_DO_DANGLING(exprp->deleteTree(), exprp);
         } else {

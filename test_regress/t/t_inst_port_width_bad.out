@@ -31,7 +31,7 @@
                                                  : ... note: In instance 'sub_assignin_reg'
   164 |   always @(o) x = 1'b1;
       |               ^
-%Error: t/t_inst_port_width_bad.v:153:10: Ref port expression must be a variable reference (IEEE 1800-2023 23.2.2.2)
+%Error: t/t_inst_port_width_bad.v:153:10: Ref port expression must be a variable reference (IEEE 1800-2023 23.2.2.3).
                                         : ... note: In instance 'bad_ref_param'
   153 |   ref .p(P)
       |          ^

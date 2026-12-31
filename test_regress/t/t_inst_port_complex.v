@@ -355,7 +355,7 @@ module ansi_ustruct_aslice (
   logic [3:0] arr [4];
 endmodule
 
-// sv-tests coverage: p703, p705 (mh16..mh22), contrib8.2 trailing empty port, pr377, pr3197917, inout
+// sv-tests coverage: p703, p705 (mh17..mh22), contrib8.2 trailing empty port, pr377, pr3197917, inout
 module svt_p703 (
   output .P1(r[3:0]),
   output .P2(r[7:4]),
@@ -367,9 +367,6 @@ module svt_p703 (
   assign r = R;
 endmodule
 
-module svt_mh16([5:0] x, wire y, output logic [5:0] xo);
-  assign xo = x ^ {6{y}};
-endmodule
 module svt_mh17(input var integer x, wire y, output integer xo);
   assign xo = x + int'(y);
 endmodule
@@ -797,8 +794,6 @@ module t (
     .R(8'hA5)
   );
 
-  wire [5:0] mh16_xo;
-  svt_mh16 u_mh16 (.x(6'h2A), .y(1'b1), .xo(mh16_xo));
   integer mh17_xo;
   svt_mh17 u_mh17 (.x(10), .y(1'b1), .xo(mh17_xo));
   wire mh18_x;
@@ -1017,7 +1012,6 @@ module t (
       `checkh(p703_p1, 4'h5)
       `checkh(p703_p2, 4'hA)
       `checkh(p703_y, 32'h42)
-      `checkh(mh16_xo, 6'h15)
       `checkh(mh17_xo, 11)
       `checkh(mh18_x, 1'b1)
       `checkh(mh19_x, -6'sd5)

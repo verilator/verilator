@@ -219,7 +219,7 @@ static void checkPrimaryIO(AstVar* varp, bool isUnnamedProxy) {
     }
     if (isUnnamedProxy) {
         varp->v3warn(E_UNSUPPORTED,
-                     "Unsupported: Unnamed port expression as primary input/output");
+                     "Unsupported: Unnamed port expression as primary input/output.");
     }
 }
 
@@ -291,6 +291,7 @@ void V3LinkLevel::wrapTopCell(AstNetlist* rootp) {
                     varp->name(name);
                     if (oldvarp->isPortProxy()) {
                         varp->isPortProxy(false);
+                        varp->isPortProxyUnnamed(false);
                         varp->trace(varp->fileline()->tracingOn());
                     }
                     varp->protect(false);
@@ -299,8 +300,7 @@ void V3LinkLevel::wrapTopCell(AstNetlist* rootp) {
                     oldvarp->primaryIO(false);
                     varp->primaryIO(true);
                     varp->icoMaybeWritten(oldvarp->icoMaybeWritten());
-                    checkPrimaryIO(varp, oldvarp->isPortProxy()
-                                             && oldvarp->origName() == oldvarp->name());
+                    checkPrimaryIO(varp, oldvarp->isPortProxyUnnamed());
                     if (varp->isIO() && v3Global.opt.systemC()) {
                         varp->sc(true);
                         // User can see trace one level down from the wrapper
@@ -390,7 +390,7 @@ void V3LinkLevel::nonWrapTop(AstNetlist* rootp) {
                     varp->protect(false);
                     varp->sigPublic(true);
                     varp->primaryIO(true);
-                    checkPrimaryIO(varp, varp->isPortProxy() && varp->origName() == varp->name());
+                    checkPrimaryIO(varp, varp->isPortProxyUnnamed());
                     if (v3Global.opt.systemC()) varp->sc(true);
                     if (v3Global.opt.noTraceTop()) varp->trace(false);
                 }

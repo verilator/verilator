@@ -557,6 +557,7 @@ public:
         addItemsp(itemsp);
     }
     ASTGEN_MEMBERS_AstAlias;
+    // If first alias operand is a port proxy variable, return it, else nullptr
     AstVar* portProxyVarp() const;
 };
 class AstAliasScope final : public AstNode {
@@ -2526,6 +2527,7 @@ class AstVar final : public AstNode {
     bool m_processQueue : 1;  // Process queue variable
     bool m_mtaskCacheLineAlign : 1;  // Start MTask affinity group on a cache line
     bool m_isPortProxy : 1;  // Synthesized external boundary proxy for complex/explicit port
+    bool m_isPortProxyUnnamed : 1;  // Port proxy has no external port name (positional only)
     bool m_isPortWrappedInput : 1;  // Non-ANSI input var wrapped by a complex/explicit port proxy
     void init() {
         m_libInoutEnable = false;
@@ -2597,6 +2599,7 @@ class AstVar final : public AstNode {
         m_processQueue = false;
         m_mtaskCacheLineAlign = false;
         m_isPortProxy = false;
+        m_isPortProxyUnnamed = false;
         m_isPortWrappedInput = false;
     }
 
@@ -2816,19 +2819,20 @@ public:
     void setDfgAllowMultidriveTri() { m_dfgAllowMultidriveTri = true; }
     void globalConstrained(bool flag) { m_globalConstrained = flag; }
     bool globalConstrained() const { return m_globalConstrained; }
+    // Synthesized external boundary proxy for a complex/explicit/unnamed port
     bool isPortProxy() const { return m_isPortProxy; }
     void isPortProxy(bool flag) { m_isPortProxy = flag; }
+    // Port proxy represents an unnamed positional port expression
+    bool isPortProxyUnnamed() const { return m_isPortProxyUnnamed; }
+    void isPortProxyUnnamed(bool flag) { m_isPortProxyUnnamed = flag; }
+    // Non-ANSI input var wrapped by a port proxy (retains ASSIGNIN protection)
     bool isPortWrappedInput() const { return m_isPortWrappedInput; }
     void isPortWrappedInput(bool flag) { m_isPortWrappedInput = flag; }
+    // If exprp is a VarRef to a port proxy variable, return that AstVar, else nullptr
     static AstVar* portProxyOf(const AstNodeExpr* exprp);
     bool isStdRandomizeArg() const { return m_isStdRandomizeArg; }
     void setStdRandomizeArg() { m_isStdRandomizeArg = true; }
-    string prettyNameMsg() const override {
-        if (m_isPortProxy) {
-            return m_origName == m_name ? string{"<unnamed>"} : prettyName(m_origName);
-        }
-        return prettyName();
-    }
+    string prettyNameMsg() const override;
     // METHODS
     void name(const string& name) override { m_name = name; }
     void tag(const string& text) override { m_tag = text; }

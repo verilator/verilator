@@ -1464,7 +1464,7 @@ port<nodep>:                    // ==IEEE: port
                         { $$ = $4;
                           AstNodeDType* const dtp = GRAMMARP->addRange(
                                     new AstBasicDType{$3->fileline(), LOGIC_IMPLICIT, $2}, $3, true);
-                          VARDTYPE_NDECL(dtp); VARIOANSI();
+                          VARDTYPE_NDECL(dtp);
                           AstVar* const vp = VARDONEP($$, $5, $6); addNextNull($$, vp); if ($7) vp->valuep($7); }
         |       portDirNetE /*implicit*/        portSig portDimOrSelListE sigAttrListE portAssignE
                         { $$ = GRAMMARP->createPortDecl(VN_AS($2, Port), $3, $4, $5); }
@@ -1515,7 +1515,7 @@ portDimOrSelList<nodeRangep>:
         |       portDimOrSelList portDimOrSel           { $$ = $1->addNext($2); }
         ;
 
-portDimOrSel<nodeRangep>:
+portDimOrSel<nodeRangep>:       // IEEE 1800-2023 A.1.3/A.8.4: non-ANSI port_reference constant_part_select_range
                 variable_dimension                      { $$ = $1; }
         |       '[' expr yP_PLUSCOLON constExpr ']'
                         { $$ = new AstBracketRange{$1, new AstSelPlus{$1, new AstParseHolder{$1}, $2, $4}}; }

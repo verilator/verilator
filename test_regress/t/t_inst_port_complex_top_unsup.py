@@ -9,15 +9,8 @@
 
 import vltest_bootstrap
 
-test.scenarios('vlt')
+test.scenarios('linter')
 
 test.lint(fails=True, expect_filename=test.golden_filename)
-test.compile(verilator_flags2=['--json-only', '--json-only-output', test.obj_dir + '/out.json'],
-             verilator_make_gmake=False,
-             make_top_shell=False,
-             make_main=False,
-             fails=True)
-test.file_grep(test.obj_dir + '/vlt_compile.log',
-               r'Unsupported: Unnamed port expression as primary input/output')
 
 test.passes()

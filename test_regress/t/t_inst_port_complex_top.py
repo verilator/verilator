@@ -11,17 +11,18 @@ import vltest_bootstrap
 
 test.scenarios('vlt')
 
-test.compile(verilator_flags2=['--cc', '--public-flat-rw', '--trace-vcd'])
+test.compile(
+    make_top_shell=False,
+    make_main=False,
+    verilator_flags2=['--cc', '--exe', '--public-flat-rw', '--trace-vcd', test.pli_filename])
 
-# Top-level explicit ports must use their external names, never __Vport* proxies
-test.file_grep(test.obj_dir + '/' + test.vm_prefix + '.h', r'VL_IN8\(&a,3,0\)')
-test.file_grep(test.obj_dir + '/' + test.vm_prefix + '.h', r'VL_OUT8\(&y,3,0\)')
-test.file_grep(test.obj_dir + '/' + test.vm_prefix + '.h', r'VL_INOUT8\(&p,3,0\)')
-test.file_grep(test.obj_dir + '/' + test.vm_prefix + '__RtmdHierTable__0__Slow.cpp', r'Var\{"a",')
-test.file_grep(test.obj_dir + '/' + test.vm_prefix + '__RtmdHierTable__0__Slow.cpp', r'Var\{"y",')
-test.file_grep(test.obj_dir + '/' + test.vm_prefix + '__RtmdHierTable__0__Slow.cpp', r'Var\{"p",')
-for fname in sorted(test.glob_some(test.obj_dir + '/' + test.vm_prefix + '*.h')
-                    + test.glob_some(test.obj_dir + '/' + test.vm_prefix + '*.cpp')):
-    test.file_grep_not(fname, r'__Vport')
+test.execute()
+
+# Runtime trace must expose external port names without __Vport* proxies
+vcd = test.obj_dir + '/simx.vcd'
+test.file_grep(vcd, r'\$var wire 4 \S+ a ')
+test.file_grep(vcd, r'\$var wire 4 \S+ y ')
+test.file_grep(vcd, r'\$var wire 4 \S+ p ')
+test.file_grep_not(vcd, r'__Vport')
 
 test.passes()

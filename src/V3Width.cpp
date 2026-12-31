@@ -1739,9 +1739,15 @@ class WidthVisitor final : public VNVisitor {
         }
     }
 
-    // Checks that an explicit/complex port expression is a valid lvalue
-    // and optionally checks for overlapping inbound port bit ranges.
-    class PortExprLValueVisitor final : public VNVisitor {
+    //######################################################################
+    // Port expression lvalue and inbound bit-range overlap checker
+    //
+    // IEEE 1800-2023 23.2.2.1 (Examples 4 and 6) allows disjoint slices of one
+    // internal input signal across ports, while overlapping input ports imply
+    // net-level resolution rather than independent continuous assignments.
+    // Enforce overlapping input port ranges as Unsupported here (before later
+    // lint-only MULTIDRIVEN passes).
+    class WidthPortExprLValueVisitor final : public VNVisitor {
         const AstVar* const m_portVarp;  // Port proxy variable being checked
         const VAccess m_access;  // Access mode applied to leaf VarRefs
         const bool m_checkOverlap;  // True to detect overlapping inbound port ranges
@@ -1778,6 +1784,7 @@ class WidthVisitor final : public VNVisitor {
                 const int hi
                     = m_selWidth >= 0 ? m_selLsb + m_selWidth : std::numeric_limits<int>::max();
                 std::vector<PortInRange>& ranges = m_portInRanges[varp];
+                // Bounded by the small number of inbound port-expression refs to a single var.
                 for (const PortInRange& prev : ranges) {
                     const size_t minDim = std::min(prev.m_sels.size(), m_sels.size());
                     bool sameElem = true;
@@ -1845,25 +1852,25 @@ class WidthVisitor final : public VNVisitor {
                 return;
             }
             const int idx = bitp->toSInt();
+            VL_RESTORER_COPY(m_sels);
             m_sels.push_back(PortInSel{nullptr, idx, idx + 1});
             iterate(nodep->fromp());
-            m_sels.pop_back();
         }
         void visit(AstSliceSel* nodep) override {
             const int lo = nodep->declRange().lo();
+            VL_RESTORER_COPY(m_sels);
             m_sels.push_back(PortInSel{nullptr, lo, lo + nodep->declRange().elements()});
             iterate(nodep->fromp());
-            m_sels.pop_back();
         }
         void visit(AstStructSel* nodep) override {
+            VL_RESTORER_COPY(m_sels);
             m_sels.push_back(PortInSel{nodep->memberp(), 0, 0});
             iterate(nodep->fromp());
-            m_sels.pop_back();
         }
         void visit(AstNode* nodep) override { errorNotLValue(nodep); }
 
     public:
-        PortExprLValueVisitor(AstNodeExpr* exprp, const AstVar* portVarp, VAccess access,
+        WidthPortExprLValueVisitor(AstNodeExpr* exprp, const AstVar* portVarp, VAccess access,
                               bool checkOverlap,
                               std::unordered_map<const AstVar*, std::vector<PortInRange>>& ranges)
             : m_portVarp{portVarp}
@@ -1907,7 +1914,7 @@ class WidthVisitor final : public VNVisitor {
         if (isRefPort) {
             if (varp->isParam()) {
                 exprp->v3error("Ref port expression must be a variable reference"
-                               " (IEEE 1800-2023 23.2.2.2)");
+                               " (IEEE 1800-2023 23.2.2.3).");
                 return false;
             }
             varRefp->access(VAccess::READWRITE);
@@ -1937,7 +1944,7 @@ class WidthVisitor final : public VNVisitor {
         if (isInoutPort) {
             AstNodeExpr* targetp = VN_CAST(firstItemp->nextp(), NodeExpr);
             UASSERT_OBJ(targetp, firstItemp, "Expected target expression in inout port alias");
-            PortExprLValueVisitor checker{targetp, proxyVarp, VAccess::READWRITE, false,
+            WidthPortExprLValueVisitor checker{targetp, proxyVarp, VAccess::READWRITE, false,
                                           m_portInRanges};
             if (!checker.ok()) {
                 VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
@@ -8236,7 +8243,7 @@ class WidthVisitor final : public VNVisitor {
             }
             if (const AstAssignW* const awp = VN_CAST(nodep, AssignW)) {
                 if (AstVar* const proxyVarp = AstVar::portProxyOf(awp->rhsp())) {
-                    PortExprLValueVisitor checker{awp->lhsp(), proxyVarp, VAccess::WRITE, true,
+                    WidthPortExprLValueVisitor checker{awp->lhsp(), proxyVarp, VAccess::WRITE, true,
                                                   m_portInRanges};
                     if (!checker.ok()) {
                         VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
