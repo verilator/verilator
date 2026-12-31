@@ -323,8 +323,7 @@ class ParamProcessor final {
     //   AstNodeModule::user2() // bool   True if processed
     //   AstGenFor::user2()     // bool   True if processed
     //   AstVar::user2()        // bool   True if constant propagated
-    //   AstIfaceRefDType::user2()      // bool   True if visited
-    //   AstClassRefDType::user2()      // bool   True if visited
+    //   AstNodeDType::user2()  // bool   True if visited
     //   AstNodeModule:user4p() // AstNodeModule* Class template's default specialization
     const VNUser2InUse m_inuser2;
     const VNUser3InUse m_inuser3;
@@ -574,19 +573,19 @@ class ParamProcessor final {
         } else if (const AstUnpackArrayDType* const dtypep = VN_CAST(nodep, UnpackArrayDType)) {
             // Name containers by their elements as above, not by prettyDTypeName(), which names
             // classes by parameter values that may be yet to be resolved
-            key = paramElemString(dtypep->subDTypep()) + "$" + cvtToStr(dtypep->declRange());
+            key = paramValueString(dtypep->subDTypep()) + "$" + cvtToStr(dtypep->declRange());
         } else if (const AstQueueDType* const dtypep = VN_CAST(nodep, QueueDType)) {
-            key = paramElemString(dtypep->subDTypep()) + "$[$";
+            key = paramValueString(dtypep->subDTypep()) + "$[$";
             if (dtypep->boundConst()) key += ":" + cvtToStr(dtypep->boundConst());
             key += "]";
         } else if (const AstDynArrayDType* const dtypep = VN_CAST(nodep, DynArrayDType)) {
-            key = paramElemString(dtypep->subDTypep()) + "$[]";
+            key = paramValueString(dtypep->subDTypep()) + "$[]";
         } else if (const AstAssocArrayDType* const dtypep = VN_CAST(nodep, AssocArrayDType)) {
-            key = paramElemString(dtypep->subDTypep()) + "$["
-                  + paramElemString(dtypep->keyDTypep()) + "]";
+            key = paramValueString(dtypep->subDTypep()) + "$["
+                  + paramValueString(dtypep->keyDTypep()) + "]";
         } else if (const AstWildcardArrayDType* const dtypep
                    = VN_CAST(nodep, WildcardArrayDType)) {
-            key = paramElemString(dtypep->subDTypep()) + "$[*]";
+            key = paramValueString(dtypep->subDTypep()) + "$[*]";
         } else if (const AstEnumDType* const dtypep = VN_CAST(nodep, EnumDType)) {
             // With the items, as prettyDTypeName() omits them, yet a specialization of a class
             // may declare an enumeration of the same name with other values
@@ -601,14 +600,6 @@ class ParamProcessor final {
         }
         UASSERT_OBJ(!key.empty(), nodep, "Parameter yielded no value string");
         return key;
-    }
-    // As paramValueString(), for the element or key type of a container
-    static string paramElemString(const AstNodeDType* dtypep) {
-        // Unlike at the top of a value, a class may be yet to be specialized, so just name it
-        const AstClassRefDType* const classRefp
-            = VN_CAST(dtypep->skipRefToNonRefp(), ClassRefDType);
-        if (classRefp && classRefp->paramsp()) return classRefp->prettyDTypeName(true);
-        return paramValueString(dtypep);
     }
 
     // Return a name suffix for 'text' from its SHA-512 digest. Hierarchical blocks are
@@ -1934,13 +1925,9 @@ private:
                         rawTypep = VN_CAST(pinp->exprp(), NodeDType);
                         exprp = rawTypep ? rawTypep->skipRefToNonRefp() : nullptr;
                     }
-                    // Deparameterize ClassRefDType before name generation (#7000)
-                    if (AstClassRefDType* const classRefDTypep = VN_CAST(exprp, ClassRefDType)) {
-                        if (classRefDTypep->paramsp() && classRefDTypep->classp()
-                            && classRefDTypep->classp()->hasGParam()) {
-                            classRefDeparam(classRefDTypep, classRefDTypep->classp());
-                        }
-                    }
+                    // Deparameterize ClassRefDTypes (including inside containers/structs)
+                    // before name generation (#7000, #9728)
+                    deparamNestedClassRefsRecurse(exprp);
                     overridingTypePinsr.emplace(pinp);  // Named once every pin is prepared
                 }
             }
@@ -2466,6 +2453,26 @@ private:
         nodep->classp(newClassp);  // Might be unchanged if not cloned (newModp == srcModp)
         nodep->classOrPackagep(newClassp);
         return newClassp;
+    }
+    void deparamNestedClassRefsRecurse(AstNodeDType* dtypep) {
+        if (!dtypep) return;
+        dtypep = dtypep->skipRefp();
+        if (AstClassRefDType* const classRefp = VN_CAST(dtypep, ClassRefDType)) {
+            if (classRefp->classp() && classRefp->classp()->hasGParam()) {
+                classRefDeparam(classRefp, classRefp->classp());
+            }
+            return;
+        }
+        if (const AstNodeUOrStructDType* const structp = VN_CAST(dtypep, NodeUOrStructDType)) {
+            for (AstMemberDType* const memberp : structp->memberspList()) {
+                deparamNestedClassRefsRecurse(memberp->subDTypep());
+            }
+            return;
+        }
+        if (const AstAssocArrayDType* const assocp = VN_CAST(dtypep, AssocArrayDType)) {
+            deparamNestedClassRefsRecurse(assocp->keyDTypep());
+        }
+        deparamNestedClassRefsRecurse(dtypep->subDTypep());
     }
 
     // Resolve deferred class-scoped references in post-order. Resolution may
@@ -3072,7 +3079,7 @@ public:
 class ParamVisitor final : public VNVisitor {
     // NODE STATE
     // AstNodeModule::user1 -> bool: already fixed level (temporary)
-    // AstNodeDType::user2  -> bool: already visited from typedef
+    // AstNodeDType::user2  -> bool: already visited via cross-reference
 
     // STATE - across all visitors
     ParamState& m_state;  // Common state
@@ -3601,11 +3608,7 @@ class ParamVisitor final : public VNVisitor {
             nodep->v3error("Typedef's type is circular: " << nodep->prettyName());
         } else if (nodep->typedefp() && nodep->subDTypep()
                    && (VN_IS(nodep->subDTypep()->skipRefOrNullp(), IfaceRefDType)
-                       || VN_IS(nodep->subDTypep()->skipRefOrNullp(), ClassRefDType))
-                   && !nodep->skipRefp()->user2SetOnce()) {
-            // The visit() function for every valid nodep->skipRefp() type below
-            // must include a `user2SetOnce()` check to avoid adding duplicate
-            // nodes to m_cellps
+                       || VN_IS(nodep->subDTypep()->skipRefOrNullp(), ClassRefDType))) {
             iterate(nodep->skipRefp());
         }
         iterateChildren(nodep);
@@ -3648,13 +3651,23 @@ class ParamVisitor final : public VNVisitor {
         visitCellOrClassRef(nodep, VN_IS(nodep->modp(), Iface));
     }
     void visit(AstIfaceRefDType* nodep) override {
-        nodep->skipRefp()->user2SetOnce();
+        if (nodep->user2SetOnce()) return;
         if (nodep->ifacep()) visitCellOrClassRef(nodep, true);
     }
     void visit(AstClassRefDType* nodep) override {
-        nodep->skipRefp()->user2SetOnce();
+        if (nodep->user2SetOnce()) return;
         checkParamNotHierRecurse(nodep->paramsp());
         visitCellOrClassRef(nodep, false);
+    }
+    void visit(AstNodeDType* nodep) override {
+        if (nodep->user2SetOnce()) return;
+        iterateChildren(nodep);
+        // V3Width::widthParamsEdit may move childDTypep() into the type table before this
+        // scope is visited; follow moved refs so nested class references are still specialized
+        if (m_modp) {
+            if (AstNodeDType* const refp = nodep->virtRefDTypep()) iterate(refp);
+            if (AstNodeDType* const ref2p = nodep->virtRefDType2p()) iterate(ref2p);
+        }
     }
     void visit(AstClassOrPackageRef* nodep) override {
         // If it points to a typedef it is not really a class reference. That typedef will be
