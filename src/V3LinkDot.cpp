@@ -4171,12 +4171,16 @@ class LinkDotResolveVisitor final : public VNVisitor {
         }
     }
 
+    static AstConst* makeTypeAsValueError(const AstNodeDType* const dtypep) {
+        dtypep->v3error(
+            "Data type used where a non-data type is expected: " << dtypep->prettyNameQ());
+        return new AstConst{dtypep->fileline(), AstConst::BitFalseErroring{}};
+    }
+
     void replaceWithCheckBreak(AstNode* oldp, AstNodeDType* newp) {
         // Flag now to avoid V3Broken throwing an internal error
         if (oldp->wouldBreak(newp)) {
-            newp->v3error(
-                "Data type used where a non-data type is expected: " << newp->prettyNameQ());
-            oldp->replaceWith(new AstConst{newp->fileline(), AstConst::BitFalseErroring{}});
+            oldp->replaceWith(makeTypeAsValueError(newp));
         } else {
             oldp->replaceWith(newp);
         }
@@ -4541,6 +4545,13 @@ class LinkDotResolveVisitor final : public VNVisitor {
                 }
             } else {
                 iterateChildren(nodep);
+            }
+        }
+        // Pins can hold types for parameter overrides, but ports require expressions
+        if (!nodep->param()) {
+            if (AstNodeDType* const dtypep = VN_CAST(nodep->exprp(), NodeDType)) {
+                dtypep->replaceWith(makeTypeAsValueError(dtypep));
+                VL_DO_DANGLING(pushDeletep(dtypep), dtypep);
             }
         }
         if (!nodep->modVarp()) {
