@@ -3607,11 +3607,7 @@ class ParamVisitor final : public VNVisitor {
             nodep->v3error("Typedef's type is circular: " << nodep->prettyName());
         } else if (nodep->typedefp() && nodep->subDTypep()
                    && (VN_IS(nodep->subDTypep()->skipRefOrNullp(), IfaceRefDType)
-                       || VN_IS(nodep->subDTypep()->skipRefOrNullp(), ClassRefDType))
-                   && !nodep->skipRefp()->user2SetOnce()) {
-            // The visit() function for every valid nodep->skipRefp() type below
-            // must include a `user2SetOnce()` check to avoid adding duplicate
-            // nodes to m_cellps
+                       || VN_IS(nodep->subDTypep()->skipRefOrNullp(), ClassRefDType))) {
             iterate(nodep->skipRefp());
         }
         iterateChildren(nodep);
@@ -3654,25 +3650,22 @@ class ParamVisitor final : public VNVisitor {
         visitCellOrClassRef(nodep, VN_IS(nodep->modp(), Iface));
     }
     void visit(AstIfaceRefDType* nodep) override {
-        nodep->skipRefp()->user2SetOnce();
+        if (nodep->user2SetOnce()) return;
         if (nodep->ifacep()) visitCellOrClassRef(nodep, true);
     }
     void visit(AstClassRefDType* nodep) override {
-        nodep->skipRefp()->user2SetOnce();
+        if (nodep->user2SetOnce()) return;
         checkParamNotHierRecurse(nodep->paramsp());
         visitCellOrClassRef(nodep, false);
     }
     void visit(AstNodeDType* nodep) override {
+        if (nodep->user2SetOnce()) return;
         iterateChildren(nodep);
         // V3Width::widthParamsEdit may move childDTypep() into the type table before this
         // scope is visited; follow moved refs so nested class references are still specialized
         if (m_modp) {
-            if (AstNodeDType* const refp = nodep->virtRefDTypep()) {
-                if (!refp->user2SetOnce()) iterate(refp);
-            }
-            if (AstNodeDType* const ref2p = nodep->virtRefDType2p()) {
-                if (!ref2p->user2SetOnce()) iterate(ref2p);
-            }
+            if (AstNodeDType* const refp = nodep->virtRefDTypep()) iterate(refp);
+            if (AstNodeDType* const ref2p = nodep->virtRefDType2p()) iterate(ref2p);
         }
     }
     void visit(AstClassOrPackageRef* nodep) override {

@@ -58,7 +58,12 @@ class Outer #(
     type T = int
 );
   typedef C#(T) q_t[$];
+  typedef C c_t;
 endclass
+
+typedef struct {
+  Outer#(byte)::q_t q;
+} struct_outer_q_t;
 
 package pkg;
   localparam int W = 5;
@@ -104,8 +109,52 @@ module Sub #(
   endfunction
 endmodule
 
+module ModConsumerA #(
+    type U = int,
+    parameter int EXP = 1
+);
+  U items;
+  function automatic void run_check();
+    automatic pkg::P#(EXP) p = new;
+    p.v = EXP'(EXP);
+    items.push_back(p);
+    `checkd(items.size(), 1);
+    `checkd($bits(items[0].v), EXP);
+    `checkd(items[0].v, EXP'(EXP));
+  endfunction
+endmodule
+
+module ModConsumerB #(
+    type U = int,
+    parameter int EXP = 1
+);
+  U items;
+  function automatic void run_check();
+    automatic pkg::P#(EXP) p = new;
+    p.v = EXP'(EXP + 1);
+    items.push_back(p);
+    `checkd(items.size(), 1);
+    `checkd($bits(items[0].v), EXP);
+    `checkd(items[0].v, EXP'(EXP + 1));
+  endfunction
+endmodule
+
+module ModProducer #(
+    parameter int W = 8
+);
+  typedef pkg::P#(W) local_q_t[$];
+  ModConsumerA #(local_q_t, W) ca ();
+  ModConsumerB #(local_q_t, W) cb ();
+  function automatic void run_check();
+    ca.run_check();
+    cb.run_check();
+  endfunction
+endmodule
+
 module t;
   Sub #(pkg::pq_t) sub ();
+  ModProducer #(5) mp5 ();
+  ModProducer #(9) mp9 ();
 
   localparam int SBITS = $bits(bits_struct_t);
 
@@ -170,6 +219,7 @@ module t;
     begin
       automatic Holder #(struct_t) hs = new;
       automatic Holder #(struct_q_t) hsq = new;
+      automatic Holder #(struct_outer_q_t) hsoq = new;
       automatic C#(byte) c = new;
       hs.items.a = new;
       hs.items.a.v = 8'h61;
@@ -177,14 +227,19 @@ module t;
       hs.items.b.v = 8'h62;
       c.v = 8'h63;
       hsq.items.q.push_back(c);
+      hsoq.items.q.push_back(c);
       `checkh(hs.items.a.v, 8'h61);
       `checkh(hs.items.b.v, 8'h62);
       `checkh(hsq.items.q[0].v, 8'h63);
+      `checkh(hsoq.items.q[0].v, 8'h63);
     end
 
     begin
       automatic Holder #(q_int_t) hi = new;
       automatic Holder #(q_def_t) hd = hi;
+      automatic Holder #(C) hbare = new;
+      automatic Holder #(C#(int)) hbare_int = hbare;
+      automatic Holder #(Outer#(byte)::c_t) hbare_outer = hbare_int;
       automatic Holder #(plain_q_t) hp = new;
       automatic Holder #(pkg::pq_t) hpkg = new;
       automatic Holder #(Outer#(byte)::q_t) ho = new;
@@ -199,6 +254,9 @@ module t;
       ho.items.push_back(c);
       hdef.items.push_back(c);
       `checkd(hd.items.size(), 0);
+      hbare_outer.items = new;
+      hbare_outer.items.v = 123;
+      `checkd(hbare.items.v, 123);
       `checkd(hp.items[0].v, 91);
       `checkd(hpkg.items.size(), 0);
       `checkh(ho.items[0].v, 8'h71);
@@ -218,6 +276,8 @@ module t;
     end
 
     sub.run_check();
+    mp5.run_check();
+    mp9.run_check();
     $write("*-* All Finished *-*\n");
     $finish;
   end
