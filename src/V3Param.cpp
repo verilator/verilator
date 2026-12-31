@@ -1927,7 +1927,7 @@ private:
                     }
                     // Deparameterize ClassRefDTypes (including inside containers/structs)
                     // before name generation (#7000, #9728)
-                    deparamNestedClassRefs(exprp);
+                    deparamNestedClassRefsRecurse(exprp);
                     overridingTypePinsr.emplace(pinp);  // Named once every pin is prepared
                 }
             }
@@ -2454,8 +2454,9 @@ private:
         nodep->classOrPackagep(newClassp);
         return newClassp;
     }
-    void deparamNestedClassRefs(AstNodeDType* dtypep) {
+    void deparamNestedClassRefsRecurse(AstNodeDType* dtypep) {
         if (!dtypep) return;
+        dtypep = dtypep->skipRefp();
         if (AstClassRefDType* const classRefp = VN_CAST(dtypep, ClassRefDType)) {
             if (classRefp->classp() && classRefp->classp()->hasGParam()) {
                 classRefDeparam(classRefp, classRefp->classp());
@@ -2464,14 +2465,14 @@ private:
         }
         if (const AstNodeUOrStructDType* const structp = VN_CAST(dtypep, NodeUOrStructDType)) {
             for (AstMemberDType* const memberp : structp->memberspList()) {
-                deparamNestedClassRefs(memberp->subDTypep());
+                deparamNestedClassRefsRecurse(memberp->subDTypep());
             }
             return;
         }
         if (const AstAssocArrayDType* const assocp = VN_CAST(dtypep, AssocArrayDType)) {
-            deparamNestedClassRefs(assocp->keyDTypep());
+            deparamNestedClassRefsRecurse(assocp->keyDTypep());
         }
-        deparamNestedClassRefs(dtypep->subDTypep());
+        deparamNestedClassRefsRecurse(dtypep->subDTypep());
     }
 
     // Resolve deferred class-scoped references in post-order. Resolution may

@@ -26,6 +26,9 @@ class C #(
   T v;
 endclass
 
+typedef C#(byte) byte_c_t;
+typedef byte_c_t alias_c_t;
+typedef alias_c_t alias_q_t[$];
 typedef C#(byte) q_t[$];
 typedef C#(byte) dyn_t[];
 typedef C#(byte) fix_hi_t[2:1];
@@ -160,12 +163,13 @@ module t;
 
   initial begin
     begin
-      automatic Holder #(q_t) hq = new;
+      automatic Holder #(alias_q_t) ha = new;
+      automatic Holder #(q_t) hq = ha;
       automatic C#(byte) cb = new;
       cb.v = 8'h42;
       hq.items.push_back(cb);
       `checkd(hq.items.size(), 1);
-      `checkh(hq.items[0].v, 8'h42);
+      `checkh(ha.items[0].v, 8'h42);
     end
 
     begin
