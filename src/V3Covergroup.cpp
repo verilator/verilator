@@ -341,6 +341,7 @@ class FunctionalCoverageVisitor final : public VNVisitor {
     V3UniqueNames m_sizedNames{"__Vsized"};
     // Names of the transition sequence states, as a bin may hold several sequences
     V3UniqueNames m_seqposNames{"__Vseqpos"};
+    VDouble0 m_statRunBins;  // Statistic tracking
     VDouble0 m_statTransitionTables;  // Statistic tracking
     std::vector<AstNodeExpr*> m_detachedValues;  // Array-bin values m_cpBins refers to
     std::set<AstCoverCross*>
@@ -2393,7 +2394,10 @@ class FunctionalCoverageVisitor final : public VNVisitor {
         BinRun singles{coverpointp, 1, 0};
         AstCoverBin* singlesBinp = nullptr;  // First bin of singles, while a run is open
         const auto flushSingles = [&]() {
-            if (singlesBinp) emitRunHit(coverpointp, singlesBinp, cpVarp, exprp, singles);
+            if (singlesBinp) {
+                emitRunHit(coverpointp, singlesBinp, cpVarp, exprp, singles);
+                if (singles.m_count > 1) m_statRunBins += singles.m_count;
+            }
             singlesBinp = nullptr;
         };
         for (AstNode* const binp : coverpointp->binspList()) {
@@ -4880,6 +4884,7 @@ public:
         iterate(nodep);
     }
     ~FunctionalCoverageVisitor() override {
+        V3Stats::addStat("Covergroup, single-value bins sampled as runs", m_statRunBins);
         V3Stats::addStat("Covergroup, transition sequences matched from tables",
                          m_statTransitionTables);
     }
