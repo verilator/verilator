@@ -1933,13 +1933,10 @@ private:
                         VL_DO_DANGLING(V3Const::constifyParamsEdit(exprp), exprp);
                         rawTypep = VN_CAST(pinp->exprp(), NodeDType);
                         exprp = rawTypep ? rawTypep->skipRefToNonRefp() : nullptr;
-                    }
-                    // Deparameterize ClassRefDType before name generation (#7000)
-                    if (AstClassRefDType* const classRefDTypep = VN_CAST(exprp, ClassRefDType)) {
-                        if (classRefDTypep->paramsp() && classRefDTypep->classp()
-                            && classRefDTypep->classp()->hasGParam()) {
-                            classRefDeparam(classRefDTypep, classRefDTypep->classp());
-                        }
+                        // Deparameterize ClassRefDTypes (including inside containers/structs)
+                        // before name generation (#7000, #9728)
+                        std::unordered_set<const AstNodeDType*> visited;
+                        deparamNestedClassRefs(exprp, visited);
                     }
                     overridingTypePinsr.emplace(pinp);  // Named once every pin is prepared
                 }
@@ -2466,6 +2463,26 @@ private:
         nodep->classp(newClassp);  // Might be unchanged if not cloned (newModp == srcModp)
         nodep->classOrPackagep(newClassp);
         return newClassp;
+    }
+    void deparamNestedClassRefs(AstNodeDType* dtypep,
+                                std::unordered_set<const AstNodeDType*>& visitedr) {
+        if (!dtypep || !visitedr.insert(dtypep).second) return;
+        if (AstClassRefDType* const classRefp = VN_CAST(dtypep, ClassRefDType)) {
+            if (classRefp->classp() && classRefp->classp()->hasGParam()) {
+                classRefDeparam(classRefp, classRefp->classp());
+            }
+            return;
+        }
+        if (const AstNodeUOrStructDType* const structp = VN_CAST(dtypep, NodeUOrStructDType)) {
+            for (AstMemberDType* const memberp : structp->memberspList()) {
+                deparamNestedClassRefs(memberp->subDTypep(), visitedr);
+            }
+            return;
+        }
+        if (const AstAssocArrayDType* const assocp = VN_CAST(dtypep, AssocArrayDType)) {
+            deparamNestedClassRefs(assocp->keyDTypep(), visitedr);
+        }
+        deparamNestedClassRefs(dtypep->subDTypep(), visitedr);
     }
 
     // Resolve deferred class-scoped references in post-order. Resolution may
@@ -3072,7 +3089,7 @@ public:
 class ParamVisitor final : public VNVisitor {
     // NODE STATE
     // AstNodeModule::user1 -> bool: already fixed level (temporary)
-    // AstNodeDType::user2  -> bool: already visited from typedef
+    // AstNodeDType::user2  -> bool: already visited via cross-reference
 
     // STATE - across all visitors
     ParamState& m_state;  // Common state
@@ -3655,6 +3672,19 @@ class ParamVisitor final : public VNVisitor {
         nodep->skipRefp()->user2SetOnce();
         checkParamNotHierRecurse(nodep->paramsp());
         visitCellOrClassRef(nodep, false);
+    }
+    void visit(AstNodeDType* nodep) override {
+        iterateChildren(nodep);
+        // V3Width::widthParamsEdit may move childDTypep() into the type table before this
+        // scope is visited; follow moved refs so nested class references are still specialized
+        if (m_modp && !nodep->getChildDTypep()) {
+            if (AstNodeDType* const refp = nodep->virtRefDTypep()) {
+                if (!refp->user2SetOnce()) iterate(refp);
+            }
+            if (AstNodeDType* const ref2p = nodep->virtRefDType2p()) {
+                if (!ref2p->user2SetOnce()) iterate(ref2p);
+            }
+        }
     }
     void visit(AstClassOrPackageRef* nodep) override {
         // If it points to a typedef it is not really a class reference. That typedef will be
