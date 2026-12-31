@@ -109,6 +109,7 @@
 #include "V3Stats.h"
 #include "V3String.h"
 #include "V3Subst.h"
+#include "V3SymTable.h"
 #include "V3Table.h"
 #include "V3Task.h"
 #include "V3ThreadPool.h"
@@ -770,6 +771,7 @@ static bool verilate(const string& argString) {
         V3Broken::selfTest();
         V3Control::selfTest();
         V3HashTableInternals::selfTest();
+        VSymEnt::selfTest();
         V3ThreadPool::selfTest();
         UINFO(2, "selfTest done");
     }

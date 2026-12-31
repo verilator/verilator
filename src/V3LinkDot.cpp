@@ -344,17 +344,28 @@ public:
     VSymEnt* rootEntp() const { return m_syms.rootp(); }
     VSymEnt* dunitEntp() const { return m_dunitEntp; }
     VSymEnt* packageEntp() const { return m_packageEntp; }
-    void checkDuplicateFound(AstNode* nodep, const string& name, const VSymEnt* foundp,
-                             const VSymEnt* altp) {
+    void checkDuplicate(VSymEnt* lookupSymp, AstNode* nodep, const string& name) {
+        // Lookup the given name under current symbol table
+        // Insert if not found
+        // Report error if there's a duplicate
+        //
+        // Note we only check for conflicts at the same level; it's ok if one block hides another
+        // We also wouldn't want to not insert it even though it's lower down
+
+        const VSymEnt* const foundp = lookupSymp->findIdFlat(name);
         AstNode* const fnodep = foundp ? foundp->nodep() : nullptr;
         if (!fnodep) {
-            if (altp) {
-                nodep->v3warn(SIMILARNAME, "Declaration overlaps another with different case: "
-                                               << nodep->prettyNameQ() << '\n'
-                                               << nodep->warnContextPrimary() << '\n'
-                                               << altp->nodep()->warnOther()
-                                               << "... Location of original declaration\n"
-                                               << altp->nodep()->warnContextSecondary());
+            // Not found, will add in a moment.
+            if (forPrimary() && VSymEnt::checkSimilarname(nodep)) {
+                const VSymEnt* const altp = lookupSymp->findSimilarIdFlat(name);
+                if (altp) {
+                    nodep->v3warn(SIMILARNAME, "Declaration overlaps another with different case: "
+                                                   << nodep->prettyNameQ() << '\n'
+                                                   << nodep->warnContextPrimary() << '\n'
+                                                   << altp->nodep()->warnOther()
+                                                   << "... Location of original declaration\n"
+                                                   << altp->nodep()->warnContextSecondary());
+                }
             }
         } else if (nodep == fnodep) {  // Already inserted.
             // Good.
@@ -389,39 +400,6 @@ public:
                                << fnodep->warnContextSecondary());
             }
         }
-    }
-    bool wantSimilarCheck(const AstNode* nodep) const {
-        return forPrimary() && VSymEnt::checkSimilarname(nodep)
-               && !nodep->fileline()->warnIsOff(V3ErrorCode::SIMILARNAME);
-    }
-    void checkDuplicate(VSymEnt* lookupSymp, AstNode* nodep, const string& name) {
-        // Lookup the given name under current symbol table
-        // Insert if not found
-        // Report error if there's a duplicate
-        //
-        // Note we only check for conflicts at the same level; it's ok if one block hides another
-        // We also wouldn't want to not insert it even though it's lower down
-
-        const VSymEnt* const foundp = lookupSymp->findIdFlat(name);
-        const VSymEnt* altp = nullptr;
-        if ((!foundp || !foundp->nodep()) && wantSimilarCheck(nodep)) {
-            altp = lookupSymp->findSimilarIdFlat(name);
-        }
-        checkDuplicateFound(nodep, name, foundp, altp);
-    }
-    VSymEnt* insertAndCheckDuplicate(VSymEnt* abovep, const string& name, AstNode* nodep,
-                                     VSymEnt* symp) {
-        const VSymEnt* foundp = nullptr;
-        const VSymEnt* altp = nullptr;
-        const bool wantSimilar
-            = wantSimilarCheck(nodep) && name.find("__DOT__") == std::string::npos;
-        VSymEnt* const replacedp
-            = abovep->reinsertWithCheck(name, symp, wantSimilar, foundp, altp);
-        if (VL_UNLIKELY(foundp && !foundp->nodep() && wantSimilar)) {
-            altp = abovep->findSimilarIdFlat(name);
-        }
-        checkDuplicateFound(nodep, name, foundp, altp);
-        return replacedp;
     }
     void insertDUnit(AstNetlist* nodep) {
         // $unit on top scope
@@ -494,13 +472,14 @@ public:
         symp->fallbackp(dunitEntp());  // Needed so can find $unit stuff
         nodep->user1p(symp);
         if (nodep->modp()) nodep->modp()->user1p(symp);
-        insertAndCheckDuplicate(abovep, nodep->origName(), nodep, symp);
+        checkDuplicate(abovep, nodep, nodep->origName());
+        abovep->reinsert(nodep->origName(), symp);
         if (nodep->modp() && !forScopeCreation()) m_modInstSyms[nodep->modp()].push_back(symp);
-        if (forScopeCreation() && abovep != modSymp) {
+        if (forScopeCreation() && abovep != modSymp && !modSymp->findIdFlat(nodep->name())) {
             // If it's foo_DOT_bar, we need to be able to find it under "foo_DOT_bar" too.
             // Duplicates are possible, as until resolve generates might
             // have 2 same cells under an if
-            modSymp->insertIfAbsent(nodep->name(), symp);
+            modSymp->reinsert(nodep->name(), symp);
         }
         if (forScopeCreation()) m_nameScopeSymMap.emplace(scopename, symp);
         return symp;
@@ -524,9 +503,9 @@ public:
         nodep->user1p(symp);
         checkDuplicate(abovep, nodep, nodep->name());
         abovep->reinsert(basename, symp);
-        if (abovep != modSymp) {
+        if (abovep != modSymp && !modSymp->findIdFlat(nodep->name())) {
             // If it's foo_DOT_bar, we need to be able to find it under that too.
-            modSymp->insertIfAbsent(nodep->name(), symp);
+            modSymp->reinsert(nodep->name(), symp);
         }
         return symp;
     }
@@ -545,10 +524,9 @@ public:
         symp->classOrPackagep(classOrPackagep);
         symp->fallbackp(abovep);
         nodep->user1p(symp);
+        if (name != "") checkDuplicate(abovep, nodep, name);
         // Duplicates are possible, as until resolve generates might have 2 same cells under an if
-        VSymEnt* const replacedp = !name.empty()
-                                       ? insertAndCheckDuplicate(abovep, name, nodep, symp)
-                                       : abovep->reinsert(name, symp);
+        VSymEnt* const replacedp = abovep->reinsert(name, symp);
         if (replacedp && VN_IS(nodep, GenBlock) && VN_IS(replacedp->nodep(), GenBlock)) {
             symp->shadowedp(replacedp);
             m_shadowingSyms.push_back(symp);
@@ -597,7 +575,8 @@ public:
         symp->parentp(abovep);
         symp->fallbackp(abovep);
         nodep->user1p(symp);
-        insertAndCheckDuplicate(abovep, name, nodep, symp);
+        checkDuplicate(abovep, nodep, name);
+        abovep->reinsert(name, symp);
         return symp;
     }
     static bool existsNodeSym(AstNode* nodep) { return nodep->user1p() != nullptr; }
@@ -4091,8 +4070,8 @@ class LinkDotResolveVisitor final : public VNVisitor {
     void importDerivedClass(AstClass* derivedClassp, VSymEnt* baseSymp, AstClass* baseClassp) {
         // Also used for standard 'extends' from a base class
         UINFO(8, indent() << "importDerivedClass to " << derivedClassp << " from " << baseClassp);
-        for (const std::pair<std::string, VSymEnt*>& itr : baseSymp->sortedEntries()) {
-            if (AstNode* baseSubp = itr.second->nodep()) {
+        for (const VSymEnt::Entry* const itrp : baseSymp->sortedEntries()) {
+            if (AstNode* baseSubp = itrp->second->nodep()) {
                 UINFO(8, indent() << "  SymFunc " << baseSubp);
                 const string impOrExtends
                     = baseClassp->isInterfaceClass() ? " implements " : " extends ";
@@ -4104,7 +4083,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     const bool existsInDerived
                         = foundp
                           && (!foundp->imported()
-                              || inheritedImplements(foundp, itr.second, needForward));
+                              || inheritedImplements(foundp, itrp->second, needForward));
                     if (needForward && !derivedClassp->isInterfaceClass()) {
                         m_ifForwards.emplace(baseSubp->name(), foundp);
                     }
@@ -6878,14 +6857,14 @@ class LinkDotResolveVisitor final : public VNVisitor {
         // so add members pointing to appropriate enum values
         {
             VMemberMap memberMap;
-            for (const std::pair<std::string, VSymEnt*>& itr : m_curSymp->sortedEntries()) {
-                AstNode* const itemp = itr.second->nodep();
-                if (!memberMap.findMember(nodep, itr.first)) {
+            for (const VSymEnt::Entry* const itrp : m_curSymp->sortedEntries()) {
+                AstNode* const itemp = itrp->second->nodep();
+                if (!memberMap.findMember(nodep, itrp->first)) {
                     if (AstEnumItem* const aitemp = VN_CAST(itemp, EnumItem)) {
                         AstEnumItemRef* const newp = new AstEnumItemRef{
-                            aitemp->fileline(), aitemp, itr.second->classOrPackagep()};
+                            aitemp->fileline(), aitemp, itrp->second->classOrPackagep()};
                         UINFO(8, indent()
-                                     << "Class import noderef '" << itr.first << "' " << newp);
+                                     << "Class import noderef '" << itrp->first << "' " << newp);
                         nodep->addMembersp(newp);
                         memberMap.insert(nodep, newp);
                     }
