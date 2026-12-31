@@ -52,6 +52,10 @@ interface bus_if #(
   logic wait_sig;
   inner_if in ();
 
+  function void release_net();
+    release net_sig;
+  endfunction
+
   modport mon(input done, input data, input net_sig);
 endinterface
 
@@ -215,7 +219,12 @@ class driver16;
   endfunction
 endclass
 
-module t;
+module t (
+    output wire [7:0] direct_net,
+    output wire [7:0] vif_net,
+    output logic [7:0] comb_net,
+    output logic [7:0] comb_vif_net
+);
   bus_if #(8) bus0 ();
   bus_if #(8) bus1 ();
   bus_if #(8) bus2 ();
@@ -233,8 +242,32 @@ module t;
   bit clk = 1'b0;
   logic [7:0] sampled_data;
   logic [7:0] comb_asgn;
+  virtual bus_if #(16) net_vif = bus16;
+  logic [7:0] event_net;
+
+  assign direct_net = bus16.net_sig;
+  assign vif_net = net_vif.net_sig;
 
   always_comb comb_asgn = (mod_vif != null) ? mod_vif.assign_sig : 8'h00;
+  always_comb comb_net = bus16.net_sig;
+  always_comb comb_vif_net = net_vif.net_sig;
+  always @(net_vif.net_sig) event_net = net_vif.net_sig;
+
+  // Reapplying the same ranges must settle when a VIF trigger wakes this block.
+  always @* begin
+    if (net_vif.done) begin
+      force bus16.net_sig[3:0] = 4'h5;
+      force bus16.net_sig[7:4] = 4'hC;
+    end
+  end
+
+  task automatic check_net(input logic [7:0] expected);
+    `checkh(direct_net, expected);
+    `checkh(comb_net, expected);
+    `checkh(vif_net, expected);
+    `checkh(comb_vif_net, expected);
+    `checkh(event_net, expected);
+  endtask
 
   always @(posedge clk) begin
     if (d != null) sampled_data <= d.read_data();
@@ -292,6 +325,8 @@ module t;
     bus0.wait_sig = 1'b0;
     bus0.in.done = 1'b0;
     bus16.data = 16'h0001;
+    bus16.drv = 8'hAA;
+    net_vif.done = 0;
     dyn_rhs = 8'h5A;
     asgn_rhs = 8'hC3;
     wait_rhs = 1'b0;
@@ -346,6 +381,23 @@ module t;
     release bus0.net_sig;
     #1;
     `checkh(d.read_net(), 8'hAA);
+
+    // Sample before time advances so unrelated triggers cannot hide stale reads.
+    repeat (2) begin
+      force bus16.net_sig = 8'hBB;
+      #0;
+      check_net(8'hBB);
+      release bus16.net_sig;
+      #0;
+      check_net(8'hAA);
+    end
+    net_vif.done = 1;
+    #0;
+    check_net(8'hC5);
+    net_vif.done = 0;
+    net_vif.release_net();
+    #0;
+    check_net(8'hAA);
 
     // Wide non-word-aligned (> 64-bit) signal force and slice reads
     force bus0.wide_sig[79:48] = 32'hdead_beef;
@@ -487,6 +539,8 @@ module t;
     `checkh(comb_asgn, 8'hEE);
     release bus0.assign_sig;
     `checkh(d.read_assign_sig(), 8'h25);
+    #0;
+    `checkh(comb_asgn, 8'h25);
     drive(bus0.assign_src);
     `checkh(d.read_assign_sig(), 8'h46);
     deassign bus0.assign_sig;

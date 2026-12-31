@@ -425,9 +425,11 @@ void TriggerKit::addValueChangeTriggerAssignment(AstNetlist* netlistp, AstCFunc*
     while (leafDtypep->isNonPackedArray()) leafDtypep = leafDtypep->subDTypep()->skipRefp();
     // Reject types that do not support value-change comparison
     const AstBasicDType* const bdtypep = VN_CAST(elemDtypep, BasicDType);
+    const bool forceVec = util::isVlForceVec(instVscp);
     if (leafDtypep->isEvent() || (bdtypep && bdtypep->keyword() == VBasicDTypeKwd::CHANDLE)
-        || (!bdtypep && !VN_IS(elemDtypep, PackArrayDType) && !VN_IS(elemDtypep, UnpackArrayDType)
-            && !VN_IS(elemDtypep, NodeUOrStructDType) && !VN_IS(elemDtypep, ClassRefDType))) {
+        || (!bdtypep && !forceVec && !VN_IS(elemDtypep, PackArrayDType)
+            && !VN_IS(elemDtypep, UnpackArrayDType) && !VN_IS(elemDtypep, NodeUOrStructDType)
+            && !VN_IS(elemDtypep, ClassRefDType))) {
         instVscp->v3warn(E_UNSUPPORTED, "Unsupported: virtual interface trigger on "
                                             << dtypep->prettyDTypeNameQ() << " type");
         return;
@@ -475,11 +477,14 @@ void TriggerKit::addValueChangeTriggerAssignment(AstNetlist* netlistp, AstCFunc*
         updp = new AstAssign{flp, wrPrev(prevVscp), rdInst(instVscp)};
     }
 
-    // Set trigger bit
-    AstVarRef* const refp = new AstVarRef{flp, m_vscp, VAccess::WRITE};
-    AstNodeExpr* const wordp = new AstArraySel{flp, refp, static_cast<int>(wordIndex)};
-    AstNodeExpr* const trigLhsp = new AstSel{flp, wordp, static_cast<int>(bitIndex), 1};
-    AstNodeStmt* const setp = new AstAssign{flp, trigLhsp, neqp};
+    const auto triggerBit = [&](VAccess access) {
+        AstVarRef* const refp = new AstVarRef{flp, m_vscp, access};
+        AstNodeExpr* const wordp = new AstArraySel{flp, refp, static_cast<int>(wordIndex)};
+        return new AstSel{flp, wordp, static_cast<int>(bitIndex), 1};
+    };
+    AstNodeStmt* const setp = new AstAssign{flp, triggerBit(VAccess::WRITE), neqp};
+    // Avoid copying the vector of active ranges on every evaluation.
+    if (forceVec) updp = new AstIf{flp, triggerBit(VAccess::READ), updp};
 
     // Chain: set trigger bit -> update prev
     setp->addNext(updp);

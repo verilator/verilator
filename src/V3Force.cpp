@@ -595,6 +595,7 @@ public:
                                  forceVecDtypep};
                 forceVecVarp->funcLocal(false);
                 forceVecVarp->isInternal(true);
+                forceVecVarp->sensIfacep(varp->sensIfacep());
                 varp->addNextHere(forceVecVarp);
             }
             info.m_forceVecVscp = new AstVarScope{flp, scopep, forceVecVarp};

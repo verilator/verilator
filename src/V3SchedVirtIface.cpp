@@ -117,8 +117,10 @@ private:
         m_vscpsByVar[varp].push_back(nodep);
         if (const AstIface* const ifacep = varp->sensIfacep()) {
             addCandidateVscp(ifacep, nodep);
-            // A virtual read observes both the original member and its force RHS shadows.
-            if (varp->isForced()) addVifWrittenMember(nodep, ifacep, varp->name());
+            // The effective value depends on the member, RHS shadows and active force ranges.
+            if (varp->isForced() || util::isVlForceVec(nodep)) {
+                addVifWrittenMember(nodep, ifacep, varp->name());
+            }
         }
     }
     void visit(AstNodeProcedure* nodep) override {
