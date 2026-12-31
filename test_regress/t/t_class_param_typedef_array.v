@@ -189,8 +189,8 @@ module t;
       automatic Holder #(pkg::pq_t) hpkg = new;
       automatic Holder #(Outer#(byte)::q_t) ho = new;
       automatic DefHolder hdef = new;
-    automatic DefAssocHolder hdef_assoc = new;
-    automatic C#(longint) cl = new;
+      automatic DefAssocHolder hdef_assoc = new;
+      automatic C#(longint) cl = new;
       automatic Plain pl = new;
       automatic C#(byte) c = new;
       pl.v = 91;
@@ -203,9 +203,9 @@ module t;
       `checkd(hpkg.items.size(), 0);
       `checkh(ho.items[0].v, 8'h71);
       `checkh(hdef.items[0].v, 8'h71);
-    cl.v = 64'h1122;
-    hdef_assoc.items[cl] = 88;
-    `checkd(hdef_assoc.items[cl], 88);
+      cl.v = 64'h1122;
+      hdef_assoc.items[cl] = 88;
+      `checkd(hdef_assoc.items[cl], 88);
     end
 
     begin
