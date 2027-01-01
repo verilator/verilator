@@ -82,7 +82,9 @@ inline void collectForceReadEdgeIgnores(const AstNodeProcedure* nodep, VarScopeS
 }
 
 // Compute the implicit sensitivities of the given combinational process
-std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProcedure* procp);
+std::unordered_set<const AstVarScope*>
+computeImplicitSensitivities(AstNodeProcedure* procp,
+                             std::vector<AstVarRef*>* callRefsp = nullptr);
 }  // namespace util
 
 //============================================================================

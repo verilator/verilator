@@ -223,7 +223,8 @@ void splitCheck(AstCFunc* const ofuncp) {
     if (subFuncp) splitCheckFinishSubFunc(ofuncp, subFuncp, argVscps);
 }
 
-std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProcedure* procp) {
+std::unordered_set<const AstVarScope*>
+computeImplicitSensitivities(AstNodeProcedure* procp, std::vector<AstVarRef*>* callRefsp) {
     std::unordered_set<const AstVarScope*> implicitSensitivities;
     const AstAlways* const alwaysp = VN_CAST(procp, Always);
     if (alwaysp
@@ -232,7 +233,7 @@ std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProce
         // The longest static prefixes read, except those written earlier in the block. IEEE
         // 1800-2023 9.2.2.2.1 also excludes those written later, but that read might be a
         // substitute an optimization made for the read of another variable, a sensitivity.
-        const V3StaticPrefix prefixes{procp};
+        const V3StaticPrefix prefixes{procp, callRefsp};
         for (const auto& pair : prefixes.varRefs()) {
             AstVarScope* const vscp = pair.first;
             const V3StaticPrefix::Refs& refs = pair.second;

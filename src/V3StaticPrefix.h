@@ -23,8 +23,10 @@
 #include "V3Container.h"
 
 #include <unordered_map>
+#include <vector>
 
 class AstNode;
+class AstVarRef;
 class AstVarScope;
 
 //============================================================================
@@ -57,7 +59,9 @@ private:
 
 public:
     // CONSTRUCTORS
-    explicit V3StaticPrefix(AstNode* nodep) VL_MT_DISABLED;
+    // If requested, follow recursive calls and collect their non-local references.
+    explicit V3StaticPrefix(AstNode* nodep,
+                            std::vector<AstVarRef*>* callRefsp = nullptr) VL_MT_DISABLED;
 
     // ACCESSORS
     // Grains referenced, by variable. At least one set of each variable is not empty.

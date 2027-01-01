@@ -48,7 +48,6 @@
 #include "V3EmitV.h"
 #include "V3Order.h"
 #include "V3SenExprBuilder.h"
-#include "V3StaticPrefix.h"
 #include "V3Stats.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -200,28 +199,6 @@ void createEvalRegion(
 //============================================================================
 // Collect and classify all logic in the design
 
-// Recursive functions cannot be inlined. Their non-local accesses belong to the
-// calling process, including those reached through mutually recursive calls.
-void collectCallRefsRecurse(AstNode* nodep, Process& process,
-                            std::unordered_set<AstCFunc*>& seen) {
-    nodep->foreach([&](AstCCall* callp) {
-        AstCFunc* const funcp = callp->funcp();
-        if (!funcp->recursive() || !seen.insert(funcp).second) return;
-        funcp->foreach([&](AstVarRef* refp) {
-            if (refp->varp()->isFuncLocal()) return;
-            process.m_callRefs.push_back(refp);
-        });
-        // A read after a write of the same bits is not an input to the call.
-        const V3StaticPrefix prefixes{funcp};
-        for (const auto& pair : prefixes.varRefs()) {
-            if (!pair.first->varp()->isFuncLocal() && !pair.second.m_mayRdFirst.empty()) {
-                process.m_implicitSen.insert(pair.first);
-            }
-        }
-        collectCallRefsRecurse(funcp, process, seen);
-    });
-}
-
 LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
     LogicClasses result;
     VNDeleter deleter;  // Deletes the AstActives once their processes are moved
@@ -268,9 +245,8 @@ LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
                 // Only combinational logic has implicit sensitivities
                 Process process{scopep, senTreep, procp, {}};
                 if (senTreep->hasCombo()) {
-                    process.m_implicitSen = util::computeImplicitSensitivities(procp);
-                    std::unordered_set<AstCFunc*> seen;
-                    collectCallRefsRecurse(procp, process, seen);
+                    process.m_implicitSen
+                        = util::computeImplicitSensitivities(procp, &process.m_callRefs);
                 }
                 ProcessList* procListp = logicClassp;
                 if (logicClassp == &result.m_comb) {

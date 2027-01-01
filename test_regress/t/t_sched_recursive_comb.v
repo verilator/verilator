@@ -27,10 +27,15 @@ module t;
 
   always_comb observed = fetch(2);
 
+  function automatic logic [15:0] read_back(input int depth);
+    if (depth > 0) return read_back(depth - 1);
+    return shared_v;
+  endfunction
+
   function automatic logic [15:0] store(input int depth, input logic [15:0] value);
     if (depth > 0) return store(depth - 1, value);
     shared_v = value;
-    return shared_v + 1;
+    return read_back(1) + 1;
   endfunction
 
   // The reader must see the write made by the recursive call in the same time step.
