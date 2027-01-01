@@ -3064,7 +3064,12 @@ class TristateVisitor final : public TristateBaseVisitor {
             AstVar* const enModVarp = static_cast<AstVar*>(nodep->modVarp()->user1p());
             if (!enModVarp) {
                 // May have an output only that later connects to a tristate, so simplify now.
-                V3Inst::pinReconnectSimple(nodep, m_cellp, false);
+                // An output driving a wired net needs an assignment to merge with the other
+                // drivers of that net.
+                const AstVarRef* const refp = VN_CAST(nodep->exprp(), VarRef);
+                const bool wiredOutput = refp && refp->varp()->isWiredNet()
+                                         && nodep->modVarp()->direction() == VDirection::OUTPUT;
+                V3Inst::pinReconnectSimple(nodep, m_cellp, false, wiredOutput);
                 iteratePinGuts(nodep);
                 return;  // No __en signals on this pin
             }
