@@ -1133,6 +1133,7 @@ void AstClass::dump(std::ostream& str) const {
     dumpTreeBoolIf(str, "CG", isCovergroup());
     dumpTreeBoolIf(str, "EXT", isExtended());
     dumpTreeBoolIf(str, "IMPLDEFER", implChecksDeferred());
+    dumpTreeBoolIf(str, "STD", inStdPackage());
     dumpTreeBoolIf(str, "IFCCLS", isInterfaceClass());
     dumpTreeBoolIf(str, "PRINTED", isPrintedFrom());
     dumpTreeBoolIf(str, "VIRT", isVirtual());
@@ -1149,6 +1150,7 @@ void AstClass::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isCovergroup);
     dumpJsonBoolFuncIf(str, isExtended);
     dumpJsonBoolFuncIf(str, implChecksDeferred);
+    dumpJsonBoolFuncIf(str, inStdPackage);
     dumpJsonBoolFuncIf(str, isInterfaceClass);
     dumpJsonBoolFuncIf(str, isPrintedFrom);
     dumpJsonBoolFuncIf(str, isVirtual);
@@ -1800,6 +1802,14 @@ void AstCvtArrayToPacked::dumpJson(std::ostream& str) const {
     dumpJsonNumFunc(str, packedWidth);
     dumpJsonGen(str);
 }
+void AstDeferredAssertFlush::dump(std::ostream& str) const {
+    Super::dump(str);
+    dumpTreeBoolIf(str, "REGISTER_RESUME_FLUSH", registerResumeFlush());
+}
+void AstDeferredAssertFlush::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, registerResumeFlush);
+    dumpJsonGen(str);
+}
 void AstDelay::dump(std::ostream& str) const {
     Super::dump(str);
     dumpTreeBoolIf(str, "CYCLE", isCycleDelay());
@@ -1948,6 +1958,14 @@ AstNodeBiop* AstEqWild::newTyped(FileLine* fl, AstNodeExpr* lhsp, AstNodeExpr* r
     } else {
         return new AstEqWild{fl, lhsp, rhsp};
     }
+}
+void AstEventControl::dump(std::ostream& str) const {
+    Super::dump(str);
+    dumpTreeBoolIf(str, "CYCLE", isCycleDelay());
+}
+void AstEventControl::dumpJson(std::ostream& str) const {
+    dumpJsonBoolFuncIf(str, isCycleDelay);
+    dumpJsonGen(str);
 }
 void AstEventually::dump(std::ostream& str) const {
     Super::dump(str);

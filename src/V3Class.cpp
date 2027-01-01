@@ -75,6 +75,7 @@ class ClassVisitor final : public VNVisitor {
     void visit(AstClass* nodep) override {
         if (nodep->user1SetOnce()) return;
         // Move this class
+        if (m_modp == v3Global.rootp()->stdPackagep()) nodep->inStdPackage(true);
         nodep->name(m_prefix + nodep->name());
         nodep->unlinkFrBack();
         v3Global.rootp()->addModulesp(nodep);
