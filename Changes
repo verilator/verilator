@@ -122,27 +122,27 @@ Verilator 5.055 devel
 (#9660) (#9661) (#9662) (#9665) (#9669) (#9673) (#9674) (#9675) (#9678)
 (#9679) (#9686) (#9689) (#9690) (#9693) (#9695) (#9696) (#9697) (#9698)
 (#9699) (#9702) (#9703) (#9705) (#9706) (#9707) (#9708) (#9711) (#9712)
-(#9713) (#9714) (#9715) (#9727) (#9729) (#9731) (#9733) (#9736) (#9737)
-(#9743) (#9747)
+(#9713) (#9714) (#9715) (#9718) (#9727) (#9728) (#9729) (#9731) (#9733)
+(#9736) (#9737) (#9741) (#9742) (#9743) (#9746) (#9747) (#9749)
 
 **Contributors:**
 
 [Adam Bagley] [Aditya Shevade] [Adrien Le Masle] [Alexander] [Aliaksei
-Chapyzhenka] [Andrew Nolte] [Arnav123-s] [Artur Bieniek, Antmicro Ltd.]
-[Avinash Kollu] [Aviral Garg] [Bartosz Skorowski, Antmicro Ltd.]
-[Bartłomiej Chmiel, Antmicro Ltd.] [Chad Quickstad] [Chandra Venkatesan]
-[Chili CHIPS] [Christopher Onyiuke] [David Harris] [Enis Mustafa] [Eric
-Mejdrich] [Ethan Sifferman] [Flavien Solt] [Flavio Gazzetta] [Gengyang Xu]
-[Geza Lore, Testorrent USA, Inc.] [Graeme Smecher] [Grzegorz Maciaszek,
-Antmicro Ltd.] [Guangyuan Xu] [Hajime Noborito] [Hugo Peters] [Hyeonggyu
-Kim] [Igor Zaworski, Antmicro Ltd.] [Jakub Michalski] [Jakub Wasilewski,
-Antmicro Ltd.] [Joel Obinna-Eze] [Jonathan Schröter] [Jordan Carlin]
-[Juntao Liu] [Kaleb Barrett] [Kamil Rakoczy, Antmicro Ltd.] [Katerina
-Syrigonaki, Antmicro Ltd.] [Kristof Marien] [Krzysztof Bieganski, Antmicro
-Ltd.] [Maarten Baert] [Madhusudan Kannan] [Marco Bartoli] [Martijn Wobbes,
-Antmicro Ltd.] [Martin Velay] [Mateusz Gancarz, Antmicro Ltd.] [Matthew
-Ballance] [Matthias J. Kannwischer] [Maxim Karpukhin] [Michael Bedford
-Taylor] [Michael Wrighton] [Mouad Ouroui] [Nick Brereton] [Patrick
+Chapyzhenka] [Andreas Bergmann] [Andrew Nolte] [Arnav123-s] [Artur Bieniek,
+Antmicro Ltd.] [Avinash Kollu] [Aviral Garg] [Bartosz Skorowski, Antmicro
+Ltd.] [Bartłomiej Chmiel, Antmicro Ltd.] [Chad Quickstad] [Chandra
+Venkatesan] [Chili CHIPS] [Christopher Onyiuke] [David Harris] [Don Cober]
+[Enis Mustafa] [Eric Mejdrich] [Ethan Sifferman] [Flavien Solt] [Flavio
+Gazzetta] [Gengyang Xu] [Geza Lore, Testorrent USA, Inc.] [Graeme Smecher]
+[Grzegorz Maciaszek, Antmicro Ltd.] [Guangyuan Xu] [Hajime Noborito] [Hugo
+Peters] [Hyeonggyu Kim] [Igor Zaworski, Antmicro Ltd.] [Jakub Michalski]
+[Jakub Wasilewski, Antmicro Ltd.] [Joel Obinna-Eze] [Jonathan Schröter]
+[Jordan Carlin] [Juntao Liu] [Kaleb Barrett] [Kamil Rakoczy, Antmicro Ltd.]
+[Katerina Syrigonaki, Antmicro Ltd.] [Kristof Marien] [Krzysztof Bieganski,
+Antmicro Ltd.] [Maarten Baert] [Madhusudan Kannan] [Marco Bartoli] [Martijn
+Wobbes, Antmicro Ltd.] [Martin Velay] [Mateusz Gancarz, Antmicro Ltd.]
+[Matthew Ballance] [Matthias J. Kannwischer] [Maxim Karpukhin] [Michael
+Bedford Taylor] [Michael Wrighton] [Mouad Ouroui] [Nick Brereton] [Patrick
 Creighton] [Patrick O'Neill] [Pawel Klopotek, Antmicro Ltd.] [Pawel Kojma,
 Antmicro Ltd.] [Radhe Patel] [Rahul Behl, Testorrent USA, Inc.] [Rahul
 Prashanth] [Rajesh Bhagwat] [Ryszard Rozak, Antmicro Ltd.] [Shubham
