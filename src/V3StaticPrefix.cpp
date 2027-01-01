@@ -131,8 +131,7 @@ class StaticPrefixVisitor final : public VNVisitorConst {
     void visit(AstCCall* nodep) override {
         iterateChildrenConst(nodep);
         AstCFunc* const funcp = nodep->funcp();
-        if (!m_callRefsp || !funcp->recursive() || !m_seen.insert(funcp).second) return;
-        // Keep the caller's prior writes visible when a nested call reads them back.
+        if (!m_callRefsp || !funcp->recursive() || !m_seen.emplace(funcp).second) return;
         VL_RESTORER(m_inCall);
         m_inCall = true;
         iterateChildrenConst(funcp);

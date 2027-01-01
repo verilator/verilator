@@ -45,6 +45,23 @@ module t (
 
   sub u_sub (.clk);
 
+  recursive_access #(0) u_comb (
+      .clk,
+      .cyc
+  );
+  recursive_access #(1) u_assign (
+      .clk,
+      .cyc
+  );
+  recursive_access #(2) u_star (
+      .clk,
+      .cyc
+  );
+  recursive_access #(3) u_ff (
+      .clk,
+      .cyc
+  );
+
 endmodule
 
 // Hierarchical block (with --hierarchical) holding a recursive call
@@ -66,4 +83,79 @@ module sub (
     if (cyc == 4) `checkd(result, 6);
   end
 
+endmodule
+
+// Each instance has its own state written by a recursive call.
+module recursive_access #(
+    int MODE = 0
+) (
+    input clk,
+    input int cyc
+);
+  int source;
+  int observed;
+  assign source = cyc + 17;
+
+  function automatic int fetch(int depth);
+    if (depth > 0) return fetch(depth - 1);
+    return source;
+  endfunction
+
+  if (MODE == 0) begin : gen_comb_read
+    always_comb observed = fetch(2);
+  end
+  else if (MODE == 1) begin : gen_assign_read
+    assign observed = fetch(2);
+  end
+  else if (MODE == 2) begin : gen_star_read
+    always @* observed = fetch(cyc & 1);
+  end
+  else begin : gen_ff_read
+    always_ff @(posedge clk) observed <= fetch(2);
+  end
+
+  always @(negedge clk) begin
+    if (cyc > 0) `checkd(observed, cyc + (MODE == 3 ? 16 : 17));
+  end
+
+  int data;
+  int shared_v;
+  int sink;
+  int result;
+  assign data = cyc * 3 + 7;
+
+  function automatic int read_back(int depth);
+    if (depth > 0) return read_back(depth - 1);
+    return shared_v;
+  endfunction
+
+  function automatic int store(int depth, int value);
+    if (depth > 0) return store(depth - 1, value);
+    shared_v = value;
+    return read_back(1) + 1;
+  endfunction
+
+  always_comb result = shared_v + 100;
+
+  if (MODE == 0) begin : gen_comb_write
+    always_comb sink = store(1, data);
+  end
+  else if (MODE == 1) begin : gen_assign_write
+    assign sink = store(1, data);
+  end
+  else if (MODE == 2) begin : gen_star_write
+    always @* sink = store(1, data);
+  end
+  else begin : gen_ff_write
+    always_ff @(posedge clk) sink <= store(1, data);
+  end
+
+  always @(negedge clk) begin
+    if (cyc > 0) begin
+      int expected;
+      expected = data - (MODE == 3 ? 3 : 0);
+      `checkd(sink, expected + 1);
+      `checkd(result, expected + 100);
+    end
+  end
 endmodule

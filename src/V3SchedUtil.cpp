@@ -249,7 +249,7 @@ computeImplicitSensitivities(AstNodeProcedure* procp, std::vector<AstVarRef*>* c
     } else {
         // The variables live on entry, as the process might read them before assigning them
         const std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(procp->stmtsp());
-        for (const auto& pair : V3Cfg::liveVarScopes(*cfgp)) {
+        for (const auto& pair : V3Cfg::liveVarScopes(*cfgp, {}, callRefsp)) {
             implicitSensitivities.emplace(pair.first);
         }
     }

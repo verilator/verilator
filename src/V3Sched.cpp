@@ -48,6 +48,7 @@
 #include "V3EmitV.h"
 #include "V3Order.h"
 #include "V3SenExprBuilder.h"
+#include "V3StaticPrefix.h"
 #include "V3Stats.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -247,6 +248,11 @@ LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
                 if (senTreep->hasCombo()) {
                     process.m_implicitSen
                         = util::computeImplicitSensitivities(procp, &process.m_callRefs);
+                } else if (procp->exists([](const AstCCall* callp) {
+                               return callp->funcp()->recursive();
+                           })) {
+                    // Clocked processes still contribute dependencies to the ordering graph.
+                    V3StaticPrefix{procp, &process.m_callRefs};
                 }
                 ProcessList* procListp = logicClassp;
                 if (logicClassp == &result.m_comb) {
@@ -443,7 +449,7 @@ void createIcoRegion(AstNetlist* netlistp, AstCFunc* const initFuncp,
     // so we can make them sc_sensitive
     if (v3Global.opt.systemC()) {
         for (const Process& process : logic) {
-            process.m_procp->foreach([](AstVarRef* refp) {
+            process.foreachVarRef([](AstVarRef* refp) {
                 if (refp->access().isWriteOnly()) return;
                 AstVarScope* const vscp = refp->varScopep();
                 if (vscp->scopep()->isTop() && vscp->varp()->isNonOutput()) {
