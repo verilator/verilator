@@ -13,7 +13,7 @@ test.scenarios('simulator')
 
 test.compile(verilator_flags2=['--binary'])
 
-for scenario in range(9):
+for scenario in range(10):
     test.execute(all_run_flags=['+scenario=' + str(scenario)])
 
 test.passes()

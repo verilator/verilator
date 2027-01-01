@@ -87,6 +87,18 @@ module t;
     endfunction
   endclass
 
+  class copy_ctor_cls;
+    function new(output int result, inout int count);
+      result = 7;
+      count++;
+      do_finish();
+    endfunction
+  endclass
+
+  copy_ctor_cls obj;
+  int result = 3;
+  int count = 5;
+
   // verilator lint_off UNOPTPUBLIC
   class init_cls;
     bit z = cond_fin();
@@ -177,6 +189,10 @@ module t;
         o = new;
         mark_after();
       end
+      9: begin
+        obj = new(result, count);
+        mark_after();
+      end
       default: `stop;
     endcase
   end
@@ -191,6 +207,10 @@ module t;
     `checkd(final_ran, 1);
     `checkd(did_finish, 1);
     `checkd(after_finish, 0);
+    // A constructor that finishes must not publish its handle or copy out arguments.
+    `checkd(obj == null, 1'b1);
+    `checkd(result, 3);
+    `checkd(count, 5);
     $write("*-* All Finished *-*\n");
   end
 
