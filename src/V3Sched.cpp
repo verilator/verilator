@@ -199,6 +199,22 @@ void createEvalRegion(
 //============================================================================
 // Collect and classify all logic in the design
 
+// Recursive functions cannot be inlined. Their non-local accesses belong to the
+// calling process, including those reached through mutually recursive calls.
+void collectCallRefsRecurse(AstNode* nodep, Process& process,
+                            std::unordered_set<AstCFunc*>& seen) {
+    nodep->foreach([&](AstCCall* callp) {
+        AstCFunc* const funcp = callp->funcp();
+        if (!funcp->recursive() || !seen.insert(funcp).second) return;
+        funcp->foreach([&](AstVarRef* refp) {
+            if (refp->varp()->isFuncLocal()) return;
+            process.m_callRefs.push_back(refp);
+            if (refp->access().isReadOrRW()) process.m_implicitSen.insert(refp->varScopep());
+        });
+        collectCallRefsRecurse(funcp, process, seen);
+    });
+}
+
 LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
     LogicClasses result;
     VNDeleter deleter;  // Deletes the AstActives once their processes are moved
@@ -243,21 +259,23 @@ LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
             while (AstNodeProcedure* const procp = activep->procsp()) {
                 procp->unlinkFrBack();
                 // Only combinational logic has implicit sensitivities
-                std::unordered_set<const AstVarScope*> implicitSensitivities;
+                Process process{scopep, senTreep, procp, {}};
                 if (senTreep->hasCombo()) {
-                    implicitSensitivities = util::computeImplicitSensitivities(procp);
+                    process.m_implicitSen = util::computeImplicitSensitivities(procp);
+                    std::unordered_set<AstCFunc*> seen;
+                    collectCallRefsRecurse(procp, process, seen);
                 }
                 ProcessList* procListp = logicClassp;
                 if (logicClassp == &result.m_comb) {
                     // Combinational logic without implicit sensitivities is really an
                     // initial block in disguise, V3Order would prune it otherwise.
-                    if (implicitSensitivities.empty()) {
+                    if (process.m_implicitSen.empty()) {
                         procListp = &result.m_initial;
                     } else if (procp->rtmdOnlyComb()) {
                         procListp = &result.m_rtmdComb;
                     }
                 }
-                procListp->add({scopep, senTreep, procp, std::move(implicitSensitivities)});
+                procListp->add(std::move(process));
             }
             VL_DO_DANGLING(deleter.pushDeletep(activep->unlinkFrBack()), activep);
         });

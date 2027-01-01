@@ -94,6 +94,14 @@ struct Process final {
     AstNodeProcedure* m_procp;  // The process
     // Variables m_procp is implicitly sensitive to
     std::unordered_set<const AstVarScope*> m_implicitSen;
+    // Non-local references in recursive functions called by combinational logic
+    std::vector<AstVarRef*> m_callRefs{};
+
+    template <typename T_Func>
+    void foreachVarRef(const T_Func& func) const {
+        m_procp->foreach(func);
+        for (AstVarRef* const refp : m_callRefs) func(refp);
+    }
 };
 
 //============================================================================
@@ -150,7 +158,7 @@ public:
         ProcessList result;
         for (const Process& process : m_processes) {
             result.add({process.m_scopep, process.m_senTreep, process.m_procp->cloneTree(false),
-                        process.m_implicitSen});
+                        process.m_implicitSen, process.m_callRefs});
         }
         return result;
     }

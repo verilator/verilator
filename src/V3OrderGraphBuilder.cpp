@@ -122,6 +122,7 @@ class OrderGraphBuilder final : public VNVisitorConst {
             = new OrderLogicVertex{m_graphp, m_processp->m_scopep, m_domainp, m_hybridp, nodep};
         // Gather variable dependencies based on usage
         iterateChildrenConst(nodep);
+        for (AstVarRef* const refp : m_processp->m_callRefs) visit(refp);
         if (m_parallel) {
             // Emit one access record for each variable this logic block accessed
             for (AstVarScope* const vscp : m_accessedVscps) {
