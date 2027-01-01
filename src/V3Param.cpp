@@ -2869,7 +2869,7 @@ public:
 };
 
 //######################################################################
-//  Relink RefDType nodes to point to parameterized classes' type parameters
+//  Relink references to point to parameterized classes' type parameters and constraints
 
 class ParamClassRefDTypeRelinkVisitor final : public VNVisitor {
 
@@ -3052,6 +3052,23 @@ public:
         // Retarget REFDTYPE.typedefp using the current owner's own
         // resolved typedefs as ground truth (handles sibling-clone stomping).
         retargetRefDType(nodep);
+    }
+    void visit(AstConstraintRef* nodep) override {
+        iterateChildren(nodep);
+        // Redirect a reference to a base class template's constraint to the specialization
+        if (!VN_AS(nodep->constrp()->aboveLoopp(), Class)->hasGParam()) return;
+        const AstClass* classp = VN_CAST(m_ownerModp, Class);
+        while (classp && classp->extendsp()) {
+            // Null in a template extending with its own parameters, which is deleted later
+            classp = classp->extendsp()->classOrNullp();
+            if (!classp) return;
+            if (AstConstraint* const newp
+                = VN_CAST(m_processor.memberMap().findMember(classp, nodep->constrp()->name()),
+                          Constraint)) {
+                nodep->constrp(newp);
+                return;
+            }
+        }
     }
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
 };
