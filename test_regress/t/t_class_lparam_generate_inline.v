@@ -63,6 +63,14 @@ endinterface
 module Compare #(
     int ID = 0
 );
+  typedef virtual ifc #(7) local_vif_t;
+  if (type (vif_t) == type (local_vif_t)) begin : gen_if_same
+    vif_t vif;
+  end
+  else begin : gen_if_other
+    initial `stop;
+  end
+
   if (type (c3_t) == type (Box#(3))) begin : gen_same
     c3_t obj;
   end
@@ -71,7 +79,33 @@ module Compare #(
   end
 endmodule
 
+class Guarded #(
+    int N = 1
+);
+  bit data[N];
+endclass
+
+module Guard #(
+    int N = 1
+);
+  // The right operand must not instantiate a zero-length array when N is zero.
+  if (N > 0 && type (Guarded#(N)) != type (0)) begin : gen_valid
+    initial if (N == 0) `stop;
+  end
+  else begin : gen_invalid
+    initial `checkh(N, 0);
+  end
+endmodule
+
 module t;
+  Guard #(0) u_zero ();
+  Guard #(2) u_two ();
+
+  Box #(4) box_obj;
+  if (type (box_obj) != type (Box#(4))) begin : bad_variable
+    initial `stop;
+  end
+
   Compare #(1) u_a ();
   Compare #(2) u_b ();
 
