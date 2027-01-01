@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2020 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
+// verilog_format: on
+
 class ClsNoArg;
   const int imembera;  // Ok for new() to assign to a const
   function new();
@@ -57,6 +62,22 @@ class Cls2Arg;
   endfunction
 endclass
 
+class ClsCopyBase;
+  function new(output int previous, inout int count);
+    previous = count;
+    count += 3;
+  endfunction
+endclass
+
+class ClsCopyOut extends ClsCopyBase;
+  int seen;
+  function new(output int previous, inout int count, ref int calls);
+    super.new(previous, count);
+    calls++;
+    seen = previous;
+  endfunction
+endclass
+
 module t;
   initial begin
     ClsNoArg c1;
@@ -86,6 +107,21 @@ module t;
 
     c5 = new;
     if (c5.imembera != 5) $stop;
+
+    // Copy in before new, then copy both results back after each construction.
+    begin
+      automatic int calls = 0;
+      automatic int count = 5;
+      automatic int previous = -1;
+      ClsCopyOut obj;
+      for (int i = 0; i < 2; i++) begin
+        obj = new(previous, count, calls);
+        `checkd(calls, i + 1);
+        `checkd(obj.seen, 5 + 3 * i);
+        `checkd(previous, obj.seen);
+        `checkd(count, previous + 3);
+      end
+    end
 
     $write("*-* All Finished *-*\n");
     $finish;
