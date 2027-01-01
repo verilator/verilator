@@ -41,7 +41,7 @@ class StaticPrefixVisitor final : public VNVisitorConst {
 
     std::vector<AstVarRef*>* const m_callRefsp;  // Non-local references for scheduling
     std::unordered_set<AstCFunc*> m_seen;  // Functions already visited for this process
-    bool m_inCall = false;
+    bool m_inCall = false;  // Visiting a callee whose locals are private to the call
 
     // METHODS
 
