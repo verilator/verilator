@@ -9,7 +9,7 @@
 # files at a time instead. The output is the same as if all files were passed
 # to a single gcov.
 #
-# SPDX-FileCopyrightText: 2026 Wilson Snyder
+# SPDX-FileCopyrightText: 2026-2027 Wilson Snyder
 # SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
 gcov="${GCOV:-gcov}"

@@ -9,7 +9,7 @@
 // This program is free software; you can redistribute it and/or modify it
 // under the terms of either the GNU Lesser General Public License Version 3
 // or the Perl Artistic License Version 2.0.
-// SPDX-FileCopyrightText: 2003-2026 Wilson Snyder
+// SPDX-FileCopyrightText: 2003-2027 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 //
 //*************************************************************************
@@ -130,7 +130,7 @@ void VlcOptions::showVersion(bool verbose) {
     if (!verbose) return;
 
     std::cout << "\n";
-    std::cout << "Copyright 2003-2026 by Wilson Snyder.  Verilator is free software; you can\n";
+    std::cout << "Copyright 2003-2027 by Wilson Snyder.  Verilator is free software; you can\n";
     std::cout << "redistribute it and/or modify the Verilator internals under the terms of\n";
     std::cout << "either the GNU Lesser General Public License Version 3 or the Perl Artistic\n";
     std::cout << "License Version 2.0.\n";

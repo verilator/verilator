@@ -3210,7 +3210,7 @@ if __name__ == '__main__':
     under the terms of either the GNU Lesser General Public License Version
     3 or the Perl Artistic License Version 2.0.
 
-    SPDX-FileCopyrightText: 2024-2026 Wilson Snyder
+    SPDX-FileCopyrightText: 2024-2027 Wilson Snyder
     SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 """)
 
