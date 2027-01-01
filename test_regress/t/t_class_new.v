@@ -71,7 +71,7 @@ endclass
 
 class ClsCopyOut extends ClsCopyBase;
   int seen;
-  function new(output int previous, inout int count, ref int calls);
+  function new(ref int calls, output int previous, inout int count);
     super.new(previous, count);
     calls++;
     seen = previous;
@@ -115,7 +115,7 @@ module t;
       automatic int previous = -1;
       ClsCopyOut obj;
       for (int i = 0; i < 2; i++) begin
-        obj = new(previous, count, calls);
+        obj = new(calls, previous, count);
         `checkd(calls, i + 1);
         `checkd(obj.seen, 5 + 3 * i);
         `checkd(previous, obj.seen);

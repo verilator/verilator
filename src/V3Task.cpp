@@ -975,7 +975,9 @@ class TaskVisitor final : public VNVisitor {
 
         // Convert complicated outputs to temp signals
         for (const auto& itr : tconnects) {
-            connectPort(refp, itr.first, itr.second, beginp, false);
+            AstVar* const portp = itr.first;
+            AstArg* const argp = itr.second;
+            connectPort(refp, portp, argp, beginp, false);
         }
         // First argument is symbol table, then output if a function
         const bool needSyms = !refp->taskp()->dpiImport() || v3Global.opt.profExec();
@@ -2333,7 +2335,7 @@ class TaskVisitor final : public VNVisitor {
         }
 
         AstNodeStmt* const finishCheckp = makeFinishCheck(nodep->taskp(), nodep->fileline());
-        if (newExprp) {
+        if (newExprp) {  // New not legal as while() condition
             insertBeforeStmt(nodep, beginp);
             nodep->replaceWith(newExprp);
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
