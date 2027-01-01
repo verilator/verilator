@@ -825,6 +825,12 @@ module t;
         `checkd(randomize_result, 0);
         `checkd(cs.v, first);
         cs.possible = 1;
+        randomize_result = cs.randomize() with {
+          c > 100;
+          c < 50;
+        };
+        `checkd(randomize_result, 0);
+        `checkd(cs.v, first);
         randomize_result = cs.randomize();
         `checkd(randomize_result, 1);
         `checkd(cs.v, !first);
