@@ -2,7 +2,7 @@
 # pylint: disable=C0103,C0114,C0115,C0116
 # DESCRIPTION: Verilator: CI script for 'reusable-claude.yml' and 'claude-review.yml'
 #
-# SPDX-FileCopyrightText: 2026 Wilson Snyder
+# SPDX-FileCopyrightText: 2026-2027 Wilson Snyder
 # SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
 ###############################################################################

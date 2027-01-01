@@ -1,0 +1,70 @@
+%Error: t/t_sys_bits_nonstream_bad.v:10:21: $bits requires a bit-stream type, but 'real' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   10 |     $display("%0d", $bits(r));
+      |                     ^~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_sys_bits_nonstream_bad.v:15:21: $bits requires a bit-stream type, but 'real' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   15 |     $display("%0d", $bits(rt));
+      |                     ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:18:27: $bits requires a bit-stream type, but 'real' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   18 |   initial $display("%0d", $bits(real));
+      |                           ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:20:27: $bits requires a bit-stream type, but 'real' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   20 |   initial $display("%0d", $bits(1.5 + 2));
+      |                           ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:25:27: $bits requires a bit-stream type, but 'real' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   25 |   initial $display("%0d", $bits(fr()));
+      |                           ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:29:21: $bits requires a bit-stream type, but 'chandle' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   29 |     $display("%0d", $bits(ch));
+      |                     ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:34:21: $bits requires a bit-stream type, but 'event' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   34 |     $display("%0d", $bits(ev));
+      |                     ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:40:21: $bits requires a bit-stream type, but 'real' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   40 |     $display("%0d", $bits(real_t));
+      |                     ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:41:21: $bits requires a bit-stream type, but 'real' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   41 |     $display("%0d", $bits(rtd));
+      |                     ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:50:21: $bits requires a bit-stream type, but 'struct t.s_t' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   50 |     $display("%0d", $bits(s));
+      |                     ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:51:21: $bits requires a bit-stream type, but 'struct t.s_t' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   51 |     $display("%0d", $bits(s_t));
+      |                     ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:58:27: $bits requires a bit-stream type, but 'union t.u_t' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   58 |   initial $display("%0d", $bits(u_t));
+      |                           ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:64:27: $bits requires a bit-stream type, but 'union t.uu_t' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   64 |   initial $display("%0d", $bits(uu_t));
+      |                           ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:68:21: $bits requires a bit-stream type, but 'real$[0:2]' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   68 |     $display("%0d", $bits(ra));
+      |                     ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:75:27: $bits requires a bit-stream type, but 'struct t.sq_t' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   75 |   initial $display("%0d", $bits(sq_t));
+      |                           ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:79:21: $bits requires a bit-stream type, but 'real$[$]$[0:1]' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   79 |     $display("%0d", $bits(qa));
+      |                     ^~~~~
+%Error: t/t_sys_bits_nonstream_bad.v:84:21: $bits requires a bit-stream type, but 'real$[int]' is not a bit-stream type (IEEE 1800-2023 20.6.2)
+                                          : ... note: In instance 't'
+   84 |     $display("%0d", $bits(aa));
+      |                     ^~~~~
+%Error: Exiting due to

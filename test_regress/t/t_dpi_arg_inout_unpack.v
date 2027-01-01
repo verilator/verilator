@@ -31,7 +31,7 @@
 `ifdef NO_BITS_TO_SCALAR
  `define ARE_SAME(act, exp) ($bits((act)) == 1 ? (act) == ((exp) & 1) : (act) == (exp))
 `else
- `define ARE_SAME(act, exp) ((act) == (($bits(act))'(exp)))
+ `define ARE_SAME(act, exp) ((act) == (type(act)'(exp)))
 `endif
 
 `define CHECK_VAL(act, exp) if (`ARE_SAME(act, exp)) begin \

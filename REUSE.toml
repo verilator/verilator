@@ -33,7 +33,7 @@ path = [
     "test_regress/t/t_lint_bsspace_bad.v",
     "verilator.pc.in",
 ]
-SPDX-FileCopyrightText = "2003-2026 Wilson Snyder"
+SPDX-FileCopyrightText = "2003-2027 Wilson Snyder"
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
@@ -42,7 +42,7 @@ path = [
     "docs/gen/*.rst",
     "docs/guide/figures/**",
 ]
-SPDX-FileCopyrightText = "2003-2026 Wilson Snyder"
+SPDX-FileCopyrightText = "2003-2027 Wilson Snyder"
 SPDX-License-Identifier = "LGPL-3.0-only OR Artistic-2.0"
 
 [[annotations]]

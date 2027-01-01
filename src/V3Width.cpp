@@ -9,7 +9,7 @@
 // This program is free software; you can redistribute it and/or modify it
 // under the terms of either the GNU Lesser General Public License Version 3
 // or the Perl Artistic License Version 2.0.
-// SPDX-FileCopyrightText: 2003-2026 Wilson Snyder
+// SPDX-FileCopyrightText: 2003-2027 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 //
 //*************************************************************************
@@ -3145,6 +3145,11 @@ class WidthVisitor final : public VNVisitor {
                 default: nodep->v3fatalSrc("Unhandled attribute type");
                 }
             } else {
+                if (nodep->attrType() == VAttrType::DIM_BITS && !isBitstreamDType(dtypep, false)) {
+                    nodep->v3error("$bits requires a bit-stream type, but "
+                                   << dtypep->prettyDTypeNameQ()
+                                   << " is not a bit-stream type (IEEE 1800-2023 20.6.2)");
+                }
                 const std::pair<uint32_t, uint32_t> dimpair = dtypep->skipRefp()->dimensions(true);
                 const uint32_t msbdim = dimpair.first + dimpair.second;
                 if (!nodep->dimp() || msbdim < 1) {
@@ -3895,11 +3900,10 @@ class WidthVisitor final : public VNVisitor {
         userIterateAndNext(nodep->lhsp(), WidthVP{nodep->dtypep(), BOTH, STREAM_USE_CAST}.p());
     }
     void castSized(AstNode* nodep, AstNode* underp, int width) {
-        const AstBasicDType* underDtp = VN_CAST(underp->dtypep(), BasicDType);
-        if (!underDtp) underDtp = underp->dtypep()->basicp();
-        if (!underDtp) {
+        const AstNodeDType* underDtp = underp->dtypep()->skipRefp();
+        if (!underDtp->basicp()) {
             nodep->v3warn(E_UNSUPPORTED, "Unsupported: Size-changing cast on non-basic data type");
-            underDtp = VN_AS(nodep->findBitDType(), BasicDType);
+            underDtp = nodep->findBitDType();
         }
         UASSERT_OBJ(underp == nodep->op1p(), nodep, "Assuming op1 is cast value");
         // A cast propagates its size to the lower expression and is included in the maximum

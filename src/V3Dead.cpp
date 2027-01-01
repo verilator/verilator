@@ -9,7 +9,7 @@
 // This program is free software; you can redistribute it and/or modify it
 // under the terms of either the GNU Lesser General Public License Version 3
 // or the Perl Artistic License Version 2.0.
-// SPDX-FileCopyrightText: 2003-2026 Wilson Snyder
+// SPDX-FileCopyrightText: 2003-2027 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 //
 //*************************************************************************
@@ -190,7 +190,7 @@ public:
         if (vtxp->removable()) m_funcs.erase(vtxp);
         VL_DO_DANGLING(vtxp->unlinkDelete(this), vtxp);
     }
-    // This only tracks usage dependancy, not "containership",
+    // This only tracks usage ddependency, not "containership",
     // When all needs disappear the related node is eligble for deletion
     void needs(AstNode* nodep, AstNode* parentp) {
         if (parentp == nodep) return;  // No need for tracking needs itself (recursion)

@@ -4,6 +4,11 @@
 // SPDX-FileCopyrightText: 2011 Wilson Snyder
 // SPDX-License-Identifier: CC0-1.0
 
+// verilog_format: off
+`define stop $stop
+`define checkh(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='h%x exp='h%x (%s !== %s)\n", `__FILE__,`__LINE__, (gotv), (expv), `"gotv`", `"expv`"); `stop; end while(0);
+// verilog_format: on
+
 interface intf;
   typedef logic [7:0] octet;
   typedef octet [1:0] word;
@@ -37,6 +42,10 @@ module t;
   } abc_t;
   typedef int int_t;
   typedef logic idx_t;
+  typedef logic [7:0] u8_t;
+  typedef logic [15:0] u16_t;
+  typedef logic signed [7:0] s8_t;
+  typedef logic [1:0][7:0] arr2x8_t;
 
   packed_t pdata;
   packed_t pdata_reg;
@@ -157,6 +166,64 @@ module t;
     if (r != 127.5) $stop;
     r = 2.0 / int'(i + 1);
     if (r != 1.0) $stop;
+
+    // Size and type casts of multi-dimensional packed arrays (IEEE 1800-2023 6.24.1, 7.4.1)
+    begin
+      automatic logic [23:0][127:0] arr2d;
+      automatic logic [23:0][15:0] arr16;
+      automatic logic [1:0][1:0][7:0] arr3d;
+      automatic arr2x8_t arr_td;
+      automatic logic [3:2][7:0] arr_nz;
+      // verilator lint_off ASCRANGE
+      automatic logic [0:2][7:0] arr_asc;
+      // verilator lint_on ASCRANGE
+      automatic bit [2:0][7:0] arr_bit;
+      automatic logic [4:0][4:0] arr25;
+      automatic s8_t [1:0] arr_u;
+      automatic logic signed [1:0][7:0] arr_s;
+      automatic int sh;
+
+      for (int idx = 0; idx < 24; idx++) begin
+        arr2d[idx] = {16{8'(idx + 1)}};
+        arr16[idx] = {2{8'(idx + 1)}};
+      end
+      `checkh(8'(arr2d >> 128), 8'h02);
+      `checkh(8'(arr2d >> 512), 8'h05);
+      `checkh(16'(arr2d >> 1024), 16'h0909);
+      `checkh(8'(arr16 >> 16), 8'h02);
+      `checkh(256'(arr2d >> 128), {{16{8'h03}}, {16{8'h02}}});
+      `checkh(8'(arr2d >> 8), 8'h01);
+      `checkh(16'(arr2d >> 112), 16'h0101);
+      `checkh(u8_t'(arr2d >> 128), 8'h02);
+      `checkh(u16_t'(arr2d >> 1024), 16'h0909);
+
+      arr3d = 32'h11223344;
+      `checkh(8'(arr3d >> 16), 8'h22);
+      arr_td = 16'habcd;
+      `checkh(8'(arr_td >> 8), 8'hab);
+      arr_nz = 16'h5a3c;
+      `checkh(8'(arr_nz >> 8), 8'h5a);
+      arr_asc = 24'h345678;
+      `checkh(8'(arr_asc >> 16), 8'h34);
+      arr_bit = 24'h123456;
+      `checkh(8'(arr_bit >> 16), 8'h12);
+
+      // Non-power-of-2 packed array with variable shift count
+      arr25 = 25'h0004100;
+      for (sh = 6; sh <= 8; sh++) begin
+        `checkh(9'(arr25 >> sh), 9'(25'h0004100 >> sh));
+      end
+
+      // Unsigned packed array of signed elements vs signed packed array
+      arr_u = 16'hff00;
+      arr_s = 16'hff00;
+      `checkh(8'(arr_u >>> 12), 8'h0f);
+      `checkh(8'(arr_s >>> 12), 8'hff);
+      `checkh(24'(16'(arr_u)), 24'h00ff00);
+      `checkh(24'(16'(arr_s)), 24'hffff00);
+      `checkh(24'(arr_u), 24'h00ff00);
+      `checkh(24'(arr_s), 24'hffff00);
+    end
 
     $write("*-* All Finished *-*\n");
     $finish;
