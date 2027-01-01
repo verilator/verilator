@@ -2378,23 +2378,10 @@ class RandomizeVisitor final : public VNVisitor {
                 savesp = new AstAssign{fl, new AstVarRef{fl, objVarp, VAccess::WRITE},
                                        newExprp(VAccess::READ)};
                 if (inLoop) {
-                    AstQueueDType* const queueDTypep = new AstQueueDType{fl, dtypep, nullptr};
-                    v3Global.rootp()->typeTablep()->addTypesp(queueDTypep);
-                    AstVar* const queuep = newSaveTempp(funcp, "__Vobjs", queueDTypep);
-                    AstCMethodHard* const pushp = new AstCMethodHard{
-                        fl, new AstVarRef{fl, queuep, VAccess::WRITE}, VCMethod::ARRAY_PUSH_BACK,
-                        new AstVarRef{fl, objVarp, VAccess::READ}};
-                    pushp->dtypeSetVoid();
-                    AstCMethodHard* const popp
-                        = new AstCMethodHard{fl, new AstVarRef{fl, queuep, VAccess::READWRITE},
-                                             VCMethod::ARRAY_POP_FRONT};
-                    popp->dtypeSetVoid();
-                    savesp->addNext(pushp->makeStmt());
-                    handleRestoresp = new AstAssign{
-                        fl, new AstVarRef{fl, objVarp, VAccess::WRITE},
-                        new AstQueueSel{fl, new AstVarRef{fl, queuep, VAccess::READ},
-                                        new AstConst{fl, 0}}};
-                    handleRestoresp->addNext(popp->makeStmt());
+                    savesp->addNext(newSaveValuep(
+                        funcp, dtypep,
+                        [&](const VAccess access) { return new AstVarRef{fl, objVarp, access}; },
+                        true, handleRestoresp));
                 }
                 handleRestoresp = AstNode::addNextNull(
                     handleRestoresp, new AstAssign{fl, newExprp(VAccess::WRITE),
