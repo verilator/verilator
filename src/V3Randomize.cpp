@@ -2299,7 +2299,9 @@ class RandomizeVisitor final : public VNVisitor {
             if (!varp->rand().isRandomizable()) return;
             // A failed call does not use up a value of the cycle (IEEE 1800-2023 18.4.2). The
             // state belongs to the class whose randomize() uses it, also for an inherited varp.
-            if (AstVar* const statep = varp->isRandC() ? randcStatep(varp, classp) : nullptr) {
+            // The solver keeps the cycle of a variable that it owns.
+            if (varp->isRandC() && !varp->user3()) {
+                AstVar* const statep = randcStatep(varp, classp);
                 savesp = AstNode::addNextNull(
                     savesp, newSaveValuep(
                                 funcp, statep->dtypep(),
