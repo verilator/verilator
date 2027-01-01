@@ -1,8 +1,7 @@
 // DESCRIPTION: Verilator: Verilog Test module
 //
 // Generate conditions that specialize a parameterized class *inline*
-// (`C#(N)::b`, `$bits(C#(N))`) rather than through an intermediate
-// localparam or typedef alias.
+// (`C#(N)::b`, `$bits(C#(N))`) and through typedef aliases.
 //
 // V3Param's visit(AstGenIf/GenBlock/GenCase) iterates the condition
 // before folding it, which queues the class reference in m_cellps via
@@ -39,7 +38,79 @@ module Tag #(
   initial $write("Tag ID=%0d\n", ID);
 endmodule
 
+class Box #(
+    int N = 1
+);
+  logic [N-1:0] data;
+endclass
+typedef Box#(3) c3_t;
+
+package pkg;
+  typedef Box#(5) c5_t;
+endpackage
+
+interface ifc #(
+    int W = 1
+);
+  logic [W-1:0] data;
+endinterface
+typedef virtual ifc #(7) vif_t;
+
+interface Types;
+  typedef Box#(4) cls_t;
+endinterface
+
+module Compare #(
+    int ID = 0
+);
+  if (type (c3_t) == type (Box#(3))) begin : gen_same
+    c3_t obj;
+  end
+  else begin : gen_other
+    initial `stop;
+  end
+endmodule
+
 module t;
+  Compare #(1) u_a ();
+  Compare #(2) u_b ();
+
+  Types u_types ();
+  typedef u_types.cls_t alias_t;
+  alias_t alias_obj;
+  initial `checkh($bits(alias_obj.data), 32'd4);
+
+
+  // A typedef used in a generate condition must still denote its specialized type.
+  if (type (c3_t) != type (0)) begin : gen_class
+    c3_t obj = new;
+    initial `checkh($bits(obj.data), 32'd3);
+  end
+  else begin : bad_class
+    initial `stop;
+  end
+
+  if (type (pkg::c5_t) != type (0)) begin : gen_pkg
+    pkg::c5_t obj = new;
+    initial `checkh($bits(obj.data), 32'd5);
+  end
+  else begin : bad_pkg
+    initial `stop;
+  end
+
+  if (type (vif_t) != type (0)) begin : gen_iface
+    ifc #(7) u_ifc ();
+    vif_t vif;
+    initial begin
+      vif = u_ifc;
+      vif.data = 7'h55;
+      `checkh(u_ifc.data, 7'h55);
+    end
+  end
+  else begin : bad_iface
+    initial `stop;
+  end
+
   // Class in the compilation unit, reached with a single '::'
   virtual class C #(
       parameter int a
@@ -89,6 +160,7 @@ module t;
   initial begin
     `checkh(C#(3)::b, 32'd3);
     `checkh(P::cfg#(12)::width, 32'd12);
+    #1;
     $write("*-* All Finished *-*\n");
     $finish;
   end

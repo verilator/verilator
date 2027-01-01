@@ -3604,12 +3604,16 @@ class ParamVisitor final : public VNVisitor {
         if (!isCircular && nodep->typedefp() && !nodep->skipRefOrNullp()) {
             m_processor.resolveDeferredDotsReachableFrom(nodep, m_modp);
         }
+        // A captured typedef belongs to the interface clone. Visiting the template here
+        // would copy its visited mark to the clone before the queued reference is processed.
+        // Defer virtual interfaces in generate conditions so the surviving arm can queue them.
         if (isCircular) {
             nodep->v3error("Typedef's type is circular: " << nodep->prettyName());
-        } else if (!m_inGenerateCond && nodep->typedefp() && nodep->subDTypep()
-                   && (VN_IS(nodep->subDTypep()->skipRefOrNullp(), IfaceRefDType)
+        } else if (nodep->typedefp() && nodep->subDTypep()
+                   && !V3LinkDotIfaceCapture::captureTag(nodep)
+                   && ((!m_inGenerateCond
+                        && VN_IS(nodep->subDTypep()->skipRefOrNullp(), IfaceRefDType))
                        || VN_IS(nodep->subDTypep()->skipRefOrNullp(), ClassRefDType))) {
-            // A generate condition cannot queue the shared type. See iterateGenerateCond.
             iterate(nodep->skipRefp());
         }
         iterateChildren(nodep);
@@ -3659,6 +3663,11 @@ class ParamVisitor final : public VNVisitor {
         if (nodep->user2SetOnce()) return;
         checkParamNotHierRecurse(nodep->paramsp());
         visitCellOrClassRef(nodep, false);
+        // Specialize both operands before folding a generate type comparison. A shared
+        // typedef may already have been specialized by another instance.
+        if (m_inGenerateCond && nodep->classp() && nodep->classp()->hasGParam()) {
+            m_processor.nodeDeparam(nodep, nodep->classp(), m_modp, m_modp->someInstanceName());
+        }
     }
     void visit(AstNodeDType* nodep) override {
         if (nodep->user2SetOnce()) return;
