@@ -288,6 +288,18 @@ class CyclicSolved;
   }
 endclass
 
+class CyclicOrder;
+  randc bit v;
+  rand bit [6:0] a;
+  rand bit [6:0] b;
+  constraint cv {
+    v inside {0, 1};
+    a != b;
+  }
+  constraint ab {solve a before b;}
+  constraint ba {solve b before a;}
+endclass
+
 module t;
   initial begin
     // randomize(): the solver fails, so the member it does not own is not filled
@@ -788,6 +800,28 @@ module t;
         randomize_result = cs.randomize();
         `checkd(randomize_result, 1);
         `checkd(cs.v, !first);
+      end
+    end
+
+    // The same when randomize() fails without asking the solver, here for a circular order
+    begin
+      CyclicOrder co;
+      bit first;
+      int randomize_result;
+      co = new;
+      for (int i = 0; i < 8; i++) begin
+        co.ba.constraint_mode(0);
+        randomize_result = co.randomize();
+        `checkd(randomize_result, 1);
+        first = co.v;
+        co.ba.constraint_mode(1);
+        randomize_result = co.randomize();
+        `checkd(randomize_result, 0);
+        `checkd(co.v, first);
+        co.ba.constraint_mode(0);
+        randomize_result = co.randomize();
+        `checkd(randomize_result, 1);
+        `checkd(co.v, !first);
       end
     end
 

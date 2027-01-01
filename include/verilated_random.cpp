@@ -1007,7 +1007,8 @@ bool VlRandomizer::nextRandomize(VlRNGReseeds& rngr, bool checkOnly) {
     }
     // A failed call does not use up a value of the randc cycle (IEEE 1800-2023 18.4.2)
     if (!result) {
-        m_randcUsedValues.swap(m_randcSavedValues);
+        // Nothing is set aside when the solver gave no answer, and the cycle is intact
+        if (!m_randcSavedValues.empty()) m_randcUsedValues.swap(m_randcSavedValues);
         m_randcConstraintHash = randcHash;
     }
     m_randcSavedValues.clear();
