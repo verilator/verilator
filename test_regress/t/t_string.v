@@ -202,6 +202,28 @@ module t (
     `checkd(c.count(), cyc[0] ? 11 : 0);
   end
 
+  // Equality with a constant, on values known only at runtime
+  function automatic string with_nul();
+    return $sformatf("a%cb", 8'd0);
+  endfunction
+  localparam string WITH_NUL = with_nul();
+  always @(posedge clk) begin
+    string op;
+    string op_nul;
+    op = cyc[0] ? "add" : "";
+    `checkh(op == "add", cyc[0]);
+    `checkh(op != "add", !cyc[0]);
+    `checkh(op == "addi", 1'b0);
+    `checkh(op == "ad", 1'b0);
+    `checkh(op == "", !cyc[0]);
+    `checkh(op != "", cyc[0]);
+    `checkh((op != "") & cyc[1], cyc[0] & cyc[1]);
+    `checkh(cyc[1] & (op != ""), cyc[0] & cyc[1]);
+    op_nul = cyc[0] ? WITH_NUL : "ab";
+    `checkh(op_nul == WITH_NUL, cyc[0]);
+    `checkh(op_nul != WITH_NUL, !cyc[0]);
+  end
+
   // Concatenations with formatted strings
   always @(posedge clk) begin
     string fmt;

@@ -302,6 +302,7 @@ public:
     void emitCvtPackStr(AstNode* nodep);
     void emitConstant(AstConst* nodep);
     void emitConstantString(const AstConst* nodep);
+    bool emitEqNLiteral(AstNodeBiop* nodep, bool negate);
     void emitVarReset(const string& prefix, AstVar* varp, bool constructing);
     VarResetCode emitVarResetRecurse(const AstVar* varp, bool constructing,
                                      const string& varNameProtected, AstNodeDType* dtypep,
@@ -1683,6 +1684,12 @@ public:
         } else {
             emitOpName(nodep, nodep->emitC(), nodep->lhsp(), nullptr, nullptr);
         }
+    }
+    void visit(AstEqN* nodep) override {
+        if (!emitEqNLiteral(nodep, false)) visit(static_cast<AstNodeBiop*>(nodep));
+    }
+    void visit(AstNeqN* nodep) override {
+        if (!emitEqNLiteral(nodep, true)) visit(static_cast<AstNodeBiop*>(nodep));
     }
     void visit(AstNodeBiop* nodep) override {
         if (nodep->emitCheckMaxWords() && nodep->widthWords() > VL_MULS_MAX_WORDS) {
