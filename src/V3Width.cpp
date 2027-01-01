@@ -3145,6 +3145,11 @@ class WidthVisitor final : public VNVisitor {
                 default: nodep->v3fatalSrc("Unhandled attribute type");
                 }
             } else {
+                if (nodep->attrType() == VAttrType::DIM_BITS && !isBitstreamDType(dtypep, false)) {
+                    nodep->v3error("$bits requires a bit-stream type, but "
+                                   << dtypep->prettyDTypeNameQ()
+                                   << " is not a bit-stream type (IEEE 1800-2023 20.6.2)");
+                }
                 const std::pair<uint32_t, uint32_t> dimpair = dtypep->skipRefp()->dimensions(true);
                 const uint32_t msbdim = dimpair.first + dimpair.second;
                 if (!nodep->dimp() || msbdim < 1) {
