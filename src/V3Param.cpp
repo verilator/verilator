@@ -3606,9 +3606,10 @@ class ParamVisitor final : public VNVisitor {
         }
         if (isCircular) {
             nodep->v3error("Typedef's type is circular: " << nodep->prettyName());
-        } else if (nodep->typedefp() && nodep->subDTypep()
+        } else if (!m_inGenerateCond && nodep->typedefp() && nodep->subDTypep()
                    && (VN_IS(nodep->subDTypep()->skipRefOrNullp(), IfaceRefDType)
                        || VN_IS(nodep->subDTypep()->skipRefOrNullp(), ClassRefDType))) {
+            // A generate condition cannot queue the shared type. See iterateGenerateCond.
             iterate(nodep->skipRefp());
         }
         iterateChildren(nodep);
