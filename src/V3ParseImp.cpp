@@ -210,12 +210,10 @@ AstPragma* V3ParseImp::createTimescale(FileLine* fl, bool unitSet, double unitVa
         }
     }
     v3Global.rootp()->timeprecisionMerge(fl, prec);
-    if (unit.isNone()) {
-        return nullptr;
-    } else {
-        unit = v3Global.opt.timeComputeUnit(unit);
-        return new AstPragma{fl, unit};
-    }
+    if (unit.isNone() && prec.isNone()) return nullptr;
+    if (!unit.isNone()) unit = v3Global.opt.timeComputeUnit(unit);
+    if (!prec.isNone()) prec = v3Global.opt.timeComputePrec(prec);
+    return new AstPragma{fl, unit, prec};
 }
 
 void V3ParseImp::lexVerilatorCmtLintSave(const FileLine* fl) { m_lexLintState.push_back(*fl); }

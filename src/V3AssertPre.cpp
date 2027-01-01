@@ -462,8 +462,8 @@ private:
             trigp->dtypeSetBit();
             ifp->condp(new AstLogAnd{flp, ifp->condp()->unlinkFrBack(), trigp});
             // A skew rounding to no time precision ticks is a zero skew
-            AstNodeExpr* const ticksp
-                = V3Timing::delayToTicks(skewp->cloneTree(false), m_modp->timeunit());
+            AstNodeExpr* const ticksp = V3Timing::delayToTicks(
+                skewp->cloneTree(false), m_modp->timeunit(), m_modp->timeprecision());
             const bool zeroSkew = ticksp->isZero();
             VL_DO_DANGLING(ticksp->deleteTree(), ticksp);
             if (zeroSkew || !skewp->fileline()->timingOn()) {
@@ -500,6 +500,7 @@ private:
                 if (v3Global.opt.timing().isSetTrue()) {
                     AstDelay* const delayp = new AstDelay{flp, skewp->unlinkFrBack(), false};
                     delayp->timeunit(m_modp->timeunit());
+                    delayp->timeprecision(m_modp->timeprecision());
                     delayp->addStmtsp(applyp);
                     applyp = delayp;
                 } else if (v3Global.opt.timing().isSetFalse()) {
@@ -1693,6 +1694,7 @@ private:
             }
             AstDelay* const delayp = new AstDelay{flp, new AstConst{flp, 1}, false};
             delayp->timeunit(m_modp->timeunit());
+            delayp->timeprecision(m_modp->timeprecision());
             loopp->addStmtsp(new AstIf{
                 flp, new AstLogNot{flp, new AstVarRef{flp, donep, VAccess::READ}}, delayp});
 

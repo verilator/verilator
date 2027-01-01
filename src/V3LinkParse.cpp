@@ -831,6 +831,7 @@ class LinkParseVisitor final : public VNVisitor {
         cleanFileline(nodep);
         UASSERT_OBJ(m_modp, nodep, "Delay not under module");
         nodep->timeunit(m_modp->timeunit());
+        nodep->timeprecision(m_modp->timeprecision());
         iterateChildren(nodep);
     }
 
@@ -945,7 +946,10 @@ class LinkParseVisitor final : public VNVisitor {
         // Module: Create sim table for entire module and iterate
         cleanFileline(nodep);
         // Classes inherit from upper package
-        if (m_modp && nodep->timeunit().isNone()) nodep->timeunit(m_modp->timeunit());
+        if (m_modp && nodep->timeunit().isNone()) {
+            nodep->timeunit(m_modp->timeunit());
+            nodep->timeprecision(m_modp->timeprecision());
+        }
         m_modp = nodep;
         if (VN_IS(nodep, Iface)) m_inInterface = true;  // Start or stay within interface
         m_anonUdpId = 0;
