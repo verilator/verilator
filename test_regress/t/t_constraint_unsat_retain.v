@@ -248,6 +248,23 @@ class UnsatStructOwner;
   constraint good {c == 7;}
 endclass
 
+class SuperBase;
+  rand Unsat child;
+  function new();
+    child = new;
+  endfunction
+endclass
+
+class SuperMid extends SuperBase;
+  function int superRandomize();
+    return super.randomize();
+  endfunction
+endclass
+
+class SuperLast extends SuperMid;
+  rand bit [14:0] x;
+endclass
+
 class Leaf;
   rand bit [14:0] x;
   constraint good {x == 7;}
@@ -741,6 +758,17 @@ module t;
       `checkd(lbo.box.h.x, 7);
       `checkd(lbo.boxes[1].hs[1].x, 7);
       `checkd(lbo.box.skipped.x, 106);
+    end
+
+    // super.randomize() is not a virtual call, so the object can be of a subclass
+    begin
+      SuperLast sl;
+      int randomize_result;
+      sl = new;
+      sl.x = 11;
+      randomize_result = sl.superRandomize();
+      `checkd(randomize_result, 0);
+      `checkd(sl.x, 11);
     end
 
     // A failed call does not use up a value of a randc cycle (IEEE 1800-2023 18.4.2): the
