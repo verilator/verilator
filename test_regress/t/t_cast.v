@@ -174,6 +174,9 @@ module t;
       automatic logic [1:0][1:0][7:0] arr3d;
       automatic arr2x8_t arr_td;
       automatic logic [3:2][7:0] arr_nz;
+      // verilator lint_off ASCRANGE
+      automatic logic [0:2][7:0] arr_asc;
+      // verilator lint_on ASCRANGE
       automatic bit [2:0][7:0] arr_bit;
       automatic logic [4:0][4:0] arr25;
       automatic s8_t [1:0] arr_u;
@@ -200,6 +203,8 @@ module t;
       `checkh(8'(arr_td >> 8), 8'hab);
       arr_nz = 16'h5a3c;
       `checkh(8'(arr_nz >> 8), 8'h5a);
+      arr_asc = 24'h345678;
+      `checkh(8'(arr_asc >> 16), 8'h34);
       arr_bit = 24'h123456;
       `checkh(8'(arr_bit >> 16), 8'h12);
 
