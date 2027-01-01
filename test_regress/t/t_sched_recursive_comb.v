@@ -30,7 +30,7 @@ module t;
   function automatic logic [15:0] store(input int depth, input logic [15:0] value);
     if (depth > 0) return store(depth - 1, value);
     shared_v = value;
-    return value;
+    return shared_v + 1;
   endfunction
 
   // The reader must see the write made by the recursive call in the same time step.
@@ -48,6 +48,7 @@ module t;
     #1 clk = 1;
     #1;
     `checkh(shared_v, 16'h486e);
+    `checkh(sink, 16'h486f);
     `checkh(result, 16'h496e);
     `checkh(sampled, 16'h496e);
     source = 16'habcd;

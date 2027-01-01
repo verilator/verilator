@@ -48,6 +48,7 @@
 #include "V3EmitV.h"
 #include "V3Order.h"
 #include "V3SenExprBuilder.h"
+#include "V3StaticPrefix.h"
 #include "V3Stats.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -209,8 +210,14 @@ void collectCallRefsRecurse(AstNode* nodep, Process& process,
         funcp->foreach([&](AstVarRef* refp) {
             if (refp->varp()->isFuncLocal()) return;
             process.m_callRefs.push_back(refp);
-            if (refp->access().isReadOrRW()) process.m_implicitSen.insert(refp->varScopep());
         });
+        // A read after a write of the same bits is not an input to the call.
+        const V3StaticPrefix prefixes{funcp};
+        for (const auto& pair : prefixes.varRefs()) {
+            if (!pair.first->varp()->isFuncLocal() && !pair.second.m_mayRdFirst.empty()) {
+                process.m_implicitSen.insert(pair.first);
+            }
+        }
         collectCallRefsRecurse(funcp, process, seen);
     });
 }
