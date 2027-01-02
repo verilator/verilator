@@ -1240,6 +1240,17 @@ class ConstraintExprVisitor final : public VNVisitor {
                               : nullptr;
             AstNodeExpr* const originalBitp = nodep->bitp();
             iterateChildren(nodep);
+            if (m_structSel && nodep->bitp()->exists([this](const AstSFormatF* fmtp) {
+                    return hasStructModeGate(fmtp);
+                })) {
+                // The in-range condition below would read the index from before its rewrite
+                nodep->v3warn(E_UNSUPPORTED, "Unsupported: queue or dynamic array index read from "
+                                             "an unpacked struct with rand_mode control");
+                VL_DO_DANGLING(sizep->deleteTree(), sizep);
+                nodep->replaceWith(new AstSFormatF{fl, "#b0", false, nullptr});
+                VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                return;
+            }
             AstNodeExpr* const bitp = nodep->bitp()->unlinkFrBack();
             AstSFormatF* newp;
             if (m_structSel) {
@@ -1878,15 +1889,48 @@ class ConstraintExprVisitor final : public VNVisitor {
         }
         FileLine* const fl = nodep->fileline();
         AstSFormatF* newp = nullptr;
-        const AstSFormatF* const frompFmtp = VN_AS(nodep->fromp(), SFormatF);
-        if (frompFmtp->name().rfind("%s.%s", 0) == 0) {
-            // Array element name, possibly already extended by an outer struct member
-            newp = new AstSFormatF{fl, frompFmtp->name() + "." + nodep->name(), false,
-                                   frompFmtp->exprsp()->cloneTreePure(true)};
-            if (newp->exprsp()->nextp()->name().rfind("#x", 0) == 0)
-                newp->exprsp()->nextp()->name("%x");  //  for #x%x to %x
+        AstSFormatF* const fromFormatp = VN_CAST(nodep->fromp(), SFormatF);
+        if (!fromFormatp) {
+            AstCond* const condp = VN_AS(nodep->fromp(), Cond);
+            if (!isRandModeGate(condp->condp())) {
+                condp->v3warn(E_UNSUPPORTED, "Unsupported: member of an unpacked struct chosen "
+                                             "by a conditional operator in a constraint");
+                nodep->replaceWith(new AstSFormatF{fl, "#b0", false, nullptr});
+                VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                if (origp) VL_DO_DANGLING(pushDeletep(origp), origp);
+                return;
+            }
+            // The runtime freezes the members of only this object's non-static variables
+            const AstDynArraySel* const modeSelp = VN_AS(condp->condp(), DynArraySel);
+            const AstVarRef* const modeRefp = VN_CAST(modeSelp->fromp(), VarRef);
+            if (!modeRefp) {
+                nodep->v3warn(E_UNSUPPORTED,
+                              "Unsupported: member of an unpacked struct of another "
+                              "object with rand_mode control in a constraint");
+            } else if (modeRefp->varp()->lifetime().isStatic()) {
+                nodep->v3warn(E_UNSUPPORTED, "Unsupported: member of a static unpacked struct "
+                                             "with rand_mode control in a constraint");
+            }
+            newp = new AstSFormatF{fl, "%s." + nodep->name(), false,
+                                   nodep->fromp()->unlinkFrBack()};
         } else {
-            newp = new AstSFormatF{fl, frompFmtp->name() + "." + nodep->name(), false, nullptr};
+            const bool arrayElement = fromFormatp->name().rfind("%s.%s", 0) == 0;
+            // A nested select preserves the base's rand_mode gate for the outermost hoist
+            const bool gated = VN_IS(fromFormatp->exprsp(), Cond);
+            // An element's arguments stay with its source, which an index condition may clone
+            AstNodeExpr* const argsp = arrayElement ? fromFormatp->exprsp()->cloneTreePure(true)
+                                       : gated      ? fromFormatp->exprsp()->unlinkFrBackWithNext()
+                                                    : nullptr;
+            newp = new AstSFormatF{fl, fromFormatp->name() + "." + nodep->name(), false, argsp};
+            if (arrayElement && newp->exprsp()->nextp()->name().rfind("#x", 0) == 0) {
+                newp->exprsp()->nextp()->name("%x");
+            }
+        }
+        const AstNodeDType* const dtypep = nodep->dtypep()->skipRefp();
+        if (dtypep->isNonPackedArray() && !VN_IS(dtypep, UnpackArrayDType)
+            && hasStructModeGate(newp)) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: variable-size array member of an unpacked "
+                                         "struct with rand_mode control in a constraint");
         }
         nodep->replaceWith(newp);
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
@@ -2031,6 +2075,14 @@ class ConstraintExprVisitor final : public VNVisitor {
             }
             handle.relink(indexp);
             AstSFormatF* const newp = editSMT(nodep, nodep->fromp(), indexp);
+            if (newp && hasStructModeGate(VN_CAST(newp->exprsp(), SFormatF))) {
+                newp->v3warn(E_UNSUPPORTED, "Unsupported: random index into an array member of "
+                                            "an unpacked struct with rand_mode control");
+                // An enclosing field select must not hoist a read at the pre-solve index
+                newp->replaceWith(new AstSFormatF{fl, "#b0", false, nullptr});
+                VL_DO_DANGLING(pushDeletep(newp), newp);
+                return;
+            }
             renameArrayExpr(newp);
         } else {
             // Index is constant or non-rand -- format as hex literal.
@@ -2060,6 +2112,15 @@ class ConstraintExprVisitor final : public VNVisitor {
         AstClass* const classp = VN_CAST(varp->user2p(), Class);
         return classp && (classp->user2p() == varp || findStaticRandModeVarMember(classp) == varp);
     }
+    // A member name whose struct base is still behind a rand_mode condition
+    bool hasStructModeGate(const AstSFormatF* fmtp) const {
+        if (!fmtp || fmtp->name().rfind("%s.", 0) != 0) return false;
+        const AstCond* const condp = VN_CAST(fmtp->exprsp(), Cond);
+        if (!condp || !isRandModeGate(condp->condp())) return false;
+        const AstSFormatF* const valuep = VN_CAST(condp->elsep(), SFormatF);
+        return valuep && valuep->exprsp()
+               && VN_IS(valuep->exprsp()->dtypep()->skipRefp(), StructDType);
+    }
     // Lift a rand_mode Cond above the (select ...) chain of a frozen array element.
     bool hoistRandModeOverSelectAndMember(AstSFormatF* newp, AstNodeExpr* origp) {
         if (m_deferRandModeHoist) return false;
@@ -2082,6 +2143,17 @@ class ConstraintExprVisitor final : public VNVisitor {
         }
         if (!modeCondp) return false;
         FileLine* const fl = newp->fileline();
+        const AstNodeUOrStructDType* const structp
+            = VN_CAST(origp->dtypep()->skipRefp(), NodeUOrStructDType);
+        if (structp && !structp->packed() && hasStructModeGate(frames.back())) {
+            // The frozen value of an unpacked struct has no SMT form
+            newp->v3warn(E_UNSUPPORTED, "Unsupported: unpacked struct value from an unpacked "
+                                        "struct with rand_mode control in a constraint");
+            newp->replaceWith(new AstSFormatF{fl, "#b0", false, nullptr});
+            VL_DO_DANGLING(pushDeletep(newp), newp);
+            VL_DO_DANGLING(pushDeletep(origp), origp);
+            return true;
+        }
         AstNodeExpr* const modep = modeCondp->condp()->unlinkFrBack();
         AstNodeExpr* activep = modeCondp->thenp()->unlinkFrBack();
         // Rebuild the select chain text around the SMT name, innermost first
@@ -2561,6 +2633,12 @@ class ConstraintExprVisitor final : public VNVisitor {
             nodep->replaceWith(nodep->exprp()->unlinkFrBack());
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
             return;
+        }
+        // A struct mode gate still inside a member name cannot be emitted as SMT
+        if (nodep->exprp()->exists(
+                [this](const AstSFormatF* fmtp) { return hasStructModeGate(fmtp); })) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: whole unpacked array member of a struct "
+                                         "with rand_mode control in a constraint");
         }
         // Emit as soft or hard constraint per IEEE 1800-2023 18.5.13
         const VCMethod method
