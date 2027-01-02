@@ -387,9 +387,6 @@ class ParamProcessor final {
     // member names cached for fast lookup
     VMemberMap m_memberMap;
 
-    // Type references in declarations linked to an inherited typedef. Declarations stay in the
-    // tree until after ParamClassRefDTypeRelinkVisitor, which reads these.
-    std::unordered_set<const AstRefDType*> m_inheritedTypeRefs;
     const AstNodeModule* m_visitModp = nullptr;  // Module whose references ParamVisitor queued
     bool m_visitBaseQueued = false;  // ParamVisitor queued m_visitModp's base, to specialize it
     std::unordered_set<const AstNode*> m_inheritBaseps;  // Bases specialized for a lookup
@@ -882,11 +879,13 @@ private:
     void replaceRefsRecurse(AstNode* const nodep, const AstClass* const oldClassp,
                             AstClass* const newClassp) {
         // Self references linked in the first pass of V3LinkDot.cpp should point to the default
-        // instance.
+        // instance, except the bare class name before :: (IEEE 1800-2023 8.25.1)
         if (AstClassRefDType* const classRefp = VN_CAST(nodep, ClassRefDType)) {
             if (classRefp->classp() == oldClassp) classRefp->classp(newClassp);
         } else if (AstClassOrPackageRef* const classRefp = VN_CAST(nodep, ClassOrPackageRef)) {
-            if (classRefp->classOrPackageSkipp() == oldClassp)
+            const bool isBare
+                = classRefp->classOrPackageNodep() == oldClassp && !classRefp->paramsp();
+            if (classRefp->classOrPackageSkipp() == oldClassp && !isBare)
                 classRefp->classOrPackagep(newClassp);
         } else if (AstTypedef* const typedefp = VN_CAST(nodep, Typedef)) {
             // Update typedefs that refer to the old class to point to the new class
@@ -1482,6 +1481,10 @@ private:
         AstClass* srcClassp = VN_CAST(classRefp->classOrPackageNodep(), Class);
         if (srcClassp && srcClassp->hasGParam()) {
             classRefDeparam(classRefp, srcClassp);
+            return;
+        }
+        if (srcClassp) {  // Without parameters, e.g. the current specialization
+            linkClassMemberType(refp, srcClassp);
             return;
         }
 
@@ -2615,10 +2618,7 @@ private:
         linkClassType(nodep, memberp, memberClassp);
         // An override is consumed by specialization, but a declaration is kept, so V3WidthCommit
         // checks access to the typedef from the declaring class
-        if (inDecl && nodep->typedefp()) {
-            nodep->classOrPackagep(memberClassp);
-            m_inheritedTypeRefs.emplace(nodep);
-        }
+        if (inDecl && nodep->typedefp()) nodep->classOrPackagep(memberClassp);
     }
 
 public:
@@ -2656,10 +2656,6 @@ public:
         }
         return nullptr;
     }
-    bool isInheritedTypeRef(const AstRefDType* refp) const {
-        return m_inheritedTypeRefs.count(refp);
-    }
-
     void visitModp(const AstNodeModule* modp) {
         m_visitModp = modp;
         m_visitBaseQueued = false;
@@ -2873,185 +2869,22 @@ public:
 
 class ParamClassRefDTypeRelinkVisitor final : public VNVisitor {
 
-    ParamProcessor& m_processor;  // Finds members through bases, knows inherited links
-
-    // Owner-tracking state for the post-clone REFDTYPE typedef retargeting
-    // (see retargetRefDType()). m_ownerModp is the most recently entered
-    // AstNodeModule (or AstClass). m_origNameToClone / m_ambiguous are
-    // rebuilt lazily on the first AstRefDType visit per owner; the
-    // m_ownerMapForp cache key avoids rebuilding when the owner is unchanged
-    // (e.g. across siblings under the same parent).
-    AstNodeModule* m_ownerModp = nullptr;
-    AstNodeModule* m_ownerMapForp = nullptr;  // Owner for which m_origNameToClone was last built
-    std::unordered_map<std::string, AstClass*> m_origNameToClone;
-    std::unordered_set<std::string> m_ambiguous;  // Original names that map to more than one clone
-
-    // Key of a class's template, as a specialization shares the origName and scope of the
-    // template, while same-named classes of different packages differ in scope
-    static string classKey(const AstClass* classp) {
-        return classp->dtypeNameScope() + classOrigName(classp);
-    }
-
-    void ensureOwnerMap() {
-        if (m_ownerMapForp == m_ownerModp) return;
-        m_ownerMapForp = m_ownerModp;
-        m_origNameToClone.clear();
-        m_ambiguous.clear();
-        if (!m_ownerModp) return;
-        // Skip bare/generic class templates: their bodies are not
-        // authoritative for any specialization, and their self-typedefs
-        // (e.g. `typedef cls#(P,Q) this_type;` inside a parameterized class)
-        // would otherwise be treated as ground truth and cause REFDTYPEs in
-        // the body to be retargeted at the bare template.
-        if (AstClass* const ownerClassp = VN_CAST(m_ownerModp, Class)) {
-            if (ownerClassp->hasGParam()) return;
-        }
-        for (AstNode* const sp : m_ownerModp->stmtspList()) {
-            AstTypedef* const tdp = VN_CAST(sp, Typedef);
-            if (!tdp) continue;
-            AstClassRefDType* const crdtp = VN_CAST(tdp->subDTypep(), ClassRefDType);
-            if (!crdtp || !crdtp->classp()) continue;
-            AstClass* const targetp = crdtp->classp();
-            // A typedef pointing at a still-generic template is a forward
-            // declaration / unresolved reference, not ground truth.
-            if (targetp->hasGParam()) continue;
-            const std::string origName = classKey(targetp);
-            const auto pair = m_origNameToClone.emplace(origName, targetp);
-            // Two locally-resolved typedefs pointing at different
-            // specializations of the same template -> ambiguous; we cannot
-            // safely guess which one a stripped REFDTYPE meant.
-            if (!pair.second && pair.first->second != targetp) m_ambiguous.insert(origName);
-        }
-    }
-
-    // A class's name before specialization (e.g. "holder" for "holder__Tz1").
-    static string classOrigName(const AstClass* classp) {
-        return classp->origName().empty() ? classp->name() : classp->origName();
-    }
-
-    // Re-resolve REFDTYPE.typedefp/refDTypep using the containing module's
-    // own resolved typedef chain. The eager retargeting in moduleFindOrClone
-    // blindly retargets every captured entry to whichever sibling clone is
-    // being created, so when a referenced parameterized class is cloned more
-    // than once (e.g. driver -> driver__I5 + driver__I6), the second sibling
-    // stomps the bindings made by the first. By this point each owner's
-    // typedefs have been correctly bound (via classRefDeparam), so we use
-    // those local typedefs as ground truth.
-    void retargetRefDType(AstRefDType* refp) {
-        if (!m_ownerModp) return;
-        // An inherited member is not named through an owner's typedef
-        if (m_processor.isInheritedTypeRef(refp)) return;
-
-        // IEEE 1800-2023 8.25.1: a bare class-qualified reference to the class
-        // being compiled means the current specialization, but V3LinkDot binds
-        // it to the default instance, so a typedef reached through it widens
-        // with the template's defaults (#8348). Rebind it to the
-        // specialization's own typedef.
-        if (AstClass* const ownerClassp = VN_CAST(m_ownerModp, Class)) {
-            if (!ownerClassp->hasGParam() && !refp->paramsp()) {
-                // What the reference resolves to: the class it is qualified
-                // by, as an inherited typedef's owner is a base, else its
-                // typedef's owner if linked.
-                const AstClass* refClassp = nullptr;
-                if (const AstClassOrPackageRef* const classRefp
-                    = VN_CAST(refp->classOrPackageOpp(), ClassOrPackageRef)) {
-                    refClassp = VN_CAST(classRefp->classOrPackageSkipp(), Class);
-                } else if (AstTypedef* const tdp = refp->typedefp()) {
-                    refClassp = VN_CAST(V3LinkDotIfaceCapture::findOwnerModule(tdp), Class);
-                }
-                // Same originating class => bare self reference (another
-                // specialization would carry #(), rejected above).
-                if (refClassp && refClassp != ownerClassp
-                    && classOrigName(refClassp) == classOrigName(ownerClassp)) {
-                    AstClass* memberClassp = nullptr;
-                    AstTypedef* const selfTdp
-                        = VN_CAST(m_processor.findClassMember(ownerClassp, refp->name(),
-                                                              memberClassp /*ref*/),
-                                  Typedef);
-                    if (selfTdp) {
-                        UINFO(9, "post-param REFDTYPE self-reference retarget: "
-                                     << refp << " from " << refClassp->name() << " to "
-                                     << ownerClassp->name());
-                        refp->typedefp(selfTdp);
-                        refp->classOrPackagep(memberClassp);
-                        refp->refDTypep(selfTdp->subDTypep());
-                        return;
-                    }
-                }
-            }
-        }
-
-        AstTypedef* const oldTdp = refp->typedefp();
-        if (!oldTdp) return;
-        AstClass* const oldOwnerp = VN_CAST(V3LinkDotIfaceCapture::findOwnerModule(oldTdp), Class);
-        if (!oldOwnerp) return;
-
-        ensureOwnerMap();
-        if (m_origNameToClone.empty()) return;
-        const std::string origName = classKey(oldOwnerp);
-        if (m_ambiguous.count(origName)) {
-            // The owner has two locally-resolved typedefs pointing at
-            // different specializations of the same template, e.g.:
-            //   typedef driver #(.IW(5)) drv5_t;
-            //   typedef driver #(.IW(6)) drv6_t;
-            // A stripped REFDTYPE only carries the origName, so we cannot
-            // tell which sibling it meant; leave it alone.
-            UINFO(9, "post-param REFDTYPE retarget skipped (ambiguous owner '" << origName
-                                                                               << "'): " << refp);
-            return;
-        }
-        const auto it = m_origNameToClone.find(origName);
-        if (it == m_origNameToClone.end()) return;
-        AstClass* const correctClassp = it->second;
-        if (correctClassp == oldOwnerp) return;
-        AstTypedef* const newTdp
-            = V3LinkDotIfaceCapture::findTypedefInModule(correctClassp, refp->name());
-        if (!newTdp) {
-            // The owner map says correctClassp is the right specialization,
-            // but it does not declare a typedef named refp->name(). Caveats
-            // of findTypedefInModule (e.g. typedef declared in a base class,
-            // not the specialization we resolved to) can land us here.
-            UINFO(9, "post-param REFDTYPE retarget skipped (no typedef '"
-                         << refp->name() << "' in " << correctClassp->name() << "): " << refp);
-            return;
-        }
-        // typedefp / classOrPackagep / refDTypep must agree. If newTdp lacks
-        // a subDTypep we cannot keep all three in sync, so skip the entire
-        // retarget rather than leaving the REFDTYPE half-updated.
-        if (!newTdp->subDTypep()) {
-            UINFO(9, "post-param REFDTYPE retarget skipped (newTdp has null subDTypep): " << refp);
-            return;
-        }
-        refp->typedefp(newTdp);
-        refp->classOrPackagep(correctClassp);
-        refp->refDTypep(newTdp->subDTypep());
-        UINFO(9, "post-param REFDTYPE re-resolve: " << refp << " from " << oldOwnerp->name()
-                                                    << " to " << correctClassp->name());
-    }
+    VMemberMap& m_memberMap;  // Members of classes
 
 public:
-    ParamClassRefDTypeRelinkVisitor(AstNetlist* netlistp, ParamProcessor& processor)
-        : m_processor{processor} {
+    ParamClassRefDTypeRelinkVisitor(AstNetlist* netlistp, VMemberMap& memberMap)
+        : m_memberMap{memberMap} {
         iterate(netlistp);
-    }
-    void visit(AstNodeModule* nodep) override {
-        VL_RESTORER(m_ownerModp);
-        m_ownerModp = nodep;
-        iterateChildren(nodep);
     }
     void visit(AstRefDType* nodep) override {
         iterateChildren(nodep);
         // Redirect a reference to a class template's type parameter to its default clone
         if (AstParamTypeDType* const paramtypep = VN_CAST(nodep->refDTypep(), ParamTypeDType)) {
-            if (AstParamTypeDType* const newp
-                = defaultCloneMember(m_processor.memberMap(), paramtypep)) {
+            if (AstParamTypeDType* const newp = defaultCloneMember(m_memberMap, paramtypep)) {
                 nodep->refDTypep(newp);
                 nodep->classOrPackagep(VN_AS(newp->aboveLoopp(), Class));
             }
         }
-        // Retarget REFDTYPE.typedefp using the current owner's own
-        // resolved typedefs as ground truth (handles sibling-clone stomping).
-        retargetRefDType(nodep);
     }
     void visit(AstNode* nodep) override { iterateChildren(nodep); }
 };
@@ -4310,8 +4143,7 @@ public:
             }
         });
 
-        const ParamClassRefDTypeRelinkVisitor paramClassDTypeRelinkVisitor{
-            netlistp, paramVisitor.processor()};
+        const ParamClassRefDTypeRelinkVisitor paramClassDTypeRelinkVisitor{netlistp, memberMap};
 
         relinkDots();
 
