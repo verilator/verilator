@@ -56,6 +56,23 @@ module t;
     @(negedge changed_clk);
   end
 
+  // Same, when the awaited edge also drives another clock and a nonblocking assignment
+  bit gen_src_clk = 0;
+  bit gen_clk = 0;
+  bit gen_q = 0;
+  int gen_count = 0;
+  int gen_src_count = 0;
+  always @(negedge gen_src_clk) begin
+    gen_clk = ~gen_clk;
+    if (gen_clk) gen_q <= ~gen_q;
+  end
+  always @(posedge gen_clk) ++gen_count;
+  always @(posedge gen_src_clk) ++gen_src_count;
+  initial begin
+    #1 gen_src_clk = 1;
+    @(negedge gen_src_clk);
+  end
+
   initial begin
     #40;
     `checkd(cnt1, 20);
@@ -64,6 +81,8 @@ module t;
     `checkd(rising_count, 1);
     `checkd(falling_count, 1);
     `checkd(changed_count, 1);
+    `checkd(gen_count, 0);
+    `checkd(gen_src_count, 1);
     $write("*-* All Finished *-*\n");
     $finish;
   end

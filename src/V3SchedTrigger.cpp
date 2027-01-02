@@ -1005,6 +1005,10 @@ public:
 
             const std::map<size_t, std::map<size_t, std::vector<AstNodeExpr*>>>
                 usedTrigsToUsingTrees = getUsedTriggersToTrees(usedTriggers);
+            // Words holding any computed trigger, including those sharing a prevValue variable
+            // with an awaited one, which are not in 'usedTrigsToUsingTrees'
+            std::set<size_t> usedWords;
+            for (const size_t idx : usedTriggers) usedWords.insert(idx / TriggerKit::WORD_SIZE);
             usedTriggers.clear();
 
             // Helper returning expression getting array index `idx` from `scocep` with access
@@ -1048,8 +1052,7 @@ public:
 
             AstVarScope* const vscAccp = m_trigKit.vscAccp();
             // Add touched values to accumulator
-            for (const auto& triggersToTrees : usedTrigsToUsingTrees) {
-                const size_t word = triggersToTrees.first;
+            for (const size_t word : usedWords) {
                 funcp->addStmtsp(new AstAssign{flp, getIdx(vscAccp, VAccess::WRITE, word),
                                                new AstOr{flp, getIdx(vscAccp, VAccess::READ, word),
                                                          getIdx(vscp, VAccess::READ, word)}});
