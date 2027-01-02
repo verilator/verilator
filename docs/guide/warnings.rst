@@ -1646,6 +1646,31 @@ List Of Warnings
    (neither :vlopt:`--timing` nor :vlopt:`--no-timing` option was provided).
 
 
+.. option:: NEGRANGE
+
+   Warns that a bound of a packed or unpacked range is a non-negative
+   constant that does not fit in a 32-bit signed integer, so it converts to
+   a negative integer. For example, an array declared with bounds starting
+   at `32'h8000_0000` actually has negative bounds, so its elements cannot be
+   accessed using addresses at or above `32'h8000_0000`, such as from a
+   `$readmemh` file.
+
+   Faulty example:
+
+   .. include:: ../../docs/gen/ex_NEGRANGE_faulty.rst
+
+   Results in:
+
+   .. include:: ../../docs/gen/ex_NEGRANGE_msg.rst
+
+   To fix, use bounds below `32'h8000_0000`, for example by subtracting a
+   base address from each index, or use an associative array such as
+   `logic [31:0] mem[bit [31:0]]`.
+
+   Ignoring this warning will only suppress the lint check; it will
+   simulate correctly.
+
+
 .. option:: NEVERMATCH
 
    Warns that an SVA sequence is statically known to never match. Such a
