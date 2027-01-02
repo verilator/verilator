@@ -1,0 +1,2 @@
+%Error: --debug-template-protect requires a build configured with --enable-dev-asan=writes
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.

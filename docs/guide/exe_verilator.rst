@@ -1249,8 +1249,8 @@ Summary:
    be useful in makefiles. See also :vlopt:`-V`, and the various
    :file:`*.mk` files.
 
-   Feature may be one of the following: COROUTINES, DEV_ASAN, DEV_GCOV,
-   SYSTEMC, TSAN.
+   Feature may be one of the following: COROUTINES, DEV_ASAN, DEV_ASAN_WRITES,
+   DEV_GCOV, SYSTEMC, TSAN.
 
 .. option:: --getenv <variable>
 
