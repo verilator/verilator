@@ -45,7 +45,7 @@ inline bool isVlForceVec(const AstVarScope* vscp) {
 
 inline bool isForceReadMethod(VCMethod method) {
     return method == VCMethod::FORCE_READ || method == VCMethod::FORCE_READ_INDEX
-           || method == VCMethod::FORCE_READ_SEL;
+           || method == VCMethod::FORCE_READ_INDEX_REF || method == VCMethod::FORCE_READ_SEL;
 }
 
 inline void collectForceReadEdgeIgnores(const AstNodeProcedure* nodep, VarScopeSet& out) {
@@ -78,6 +78,24 @@ inline void collectForceReadEdgeIgnores(const AstNodeProcedure* nodep, VarScopeS
             AstVarScope* const vscp = refp->varScopep();
             if (refp->access().isReadOrRW() && writtenVars.count(vscp)) out.emplace(vscp);
         });
+    });
+
+    // A function releasing the paths below a forced path (see V3Force) is passed the force
+    // vector it writes, and reads the variables it is passed only as the original values of
+    // its force reads, as the same statements in place would
+    nodep->foreach([&](const AstCCall* callp) {
+        bool passesForceVec = false;
+        for (const AstNode* argp = callp->argsp(); argp; argp = argp->nextp()) {
+            const AstVarRef* const refp = VN_CAST(argp, VarRef);
+            if (refp && writtenForceVecs.count(refp->varScopep())) passesForceVec = true;
+        }
+        if (!passesForceVec) return;
+        for (const AstNode* argp = callp->argsp(); argp; argp = argp->nextp()) {
+            const AstVarRef* const refp = VN_CAST(argp, VarRef);
+            if (refp && refp->access().isReadOrRW() && writtenVars.count(refp->varScopep())) {
+                out.emplace(refp->varScopep());
+            }
+        }
     });
 }
 

@@ -2,4 +2,10 @@
    13 |   response_t response[2]  /*verilator forceable*/;
       |              ^~~~~~~~
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_forceable_unpacked_struct_unsup.v:17:18: Unsupported: force of a member of a forceable unpacked struct: 'array_struct_top.single'
+   17 |     force single.b = 32'h1;
+      |                  ^
+%Error-UNSUPPORTED: t/t_forceable_unpacked_struct_unsup.v:18:20: Unsupported: release of a member of a forceable unpacked struct: 'array_struct_top.single'
+   18 |     release single.b;
+      |                    ^
 %Error: Exiting due to

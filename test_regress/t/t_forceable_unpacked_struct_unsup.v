@@ -11,4 +11,10 @@ typedef struct {
 
 module array_struct_top;
   response_t response[2]  /*verilator forceable*/;
+  // A member of a forceable unpacked struct
+  response_t single  /*verilator forceable*/;
+  initial begin
+    force single.b = 32'h1;
+    release single.b;
+  end
 endmodule
