@@ -78,6 +78,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <map>
+#include <unordered_map>
 #include <vector>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -207,7 +209,7 @@ private:
     VSymGraph m_mods;  // Symbol table of all module names
     VSymEnt* m_dunitEntp = nullptr;  // $unit entry
     VSymEnt* m_packageEntp = nullptr;  // Root of global package names
-    std::multimap<std::string, VSymEnt*>
+    std::unordered_map<std::string, VSymEnt*>
         m_nameScopeSymMap;  // Map of scope referenced by non-pretty textual name
     std::set<std::pair<AstNodeModule*, std::string>>
         m_implicitNameSet;  // For [module][signalname] if we can implicitly create it
@@ -4068,8 +4070,8 @@ class LinkDotResolveVisitor final : public VNVisitor {
     void importDerivedClass(AstClass* derivedClassp, VSymEnt* baseSymp, AstClass* baseClassp) {
         // Also used for standard 'extends' from a base class
         UINFO(8, indent() << "importDerivedClass to " << derivedClassp << " from " << baseClassp);
-        for (VSymEnt::const_iterator it = baseSymp->begin(); it != baseSymp->end(); ++it) {
-            if (AstNode* baseSubp = it->second->nodep()) {
+        for (const VSymEnt::Entry* const itrp : baseSymp->sortedEntries()) {
+            if (AstNode* baseSubp = itrp->second->nodep()) {
                 UINFO(8, indent() << "  SymFunc " << baseSubp);
                 const string impOrExtends
                     = baseClassp->isInterfaceClass() ? " implements " : " extends ";
@@ -4081,7 +4083,7 @@ class LinkDotResolveVisitor final : public VNVisitor {
                     const bool existsInDerived
                         = foundp
                           && (!foundp->imported()
-                              || inheritedImplements(foundp, it->second, needForward));
+                              || inheritedImplements(foundp, itrp->second, needForward));
                     if (needForward && !derivedClassp->isInterfaceClass()) {
                         m_ifForwards.emplace(baseSubp->name(), foundp);
                     }
@@ -6866,14 +6868,14 @@ class LinkDotResolveVisitor final : public VNVisitor {
         // so add members pointing to appropriate enum values
         {
             VMemberMap memberMap;
-            for (VSymEnt::const_iterator it = m_curSymp->begin(); it != m_curSymp->end(); ++it) {
-                AstNode* const itemp = it->second->nodep();
-                if (!memberMap.findMember(nodep, it->first)) {
+            for (const VSymEnt::Entry* const itrp : m_curSymp->sortedEntries()) {
+                AstNode* const itemp = itrp->second->nodep();
+                if (!memberMap.findMember(nodep, itrp->first)) {
                     if (AstEnumItem* const aitemp = VN_CAST(itemp, EnumItem)) {
                         AstEnumItemRef* const newp = new AstEnumItemRef{
-                            aitemp->fileline(), aitemp, it->second->classOrPackagep()};
+                            aitemp->fileline(), aitemp, itrp->second->classOrPackagep()};
                         UINFO(8, indent()
-                                     << "Class import noderef '" << it->first << "' " << newp);
+                                     << "Class import noderef '" << itrp->first << "' " << newp);
                         nodep->addMembersp(newp);
                         memberMap.insert(nodep, newp);
                     }
