@@ -34,6 +34,7 @@ module t (
   int count_p8 = 0;
   int count_p9 = 0;
   int count_p10 = 0;
+  int count_or = 0;
 
   // Boolean within boolean: equivalent to `a && b`.
   assert property (@(posedge clk) disable iff (cyc < 10) (a & b) |-> (a within b))
@@ -81,6 +82,86 @@ module t (
       (a ##3 b) intersect ((c ##1 d) within (a ##3 b)))
     count_p10 <= count_p10 + 1;
 
+  // Sequence 'or' as outer operand is not flattened and over-counts.
+  cover property (@(posedge clk) disable iff (cyc < 10) a within ((b ##1 c) or (c ##1 d)))
+    count_or <= count_or + 1;
+
+  // 'within' fails when the outer sequence fails or when all placements of the inner
+  // sequence inside it have failed. Cycle n is the posedge where cyc is n. Attempts of one
+  // assertion fail in distinct cycles: bit n of its mask records the failure of cycle n.
+  int fails = 0;  // All failures, to catch cycles reported twice
+
+  // Booleans: 'ba within bb' is 'ba && bb'. ba is false in cycles 3 and 8, bb in cycle 5
+  wire ba = !(cyc == 3 || cyc == 8);
+  wire bb = (cyc != 5);
+  bit [31:0] fail_bool = '0;
+  assert property (@(posedge clk) ba within bb)
+  else begin
+    fail_bool[$sampled(cyc)] = 1'b1;
+    fails = fails + 1;
+  end
+
+  // Boolean inside two-cycle windows, started in cycles 1, 5, 9 and 13. The attempt of cycle
+  // 1 has no sx in cycles 1-2, the one of cycle 5 no su in cycle 5, the one of cycle 9 no sv
+  // in cycle 10: failures in cycles 2, 5 and 10
+  wire ss = (cyc == 1 || cyc == 5 || cyc == 9 || cyc == 13);
+  wire sx = !(cyc == 1 || cyc == 2);
+  wire su = (cyc != 5);
+  wire sv = (cyc != 10);
+  bit [31:0] fail_slack = '0;
+  assert property (@(posedge clk) ss |-> (sx within (su ##1 sv)))
+  else begin
+    fail_slack[$sampled(cyc)] = 1'b1;
+    fails = fails + 1;
+  end
+
+  // Two-cycle sequence inside three-cycle windows, started in cycles 3, 8, 14 and 17. In
+  // the attempt of cycle 3 both placements fail in cycle 4 (no qe in cycles 3-4), before the
+  // window ends. In the one of cycle 8 both fail in cycle 10 (no qf in cycles 9-10). The one
+  // of cycle 14 holds with the second placement. In the one of cycle 17 the window fails in
+  // cycle 19 (no qk). Failures: cycles 4, 10 and 19
+  wire qs = (cyc == 3 || cyc == 8 || cyc == 14 || cyc == 17);
+  wire qe = !(cyc == 3 || cyc == 4 || cyc == 14);
+  wire qf = !(cyc == 9 || cyc == 10);
+  wire qk = (cyc != 19);
+  bit [31:0] fail_seq = '0;
+  assert property (@(posedge clk) qs |-> ((qe ##1 qf) within (1'b1 ##2 qk)))
+  else begin
+    fail_seq[$sampled(cyc)] = 1'b1;
+    fails = fails + 1;
+  end
+
+  // 'within' as inner sequence of 'within', started in cycles 3, 8, 14 and 20. In the attempt
+  // of cycle 3 the first placement has no nu in cycle 3 and the second no nx in cycles 4-5.
+  // In the one of cycle 8 the window fails in cycle 10 (no nq). The one of cycle 14 holds
+  // with the second placement. In the one of cycle 20 the placements have no nu in cycles
+  // 20 and 21. Failures: cycles 5, 10 and 21
+  wire ns = (cyc == 3 || cyc == 8 || cyc == 14 || cyc == 20);
+  wire nx = !(cyc == 4 || cyc == 5);
+  wire nu = !(cyc == 3 || cyc == 14 || cyc == 20 || cyc == 21);
+  wire nq = (cyc != 10);
+  bit [31:0] fail_nested = '0;
+  assert property (@(posedge clk) ns |-> ((nx within (nu ##1 1'b1)) within (1'b1 ##2 nq)))
+  else begin
+    fail_nested[$sampled(cyc)] = 1'b1;
+    fails = fails + 1;
+  end
+
+  // 'within' inside one operand of 'intersect', started in cycles 3, 8, 14 and 20. The attempt
+  // of cycle 3 has no ia in cycles 3-4, the one of cycle 8 no ic in cycle 8, the one of
+  // cycle 20 no ig in cycle 22. The one of cycle 14 holds. Failures: cycles 4, 8 and 22
+  wire is = (cyc == 3 || cyc == 8 || cyc == 14 || cyc == 20);
+  wire ia = !(cyc == 3 || cyc == 4);
+  wire ic = (cyc != 8);
+  wire ig = (cyc != 22);
+  bit [31:0] fail_intersect = '0;
+  assert property (@(posedge clk)
+      is |-> (((ia within (ic ##1 1'b1)) ##1 1'b1) intersect (1'b1 ##2 ig)))
+  else begin
+    fail_intersect[$sampled(cyc)] = 1'b1;
+    fails = fails + 1;
+  end
+
   initial $assertvacuousoff;
 
   always @(posedge clk) begin
@@ -97,14 +178,21 @@ module t (
       // engine-wide behavior, not within-specific.
       `checkd(count_p1, 23);  // Other sims: 23, or 16
       `checkd(count_p2, 44);  // Other sims: 44, or 21
-      `checkd(count_p3, 24);  // Other sims: 20
-      `checkd(count_p4, 23);  // Other sims: 22
+      `checkd(count_p3, 19);  // Other sims: 20
+      `checkd(count_p4, 22);
       `checkd(count_p5, 26);
-      `checkd(count_p6, 21);  // Other sims: 16
-      `checkd(count_p7, 15);  // Other sims: 9
-      `checkd(count_p8, 15);  // Other sims: 4
-      `checkd(count_p9, 15);  // Other sims: 10
-      `checkd(count_p10, 21);  // Other sims: 15
+      `checkd(count_p6, 16);
+      `checkd(count_p7, 9);
+      `checkd(count_p8, 4);
+      `checkd(count_p9, 10);
+      `checkd(count_p10, 15);
+      `checkd(count_or, 39);  // IEEE 1800-2023 16.9.10 gives 33
+      `checkh(fail_bool, (1 << 3) | (1 << 5) | (1 << 8));
+      `checkh(fail_slack, (1 << 2) | (1 << 5) | (1 << 10));
+      `checkh(fail_seq, (1 << 4) | (1 << 10) | (1 << 19));
+      `checkh(fail_nested, (1 << 5) | (1 << 10) | (1 << 21));
+      `checkh(fail_intersect, (1 << 4) | (1 << 8) | (1 << 22));
+      `checkd(fails, 15);
       $write("*-* All Finished *-*\n");
       $finish;
     end
