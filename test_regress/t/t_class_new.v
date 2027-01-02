@@ -123,6 +123,17 @@ module t;
       end
     end
 
+    // Copy only the low four bits of the int output back to the caller.
+    begin
+      automatic int count = 300;
+      bit [3:0] previous;
+      ClsCopyBase obj;
+      // verilator lint_off WIDTHEXPAND
+      obj = new(previous, count);
+      // verilator lint_on WIDTHEXPAND
+      `checkd(previous, 4'd12);
+    end
+
     $write("*-* All Finished *-*\n");
     $finish;
   end
