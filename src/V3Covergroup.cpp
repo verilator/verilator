@@ -341,6 +341,7 @@ class FunctionalCoverageVisitor final : public VNVisitor {
     V3UniqueNames m_sizedNames{"__Vsized"};
     // Names of the transition sequence states, as a bin may hold several sequences
     V3UniqueNames m_seqposNames{"__Vseqpos"};
+    VDouble0 m_statRunBins;  // Statistic tracking
     VDouble0 m_statTransitionTables;  // Statistic tracking
     std::vector<AstNodeExpr*> m_detachedValues;  // Array-bin values m_cpBins refers to
     std::set<AstCoverCross*>
@@ -2249,6 +2250,34 @@ class FunctionalCoverageVisitor final : public VNVisitor {
         return new AstAdd{fl, cnum(fl, run.m_declared), indexp};
     }
 
+    // True if a bin is a Normal bin of one value of an integral coverpoint; sets 'value' to it
+    bool singleBinValue(AstCoverBin* binp, AstNodeExpr* exprp, V3Number& value) {
+        if (binp->isDefault() || binp->isArray() || binp->transp() || binp->isWildcard()
+            || binp->iffp() || isAutoBins(binp) || isConstructedBins(binp)
+            || !binp->binsType().binIsNormal()
+            || !exprp->dtypep()->skipRefp()->isIntegralOrPacked()) {
+            return false;
+        }
+        AstNode* rangep = binp->rangesp();
+        if (!rangep || rangep->nextp()) return false;
+        rangep = V3Const::constifyEdit(rangep);
+        const AstConst* lop = VN_CAST(rangep, Const);
+        const AstConst* hip = lop;
+        if (const AstInsideRange* const irp = VN_CAST(rangep, InsideRange)) {
+            lop = VN_CAST(irp->lhsp(), Const);
+            hip = VN_CAST(irp->rhsp(), Const);
+        }
+        // Leave errors to buildBinCondition
+        if (!lop || !hip || lop->num().isFourState() || hip->num().isFourState()) return false;
+        CrossValueRange range{rangep, resolveWidth(rangep, exprp)};
+        if (!resolveValue(rangep, exprp, true, false, range) || crossRangeEmpty(range)
+            || range.wildcard || !range.lo.isCaseEq(range.hi)) {
+            return false;
+        }
+        value.opAssign(range.lo);
+        return true;
+    }
+
     // Emit the sample() hit of a run of bins, whose code does not grow with its number of bins:
     //   if (iff && lo <= value && value <= hi) m_cp.incrementBin(<runBinIndex>);
     void emitRunHit(AstCoverpoint* coverpointp, AstCoverBin* binp, AstVar* cpVarp,
@@ -2360,9 +2389,23 @@ class FunctionalCoverageVisitor final : public VNVisitor {
         std::vector<std::tuple<AstCoverBin*, uint32_t, AstNodeExpr*>> metadata;
         std::vector<const BinRun*> runMetadata;
         uint64_t idx = 0;  // Runtime index of the next bin; 32-bit once checked below
+        // Consecutive single-value bins of consecutive values, such as the automatic bins of
+        // an enum, sample as one run, so their code does not grow with their number
+        BinRun singles{coverpointp, 1, 0};
+        AstCoverBin* singlesBinp = nullptr;  // First bin of singles, while a run is open
+        const auto flushSingles = [&]() {
+            if (singlesBinp) {
+                emitRunHit(coverpointp, singlesBinp, cpVarp, exprp, singles);
+                if (singles.m_count > 1) m_statRunBins += singles.m_count;
+            }
+            singlesBinp = nullptr;
+        };
         for (AstNode* const binp : coverpointp->binspList()) {
             AstCoverBin* const cbinp = VN_AS(binp, CoverBin);
             const int errorsBefore = dynamic ? V3Error::errorCount() : 0;
+            V3Number singleValue{cbinp, runWidth(exprp)};
+            const bool single = singleBinValue(cbinp, exprp, singleValue);
+            if (!single) flushSingles();
             if (cbinp->isDefault()) {
                 // An array of default bins has a bin for each value in no other bin, unless of a
                 // real coverpoint, where it is not allowed (IEEE 1800-2023 19.5.1)
@@ -2459,17 +2502,33 @@ class FunctionalCoverageVisitor final : public VNVisitor {
                 }
             } else {
                 namerStmts.push_back(makeNamer(cpVarp, cbinp, -1, static_cast<uint32_t>(idx)));
-                // buildBinCondition is null for values in error or unsupported; the bin still
-                // gets a reserved slot (recorded, never incremented).
-                if (AstNodeExpr* const condp = buildBinCondition(cbinp, exprp))
+                if (single) {
+                    V3Number next{cbinp, singleValue.width()};
+                    if (singlesBinp) next.opAdd(singles.m_hi, V3Number{cbinp, next.width(), 1});
+                    if (singlesBinp && next.isCaseEq(singleValue)) {
+                        singles.m_hi = singleValue;
+                        ++singles.m_count;
+                    } else {
+                        flushSingles();
+                        singles = BinRun{cbinp, singleValue.width(), 1};
+                        singles.m_lo = singleValue;
+                        singles.m_hi = singleValue;
+                        singles.m_declared = static_cast<uint32_t>(idx);
+                        singlesBinp = cbinp;
+                    }
+                } else if (AstNodeExpr* const condp = buildBinCondition(cbinp, exprp)) {
+                    // buildBinCondition is null for values in error or unsupported; the bin
+                    // still gets a reserved slot (recorded, never incremented).
                     emitConvHitIf(coverpointp, cbinp, cpVarp,
                                   cnum(cbinp->fileline(), static_cast<uint32_t>(idx)), condp);
+                }
                 if (dynamic && V3Error::errorCount() == errorsBefore) {
                     metadata.emplace_back(cbinp, static_cast<uint32_t>(idx), nullptr);
                 }
                 ++idx;
             }
         }
+        flushSingles();
         // A cross selecting an ignored bins declaration selects no bins
         for (const std::string& name : m_droppedBins[coverpointp]) {
             m_cpBins.at(cpVarp).spans.emplace(name, BinSpan{});
@@ -4825,6 +4884,7 @@ public:
         iterate(nodep);
     }
     ~FunctionalCoverageVisitor() override {
+        V3Stats::addStat("Covergroup, single-value bins sampled as runs", m_statRunBins);
         V3Stats::addStat("Covergroup, transition sequences matched from tables",
                          m_statTransitionTables);
     }

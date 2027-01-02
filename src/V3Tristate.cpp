@@ -466,6 +466,33 @@ public:
 };
 
 //######################################################################
+// Finds the module declaring each variable, the innermost one above it
+
+class TristateOwnerVisitor final : public VNVisitorConst {
+    // STATE
+    std::unordered_map<const AstVar*, AstNodeModule*>& m_ownerps;  // Variable -> its module
+    AstNodeModule* m_modp = nullptr;  // Current module
+
+    // VISITORS
+    void visit(AstNodeModule* nodep) override {
+        VL_RESTORER(m_modp);
+        m_modp = nodep;
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstVar* nodep) override { m_ownerps.emplace(nodep, m_modp); }
+    void visit(AstNodeExpr*) override {}  // Declares no variable
+    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+
+public:
+    // CONSTRUCTORS
+    TristateOwnerVisitor(AstNetlist* netlistp,
+                         std::unordered_map<const AstVar*, AstNodeModule*>& ownerps)
+        : m_ownerps{ownerps} {
+        iterateConst(netlistp);
+    }
+};
+
+//######################################################################
 
 class TristateVisitor final : public TristateBaseVisitor {
     // NODE STATE
@@ -493,6 +520,7 @@ class TristateVisitor final : public TristateBaseVisitor {
     };
 
     VNUser3Allocator<AstVar, AuxAstVar> m_varAux;
+    std::unordered_map<const AstVar*, AstNodeModule*> m_varOwnerps;  // Module declaring each var
 
     // TYPES
     struct RefStrength final {
@@ -1379,6 +1407,11 @@ class TristateVisitor final : public TristateBaseVisitor {
         mvrp->varp(varp);
         modportp->addVarsp(mvrp);
     }
+    // The module declaring the variable, or nullptr for one this pass made
+    AstNodeModule* varOwnerp(const AstVar* varp) const {
+        const auto it = m_varOwnerps.find(varp);
+        return it == m_varOwnerps.end() ? nullptr : it->second;
+    }
     AstVar* getCreateEnVarp(AstVar* invarp, bool isTop) {
         // Return the master __en for the specified input variable
         if (!invarp->user1p()) {
@@ -1389,7 +1422,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             UINFO(9, "       newenv " << newp);
             // If the variable belongs to a different module (e.g. interface),
             // create __en in that module so VarXRefs with the same dotted path can reach it.
-            AstNodeModule* const ownerModp = findParentModule(invarp);
+            AstNodeModule* const ownerModp = varOwnerp(invarp);
             if (ownerModp && ownerModp != m_modp) {
                 ownerModp->addStmtsp(newp);
                 // Add __en to any modports that reference the original var,
@@ -1697,7 +1730,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             if (m_tgraph.isTristate(invarp)) {
                 // Check if the var is owned by a different module (cross-module reference).
                 // For interface vars this is expected; for regular modules it's unsupported.
-                AstNodeModule* const ownerModp = findParentModule(invarp);
+                AstNodeModule* const ownerModp = varOwnerp(invarp);
                 const bool isCrossModule = ownerModp && ownerModp != nodep;
                 const bool isIfaceTri = isCrossModule && VN_IS(ownerModp, Iface);
 
@@ -2041,7 +2074,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             // This net intentionally has multiple contributors; DFG should not emit
             // MULTIDRIVEN warnings for this lowered tristate pattern.
             invarp->setDfgAllowMultidriveTri();
-            AstNodeModule* const ifaceModp = findParentModule(invarp);
+            AstNodeModule* const ifaceModp = varOwnerp(invarp);
             UASSERT_OBJ(ifaceModp, invarp, "Interface tristate var has no parent module");
             const int contribIdx = static_cast<int>(m_ifaceContribs[invarp].size());
             FileLine* const fl = invarp->fileline();
@@ -3031,7 +3064,12 @@ class TristateVisitor final : public TristateBaseVisitor {
             AstVar* const enModVarp = static_cast<AstVar*>(nodep->modVarp()->user1p());
             if (!enModVarp) {
                 // May have an output only that later connects to a tristate, so simplify now.
-                V3Inst::pinReconnectSimple(nodep, m_cellp, false);
+                // An output driving a wired net needs an assignment to merge with the other
+                // drivers of that net.
+                const AstVarRef* const refp = VN_CAST(nodep->exprp(), VarRef);
+                const bool wiredOutput = refp && refp->varp()->isWiredNet()
+                                         && nodep->modVarp()->direction() == VDirection::OUTPUT;
+                V3Inst::pinReconnectSimple(nodep, m_cellp, false, wiredOutput);
                 iteratePinGuts(nodep);
                 return;  // No __en signals on this pin
             }
@@ -3376,7 +3414,7 @@ class TristateVisitor final : public TristateBaseVisitor {
              m_ifaceContribs) {
             AstVar* const invarp = kv.first;
             const std::vector<std::pair<AstVar*, AstVar*>>& contribs = kv.second;
-            AstNodeModule* const ifaceModp = findParentModule(invarp);
+            AstNodeModule* const ifaceModp = varOwnerp(invarp);
             UASSERT_OBJ(ifaceModp, invarp, "Interface tristate var has no parent module");
             FileLine* const fl = invarp->fileline();
 
@@ -3436,6 +3474,7 @@ public:
     // CONSTRUCTORS
     explicit TristateVisitor(AstNetlist* netlistp) {
         m_tgraph.clearAndCheck();
+        TristateOwnerVisitor{netlistp, m_varOwnerps};
         // Process interface modules first, so an interface tristate net is recorded
         // (AuxAstVar::ifaceTristate) before any module that drives it across hierarchy is
         // graphed. A module driving such a net with a plain (non-Z) assign has no Z in its

@@ -1803,9 +1803,12 @@ void AstCvtArrayToPacked::dumpJson(std::ostream& str) const {
 void AstDelay::dump(std::ostream& str) const {
     Super::dump(str);
     dumpTreeBoolIf(str, "CYCLE", isCycleDelay());
+    str << " [" << timeunit() << "/" << timeprecision() << "]";
 }
 void AstDelay::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isCycleDelay);
+    dumpJsonStr(str, "timeunit", timeunit().ascii());
+    dumpJsonStr(str, "timeprecision", timeprecision().ascii());
     dumpJsonGen(str);
 }
 const char* AstDisable::broken() const {
@@ -3487,7 +3490,7 @@ void AstNodeModule::dump(std::ostream& str) const {
     dumpTreeBoolIf(str, "VERILATOR-LIB", verilatorLib());
     dumpTreeBoolIf(str, "UCDRV", unconnectedDrive().isTrue());
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
-    str << " [" << timeunit() << "]";
+    str << " [" << timeunit() << "/" << timeprecision() << "]";
     if (libname() != "work") str << " libname=" << libname();
 }
 void AstNodeModule::dumpJson(std::ostream& str) const {
@@ -3506,6 +3509,7 @@ void AstNodeModule::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "unconnectedDrive", unconnectedDrive().ascii());
     dumpJsonStr(str, "lifetime", lifetime().ascii());
     dumpJsonStr(str, "timeunit", timeunit().ascii());
+    dumpJsonStr(str, "timeprecision", timeprecision().ascii());
     if (libname() != "work") dumpJsonStr(str, "libname=", libname());
     dumpJsonGen(str);
 }
@@ -3794,13 +3798,14 @@ void AstPragma::dump(std::ostream& str) const {
     Super::dump(str);
     str << " " << pragType();
     if (pragType() == VPragmaType::TIMEUNIT_SET) {  //
-        str << " timescale=" << timescale();
+        str << " timescale=" << timescale() << "/" << timeprecision();
     }
 }
 void AstPragma::dumpJson(std::ostream& str) const {
     dumpJsonStr(str, "pragType", pragType().ascii());
     if (pragType() == VPragmaType::TIMEUNIT_SET) {
         dumpJsonStr(str, "timescale", timescale().ascii());
+        dumpJsonStr(str, "timeprecision", timeprecision().ascii());
     }
     dumpJsonGen(str);
 }

@@ -26,6 +26,11 @@ interface scaled_if (
   endclocking
 endinterface
 
+// A finer precision elsewhere in the design must not change skew rounding in other modules
+module fine_prec;
+  timeunit 1ns; timeprecision 1ps;
+endmodule
+
 module t;
   timeunit 1ns; timeprecision 1ns;
 
@@ -36,6 +41,7 @@ module t;
   bit half_skew;
   bit above_half;
   scaled_if scaled (.clk);
+  fine_prec fine ();
 
   always #5 clk = ~clk;
 

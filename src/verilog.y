@@ -1102,6 +1102,7 @@ packageFront<nodeModulep>:
                           $$->lifetime($2);
                           $$->modTrace(GRAMMARP->allTracingOn($$->fileline()));
                           $$->timeunit(PARSEP->timeLastUnit());
+                          $$->timeprecision(PARSEP->timeLastPrec());
                           PARSEP->rootp()->timeprecisionMerge($$->fileline(),
                                                               PARSEP->timeLastPrec());
                           PARSEP->rootp()->addModulesp($$); }
@@ -1242,6 +1243,7 @@ modFront<nodeModulep>:
                           $$->inLibrary(PARSEP->inLibrary() || $$->fileline()->celldefineOn());
                           $$->modTrace(GRAMMARP->allTracingOn($$->fileline()));
                           $$->timeunit(PARSEP->timeLastUnit());
+                          $$->timeprecision(PARSEP->timeLastPrec());
                           PARSEP->rootp()->timeprecisionMerge($$->fileline(),
                                                               PARSEP->timeLastPrec());
                           $$->unconnectedDrive(PARSEP->unconnectedDrive());
@@ -1554,6 +1556,10 @@ intFront<nodeModulep>:
                         { $$ = new AstIface{$<fl>3, *$3, PARSEP->libname()};
                           $$->inLibrary(true);
                           $$->lifetime($2);
+                          $$->timeunit(PARSEP->timeLastUnit());
+                          $$->timeprecision(PARSEP->timeLastPrec());
+                          PARSEP->rootp()->timeprecisionMerge($$->fileline(),
+                                                              PARSEP->timeLastPrec());
                           PARSEP->rootp()->addModulesp($$); }
         |       intFront sigAttrScope                   { $$ = $1; }
         ;
@@ -1647,6 +1653,7 @@ pgmFront<nodeModulep>:
                           $$->inLibrary(PARSEP->inLibrary() || $$->fileline()->celldefineOn());
                           $$->modTrace(GRAMMARP->allTracingOn($$->fileline()));
                           $$->timeunit(PARSEP->timeLastUnit());
+                          $$->timeprecision(PARSEP->timeLastPrec());
                           PARSEP->rootp()->timeprecisionMerge($$->fileline(),
                                                               PARSEP->timeLastPrec());
                           PARSEP->rootp()->addModulesp($$); }
@@ -7853,6 +7860,7 @@ checkerFront<nodeModulep>:  // IEEE: part of checker_declaration
                         { $$ = new AstModule{$<fl>2, *$2, PARSEP->libname(), AstModule::Checker{}};
                           $$->modTrace(GRAMMARP->allTracingOn($$->fileline()));
                           $$->timeunit(PARSEP->timeLastUnit());
+                          $$->timeprecision(PARSEP->timeLastPrec());
                           PARSEP->rootp()->timeprecisionMerge($$->fileline(),
                                                               PARSEP->timeLastPrec());
                           $$->unconnectedDrive(PARSEP->unconnectedDrive()); }

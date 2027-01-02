@@ -354,6 +354,7 @@ class AstNodeModule VL_NOT_FINAL : public AstNode {
     int m_level = 0;  // 1=top module, 2=cell off top, shared things have high number
     VLifetime m_lifetime;  // Lifetime
     VTimescale m_timeunit;  // Global time unit
+    VTimescale m_timeprecision;  // Time precision delays are rounded to (IEEE 1800-2023 3.14.1)
     VOptionBool m_unconnectedDrive;  // State of `unconnected_drive
     AstDefaultDisable* m_defaultDisablep = nullptr;  // Default disable iff in this scope
 
@@ -456,6 +457,8 @@ public:
     void lifetime(const VLifetime& flag) { m_lifetime = flag; }
     VTimescale timeunit() const { return m_timeunit; }
     void timeunit(const VTimescale& flag) { m_timeunit = flag; }
+    VTimescale timeprecision() const { return m_timeprecision; }
+    void timeprecision(const VTimescale& flag) { m_timeprecision = flag; }
     VOptionBool unconnectedDrive() const { return m_unconnectedDrive; }
     void unconnectedDrive(const VOptionBool flag) { m_unconnectedDrive = flag; }
 };
@@ -1878,7 +1881,8 @@ public:
 };
 class AstPragma final : public AstNode {
     const VPragmaType m_pragType;  // Type of pragma
-    const VTimescale m_timescale;  // For TIMEUNIT_SET
+    const VTimescale m_timescale;  // For TIMEUNIT_SET, the time unit if set
+    const VTimescale m_timeprecision;  // For TIMEUNIT_SET, the time precision if set
 public:
     // Pragmas don't result in any output code, they're just flags that affect
     // other processing in verilator.
@@ -1887,10 +1891,11 @@ public:
         , m_pragType{pragType} {
         UASSERT_OBJ(pragType != VPragmaType::TIMEUNIT_SET, fl, "Should use other constructor");
     }
-    AstPragma(FileLine* fl, const VTimescale& timescale)
+    AstPragma(FileLine* fl, const VTimescale& timescale, const VTimescale& timeprecision)
         : ASTGEN_SUPER_Pragma(fl)
         , m_pragType{VPragmaType::TIMEUNIT_SET}
-        , m_timescale{timescale} {}
+        , m_timescale{timescale}
+        , m_timeprecision{timeprecision} {}
     ASTGEN_MEMBERS_AstPragma;
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
@@ -1900,6 +1905,7 @@ public:
         return pragType() == VN_DBG_AS(samep, Pragma)->pragType();
     }
     VTimescale timescale() const { return m_timescale; }
+    VTimescale timeprecision() const { return m_timeprecision; }
 };
 class AstPropSpec final : public AstNode {
     // A clocked property

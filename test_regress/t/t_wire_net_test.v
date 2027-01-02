@@ -9,6 +9,15 @@
 `define checkb(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got='b%x exp='b%x\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
 // verilog_format: on
 
+module sub #(
+    parameter W = 1
+) (
+    input [W-1:0] i,
+    output wire [W-1:0] o
+);
+  assign o = i;
+endmodule
+
 module t(
 clk
 /*AUTOARG*/);
@@ -89,8 +98,36 @@ clk
   wire p_wand_exp = x[0] & y[0];
   wire p_trior_exp = x[0] | y[0];
   wire p_triand_exp = x[0] & y[0];
+  // Child output ports are resolved with the local drivers of the parent net
+  logic [6:0] i_x;
+  logic [6:0] i_y;
+  wor wor_const;
+  wand wand_const;
+  assign wor_const = 1'b1;
+  assign wand_const = 1'b0;
+  sub #(.W(1)) u_const_or (.i(1'b0), .o(wor_const));
+  sub #(.W(1)) u_const_and (.i(1'b1), .o(wand_const));
+  wor [6:0] i_wor;
+  assign i_wor = i_x;
+  sub #(.W(7)) u_wor (.i(i_y), .o(i_wor));
+  wand [6:0] i_wand;
+  sub #(.W(7)) u_wand (.i(i_y), .o(i_wand));
+  assign i_wand = i_x;
+  trior [6:0] i_trior;
+  assign i_trior = i_x;
+  sub #(.W(7)) u_trior (.i(i_y), .o(i_trior));
+  triand [6:0] i_triand;
+  assign i_triand = i_x;
+  sub #(.W(7)) u_triand (.i(i_y), .o(i_triand));
+  wand [6:0] i_two;
+  sub #(.W(7)) u_two_a (.i(i_x), .o(i_two));
+  sub #(.W(7)) u_two_b (.i(i_y), .o(i_two));
+  wire [6:0] i_or_exp = i_x | i_y;
+  wire [6:0] i_and_exp = i_x & i_y;
   always @ (posedge clk) begin
     cyc <= cyc + 1;
+    i_x = {$random}[6:0];
+    i_y = {$random}[6:0];
     x = {$random}[3:0];
     y = {$random}[3:0];
     tri_x_dat = {$random}[3:0];
@@ -113,6 +150,13 @@ clk
     `checkb(p_trior[1], 1'b0);
     `checkb(p_triand[0], p_triand_exp);
     `checkb(p_triand[1], 1'b0);
+    `checkb(wor_const, 1'b1);
+    `checkb(wand_const, 1'b0);
+    `checkb(i_wor, i_or_exp);
+    `checkb(i_wand, i_and_exp);
+    `checkb(i_trior, i_or_exp);
+    `checkb(i_triand, i_and_exp);
+    `checkb(i_two, i_and_exp);
     if (cyc == 20) begin
       $write("*-* All Finished *-*\n");
       $finish;

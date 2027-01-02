@@ -102,7 +102,10 @@ void V3LinkLevel::timescaling(const ModVec& mods) {
             // cppcheck-suppress constVariablePointer
             if (AstPragma* pragp = VN_CAST(childp, Pragma)) {
                 if (pragp->pragType() == VPragmaType::TIMEUNIT_SET) {
-                    modp->timeunit(pragp->timescale());
+                    if (!pragp->timescale().isNone()) modp->timeunit(pragp->timescale());
+                    if (!pragp->timeprecision().isNone()) {
+                        modp->timeprecision(pragp->timeprecision());
+                    }
                     VL_DO_DANGLING(pragp->unlinkFrBack()->deleteTree(), pragp);
                 }
             }
@@ -153,8 +156,12 @@ void V3LinkLevel::timescaling(const ModVec& mods) {
         v3Global.rootp()->timeprecisionMerge(v3Global.rootp()->fileline(),
                                              VTimescale{VTimescale::TS_DEFAULT});
     }
+    // Modules without a time precision use the design precision
+    for (AstNodeModule* modp : mods) {
+        if (modp->timeprecision().isNone()) modp->timeprecision(v3Global.rootp()->timeprecision());
+    }
 
-    // Classes under package have timescale propagated in V3LinkParse
+    // Classes under package have time unit and precision propagated in V3LinkParse
 }
 
 //######################################################################
