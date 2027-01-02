@@ -3604,12 +3604,10 @@ class ParamVisitor final : public VNVisitor {
         if (!isCircular && nodep->typedefp() && !nodep->skipRefOrNullp()) {
             m_processor.resolveDeferredDotsReachableFrom(nodep, m_modp);
         }
+        // Visit shared types in their declaring scope. Specializing a typedef from a
+        // consumer would change type comparisons in subsequent generate conditions.
         if (isCircular) {
             nodep->v3error("Typedef's type is circular: " << nodep->prettyName());
-        } else if (nodep->typedefp() && nodep->subDTypep()
-                   && (VN_IS(nodep->subDTypep()->skipRefOrNullp(), IfaceRefDType)
-                       || VN_IS(nodep->subDTypep()->skipRefOrNullp(), ClassRefDType))) {
-            iterate(nodep->skipRefp());
         }
         iterateChildren(nodep);
     }
