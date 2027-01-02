@@ -48,7 +48,6 @@
 #include "V3EmitV.h"
 #include "V3Order.h"
 #include "V3SenExprBuilder.h"
-#include "V3StaticPrefix.h"
 #include "V3Stats.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -202,6 +201,7 @@ void createEvalRegion(
 
 LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
     LogicClasses result;
+    util::RecursiveCallCache callCache;
     VNDeleter deleter;  // Deletes the AstActives once their processes are moved
 
     netlistp->foreach([&](AstScope* scopep) {
@@ -245,14 +245,26 @@ LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
                 procp->unlinkFrBack();
                 // Only combinational logic has implicit sensitivities
                 Process process{scopep, senTreep, procp, {}};
-                if (senTreep->hasCombo()) {
-                    process.m_implicitSen
-                        = util::computeImplicitSensitivities(procp, &process.m_callRefs);
-                } else if (procp->exists([](const AstCCall* callp) {
-                               return callp->funcp()->recursive();
-                           })) {
-                    // Clocked processes still contribute dependencies to the ordering graph.
-                    V3StaticPrefix{procp, &process.m_callRefs};
+                util::RecursiveCallInfo callInfo;
+                const bool hasCombo = senTreep->hasCombo();
+                callCache.collect(procp, hasCombo, callInfo);
+                process.m_callRefs = std::move(callInfo.m_refs);
+                process.m_callFuncs = std::move(callInfo.m_funcs);
+                process.m_callDpiContext = callInfo.m_callsDpiContext;
+                if (hasCombo) {
+                    process.m_implicitSen = util::computeImplicitSensitivities(procp);
+                    if (!callInfo.m_liveIn.empty()) {
+                        for (const AstVarScope* const vscp : callInfo.m_liveIn) {
+                            process.m_implicitSen.emplace(vscp);
+                        }
+                        util::VarScopeSet forceReadEdgeIgnores;
+                        util::collectForceReadEdgeIgnores(procp, forceReadEdgeIgnores,
+                                                          &process.m_callRefs,
+                                                          &process.m_callFuncs);
+                        for (const AstVarScope* const vscp : forceReadEdgeIgnores) {
+                            process.m_implicitSen.erase(vscp);
+                        }
+                    }
                 }
                 ProcessList* procListp = logicClassp;
                 if (logicClassp == &result.m_comb) {

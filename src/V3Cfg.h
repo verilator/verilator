@@ -571,8 +571,7 @@ namespace V3Cfg {
 // actually live on entry.
 std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>>
 liveVarScopes(const CfgGraph&,
-              const std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>& liveOut = {},
-              std::vector<AstVarRef*>* callRefsp = nullptr);
+              const std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>& liveOut = {});
 
 }  //namespace V3Cfg
 

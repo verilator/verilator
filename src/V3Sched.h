@@ -48,22 +48,28 @@ inline bool isForceReadMethod(VCMethod method) {
            || method == VCMethod::FORCE_READ_SEL;
 }
 
-inline void collectForceReadEdgeIgnores(const AstNodeProcedure* nodep, VarScopeSet& out) {
+inline void collectForceReadEdgeIgnores(const AstNodeProcedure* nodep, VarScopeSet& out,
+                                        const std::vector<AstVarRef*>* callRefsp = nullptr,
+                                        const std::vector<const AstCFunc*>* callFuncsp = nullptr) {
     VarScopeSet writtenForceVecs;
     VarScopeSet writtenVars;
 
-    nodep->foreach([&](const AstVarRef* refp) {
+    const auto recordWrite = [&](const AstVarRef* refp) {
         AstVarScope* const vscp = refp->varScopep();
         if (!refp->access().isWriteOrRW()) return;
         if (!refp->varp()->ignoreSchedWrite()) writtenVars.emplace(vscp);
         if (!isVlForceVec(vscp)) return;
         writtenForceVecs.emplace(vscp);
         if (!refp->varp()->ignoreSchedWrite()) out.emplace(vscp);
-    });
+    };
+    nodep->foreach(recordWrite);
+    if (callRefsp) {
+        for (const AstVarRef* const refp : *callRefsp) recordWrite(refp);
+    }
 
     if (writtenForceVecs.empty() || writtenVars.empty()) return;
 
-    nodep->foreach([&](const AstCMethodHard* callp) {
+    const auto recordForceRead = [&](const AstCMethodHard* callp) {
         if (!isForceReadMethod(callp->method())) return;
 
         const AstVarRef* const fromRefp = VN_CAST(callp->fromp(), VarRef);
@@ -78,13 +84,31 @@ inline void collectForceReadEdgeIgnores(const AstNodeProcedure* nodep, VarScopeS
             AstVarScope* const vscp = refp->varScopep();
             if (refp->access().isReadOrRW() && writtenVars.count(vscp)) out.emplace(vscp);
         });
-    });
+    };
+    nodep->foreach(recordForceRead);
+    if (callFuncsp) {
+        for (const AstCFunc* const funcp : *callFuncsp) funcp->foreach(recordForceRead);
+    }
 }
 
 // Compute the implicit sensitivities of the given combinational process
-std::unordered_set<const AstVarScope*>
-computeImplicitSensitivities(AstNodeProcedure* procp,
-                             std::vector<AstVarRef*>* callRefsp = nullptr);
+std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProcedure* procp);
+
+// Cached summary of non-local references and liveness for recursive callees
+struct RecursiveCallInfo final {
+    std::vector<AstVarRef*> m_refs;  // Deduplicated non-local var refs in callees
+    std::vector<const AstCFunc*> m_funcs;  // Deduplicated reachable callee functions
+    std::unordered_set<const AstVarScope*> m_liveIn;  // Vars possibly read before definite write
+    bool m_callsDpiContext = false;  // True if a callee calls a 'context' DPI import
+    bool m_hasLiveIn = false;  // True if m_liveIn has been computed
+};
+
+class RecursiveCallCache final {
+    std::unordered_map<const AstCFunc*, RecursiveCallInfo> m_summaries;
+
+public:
+    void collect(const AstNodeProcedure* procp, bool needLiveIn, RecursiveCallInfo& out);
+};
 }  // namespace util
 
 //============================================================================
@@ -96,8 +120,14 @@ struct Process final {
     AstNodeProcedure* m_procp;  // The process
     // Variables m_procp is implicitly sensitive to
     std::unordered_set<const AstVarScope*> m_implicitSen;
-    // Non-local references in recursive functions called by combinational logic
+    // Non-local references in recursive functions called by this process (deduplicated per
+    // process). These point into shared AstCFunc bodies, which must not be modified between
+    // gatherLogicClasses() and V3Order.
     std::vector<AstVarRef*> m_callRefs{};
+    // Reachable non-DPI callee functions whose references are listed in m_callRefs
+    std::vector<const AstCFunc*> m_callFuncs{};
+    // True if a recursive callee transitively calls a 'context' DPI import
+    bool m_callDpiContext = false;
 
     template <typename T_Func>
     void foreachVarRef(const T_Func& func) const {
@@ -160,7 +190,8 @@ public:
         ProcessList result;
         for (const Process& process : m_processes) {
             result.add({process.m_scopep, process.m_senTreep, process.m_procp->cloneTree(false),
-                        process.m_implicitSen, process.m_callRefs});
+                        process.m_implicitSen, process.m_callRefs, process.m_callFuncs,
+                        process.m_callDpiContext});
         }
         return result;
     }

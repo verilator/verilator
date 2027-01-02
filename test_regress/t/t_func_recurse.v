@@ -62,6 +62,11 @@ module t (
       .cyc
   );
 
+  recursive_sched_edges u_sched_edges (
+      .clk,
+      .cyc
+  );
+
 endmodule
 
 // Hierarchical block (with --hierarchical) holding a recursive call
@@ -108,7 +113,9 @@ module recursive_access #(
     assign observed = fetch(2);
   end
   else if (MODE == 2) begin : gen_star_read
-    always @* observed = fetch(cyc & 1);
+    // Keep a constant variable argument so re-evaluation depends only on callee read 'source'.
+    int dummy = 1;
+    always @* observed = fetch(dummy);
   end
   else begin : gen_ff_read
     always_ff @(posedge clk) observed <= fetch(2);
@@ -157,5 +164,105 @@ module recursive_access #(
       `checkd(sink, expected + 1);
       `checkd(result, expected + 100);
     end
+  end
+endmodule
+
+module recursive_sched_edges (
+    input clk,
+    input int cyc
+);
+  // Base-case write followed by read after the recursive call must not report a cycle.
+  int zero = 0;
+  int fw_v;
+  int fw_y;
+  function automatic int write_then_read_after_call(input int d);
+    int r;
+    if (d > 0) begin
+      r = write_then_read_after_call(d - 1);
+      return fw_v + r;
+    end
+    fw_v = 7;
+    return fw_v;
+  endfunction
+  assign fw_y = write_then_read_after_call(zero + 1);
+
+  // Conditional write before read leaves the incoming value live across the loop.
+  logic cw_en = 0;
+  // verilator lint_off UNOPTFLAT
+  int cw_yb;
+  int cw_vb;
+  // verilator lint_on UNOPTFLAT
+  function automatic int cond_write_read(input int d, input bit e);
+    if (d > 0) return cond_write_read(d - 1, e);
+    if (e) cw_vb = 1;
+    return cw_vb;
+  endfunction
+  always @* cw_yb = cond_write_read(1, cw_en);
+  always @* cw_vb = (cw_yb < 5) ? cw_yb + 1 : cw_yb;
+
+  // Mutual recursion and multiple combinational callers sharing one recursive callee.
+  int mut_src;
+  int mut_y1;
+  int mut_y2;
+  function automatic int mut_b(input int d);
+    if (d <= 0) return mut_src;
+    return mut_a(d - 1) + 1;
+  endfunction
+  function automatic int mut_a(input int d);
+    if (d <= 0) return mut_src;
+    return mut_b(d - 1) + 10;
+  endfunction
+  always_comb mut_y1 = mut_a(2) + 1;
+  always_comb mut_y2 = mut_a(2) + 2;
+
+  // Latch calling a recursive reader updates only while enabled.
+  logic latch_en;
+  int latch_src;
+  int latch_q;
+  function automatic int fetch_latch(input int d);
+    if (d > 0) return fetch_latch(d - 1);
+    return latch_src;
+  endfunction
+  always_latch begin
+    if (latch_en) latch_q = fetch_latch(1);
+  end
+
+  // Top-level input read only inside a recursive callee must track both clock edges.
+  bit clk_copy;
+  function automatic bit read_clk(input int d);
+    if (d > 0) return read_clk(d - 1);
+    return clk;
+  endfunction
+  always_comb clk_copy = read_clk(1);
+  always @(posedge clk) `checkd(clk_copy, 1);
+  always @(negedge clk) `checkd(clk_copy, 0);
+
+  always @(posedge clk) begin
+    mut_src <= cyc + 3;
+    if (cyc == 0) begin
+      latch_en <= 1;
+      latch_src <= 11;
+    end
+    else if (cyc == 1) begin
+      latch_src <= 22;
+    end
+    else if (cyc == 2) begin
+      latch_en <= 0;
+      latch_src <= 99;
+    end
+  end
+
+  always @(negedge clk) begin
+    if (cyc > 0) begin
+      `checkd(fw_v, 7);
+      `checkd(fw_y, 14);
+      `checkd(cw_vb, 5);
+      `checkd(cw_yb, 5);
+      `checkd(mut_y1, cyc + 14);
+      `checkd(mut_y2, cyc + 15);
+    end
+    if (cyc == 1) `checkd(latch_q, 11);
+    if (cyc == 2) `checkd(latch_q, 22);
+    if (cyc == 3) `checkd(latch_q, 22);
   end
 endmodule

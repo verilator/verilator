@@ -245,7 +245,8 @@ LogicReplicas replicate(Graph* graphp) {
             const auto replicateTo = [&](ProcessList& procList) {
                 procList.add({process.m_scopep, process.m_senTreep,
                               process.m_procp->cloneTree(false), process.m_implicitSen,
-                              process.m_callRefs});
+                              process.m_callRefs, process.m_callFuncs,
+                              process.m_callDpiContext});
             };
             const uint8_t targetRegions = lvtxp->drivingRegions() & ~lvtxp->assignedRegion();
             UASSERT(!process.m_senTreep->hasClocked() || targetRegions == 0,

@@ -30,7 +30,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <unordered_set>
 
 //######################################################################
 // Gather the longest static prefixes referenced
@@ -38,10 +37,6 @@
 class StaticPrefixVisitor final : public VNVisitorConst {
     // STATE
     V3StaticPrefix& m_result;  // Grains referenced, by variable
-
-    std::vector<AstVarRef*>* const m_callRefsp;  // Non-local references for scheduling
-    std::unordered_set<AstCFunc*> m_seen;  // Functions already visited for this process
-    bool m_inCall = false;  // Visiting a callee whose locals are private to the call
 
     // METHODS
 
@@ -61,11 +56,7 @@ class StaticPrefixVisitor final : public VNVisitorConst {
             hi = offset + std::min(hi, width);
         };
         while (true) {
-            if (AstVarRef* const refp = VN_CAST(exprp, VarRef)) {
-                if (m_inCall) {
-                    if (refp->varp()->isFuncLocal()) return;
-                    m_callRefsp->push_back(refp);
-                }
+            if (const AstVarRef* const refp = VN_CAST(exprp, VarRef)) {
                 AstVarScope* const vscp = refp->varScopep();
                 select(0, vscp->dtypep()->grains());
                 const VIntervalSet<uint64_t> grains{lo, hi};
@@ -128,14 +119,6 @@ class StaticPrefixVisitor final : public VNVisitorConst {
     }
 
     // VISITORS
-    void visit(AstCCall* nodep) override {
-        iterateChildrenConst(nodep);
-        AstCFunc* const funcp = nodep->funcp();
-        if (!m_callRefsp || !funcp->recursive() || !m_seen.emplace(funcp).second) return;
-        VL_RESTORER(m_inCall);
-        m_inCall = true;
-        iterateChildrenConst(funcp);
-    }
     void visit(AstVarRef* nodep) override { record(nodep, true); }
     void visit(AstSel* nodep) override { record(nodep, true); }
     void visit(AstNodeSel* nodep) override { record(nodep, true); }
@@ -144,9 +127,8 @@ class StaticPrefixVisitor final : public VNVisitorConst {
 
 public:
     // CONSTRUCTOR
-    StaticPrefixVisitor(AstNode* nodep, V3StaticPrefix& result, std::vector<AstVarRef*>* callRefsp)
-        : m_result{result}
-        , m_callRefsp{callRefsp} {
+    StaticPrefixVisitor(AstNode* nodep, V3StaticPrefix& result)
+        : m_result{result} {
         iterateConstNull(nodep);
     }
 };
@@ -154,6 +136,4 @@ public:
 //######################################################################
 // V3StaticPrefix class functions
 
-V3StaticPrefix::V3StaticPrefix(AstNode* nodep, std::vector<AstVarRef*>* callRefsp) {
-    StaticPrefixVisitor{nodep, *this, callRefsp};
-}
+V3StaticPrefix::V3StaticPrefix(AstNode* nodep) { StaticPrefixVisitor{nodep, *this}; }

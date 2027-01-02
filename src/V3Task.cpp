@@ -2389,8 +2389,7 @@ class TaskVisitor final : public VNVisitor {
             const bool needsNonInlineCFunc = m_statep->ftaskNeedsNonInlineCFunc(nodep);
             // Warn if not inlining an impure ftask (unless method, recursive,
             // or interface-local member access, which is not truly external).
-            // Will likely not schedule correctly.
-            // TODO: Why not if recursive? It will not work ...
+            // Recursive functions are exempt because V3Sched follows their external references.
             if (noInline && !nodep->classMethod() && !nodep->recursive()) {
                 if (AstNode* const impurep = m_statep->checkImpure(nodep)) {
                     if (!isIfaceLocalImpure(nodep, impurep)) {

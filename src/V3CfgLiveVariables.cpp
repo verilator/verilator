@@ -57,7 +57,6 @@ class CfgLiveVariables final : VNVisitorConst {
     const CfgGraph& m_cfg;  // The CFG beign analysed
     // State for each block
     CfgBlockMap<BlockState> m_blockState{m_cfg.makeBlockMap<BlockState>()};
-    std::vector<AstVarRef*>* const m_callRefsp;  // Non-local references in recursive calls
     BlockState* m_currp = nullptr;  // State of current block being analysed
 
     // METHODS
@@ -85,12 +84,10 @@ class CfgLiveVariables final : VNVisitorConst {
 
     // Account for the reads under the given node
     void references(AstNode* nodep) {
-        const V3StaticPrefix prefixes{nodep, m_callRefsp};
+        const V3StaticPrefix prefixes{nodep};
         for (const auto& pair : prefixes.varRefs()) {
             AstVarScope* const vscp = pair.first;
-            // A recursive call may read back a value it just wrote.
-            read(vscp, m_callRefsp && !vscp->varp()->ignoreSchedWrite() ? pair.second.m_mayRdFirst
-                                                                        : pair.second.m_mayRd);
+            read(vscp, pair.second.m_mayRd);
             read(vscp, pair.second.m_mayRw);
         }
     }
@@ -201,7 +198,7 @@ class CfgLiveVariables final : VNVisitorConst {
     // nothing definitely. Their reads count as reads here, as for @* (IEEE 1800-2023 9.4.2.2).
     // Their local variables do not exist outside them.
     void visit(AstFork* nodep) override {
-        const V3StaticPrefix prefixes{nodep, m_callRefsp};
+        const V3StaticPrefix prefixes{nodep};
         for (const auto& pair : prefixes.varRefs()) {
             AstVarScope* const vscp = pair.first;
             if (vscp->varp()->isFuncLocal()) continue;
@@ -227,10 +224,8 @@ class CfgLiveVariables final : VNVisitorConst {
     void visit(AstWait* nodep) override { references(nodep->condp()); }
 
     // CONSTRUCTOR
-    CfgLiveVariables(const CfgGraph& cfg, const VarGrains& liveOut,
-                     std::vector<AstVarRef*>* callRefsp)
-        : m_cfg{cfg}
-        , m_callRefsp{callRefsp} {
+    CfgLiveVariables(const CfgGraph& cfg, const VarGrains& liveOut)
+        : m_cfg{cfg} {
         m_blockState[cfg.exit()].m_liveOut = liveOut;
         // For each basic block, compute the gen and kill set via visit
         for (const V3GraphVertex& vtx : cfg.vertices()) {
@@ -264,8 +259,8 @@ class CfgLiveVariables final : VNVisitorConst {
 
 public:
     static std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>>
-    apply(const CfgGraph& cfg, const VarGrains& liveOut, std::vector<AstVarRef*>* callRefsp) {
-        CfgLiveVariables analysis{cfg, liveOut, callRefsp};
+    apply(const CfgGraph& cfg, const VarGrains& liveOut) {
+        CfgLiveVariables analysis{cfg, liveOut};
         // Gather variables live in to the entry block
         const VarGrains& lin = analysis.liveIn();
         std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>> result{lin.begin(),
@@ -280,7 +275,6 @@ public:
 
 std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>>
 V3Cfg::liveVarScopes(const CfgGraph& cfg,
-                     const std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>& liveOut,
-                     std::vector<AstVarRef*>* callRefsp) {
-    return CfgLiveVariables::apply(cfg, liveOut, callRefsp);
+                     const std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>& liveOut) {
+    return CfgLiveVariables::apply(cfg, liveOut);
 }
