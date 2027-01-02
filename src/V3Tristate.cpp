@@ -129,6 +129,10 @@
 // enp = enp | var__strength__en,
 // where orp is aggregated value and enp is aggregated __en value.
 //
+// An assignment with highz as one of its strengths doesn't drive the bits having the
+// corresponding value. It is handled as a tristate assignment whose __en expression selects the
+// other value, so it effectively has only the other strength.
+//
 // There is a possible problem with equally strong assignments, because multiple assignments with
 // the same strength, but different values should result in x value, but these values are
 // unsupported.
@@ -2212,7 +2216,11 @@ class TristateVisitor final : public TristateBaseVisitor {
 
     void addToAssignmentList(AstAssignW* nodep) {
         if (AstVarRef* const varRefp = VN_CAST(nodep->lhsp(), VarRef)) {
-            if (varRefp->varp()->isNet()) {
+            // A port declared without a net type may be a net or a variable, but
+            // only a net can be assigned with strengths (IEEE 1800-2023 10.3.4).
+            // Others must not be resolved here, to still warn on multiple drivers.
+            if (varRefp->varp()->isNet()
+                || (varRefp->varp()->varType() == VVarType::PORT && nodep->strengthSpecp())) {
                 m_assigns[varRefp->varp()].push_back(nodep);
             } else if (nodep->strengthSpecp()) {
                 nodep->strengthSpecp()->unlinkFrBack()->deleteTree();
@@ -2231,6 +2239,11 @@ class TristateVisitor final : public TristateBaseVisitor {
             return value ? strengthSpecp->strength1() : strengthSpecp->strength0();
         }
         return VStrength::STRONG;  // default strength is strong
+    }
+
+    bool hasHighzStrength(const AstAssignW* const nodep) {
+        return getStrength(nodep, 0) == VStrength::HIGHZ
+               || getStrength(nodep, 1) == VStrength::HIGHZ;
     }
 
     bool assignmentOfValueOnAllBits(const AstAssignW* const nodep, bool value) {
@@ -2708,6 +2721,35 @@ class TristateVisitor final : public TristateBaseVisitor {
     void visit(AstAnd* nodep) override { visitAndOr(nodep, true); }
     void visit(AstOr* nodep) override { visitAndOr(nodep, false); }
 
+    void checkHighzSupported(AstAssignW* const nodep) {
+        // Includes the delayed assignments that graphing skips, as those get no enable
+        if (!nodep->lhsp()->dtypep()->skipRefp()->isIntegralOrPacked()) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: highz strength on assignment to "
+                                         "unpacked array or structure.");
+        } else if (nodep->getLhsNetDelay()) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: highz strength on assignment to "
+                                         "net declared with a delay.");
+        } else if (m_currentDelayp && m_currentDelayp->fallDelay()) {
+            nodep->v3warn(E_UNSUPPORTED, "Unsupported: highz strength on assignment with "
+                                         "separate rise and fall delays.");
+        } else {
+            return;
+        }
+        nodep->strengthSpecp()->unlinkFrBack()->deleteTree();
+    }
+
+    void insertHighzEnable(AstAssignW* const nodep) {
+        // Bits with the value that has highz strength are not driven (IEEE 1800-2023 10.3.4),
+        // so the driven value is constant, and the RHS only selects which bits are driven.
+        FileLine* const fl = nodep->fileline();
+        const bool drivenValue = getStrength(nodep, 0) == VStrength::HIGHZ;
+        AstNodeExpr* const rhsp = nodep->rhsp()->unlinkFrBack();
+        AstNodeExpr* const selectp = drivenValue ? rhsp : new AstNot{fl, rhsp};
+        AstConst* const valuep = newAllZerosOrOnes(rhsp, drivenValue);
+        valuep->user1p(new AstAnd{fl, getEnp(rhsp), selectp});
+        nodep->rhsp(valuep);
+    }
+
     void visitAssign(AstNodeAssign* nodep) {
         VL_RESTORER(m_alhs);
         VL_RESTORER(m_assignp);
@@ -2715,11 +2757,11 @@ class TristateVisitor final : public TristateBaseVisitor {
         VL_RESTORER(m_currentDelayp);
         m_assignp = nodep;
         if (VN_IS(nodep->rhsp(), CReset)) return;
-        if (AstAssignW* const assignWp = VN_CAST(nodep, AssignW)) {
-            m_currentDelayp = VN_CAST(assignWp->timingControlp(), Delay);
-        }
+        AstAssignW* const assignWp = VN_CAST(nodep, AssignW);
+        if (assignWp) m_currentDelayp = VN_CAST(assignWp->timingControlp(), Delay);
         if (m_graphing) {
-            if (AstAssignW* assignWp = VN_CAST(nodep, AssignW)) {
+            if (assignWp) {
+                if (hasHighzStrength(assignWp)) checkHighzSupported(assignWp);
                 if (assignWp->getLhsNetDelay()) return;
                 if (assignWp->timingControlp() && !m_currentDelayp) return;
                 // Separate data and enable assignments cannot preserve distinct rise/fall delays.
@@ -2737,6 +2779,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             m_alhs = false;
             associateLogic(nodep->rhsp(), nodep);
             associateLogic(nodep, nodep->lhsp());
+            if (assignWp && hasHighzStrength(assignWp)) m_tgraph.setTristate(nodep);
         } else {
             if (nodep->user2() & U2_NONGRAPH) {
                 return;  // Iterated here, or created assignment to ignore
@@ -2745,6 +2788,7 @@ class TristateVisitor final : public TristateBaseVisitor {
             iterateAndNextNull(nodep->rhsp());
             UINFO(9, dbgState() << nodep);
             UINFOTREE(9, nodep, "", "assign");
+            if (assignWp && hasHighzStrength(assignWp)) insertHighzEnable(assignWp);
             if (m_procedurep) {
                 UASSERT_OBJ(!VN_IS(nodep, AssignW), nodep,
                             "Continuous assignment inside procedural process");
@@ -2788,9 +2832,12 @@ class TristateVisitor final : public TristateBaseVisitor {
                 }
             }
             m_alhs = true;  // And user1p() will indicate tristate equation, if any
-            if (AstAssignW* const assignWp = VN_CAST(nodep, AssignW)) {
+            if (assignWp) {
                 if (AstStrengthSpec* const specp = assignWp->strengthSpecp()) {
-                    if (specp->strength0() != specp->strength1()) {
+                    if (hasHighzStrength(assignWp)) {
+                        // The highz value is not driven, so only the other strength matters
+                        m_currentStrength = std::max(specp->strength0(), specp->strength1());
+                    } else if (specp->strength0() != specp->strength1()) {
                         // Unequal strengths are not a problem if the assignment is the only
                         // assignment to its variable. Unfortunately, m_assigns map stores only
                         // assignments to var. Selects are not inserted, so they may be handled
@@ -2991,15 +3038,11 @@ class TristateVisitor final : public TristateBaseVisitor {
                 varrefp->access(VAccess::WRITE);
                 m_tgraph.setTristate(nodep);
                 associateLogic(nodep, varrefp->varp());
-            } else {
                 // Replace any pullup/pulldowns with assignw logic and set the
                 // direction of the pull in the var aux data.  A pull on a
                 // constant part select is recorded per bit, so different bits
                 // of a bus may be pulled in opposite directions.  Otherwise
                 // the pull applies to all bits of the variable.
-                varrefp->access(VAccess::WRITE);
-                m_tgraph.didProcess(nodep);
-                m_tgraph.didProcess(varrefp->varp());
                 const AstSel* const selp = VN_CAST(nodep->lhsp(), Sel);
                 const AstConst* const lsbp = selp ? VN_CAST(selp->lsbp(), Const) : nullptr;
                 if (lsbp) {
@@ -3010,6 +3053,10 @@ class TristateVisitor final : public TristateBaseVisitor {
                 } else {
                     setPullDirection(varrefp->varp(), nodep);
                 }
+            } else {
+                varrefp->access(VAccess::WRITE);
+                m_tgraph.didProcess(nodep);
+                m_tgraph.didProcess(varrefp->varp());
             }
         }
         if (!m_graphing) {
@@ -3272,17 +3319,28 @@ class TristateVisitor final : public TristateBaseVisitor {
                        // Reference to another tristate variable
                        && m_tgraph.isTristate(nodep->varp())
                        // and in a position where it feeds upstream to another tristate
-                       && m_tgraph.feedsTri(nodep)) {
+                       && m_tgraph.feedsTri(nodep)
+                       // and not pulled, as pulled bits are never z
+                       && !m_varAux(nodep->varp()).pullp) {
                 // Then propagate the enable from the original variable
                 UINFO(9, "     Ref-to-tri " << nodep);
                 FileLine* const fl = nodep->fileline();
                 AstVar* const enVarp = getCreateEnVarp(nodep->varp(), false);
+                AstNodeExpr* enp;
                 if (AstVarXRef* const xrefp = VN_CAST(nodep, VarXRef)) {
-                    nodep->user1p(newVarXRef(fl, enVarp, xrefp->dotted(), VAccess::READ,
-                                             xrefp->inlinedDots()));
+                    enp = newVarXRef(fl, enVarp, xrefp->dotted(), VAccess::READ,
+                                     xrefp->inlinedDots());
                 } else {
-                    nodep->user1p(new AstVarRef{fl, enVarp, VAccess::READ});
+                    enp = new AstVarRef{fl, enVarp, VAccess::READ};
                 }
+                if (hasPerBitPulls(nodep->varp())) {
+                    V3Number pulled{nodep, nodep->width(), 0};
+                    for (const auto& pair : m_varAux(nodep->varp()).bitPulls) {
+                        pulled.setBit(pair.first, 1);
+                    }
+                    enp = new AstOr{fl, enp, new AstConst{fl, pulled}};
+                }
+                nodep->user1p(enp);
             }
         }
     }

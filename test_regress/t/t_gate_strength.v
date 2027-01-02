@@ -37,13 +37,13 @@ module t (
       end
       if (cyc == 2) begin
         a <= 32'h18f6b03f;
-        if (nt00 !== 1'b0) $stop;
+        if (nt00 !== 1'bz) $stop;
         if (nt01 !== 1'b0) $stop;
         if (nt02 !== 1'b0) $stop;
         if (nt03 !== 1'b0) $stop;
         if (nt04 !== 1'b0) $stop;
         if (nt05 !== 1'b0) $stop;
-        if (nt10 !== 1'b0) $stop;
+        if (nt10 !== 1'bz) $stop;
         if (nt11 !== 1'b0) $stop;
         if (nt12 !== 1'b0) $stop;
         if (nt13 !== 1'b0) $stop;
@@ -52,13 +52,13 @@ module t (
       end
       if (cyc == 3) begin
         if (nt00 !== 1'b1) $stop;
-        if (nt01 !== 1'b1) $stop;
+        if (nt01 !== 1'bz) $stop;
         if (nt02 !== 1'b1) $stop;
         if (nt03 !== 1'b1) $stop;
         if (nt04 !== 1'b1) $stop;
         if (nt05 !== 1'b1) $stop;
         if (nt10 !== 1'b1) $stop;
-        if (nt11 !== 1'b1) $stop;
+        if (nt11 !== 1'bz) $stop;
         if (nt12 !== 1'b1) $stop;
         if (nt13 !== 1'b1) $stop;
         if (nt14 !== 1'b1) $stop;

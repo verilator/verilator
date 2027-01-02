@@ -1478,6 +1478,7 @@ public:
         AstNode* const controlp = timingControlp() ? timingControlp()->cloneTree(false) : nullptr;
         AstAssignW* const clonep = new AstAssignW{fileline(), lhsp, rhsp, controlp};
         clonep->m_declInit = m_declInit;
+        if (strengthSpecp()) clonep->strengthSpecp(strengthSpecp()->cloneTree(false));
         return clonep;
     }
     // Set by the parser on the assign it creates for a net's declaration initializer
