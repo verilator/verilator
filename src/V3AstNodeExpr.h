@@ -1250,7 +1250,7 @@ class AstConstraintRef final : public AstNodeExpr {
     // A reference to a constraint identifier
     // @astgen op1 := fromp : Optional[AstNodeExpr]
     //
-    // @astgen ptr := m_constrp : AstConstraint  // The constraint pointed to
+    // @astgen ptr := m_constrp : Optional[AstConstraint]  // [AfterLink] Constraint pointed to
     // @astgen ptr := m_classOrPackagep : Optional[AstNodeModule]  // Class/package of constraint
 
 public:

@@ -683,6 +683,7 @@ class RandomizeMarkVisitor final : public VNVisitor {
                 if (const AstConstraintRef* const constrRefp
                     = VN_CAST(methodCallp->fromp(), ConstraintRef)) {
                     constrp = constrRefp->constrp();
+                    UASSERT_OBJ(constrp, constrRefp, "Unlinked constraint");
                     if (constrRefp->fromp()) classp = VN_AS(constrRefp->classOrPackagep(), Class);
                 } else if (AstClassRefDType* classRefDtp
                            = VN_CAST(methodCallp->fromp()->dtypep()->skipRefp(), ClassRefDType)) {
@@ -2616,6 +2617,7 @@ class RandomizeVisitor final : public VNVisitor {
             AstClass* classp = VN_CAST(m_modp, Class);
             if (AstConstraintRef* const constrRefp = VN_CAST(fromp, ConstraintRef)) {
                 constrp = constrRefp->constrp();
+                UASSERT_OBJ(constrp, constrRefp, "Unlinked constraint");
                 if (constrRefp->fromp()) {
                     fromp = constrRefp->fromp();
                     classp = VN_AS(fromp->dtypep()->skipRefp(), ClassRefDType)->classp();

@@ -3057,6 +3057,46 @@ public:
 };
 
 //######################################################################
+//  Relink AstConstraintRef nodes to point to parameterized classes' constraints
+
+class ParamConstraintRefRelinkVisitor final : public VNVisitor {
+    // STATE
+    VMemberMap& m_memberMap;  // Members of classes
+    const AstClass* m_classp = nullptr;  // Current class, null if in another module
+
+    // VISITORS
+    void visit(AstNodeModule* nodep) override {
+        VL_RESTORER(m_classp);
+        m_classp = VN_CAST(nodep, Class);
+        iterateChildren(nodep);
+    }
+    void visit(AstConstraintRef* nodep) override {
+        iterateChildren(nodep);
+        // Redirect a reference to a base class template's constraint to the specialization
+        if (!VN_AS(nodep->constrp()->aboveLoopp(), Class)->hasGParam()) return;
+        const AstClass* classp = m_classp;
+        while (classp && classp->extendsp()) {
+            // Null in a template extending with its own parameters, which is deleted later
+            classp = classp->extendsp()->classOrNullp();
+            if (!classp) return;
+            if (AstConstraint* const newp
+                = VN_CAST(m_memberMap.findMember(classp, nodep->constrp()->name()), Constraint)) {
+                nodep->constrp(newp);
+                return;
+            }
+        }
+    }
+    void visit(AstNode* nodep) override { iterateChildren(nodep); }
+
+public:
+    // CONSTRUCTORS
+    ParamConstraintRefRelinkVisitor(AstNetlist* netlistp, VMemberMap& memberMap)
+        : m_memberMap{memberMap} {
+        iterate(netlistp);
+    }
+};
+
+//######################################################################
 // Process parameter top state
 
 class ParamState final {
@@ -4275,6 +4315,7 @@ public:
         const ClassRefUnlinkerVisitor classUnlinkerVisitor{netlistp};
 
         VMemberMap& memberMap = paramVisitor.processor().memberMap();
+        const ParamConstraintRefRelinkVisitor constraintRelinkVisitor{netlistp, memberMap};
         netlistp->foreach([&memberMap](AstNodeFTaskRef* ftaskrefp) {
             AstNodeFTask* ftaskp = ftaskrefp->taskp();
             if (!ftaskp || !ftaskp->classMethod()) return;

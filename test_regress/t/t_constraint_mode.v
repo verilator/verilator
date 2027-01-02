@@ -90,9 +90,113 @@ class item_t;
   constraint broken { value == 2; }
 endclass
 
+// Extended below without parameters
+class Base #(
+    bit [7:0] N = 1
+);
+  rand bit [7:0] a;
+  rand bit [7:0] b;
+  constraint cons_a {a == N;}
+  constraint cons_b {b == 2;}
+endclass
+
+class Cls extends Base;
+  function void off();
+    cons_a.constraint_mode(0);
+  endfunction
+  function int mode();
+    return cons_a.constraint_mode();
+  endfunction
+endclass
+
+class ClsThis extends Base;
+  function void off();
+    this.cons_a.constraint_mode(0);
+  endfunction
+endclass
+
+class ClsSuper extends Base;
+  function void off();
+    super.cons_a.constraint_mode(0);
+  endfunction
+endclass
+
+// Has a constraint of the same name itself
+class ClsOwn extends Base;
+  constraint cons_a {a == 5;}
+  function void off();
+    cons_a.constraint_mode(0);
+  endfunction
+  function void super_off();
+    super.cons_a.constraint_mode(0);
+  endfunction
+  function int super_mode();
+    return super.cons_a.constraint_mode();
+  endfunction
+endclass
+
+// The constraint is of the base class of the base class
+class Mid extends Base;
+endclass
+
+class ClsMid extends Mid;
+  function void off();
+    cons_a.constraint_mode(0);
+  endfunction
+endclass
+
+// The parameter is a type
+class TypeBase #(
+    type T = bit [7:0]
+);
+  rand T a;
+  rand T b;
+  constraint cons_a {a == 1;}
+  constraint cons_b {b == 2;}
+endclass
+
+class ClsType extends TypeBase;
+  function void off();
+    cons_a.constraint_mode(0);
+  endfunction
+endclass
+
+// Extends with its own parameter
+class ClsParam #(
+    bit [7:0] M = 3
+) extends Base #(M);
+  constraint cons_c {b < 9;}
+  function void off();
+    cons_c.constraint_mode(0);
+  endfunction
+endclass
+
+// The same, but never used
+class ClsUnused #(
+    bit [7:0] M = 3
+) extends Base #(M);
+  constraint cons_c {b < 9;}
+  function void off();
+    cons_c.constraint_mode(0);
+  endfunction
+endclass
+
 module t;
   item_t item = new;
   int result = 0;
+
+  // Extend classes outside of the module
+  class ClsInModule extends Base;
+    function void off();
+      cons_a.constraint_mode(0);
+    endfunction
+  endclass
+
+  class ClsTypeInModule extends TypeBase;
+    function void off();
+      cons_a.constraint_mode(0);
+    endfunction
+  endclass
 
   initial begin
     automatic logic[1:0] ok = 0;
@@ -160,6 +264,111 @@ module t;
     automatic int i = 1;
     wild[i] = new;
     `check_alias(wild[i])
+  end
+
+  initial begin
+    automatic Cls obj = new;
+    automatic int randomize_result;
+    obj.off();
+    `checkd(obj.cons_a.constraint_mode(), 0);
+    `checkd(obj.cons_b.constraint_mode(), 1);
+    randomize_result = obj.randomize();
+    `checkd(randomize_result, 1);
+    `checkd(obj.b, 2);
+    `checkd(obj.mode(), 0);
+  end
+
+  initial begin
+    automatic ClsThis obj = new;
+    automatic int randomize_result;
+    obj.off();
+    `checkd(obj.cons_a.constraint_mode(), 0);
+    `checkd(obj.cons_b.constraint_mode(), 1);
+    randomize_result = obj.randomize();
+    `checkd(randomize_result, 1);
+    `checkd(obj.b, 2);
+  end
+
+  initial begin
+    automatic ClsSuper obj = new;
+    automatic int randomize_result;
+    obj.off();
+    `checkd(obj.cons_a.constraint_mode(), 0);
+    `checkd(obj.cons_b.constraint_mode(), 1);
+    randomize_result = obj.randomize();
+    `checkd(randomize_result, 1);
+    `checkd(obj.b, 2);
+  end
+
+  initial begin
+    automatic ClsOwn obj = new;
+    automatic ClsOwn super_obj = new;
+    obj.off();
+    `checkd(obj.cons_a.constraint_mode(), 0);
+    `checkd(obj.super_mode(), 1);
+    `checkd(obj.cons_b.constraint_mode(), 1);
+    super_obj.super_off();
+    `checkd(super_obj.super_mode(), 0);
+    `checkd(super_obj.cons_a.constraint_mode(), 1);
+    `checkd(super_obj.cons_b.constraint_mode(), 1);
+  end
+
+  initial begin
+    automatic ClsMid obj = new;
+    automatic int randomize_result;
+    obj.off();
+    `checkd(obj.cons_a.constraint_mode(), 0);
+    `checkd(obj.cons_b.constraint_mode(), 1);
+    randomize_result = obj.randomize();
+    `checkd(randomize_result, 1);
+    `checkd(obj.b, 2);
+  end
+
+  initial begin
+    automatic ClsType obj = new;
+    automatic int randomize_result;
+    obj.off();
+    `checkd(obj.cons_a.constraint_mode(), 0);
+    `checkd(obj.cons_b.constraint_mode(), 1);
+    randomize_result = obj.randomize();
+    `checkd(randomize_result, 1);
+    `checkd(obj.b, 2);
+  end
+
+  initial begin
+    automatic ClsParam obj = new;
+    automatic ClsParam #(7) other_obj = new;
+    obj.off();
+    `checkd(obj.cons_c.constraint_mode(), 0);
+    `checkd(obj.cons_a.constraint_mode(), 1);
+    `checkd(obj.cons_b.constraint_mode(), 1);
+    `checkd(other_obj.cons_c.constraint_mode(), 1);
+  end
+
+  initial begin
+    automatic ClsInModule obj = new;
+    automatic int randomize_result;
+    obj.off();
+    `checkd(obj.cons_a.constraint_mode(), 0);
+    `checkd(obj.cons_b.constraint_mode(), 1);
+    repeat (5) begin
+      randomize_result = obj.randomize();
+      `checkd(randomize_result, 1);
+      `checkd(obj.b, 2);
+    end
+  end
+
+  initial begin
+    automatic ClsTypeInModule obj = new;
+    automatic int randomize_result;
+    obj.off();
+    `checkd(obj.cons_a.constraint_mode(), 0);
+    `checkd(obj.cons_b.constraint_mode(), 1);
+    repeat (5) begin
+      randomize_result = obj.randomize();
+      `checkd(randomize_result, 1);
+      `checkd(obj.b, 2);
+    end
   end
 
   initial begin

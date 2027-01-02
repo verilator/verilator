@@ -1619,7 +1619,7 @@ void AstConstraintForeach::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isSoft);
     dumpJsonGen(str);
 }
-string AstConstraintRef::name() const { return constrp()->name(); }
+string AstConstraintRef::name() const { return constrp() ? constrp()->name() : ""; }
 void AstCover::dump(std::ostream& str) const {
     Super::dump(str);
     dumpTreeBoolIf(str, "COVERSEQ", isCoverSeq());
