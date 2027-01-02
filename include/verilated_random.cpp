@@ -1782,9 +1782,18 @@ void VlRandomizer::hard(std::string constraint, std::initializer_list<const char
     }
 }
 
+void VlRandomizer::hard(const VlHardConstraint& row) {
+    hard(row.constraint, row.varNames, row.filename, row.linenum, row.source);
+}
+
 void VlRandomizer::soft(std::string constraint, const char* /*filename*/, uint32_t /*linenum*/,
                         const char* /*source*/) {
     m_softConstraints.emplace_back(std::move(constraint));
+}
+
+void VlRandomizer::soft(const char* constraint, const char* filename, uint32_t linenum,
+                        const char* source) {
+    soft(std::string{constraint}, filename, linenum, source);
 }
 
 void VlRandomizer::disable_soft(const std::string& varName) {
