@@ -88,6 +88,7 @@ class ClassVisitor final : public VNVisitor {
         nodep->classOrPackagep(packagep);
         packagep->classp(nodep);
         packagep->timeunit(nodep->timeunit());
+        packagep->timeprecision(nodep->timeprecision());
         v3Global.rootp()->addModulesp(packagep);
         // Add package to hierarchy
         AstCell* const cellp = new AstCell{packagep->fileline(),

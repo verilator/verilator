@@ -564,6 +564,7 @@ class AstDelay final : public AstNodeStmt {
     // @astgen op3 := rhsp : Optional[AstNodeExpr] // Max bound for cycle range or fall delay
     // @astgen op4 := throughoutp : Optional[AstNodeExpr] // Throughout condition (IEEE 16.9.9)
     VTimescale m_timeunit;  // Delay's time unit
+    VTimescale m_timeprecision;  // Delay's time precision
     const bool m_isCycleDelay;  // True if it is a cycle delay
 public:
     AstDelay(FileLine* fl, AstNodeExpr* lhsp, bool isCycleDelay)
@@ -578,6 +579,8 @@ public:
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     void timeunit(const VTimescale& flag) { m_timeunit = flag; }
     VTimescale timeunit() const { return m_timeunit; }
+    void timeprecision(const VTimescale& flag) { m_timeprecision = flag; }
+    VTimescale timeprecision() const { return m_timeprecision; }
     bool isCycleDelay() const { return m_isCycleDelay; }
     bool isRangeDelay() const { return m_isCycleDelay && rhsp(); }
     bool isUnbounded() const { return isRangeDelay() && VN_IS(rhsp(), Unbounded); }

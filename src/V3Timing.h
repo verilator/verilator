@@ -27,9 +27,10 @@
 class V3Timing final {
 public:
     static void timingAll(AstNetlist* nodep) VL_MT_DISABLED;
-    // Scale a delay in the given time unit to time precision ticks, rounding real delays; #1step
-    // is one tick
-    static AstNodeExpr* delayToTicks(AstNodeExpr* valuep, VTimescale timeunit) VL_MT_DISABLED;
+    // Scale a delay in the given time unit to design precision ticks, rounding real delays to the
+    // given module time precision; #1step is one tick
+    static AstNodeExpr* delayToTicks(AstNodeExpr* valuep, VTimescale timeunit,
+                                     VTimescale timeprecision) VL_MT_DISABLED;
 };
 
 #endif  // Guard

@@ -945,7 +945,7 @@ class TimingControlVisitor final : public VNVisitor {
         const AstConst* const constp = VN_CAST(valuep, Const);
         // The fork start sentinel is already in ticks
         if (constp && constp->toUQuad() == std::numeric_limits<uint64_t>::max()) return valuep;
-        return V3Timing::delayToTicks(valuep, nodep->timeunit());
+        return V3Timing::delayToTicks(valuep, nodep->timeunit(), nodep->timeprecision());
     }
 
     // VISITORS
@@ -1443,6 +1443,7 @@ class TimingControlVisitor final : public VNVisitor {
                                 fallDelayp, lhsp});
                 // Both values are now in ticks, so visit(AstDelay) must not scale them again
                 delayp->timeunit(v3Global.rootp()->timeprecision());
+                delayp->timeprecision(v3Global.rootp()->timeprecision());
             }
         }
         AstAssign* const assignp = new AstAssign{nodep->fileline(), lhs1p, rhs1p, controlp};
@@ -1656,7 +1657,8 @@ public:
 //######################################################################
 // Timing class functions
 
-AstNodeExpr* V3Timing::delayToTicks(AstNodeExpr* valuep, VTimescale timeunit) {
+AstNodeExpr* V3Timing::delayToTicks(AstNodeExpr* valuep, VTimescale timeunit,
+                                    VTimescale timeprecision) {
     FileLine* const flp = valuep->fileline();
     if (const AstConst* const constp = VN_CAST(valuep, Const)) {
         if (constp->num().is1Step()) {
@@ -1669,19 +1671,22 @@ AstNodeExpr* V3Timing::delayToTicks(AstNodeExpr* valuep, VTimescale timeunit) {
         if (constp->isZero()) return valuep;
     }
     UASSERT_OBJ(!timeunit.isNone(), valuep, "timeunit must be set");
-    const double timescaleFactorD
-        = std::pow(10.0, timeunit.powerOfTen() - v3Global.rootp()->timeprecision().powerOfTen());
+    UASSERT_OBJ(!timeprecision.isNone(), valuep, "timeprecision must be set");
     if (valuep->dtypep()->skipRefp()->isDouble()) {
-        AstConst* const tsfp = new AstConst{flp, AstConst::RealDouble{}, timescaleFactorD};
-        valuep = new AstMulD{flp, valuep, tsfp};
+        // Round to the precision of the declaring module (IEEE 1800-2023 3.14.1), which may be
+        // coarser than the design precision
+        const double roundFactorD
+            = std::pow(10.0, timeunit.powerOfTen() - timeprecision.powerOfTen());
+        AstConst* const roundfp = new AstConst{flp, AstConst::RealDouble{}, roundFactorD};
+        valuep = new AstMulD{flp, valuep, roundfp};
         valuep = new AstRToIRoundS{flp, valuep};
-        valuep->dtypeSetBitSized(64, VSigning::UNSIGNED);
-    } else {
-        valuep->dtypeSetBitSized(64, VSigning::UNSIGNED);
-        const uint64_t timescaleFactorU = static_cast<uint64_t>(timescaleFactorD);
-        AstConst* const tsfp = new AstConst{flp, AstConst::Unsized64{}, timescaleFactorU};
-        valuep = new AstMul{flp, valuep, tsfp};
+        timeunit = timeprecision;  // Value is now in units of the module precision
     }
+    valuep->dtypeSetBitSized(64, VSigning::UNSIGNED);
+    const uint64_t timescaleFactorU = static_cast<uint64_t>(
+        std::pow(10.0, timeunit.powerOfTen() - v3Global.rootp()->timeprecision().powerOfTen()));
+    AstConst* const tsfp = new AstConst{flp, AstConst::Unsized64{}, timescaleFactorU};
+    valuep = new AstMul{flp, valuep, tsfp};
     return V3Const::constifyEdit(valuep);  // Simplify
 }
 

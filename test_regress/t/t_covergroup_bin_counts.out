@@ -23,6 +23,46 @@ t.cg_namers.cx.<middle[1],zero> [cross]: 3
 t.cg_namers.cx.<middle[2],zero> [cross]: 4
 t.cg_sel.cp.hi: 1
 t.cg_sel.cp.lo: 1
+t.cg_single_runs.cp_e.auto[EA]: 4
+t.cg_single_runs.cp_e.auto[EB]: 3
+t.cg_single_runs.cp_e.auto[EC]: 5
+t.cg_single_runs.cp_e.auto[ED]: 4
+t.cg_single_runs.cp_e.auto[EF]: 5
+t.cg_single_runs.cp_e.auto[EG]: 4
+t.cg_single_runs.cp_en.off: 2
+t.cg_single_runs.cp_en.on: 29
+t.cg_single_runs.cp_s.m1: 0
+t.cg_single_runs.cp_s.m64: 0
+t.cg_single_runs.cp_s.p1: 2
+t.cg_single_runs.cp_s.p62: 0
+t.cg_single_runs.cp_s.p63: 0
+t.cg_single_runs.cp_s.z: 1
+t.cg_single_runs.cp_u.b0: 1
+t.cg_single_runs.cp_u.b1: 2
+t.cg_single_runs.cp_u.b126: 0
+t.cg_single_runs.cp_u.b127: 0
+t.cg_single_runs.cp_u.b3: 1
+t.cg_single_runs.cp_u.b4: 0
+t.cg_single_runs.cp_u.b5: 3
+t.cg_single_runs.cp_u.b67: 3
+t.cg_single_runs.cp_u.b8: 3
+t.cg_single_runs.cp_u.b8_again: 3
+t.cg_single_runs.cp_u.b9: 1
+t.cg_single_runs.cp_w.w0: 3
+t.cg_single_runs.cp_w.w1: 1
+t.cg_single_runs.cp_w.w2: 2
+t.cg_single_runs.cr_e_en.<auto[EA],off> [cross]: 0
+t.cg_single_runs.cr_e_en.<auto[EA],on> [cross]: 4
+t.cg_single_runs.cr_e_en.<auto[EB],off> [cross]: 0
+t.cg_single_runs.cr_e_en.<auto[EB],on> [cross]: 3
+t.cg_single_runs.cr_e_en.<auto[EC],off> [cross]: 0
+t.cg_single_runs.cr_e_en.<auto[EC],on> [cross]: 5
+t.cg_single_runs.cr_e_en.<auto[ED],off> [cross]: 0
+t.cg_single_runs.cr_e_en.<auto[ED],on> [cross]: 4
+t.cg_single_runs.cr_e_en.<auto[EF],off> [cross]: 0
+t.cg_single_runs.cr_e_en.<auto[EF],on> [cross]: 5
+t.cg_single_runs.cr_e_en.<auto[EG],off> [cross]: 0
+t.cg_single_runs.cr_e_en.<auto[EG],on> [cross]: 4
 t.cg_unbounded.cp.lo: 1
 t.cg_unbounded.cp.others: 1
 t.cg_unbounded_all.cp.all: 1

@@ -12,7 +12,9 @@ import coverage_covergroup_common
 
 test.scenarios('vlt_all')
 
-coverage_covergroup_common.run(test)
+coverage_covergroup_common.run(test, verilator_flags2=['--stats'])
+
+test.file_grep(test.stats, r'Covergroup, single-value bins sampled as runs\s+(\d+)', 22)
 
 # Verify coverage.dat format contains covergroup entries (replaces t_covergroup_database)
 test.file_grep(test.coverage_filename, r'covergroup')
