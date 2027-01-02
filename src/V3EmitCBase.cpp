@@ -261,9 +261,7 @@ std::string EmitCBaseVisitorConst::emitSplitTextStmts(TextStmts& stmts, const st
             puts("void " + funcName + "(" + params + ") {\n");
             // Emit statements
             for (size_t j = splitStart; j < splitEnd; ++j) {
-                ofp()->putsNoTracking("    ");
-                ofp()->putsNoTracking(stmts[j].m_text);
-                ofp()->putsNoTracking("\n");
+                putns(stmts[j].m_nodep, stmts[j].m_text + "\n");
             }
             // Close sub-function
             puts("}\n");
@@ -271,7 +269,7 @@ std::string EmitCBaseVisitorConst::emitSplitTextStmts(TextStmts& stmts, const st
             closeOutputFile();
 
             // Replace statements with a call to the sub-function
-            calls.add(funcName + "(" + args + ");");
+            calls.add(funcName + "(" + args + ");", stmts[splitStart].m_nodep);
         }
         stmts = std::move(calls);
         callsSubFuncs = true;

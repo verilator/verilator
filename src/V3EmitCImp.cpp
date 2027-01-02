@@ -41,10 +41,18 @@ class EmitCImp final : public EmitCFunc {
         std::string m_ctorSplitDecl;  // Declaration of sub-function 'ctor' was split into, if any
         std::string m_dtorSplitDecl;  // Declaration of sub-function 'dtor' was split into, if any
     };
+    struct Savable final {
+        TextStmts m_serializeStmts;  // Statements serializing members
+        TextStmts m_deserializeStmts;  // Statements deserializing members
+        std::string m_serializeSplitDecl;  // Declaration of the serialize sub-function
+        std::string m_deserializeSplitDecl;  // Declaration of the deserialize sub-function
+    };
 
     // NODE STATE
     //   AstNodeModule::user1()  -> CtorDtor. Constructor/destructor statements (slow only)
+    //   AstNodeModule::user2()  -> Savable. Savable statements (slow only)
     VNUser1Allocator<AstNodeModule, CtorDtor> m_ctorDtors;
+    VNUser2Allocator<AstNodeModule, Savable> m_savables;
 
     // MEMBERS
     const std::vector<AstNodeModule*>& m_modps;  // Modules emitted into the same output files
@@ -135,14 +143,15 @@ class EmitCImp final : public EmitCFunc {
             }
             if (destroy) std::reverse(elems.begin(), elems.end());
             for (const std::string& e : elems) {
-                stmts.add((destroy ? "VL_INPLACE_DESTRUCT(" : "VL_INPLACE_CONSTRUCT(") + e + ");");
+                stmts.add((destroy ? "VL_INPLACE_DESTRUCT(" : "VL_INPLACE_CONSTRUCT(") + e + ");",
+                          varp);
             }
             return;
         }
 
         // Other variables are constructed whole, even if aggregates
         if (destroy) {
-            stmts.add("VL_INPLACE_DESTRUCT(" + name + ");");
+            stmts.add("VL_INPLACE_DESTRUCT(" + name + ");", varp);
             return;
         }
         const AstBasicDType* const basicp = VN_CAST(varp->dtypeSkipRefp(), BasicDType);
@@ -154,7 +163,7 @@ class EmitCImp final : public EmitCFunc {
             // Delay scheduler needs the context pointer
             args = ", *vlSelf->vlSymsp->_vm_contextp__";
         }
-        stmts.add("VL_INPLACE_CONSTRUCT(" + name + args + ");");
+        stmts.add("VL_INPLACE_CONSTRUCT(" + name + args + ");", varp);
     }
     // Gather the statements constructing/destroying members in anonymous unions, and split
     // them into sub-functions if needed. As this emits files, no output file can be open.
@@ -351,14 +360,113 @@ class EmitCImp final : public EmitCFunc {
             puts("}\n");
         }
     }
+    bool isSavableVar(const AstNodeModule* modp, const AstVar* varp) {
+        if (varp->isIO() && modp->isTop() && optSystemC()) {
+            // System C top I/O doesn't need loading, as the
+            // lower level subinst code does it.
+            return false;
+        }
+        if (varp->isParam()) return false;
+        if (varp->isIndirect()) {
+            // Set at construction
+            return false;
+        }
+        if (VN_IS(varp->dtypep(), ClosurePoolDType)) {
+            // Closure pools are not saved, they are simply memory pools
+            return false;
+        }
+        if (varp->basicp() && varp->basicp()->isNbaGenericQueue()) {
+            // NBAs enqueued in an eval are committed by its end. Those made by
+            // a DPI export called between evals are pending, so a save drops them
+            return false;
+        }
+        return true;
+    }
+
+    // Add the complete serialization statement block for one variable, keeping its loop
+    // scopes together so the block can be split at variable boundaries.
+    static void addSavableVarStmts(TextStmts& stmts, const AstVar* varp, const char* op,
+                                   const string& accessPrefix) {
+        string stmt;
+        int vects = 0;
+        AstNodeDType* elementp = varp->dtypeSkipRefp();
+        for (AstUnpackArrayDType* arrayp = VN_CAST(elementp, UnpackArrayDType); arrayp;
+             arrayp = VN_CAST(elementp, UnpackArrayDType)) {
+            const int vecnum = vects++;
+            UASSERT_OBJ(arrayp->hi() >= arrayp->lo(), varp,
+                        "Should have swapped msb & lsb earlier.");
+            const string ivar = "__Vi" + std::to_string(vecnum);
+            stmt += "for (int " + ivar + " = 0; " + ivar + " < "
+                    + std::to_string(arrayp->elementsConst()) + "; ++" + ivar + ") {\n";
+            elementp = arrayp->subDTypep()->skipRefp();
+        }
+        const AstBasicDType* const basicp = elementp->basicp();
+        const bool isString = basicp && basicp->keyword() == VBasicDTypeKwd::STRING;
+        // Want to detect types that are represented as arrays
+        // (i.e. packed types of more than 64 bits).
+        if (!isString && elementp->isWide()) {
+            const int vecnum = vects++;
+            const string ivar = "__Vi" + std::to_string(vecnum);
+            stmt += "for (int " + ivar + " = 0; " + ivar + " < "
+                    + std::to_string(elementp->widthWords()) + "; ++" + ivar + ") {\n";
+        }
+        stmt += "os";
+        stmt += op;
+        stmt += accessPrefix;
+        stmt += varName(varp);
+        for (int v = 0; v < vects; ++v) stmt += "[__Vi" + std::to_string(v) + "]";
+        stmt += ";";
+        for (int v = 0; v < vects; ++v) stmt += "\n}";
+        stmts.add(stmt, varp);
+    }
+
+    // Build the savable statements before any output file is open, so their helper functions
+    // can be emitted into their own files if they exceed the '--output-split-cfuncs' limit.
+    void createSavableStmts(AstNodeModule* modp) {
+        static constexpr size_t BASE_COST = 2 * AstNode::INSTR_COUNT_CTOR_DTOR;
+        std::vector<const AstVar*> varps;
+        for (AstNode* const nodep : modp->stmtspList()) {
+            const AstVar* const varp = VN_CAST(nodep, Var);
+            if (varp && isSavableVar(modp, varp)) varps.push_back(varp);
+        }
+
+        const size_t maxCost = static_cast<size_t>(v3Global.opt.outputSplitCFuncs());
+        const size_t totalCost
+            = BASE_COST + varps.size() * static_cast<size_t>(AstNode::INSTR_COUNT_CTOR_DTOR);
+        const bool split = maxCost && varps.size() > 1 && totalCost > maxCost;
+        const string accessPrefix = split ? "vlSelf->" : "";
+        Savable& savable = m_savables(modp);
+        for (const AstVar* const varp : varps) {
+            addSavableVarStmts(savable.m_serializeStmts, varp, "<<", accessPrefix);
+            addSavableVarStmts(savable.m_deserializeStmts, varp, ">>", accessPrefix);
+        }
+        if (!split) return;
+        v3Global.useParallelBuild(true);  // Splitting files, so using parallel build.
+        const string modName = EmitCUtil::prefixNameProtect(modp);
+        const string serializeParams = modName + "* vlSelf, VerilatedSerialize& os";
+        const string deserializeParams = modName + "* vlSelf, VerilatedDeserialize& os";
+        savable.m_serializeSplitDecl = emitSplitTextStmts(
+            savable.m_serializeStmts, modName + protect("__Vserialize"), serializeParams,
+            "vlSelf, os", maxCost, false, "Design implementation internals",
+            [this]() { emitFileHeader(); });
+        savable.m_deserializeSplitDecl = emitSplitTextStmts(
+            savable.m_deserializeStmts, modName + protect("__Vdeserialize"), deserializeParams,
+            "vlSelf, os", maxCost, false, "Design implementation internals",
+            [this]() { emitFileHeader(); });
+    }
+
     void emitSavableImp(const AstNodeModule* modp) {
         if (v3Global.opt.savable()) {
             openCommonImpFile();
             puts("\n// Savable\n");
+            const Savable& savable = m_savables(modp);
             for (int de = 0; de < 2; ++de) {
                 const string classname = de ? "VerilatedDeserialize" : "VerilatedSerialize";
                 const string funcname = de ? "__Vdeserialize" : "__Vserialize";
                 const string op = de ? ">>" : "<<";
+                const string& splitDecl
+                    = de ? savable.m_deserializeSplitDecl : savable.m_serializeSplitDecl;
+                if (!splitDecl.empty()) puts("\n" + splitDecl + "\n");
                 // NOLINTNEXTLINE(performance-inefficient-string-concatenation)
                 putns(modp, "void " + EmitCUtil::prefixNameProtect(modp) + "::" + protect(funcname)
                                 + "(" + classname + "& os) {\n");
@@ -385,52 +493,16 @@ class EmitCImp final : public EmitCFunc {
                 // times, but is harmless, and doing it otherwise would break
                 // backwards compatibility.
                 puts("os " + op + " vlSymsp->_vm_contextp__;\n");
+                if (!splitDecl.empty()) {
+                    puts(EmitCUtil::prefixNameProtect(modp) + "* const vlSelf = this;\n");
+                }
 
                 // Save all members
-                for (AstNode* const nodep : modp->stmtspList()) {
-                    if (const AstVar* const varp = VN_CAST(nodep, Var)) {
-                        if (varp->isIO() && modp->isTop() && optSystemC()) {
-                            // System C top I/O doesn't need loading, as the
-                            // lower level subinst code does it.
-                        } else if (varp->isParam()) {
-                        } else if (varp->isIndirect()) {
-                            // Set at construction
-                        } else if (VN_IS(varp->dtypep(), ClosurePoolDType)) {
-                            // Closure pools are not saved, they are simply memory pools
-                        } else if (varp->basicp() && varp->basicp()->isNbaGenericQueue()) {
-                            // NBAs enqueued in an eval are committed by its end. Those made by
-                            // a DPI export called between evals are pending, so a save drops them
-                        } else {
-                            int vects = 0;
-                            AstNodeDType* elementp = varp->dtypeSkipRefp();
-                            for (AstUnpackArrayDType* arrayp = VN_CAST(elementp, UnpackArrayDType);
-                                 arrayp; arrayp = VN_CAST(elementp, UnpackArrayDType)) {
-                                const int vecnum = vects++;
-                                UASSERT_OBJ(arrayp->hi() >= arrayp->lo(), varp,
-                                            "Should have swapped msb & lsb earlier.");
-                                const string ivar = "__Vi"s + cvtToStr(vecnum);
-                                puts("for (int __Vi" + cvtToStr(vecnum) + " = " + cvtToStr(0));
-                                puts("; " + ivar + " < " + cvtToStr(arrayp->elementsConst()));
-                                puts("; ++" + ivar + ") {\n");
-                                elementp = arrayp->subDTypep()->skipRefp();
-                            }
-                            const AstBasicDType* const basicp = elementp->basicp();
-                            // Want to detect types that are represented as arrays
-                            // (i.e. packed types of more than 64 bits).
-                            if (elementp->isWide()
-                                && !(basicp && basicp->keyword() == VBasicDTypeKwd::STRING)) {
-                                const int vecnum = vects++;
-                                const string ivar = "__Vi"s + cvtToStr(vecnum);
-                                puts("for (int __Vi" + cvtToStr(vecnum) + " = " + cvtToStr(0));
-                                puts("; " + ivar + " < " + cvtToStr(elementp->widthWords()));
-                                puts("; ++" + ivar + ") {\n");
-                            }
-                            putns(varp, "os" + op + varName(varp));
-                            for (int v = 0; v < vects; ++v) puts("[__Vi" + cvtToStr(v) + "]");
-                            puts(";\n");
-                            for (int v = 0; v < vects; ++v) puts("}\n");
-                        }
-                    }
+                const TextStmts& stmts
+                    = de ? savable.m_deserializeStmts : savable.m_serializeStmts;
+                for (const TextStmts::Stmt& stmt : stmts) {
+                    putns(stmt.m_nodep, stmt.m_text + "\n");
+                    splitSizeInc(stmt.m_cost);
                 }
 
                 puts("}\n");
@@ -442,6 +514,9 @@ class EmitCImp final : public EmitCFunc {
         // during construction so do this before opening the output file.
         for (AstNodeModule* const modp : m_modps) {
             if (!VN_IS(modp, Class)) createCtorDtorStmts(modp);
+        }
+        if (v3Global.opt.savable()) {
+            for (AstNodeModule* const modp : m_modps) createSavableStmts(modp);
         }
 
         for (const AstNodeModule* const modp : m_modps) {
@@ -570,6 +645,7 @@ void V3EmitC::emitcImp() {
         const EmitCParentModule emitCParentModule;
         // Used by EmitCImp
         const VNUser1InUse user1InUse;
+        const VNUser2InUse user2InUse;
 
         // Groups of modules emitted into the same files, with the base name of the files
         std::vector<std::pair<std::vector<AstNodeModule*>, std::string>> groups;
