@@ -1,2 +1,2 @@
-%Warning: $dumpvar ignored as not preceded by $dumpfile
 *-* All Finished *-*
+%Warning: $dumpvars ignored as no $dumpfile was set

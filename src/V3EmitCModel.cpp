@@ -548,6 +548,9 @@ class EmitCModel final : public EmitCFunc {
             puts(varName(delaySchedp));
             puts(".cleanupForevered();\n");
         }
+        if (v3Global.needTraceDumper()) {
+            puts("if (VL_UNLIKELY(vlSymsp->__Vm_dumpOpenReq)) vlSymsp->_traceDumpOpen();\n");
+        }
 
         puts("}\n");
 
@@ -630,6 +633,9 @@ class EmitCModel final : public EmitCFunc {
         puts("\nVL_ATTR_COLD void " + EmitCUtil::topClassName() + "::final() {\n");
         puts("contextp()->executingFinal(true);\n");
         puts("evalFinal();\n");
+        if (v3Global.needTraceDumper()) {
+            puts("if (VL_UNLIKELY(vlSymsp->__Vm_dumpOpenReq)) vlSymsp->_traceDumpOpen();\n");
+        }
         puts("contextp()->executingFinal(false);\n");
         puts("}\n");
 
