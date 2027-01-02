@@ -1264,6 +1264,8 @@ class TristateVisitor final : public TristateBaseVisitor {
         };
         for (AstNode* const stmtp : modp->stmtspList()) {
             if (AstAlias* const aliasp = VN_CAST(stmtp, Alias)) {
+                const AstVar* const proxyp = aliasp->portProxyVarp();
+                if (proxyp && proxyp->isRef()) continue;
                 bool needsLower = false;
                 std::vector<const AstVar*> vars;
                 std::vector<SlicePiece> prevPieces;
@@ -2820,6 +2822,8 @@ class TristateVisitor final : public TristateBaseVisitor {
         checkUnhandled(nodep);
     }
     void visit(AstAlias* nodep) override {
+        const AstVar* const proxyp = nodep->portProxyVarp();
+        if (proxyp && proxyp->isRef()) return;
         VL_RESTORER(m_alhs);
         VL_RESTORER(m_inAlias);
         m_inAlias = true;

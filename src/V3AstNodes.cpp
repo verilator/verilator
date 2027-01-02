@@ -615,6 +615,7 @@ void AstAddrOfCFunc::dump(std::ostream& str) const {
     str << " -> ";
     funcp()->dump(str);
 }
+AstVar* AstAlias::portProxyVarp() const { return AstVar::portProxyOf(itemsp()); }
 void AstAlways::dump(std::ostream& str) const {
     Super::dump(str);
     if (keyword() != VAlwaysKwd::ALWAYS) str << " [" << keyword().ascii() << "]";
@@ -3794,6 +3795,18 @@ string AstPin::prettyOperatorName() const {
                   + "port connection " + modVarp()->prettyNameQ())
                : "port connection";
 }
+void AstPort::dump(std::ostream& str) const {
+    Super::dump(str);
+    if (m_direction != VDirection::NONE) str << " " << m_direction;
+    dumpTreeBoolIf(str, "EXPLICIT", m_explicit);
+    dumpTreeBoolIf(str, "UNNAMED", m_unnamed);
+}
+void AstPort::dumpJson(std::ostream& str) const {
+    Super::dumpJson(str);
+    if (m_direction != VDirection::NONE) dumpJsonStr(str, "direction", m_direction.ascii());
+    dumpJsonBoolIf(str, "explicit", m_explicit);
+    dumpJsonBoolIf(str, "unnamed", m_unnamed);
+}
 void AstPragma::dump(std::ostream& str) const {
     Super::dump(str);
     str << " " << pragType();
@@ -4903,6 +4916,9 @@ void AstVar::dump(std::ostream& str) const {
     dumpTreeBoolIf(str, "DPIOPENA", isDpiOpenArray());
     dumpTreeBoolIf(str, "IGNPWR", ignorePostWrite());
     dumpTreeBoolIf(str, "IGNWR", ignoreSchedWrite());
+    dumpTreeBoolIf(str, "PORTPROXY", m_isPortProxy);
+    dumpTreeBoolIf(str, "PORTPROXYUNNAMED", m_isPortProxyUnnamed);
+    dumpTreeBoolIf(str, "PORTWRAPPEDIN", m_isPortWrappedInput);
     dumpTreeBoolIf(str, "STDRANDARG", isStdRandomizeArg());
     if (!lifetime().isNone()) str << " [" << lifetime().ascii() << "] ";
     str << " " << varType();
@@ -4945,6 +4961,9 @@ void AstVar::dumpJson(std::ostream& str) const {
     dumpJsonBoolFuncIf(str, isDpiOpenArray);
     dumpJsonBoolFuncIf(str, isFuncReturn);
     dumpJsonBoolFuncIf(str, isFuncLocal);
+    dumpJsonBoolFuncIf(str, isPortProxy);
+    dumpJsonBoolFuncIf(str, isPortProxyUnnamed);
+    dumpJsonBoolFuncIf(str, isPortWrappedInput);
     dumpJsonBoolFuncIf(str, isStdRandomizeArg);
     dumpJsonStr(str, "lifetime", lifetime().ascii());
     dumpJsonStr(str, "varType", varType().ascii());
@@ -4982,6 +5001,16 @@ bool AstVar::isScUintBool() const {
 bool AstVar::isSigPublic() const {
     return (m_sigPublic || (v3Global.opt.allPublic() && !isTemp() && !isGenVar()))
            && !isIfaceRef();
+}
+AstVar* AstVar::portProxyOf(const AstNodeExpr* exprp) {
+    const AstVarRef* const refp = VN_CAST(exprp, VarRef);
+    return (refp && refp->varp() && refp->varp()->isPortProxy()) ? refp->varp() : nullptr;
+}
+string AstVar::prettyNameMsg() const {
+    if (m_isPortProxy) {
+        return m_isPortProxyUnnamed ? string{"<unnamed>"} : prettyName(m_origName);
+    }
+    return prettyName();
 }
 string AstVar::scType() const {
     if (isScBigUint()) {

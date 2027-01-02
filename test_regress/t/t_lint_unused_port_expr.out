@@ -1,0 +1,27 @@
+%Warning-PINMISSING: t/t_lint_unused_port_expr.v:24:16: Instance has missing pin: <unnamed port #2>
+   24 |   unnamed_miss u_um (a[0]);
+      |                ^~~~
+                     t/t_lint_unused_port_expr.v:9:3: ... Location of port declaration
+    9 |   a[1]
+      |   ^
+                     ... For warning description see https://verilator.org/warn/PINMISSING?v=latest
+                     ... Use "/* verilator lint_off PINMISSING */" and lint_on around source to disable this message.
+%Warning-UNUSEDSIGNAL: t/t_lint_unused_port_expr.v:18:10: Signal is not used: 'e'
+                                                        : ... note: In instance 't'
+   18 |   input .e(),
+      |          ^
+                       ... For warning description see https://verilator.org/warn/UNUSEDSIGNAL?v=latest
+                       ... Use "/* verilator lint_off UNUSEDSIGNAL */" and lint_on around source to disable this message.
+%Warning-UNUSEDSIGNAL: t/t_lint_unused_port_expr.v:22:15: Signal is not used: 'b'
+                                                        : ... note: In instance 't'
+   22 |   logic [3:0] b;
+      |               ^
+%Warning-UNUSEDSIGNAL: t/t_lint_unused_port_expr.v:23:15: Signal is not driven, nor used: 'p'
+                                                        : ... note: In instance 't'
+   23 |   logic [3:0] p;
+      |               ^
+%Warning-UNUSEDSIGNAL: t/t_lint_unused_port_expr.v:11:15: Signal is not used: 'a'
+                                                        : ... note: In instance 't.u_um'
+   11 |   input [1:0] a;
+      |               ^
+%Error: Exiting due to

@@ -119,6 +119,11 @@ class LinkLValueVisitor final : public VNVisitor {
             m_setContinuously = VN_IS(nodep, AssignW);
             if (const AstAssignW* const assignwp = VN_CAST(nodep, AssignW)) {
                 if (assignwp->strengthSpecp()) m_setStrengthSpecified = true;
+                if (AstVar::portProxyOf(assignwp->rhsp())) {
+                    // Defer port-expression LHS marking and checking to V3Width
+                    m_setRefLvalue = VAccess::NOCHANGE;
+                    m_setContinuously = false;
+                }
             }
             {
                 VL_RESTORER(m_setForcedByCode);
@@ -157,7 +162,7 @@ class LinkLValueVisitor final : public VNVisitor {
     }
     void visit(AstAlias* nodep) override {
         VL_RESTORER(m_setRefLvalue);
-        m_setRefLvalue = VAccess::READWRITE;
+        m_setRefLvalue = nodep->portProxyVarp() ? VAccess::NOCHANGE : VAccess::READWRITE;
         iterateChildren(nodep);
     }
     void visit(AstInitialStatic* nodep) override {

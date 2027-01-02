@@ -242,11 +242,46 @@ class LinkCellsVisitor final : public VNVisitor {
     LibraryVertex* m_libVertexp = nullptr;  // Vertex at root of all libraries
     const V3GraphVertex* m_topVertexp = nullptr;  // Vertex of top module
     std::unordered_set<string> m_declfnWarned;  // Files we issued DECLFILENAME on
+    std::unordered_set<const AstNodeModule*>
+        m_markedDupPorts;  // Modules checked for dup bare ports
     string m_origTopModuleName;  // original name of the top module
     int m_modDepth = 0;  // Depth of the current module
     uint64_t m_statModsScanned = 0;  // Modules examined by readModNames
 
     // METHODS
+    void markDupBareNonAnsiPorts(AstNodeModule* modp) {
+        if (!m_markedDupPorts.emplace(modp).second) return;
+        // Repeated bare non-ANSI ports are unnamed positional ports (IEEE 1800-2023 23.2.2.1).
+        std::unordered_map<std::string, int> barePortCounts;
+        bool hasDupBare = false;
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            if (const AstPort* const portp = VN_CAST(stmtp, Port)) {
+                if (!portp->isExplicit() && !portp->isUnnamed()
+                    && ++barePortCounts[portp->name()] > 1) {
+                    hasDupBare = true;
+                }
+            }
+        }
+        if (!hasDupBare) return;
+        std::unordered_set<std::string> seenIoVars;
+        std::unordered_set<std::string> excluded;
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            const AstVar* const varp = VN_CAST(stmtp, Var);
+            if (!varp || !varp->isIO()) continue;
+            if (!seenIoVars.emplace(varp->name()).second || varp->isAnsi()) {
+                excluded.emplace(varp->name());
+            }
+        }
+        for (AstNode* const stmtp : modp->stmtspList()) {
+            if (AstPort* const portp = VN_CAST(stmtp, Port)) {
+                if (!portp->isExplicit() && !portp->isUnnamed()
+                    && barePortCounts[portp->name()] > 1 && seenIoVars.count(portp->name())
+                    && !excluded.count(portp->name())) {
+                    portp->unnamed(true);
+                }
+            }
+        }
+    }
     V3GraphVertex* vertex(AstNodeModule* nodep) {
         // Return corresponding vertex for this module
         if (!nodep->user1p()) nodep->user1p(new LinkCellsVertex{&m_graph, nodep});
@@ -495,6 +530,7 @@ class LinkCellsVisitor final : public VNVisitor {
             // Need vertex to levelize even if no edges
             vertex(m_modp);
             ++m_modDepth;
+            markDupBareNonAnsiPorts(nodep);
             UINFO(4, "Link Module: " << nodep);
             if (nodep->fileline()->filebasenameNoExt() != nodep->prettyName()
                 && !v3Global.opt.isLibraryFile(nodep->fileline()->filename(), nodep->libname())
@@ -746,14 +782,18 @@ class LinkCellsVisitor final : public VNVisitor {
                 }
                 ports.insert(pinp->name());
             }
+            markDupBareNonAnsiPorts(nodep->modp());
             // We search ports, rather than in/out declarations as they aren't resolved yet,
             // and it's easier to do it now than in V3LinkDot when we'd need to repeat steps.
             for (AstNode* const portnodep : nodep->modp()->stmtspList()) {
                 if (const AstPort* const portp = VN_CAST(portnodep, Port)) {
-
-                    if (ports.find(portp->name()) == ports.end()
-                        && ports.find("__pinNumber" + cvtToStr(portp->pinNum())) == ports.end()) {
-                        if (pinStarFlp) {
+                    const bool isUnnamed = portp->isUnnamed();
+                    const string posName = "__pinNumber" + std::to_string(portp->pinNum());
+                    const bool connectedByName
+                        = !isUnnamed && ports.find(portp->name()) != ports.end();
+                    const bool connectedByPos = ports.find(posName) != ports.end();
+                    if (!connectedByName && !connectedByPos) {
+                        if (pinStarFlp && !isUnnamed) {
                             UINFO(9, "    need .* PORT  " << portp);
                             // Create any not already connected
                             AstPin* const newp = new AstPin{
@@ -774,35 +814,40 @@ class LinkCellsVisitor final : public VNVisitor {
                             // Get the AstVar for this AstPort, if it exists, using this
                             // inefficient O(n) lookup to match the port name.
                             const AstVar* portp_varp = nullptr;
-                            for (AstNode* const module_stmtsp : nodep->modp()->stmtspList()) {
-                                if (const AstVar* const varp = VN_CAST(module_stmtsp, Var)) {
-                                    if (!varp->isParam() && varp->name() == portp->name()) {
-                                        // not a parameter, same name, break, this is our varp
-                                        // (AstVar*)
-                                        portp_varp = varp;
-                                        break;
+                            if (!isUnnamed) {
+                                for (AstNode* const module_stmtsp : nodep->modp()->stmtspList()) {
+                                    if (const AstVar* const varp = VN_CAST(module_stmtsp, Var)) {
+                                        if (!varp->isParam() && varp->name() == portp->name()) {
+                                            portp_varp = varp;
+                                            break;
+                                        }
                                     }
                                 }
                             }
 
+                            const string pinTargetName = isUnnamed ? posName : portp->name();
                             // Is the matching Module port: an INPUT, with default value (in
                             // valuep):
                             if (portp_varp && portp_varp->isInput() && portp_varp->valuep()) {
                                 // Do not warn
                                 // Create b/c not already connected, and it does exist.
                                 AstPin* const newp
-                                    = new AstPin{nodep->fileline(), 0, portp->name(), nullptr};
+                                    = new AstPin{nodep->fileline(), 0, pinTargetName, nullptr};
                                 nodep->addPinsp(newp);
                             } else {
+                                const string missingName
+                                    = isUnnamed ? ("<unnamed port #"
+                                                   + std::to_string(portp->pinNum()) + ">")
+                                                : portp->prettyNameQ();
                                 nodep->v3warn(PINMISSING,
                                               "Instance has missing pin: "
-                                                  << portp->prettyNameQ() << '\n'
+                                                  << missingName << '\n'
                                                   << nodep->warnContextPrimary() << '\n'
                                                   << portp->warnOther()
                                                   << "... Location of port declaration\n"
                                                   << portp->warnContextSecondary());
                                 AstPin* const newp
-                                    = new AstPin{nodep->fileline(), 0, portp->name(), nullptr};
+                                    = new AstPin{nodep->fileline(), 0, pinTargetName, nullptr};
                                 nodep->addPinsp(newp);
                             }
                         }
