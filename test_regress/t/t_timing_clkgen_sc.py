@@ -12,8 +12,10 @@ import vltest_bootstrap
 test.scenarios('simulator')
 test.top_filename = "t/t_timing_clkgen2.v"
 
-if re.search(r'clang', test.cxx_version):
-    test.skip("Known clang bug on ubuntu-26.04")
+if re.search(r'clang', test.cxx_version) and 'SC_CPLUSPLUS' not in os.environ.get(
+        'SYSTEMC_CXX_FLAGS', ''):
+    test.skip("Known clang bug on ubuntu-26.04; "
+              "set SYSTEMC_CXX_FLAGS=-DSC_CPLUSPLUS=201703L in environment")
 
 test.compile(verilator_flags2=["--sc --exe --timing --timescale 10ps/1ps"])
 

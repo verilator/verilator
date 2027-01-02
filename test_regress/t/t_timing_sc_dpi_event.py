@@ -14,8 +14,10 @@ test.scenarios('vlt')
 if not test.have_sc:
     test.skip("No SystemC installed")
 
-if re.search(r'clang', test.cxx_version):
-    test.skip("Known clang bug on ubuntu-26.04")
+if re.search(r'clang', test.cxx_version) and 'SC_CPLUSPLUS' not in os.environ.get(
+        'SYSTEMC_CXX_FLAGS', ''):
+    test.skip("Known clang bug on ubuntu-26.04; "
+              "set SYSTEMC_CXX_FLAGS=-DSC_CPLUSPLUS=201703L in environment")
 
 test.compile(make_main=False, verilator_flags2=["-sc --exe --timing", test.pli_filename])
 
