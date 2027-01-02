@@ -19,7 +19,9 @@ test.compile(v_flags2=[
 ],
              fails=True)
 
-test.file_grep(test.compile_log_filename,
-               r'%Warning-USERFATAL: "Parameter   5 is invalid...string and constant both work"')
+test.file_grep(
+    test.compile_log_filename,
+    r'%Warning-USERFATAL: t/t_assert_elab.v:12:5: Parameter   5 is invalid...string and constant both work'
+)
 
 test.passes()

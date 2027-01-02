@@ -1,0 +1,8 @@
+%Error: t/t_user_warn_error_const.v:13:28: Expecting expression to be constant, but can't determine constant for FUNCREF 'test_func'
+                                         : ... note: In instance 't.sub'
+        t/t_user_warn_error_const.v:8:3: ... Location of non-constant STOP: $stop executed during function constification; maybe indicates assertion firing
+        t/t_user_warn_error_const.v:13:28: ... Called from 'test_func()' with parameters:
+   13 |     parameter unsigned A = test_func()
+      |                            ^~~~~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

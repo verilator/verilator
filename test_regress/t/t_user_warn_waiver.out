@@ -1,0 +1,19 @@
+-Info: t/t_user_warn.v:9:3: function info 2
+                          : ... note: In instance 't'
+%Warning-USERWARN: t/t_user_warn.v:11:3: function warning 2
+                                       : ... note: In instance 't'
+                   ... For warning description see https://verilator.org/warn/USERWARN?v=latest
+                   ... Use "/* verilator lint_off USERWARN */" and lint_on around source to disable this message.
+-Info: t/t_user_warn.v:19:3: module info 2
+                           : ... note: In instance 't.sub'
+%Warning-USERWARN: t/t_user_warn.v:21:3: module warning 2
+                                       : ... note: In instance 't.sub'
+%Warning-USERERROR: t/t_user_warn.v:23:3: module error 2
+                                        : ... note: In instance 't.sub'
+                    ... For warning description see https://verilator.org/warn/USERERROR?v=latest
+                    ... Use "/* verilator lint_off USERERROR */" and lint_on around source to disable this message.
+%Warning-USERFATAL: t/t_user_warn.v:25:3: module fatal 2
+                                        : ... note: In instance 't.sub'
+                    ... For warning description see https://verilator.org/warn/USERFATAL?v=latest
+                    ... Use "/* verilator lint_off USERFATAL */" and lint_on around source to disable this message.
+%Error: Exiting due to
