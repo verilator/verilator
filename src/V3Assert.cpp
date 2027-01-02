@@ -462,7 +462,6 @@ class AssertVisitor final : public VNVisitor {
 
     // STATE
     AstNodeModule* m_modp = nullptr;  // Last module
-    const AstNode* m_beginp = nullptr;  // Last AstBegin/AstGenBlock
     unsigned m_monitorNum = 0;  // Global $monitor numbering (not per module)
     AstVar* m_monitorNumVarp = nullptr;  // $monitor number variable
     AstVar* m_monitorOffVarp = nullptr;  // $monitoroff variable
@@ -1037,7 +1036,6 @@ class AssertVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
             return;
         }
-        if (m_beginp && nodep->name() == "") nodep->name(m_beginp->name());
 
         // Only a concurrent assertion has a property or sequence expression, so visit(AstFuture)
         // rejects future value functions in immediate assertions and $cast (IEEE 1800-2023 16.9.4)
@@ -1105,7 +1103,6 @@ class AssertVisitor final : public VNVisitor {
                 AstCoverInc* const covincp = VN_AS(coverp->coverincsp(), CoverInc);
                 UASSERT_OBJ(covincp, coverp, "Missing AstCoverInc under assertion");
                 covincp->unlinkFrBackWithNext();  // next() might have  AstAssign for trace
-                if (message != "") covincp->declp()->comment(AstNode::prettyName(message));
                 // IEEE 1800-2023 16.4.2: Deferred coverage is flushed like a pending report
                 AstNodeStmt* creditsp = covincp;
                 if (obsDeferred) {
@@ -1933,15 +1930,11 @@ class AssertVisitor final : public VNVisitor {
     void visit(AstGenBlock* nodep) override {
         // This code is needed rather than a visitor in V3Begin,
         // because V3Assert is called before V3Begin
-        VL_RESTORER(m_beginp);
-        m_beginp = nodep;
         iterateChildren(nodep);
     }
     void visit(AstBegin* nodep) override {
         // This code is needed rather than a visitor in V3Begin,
         // because V3Assert is called before V3Begin
-        VL_RESTORER(m_beginp);
-        m_beginp = nodep;
         iterateChildren(nodep);
         // If the body is a single assertOn check, bubble it up for combining
         if (!nodep->declsp()) {

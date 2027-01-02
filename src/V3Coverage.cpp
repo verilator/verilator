@@ -791,12 +791,12 @@ class CoverageVisitor final : public VNVisitor {
         createHandle(nodep);
         iterateChildren(nodep);
         if (!nodep->coverincsp() && v3Global.opt.coverageUser()) {
-            // Note the name may be overridden by V3Assert processing
             lineTrack(nodep);
             AstCoverOtherDecl* const declp
                 = new AstCoverOtherDecl{nodep->fileline(), "v_user/" + m_modp->prettyName(),
                                         "cover", linesCov(m_state, nodep), 0};
             declp->hier(m_beginHier);
+            declp->comment(m_beginHier != "" ? AstNode::prettyName(m_beginHier) : "cover");
             m_modp->addStmtsp(declp);
             nodep->addCoverincsp(newCoverInc(nodep->fileline(), declp,
                                              uniqueVarName(m_beginHier + "_vlCoverageUserTrace")));
