@@ -24,6 +24,9 @@ class Cls;
     x = i;
     pool.push_back(this);
   endfunction
+  function void post_randomize();
+    repool(8);
+  endfunction
 endclass
 
 module t;
@@ -37,10 +40,12 @@ module t;
   endtask
 
   initial begin
-    h = new;
+    Cls n;
+    Cls filler[$];
+    n = new;
     // Kept again twice in a time step
-    h = h.renew(4);
-    h = h.renew(5);
+    n = n.renew(4);
+    n = n.renew(5);
     begin
       automatic Cls c = new;
       Cls::pool.push_back(c);
@@ -51,19 +56,41 @@ module t;
     #1;
     repeat (16) begin
       automatic Cls c = new;
-      others.push_back(c);
+      filler.push_back(c);
     end
-    `checkd(h.x, 5);
+    `checkd(n.x, 5);
     `checkd(Cls::pool[0].x, 6);
     // Kept again in a later time step
     Cls::pool[0].repool(7);
     #1;
     repeat (16) begin
       automatic Cls c = new;
-      others.push_back(c);
+      filler.push_back(c);
     end
     `checkd(Cls::pool[0].x, 7);
+    // Kept again by a randomize hook
+    void'(Cls::pool[0].randomize());
+    #1;
+    repeat (16) begin
+      automatic Cls c = new;
+      filler.push_back(c);
+    end
+    `checkd(Cls::pool[0].x, 8);
+    foreach (filler[i]) `checkd(filler[i].x, 0);
+  end
 
+  initial begin
+    process p1, p2;
+    // A std::process object kept again by process::self()
+    p1 = process::self();
+    p1 = null;
+    p2 = process::self();
+    #1;
+    p1 = process::self();
+    `checkd(p1 == p2, 1);
+  end
+
+  initial begin
     h = new;
     fork
       write_later(h.x);

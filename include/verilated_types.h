@@ -401,11 +401,7 @@ public:
     // creating it if needed.
     template <typename T_Class, typename T_Syms>
     static void self(VlClassRef<T_Class>& selfRef, const VlProcessRef& processp, T_Syms* symsp) {
-        // std::process with 0 references may be waiting in VlDeleter, so don't assign it to avoid
-        // use-after-free. This can happen if self() gets called after the current std::process
-        // loses all references to it and gets queued for deletion.
-        T_Class* const selfp = dynamic_cast<T_Class*>(processp->m_selfp);
-        if (selfp && selfp->refCount() != 0) {
+        if (T_Class* const selfp = dynamic_cast<T_Class*>(processp->m_selfp)) {
             selfRef = VlClassRef<T_Class>{selfp};
             return;
         }
@@ -2473,8 +2469,8 @@ class VlDeletable VL_NOT_FINAL {
 public:
     VlDeletable() = default;
     virtual ~VlDeletable() = default;
-    // True if referenced again since queued for deletion; then VlDeleter does not delete it
-    virtual bool revived() { return false; }
+    // VlDeleter calls this before delete. True if referenced again since queued, so it is kept.
+    virtual bool revived() = 0;
 };
 
 //===================================================================
@@ -2522,24 +2518,25 @@ class VlClass VL_NOT_FINAL : public VlDeletable {
 
     // MEMBERS
     std::atomic<size_t> m_counter{1};  // Reference count for this object
-    std::atomic<bool> m_queued{false};  // In the deleter's queue
     VlDeleter* m_deleterp = nullptr;  // The deleter that will delete this object
 
     // METHODS
-    // Atomically increments the reference counter.  From zero, as a method makes a handle from
-    // 'this' after dropping the last handle, the object is kept (see revived()).
-    void refCountInc() VL_MT_SAFE { ++m_counter; }
+    // Atomically increments the reference counter
+    void refCountInc() VL_MT_SAFE {
+        VL_DEBUG_IFDEF(assert(m_counter););  // If zero, we might have already deleted
+        ++m_counter;
+    }
     // Atomically decrements the reference counter. Assuming VlClassRef semantics are sound, it
     // should never get called at m_counter == 0.
     void refCountDec() VL_MT_SAFE {
-        if (!--m_counter && !m_queued.exchange(true)) m_deleterp->put(this);
+        if (--m_counter) return;
+        // The deleter holds a reference while the object is queued. A method may make a new
+        // handle from 'this' after it dropped the last handle.
+        ++m_counter;
+        m_deleterp->put(this);
     }
-    // VlDeleter runs this between evaluations, so no handle changes meanwhile
-    bool revived() override {
-        if (!m_counter) return false;
-        m_queued = false;  // So that it is queued again when its count next reaches zero
-        return true;
-    }
+    // Drops the deleter's reference
+    bool revived() override { return --m_counter; }
 
 public:
     // CONSTRUCTORS
@@ -2549,7 +2546,6 @@ public:
     // Polymorphic shallow clone. Overridden in each generated concrete class.
     virtual VlClass* clone() const { return nullptr; }
     // METHODS
-    size_t refCount() const VL_MT_SAFE { return m_counter; }
     virtual const char* typeName() const { return "VlClass"; }
     virtual std::string to_string() const { return ""; }
 };
