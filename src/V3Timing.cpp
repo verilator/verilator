@@ -1240,8 +1240,9 @@ class TimingControlVisitor final : public VNVisitor {
         }
         FileLine* const flp = nodep->fileline();
         if (AstNodeExpr* const countp = nodep->countp()) {
-            // Wait for the event as many times, counted in a variable of this process, as a
-            // cycle delay of a pending synchronous drive runs in parallel with others
+            // Wait for the event as many times as the count, evaluated once, for a repeat event
+            // control or a cycle delay. The counter is a variable of this process, as
+            // a pending update waits in parallel with others
             AstVarScope* const cntVscp
                 = createTemp(flp, m_eventCountNames.get(nodep), countp->dtypep());
             localizeVars(m_procp, {cntVscp->varp()});
@@ -1251,9 +1252,18 @@ class TimingControlVisitor final : public VNVisitor {
                 flp, new AstVarRef{flp, cntVscp, VAccess::WRITE}, countp->unlinkFrBack()};
             nodep->replaceWith(initp);
             AstLoop* const loopp = new AstLoop{flp};
-            loopp->addStmtsp(new AstLoopTest{
-                flp, loopp,
-                new AstGt{flp, new AstVarRef{flp, cntVscp, VAccess::READ}, new AstConst{flp, 0}}});
+            // A signed count is from a repeat event control, and a negative one doesn't wait
+            const AstNodeDType* const cntDtypep = cntVscp->dtypep();
+            AstVarRef* const cntRefp = new AstVarRef{flp, cntVscp, VAccess::READ};
+            AstConst* const zerop
+                = new AstConst{flp, AstConst::WidthedValue{}, cntDtypep->width(), 0};
+            AstNodeExpr* morep;
+            if (cntDtypep->isSigned()) {
+                morep = new AstGtS{flp, cntRefp, zerop};
+            } else {
+                morep = new AstGt{flp, cntRefp, zerop};
+            }
+            loopp->addStmtsp(new AstLoopTest{flp, loopp, morep});
             loopp->addStmtsp(nodep);
             loopp->addStmtsp(
                 new AstAssign{flp, new AstVarRef{flp, cntVscp, VAccess::WRITE},

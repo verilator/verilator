@@ -3051,7 +3051,7 @@ delay_or_event_controlE<nodep>:  // IEEE: delay_or_event_control plus empty
         |       delay_control                           { $$ = $1; }
         |       event_control                           { $$ = $1; }
         |       yREPEAT '(' expr ')' event_control
-                        { $$ = $5; BBUNSUP($1, "Unsupported: repeat event control"); }
+                        { $$ = new AstEventControl{$1, $5, nullptr, $3}; }
         ;
 
 delay_controlE<delayp>:

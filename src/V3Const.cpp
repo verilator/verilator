@@ -2607,13 +2607,16 @@ class ConstVisitor final : public VNVisitor {
                 // ASSIGN(CONCAT(lc1,lc2),rhs) -> ASSIGN(lc1,SEL(rhs,{size})),
                 //                                ASSIGN(lc2,SEL(newrhs,{size}))
             }
-            // The NBA evaluates its intra-assignment delay as it executes (IEEE 1800-2023 4.9.4),
-            // so once for the NBAs to all parts
-            AstDelay* const delayp
-                = VN_IS(nodep, AssignDly) ? VN_CAST(nodep->timingControlp(), Delay) : nullptr;
-            if (delayp && !delayp->lhsp()->isPure()) {
+            // The NBA evaluates its intra-assignment delay or repeat count as it executes
+            // (IEEE 1800-2023 4.9.4), so once for the NBAs to all parts
+            AstNode* const controlp = VN_IS(nodep, AssignDly) ? nodep->timingControlp() : nullptr;
+            AstDelay* const delayp = VN_CAST(controlp, Delay);
+            AstEventControl* const eventp = VN_CAST(controlp, EventControl);
+            AstNodeExpr* const pendingp
+                = delayp ? delayp->lhsp() : (eventp ? eventp->countp() : nullptr);
+            if (pendingp && !pendingp->isPure()) {
                 FileLine* const flp = nodep->fileline();
-                AstNodeExpr* const valuep = delayp->lhsp()->unlinkFrBack();
+                AstNodeExpr* const valuep = pendingp->unlinkFrBack();
                 AstVar* const tempp = new AstVar{flp, VVarType::BLOCKTEMP,
                                                  m_concswapNames.get(valuep), valuep->dtypep()};
                 // Static, as read right after written, when the NBAs to the parts start waiting
@@ -2621,7 +2624,12 @@ class ConstVisitor final : public VNVisitor {
                 m_modp->addStmtsp(tempp);
                 nodep->addHereThisAsNext(
                     new AstAssign{flp, new AstVarRef{flp, tempp, VAccess::WRITE}, valuep});
-                delayp->lhsp(new AstVarRef{flp, tempp, VAccess::READ});
+                AstVarRef* const valueRefp = new AstVarRef{flp, tempp, VAccess::READ};
+                if (delayp) {
+                    delayp->lhsp(valueRefp);
+                } else {
+                    eventp->countp(valueRefp);
+                }
             }
             UINFOTREE(9, nodep, "", "Ass_old");
             // Unlink the stuff

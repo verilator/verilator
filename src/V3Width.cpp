@@ -3003,9 +3003,11 @@ class WidthVisitor final : public VNVisitor {
             VL_DO_DANGLING(nodep->unlinkFrBack()->deleteTree(), nodep);
             return;
         }
+        if (nodep->countp()) iterateCheckSigned32(nodep, "Count", nodep->countp(), BOTH);
         if (nodep->fileline()->timingOn()) {
             if (v3Global.opt.timing().isSetTrue()) {
-                iterateChildren(nodep);
+                iterateAndNextNull(nodep->sentreep());
+                iterateAndNextNull(nodep->stmtsp());
                 return;
             } else if (v3Global.opt.timing().isSetFalse()) {
                 nodep->v3warn(E_NOTIMING,

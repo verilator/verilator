@@ -700,12 +700,14 @@ class AstEventControl final : public AstNodeStmt {
     // Parents: stmtlist
     // @astgen op1 := sentreep : Optional[AstSenTree]
     // @astgen op2 := stmtsp : List[AstNodeStmt]
-    // @astgen op3 := countp : Optional[AstNodeExpr]  // Events to wait for, if not one (##N)
+    // @astgen op3 := countp : Optional[AstNodeExpr]  // Events to wait for, if not one
 public:
-    AstEventControl(FileLine* fl, AstSenTree* sentreep, AstNodeStmt* stmtsp)
+    AstEventControl(FileLine* fl, AstSenTree* sentreep, AstNodeStmt* stmtsp,
+                    AstNodeExpr* countp = nullptr)
         : ASTGEN_SUPER_EventControl(fl) {
         this->sentreep(sentreep);
         addStmtsp(stmtsp);
+        this->countp(countp);
     }
     ASTGEN_MEMBERS_AstEventControl;
     string verilogKwd() const override { return "@(%l) %r"; }

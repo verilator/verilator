@@ -1,0 +1,27 @@
+%Error: t/t_repeat_bad.v:13:9: Timing controls are not legal in functions. Suggest use a task (IEEE 1800-2023 13.4.4)
+                             : ... note: In instance 't'
+   13 |     x = repeat (2) @e 1;
+      |         ^~~~~~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_repeat_bad.v:18:13: Assign RHS of string type is not implicitly convertible to the destination data type (IEEE 1800-2023 6.16)
+                              : ... note: In instance 't'
+                              : ... Source data type: 'string'
+                              : ... Destination data type: 'int'
+                              : ... Suggest use an explicit cast to the destination type
+   18 |     repeat (s) $display("loop");
+      |             ^
+%Error: t/t_repeat_bad.v:19:17: Count of string type is not implicitly convertible to the destination data type (IEEE 1800-2023 6.16)
+                              : ... note: In instance 't'
+                              : ... Source data type: 'string'
+                              : ... Destination data type: 'int'
+                              : ... Suggest use an explicit cast to the destination type
+   19 |     x = repeat (s) @e 1;
+      |                 ^
+%Error: t/t_repeat_bad.v:20:18: Count of string type is not implicitly convertible to the destination data type (IEEE 1800-2023 6.16)
+                              : ... note: In instance 't'
+                              : ... Source data type: 'string'
+                              : ... Destination data type: 'int'
+                              : ... Suggest use an explicit cast to the destination type
+   20 |     x <= repeat (s) @e 1;
+      |                  ^
+%Error: Exiting due to

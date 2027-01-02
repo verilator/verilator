@@ -1,0 +1,6 @@
+%Error: t/t_repeat_bad_automatic.v:13:18: Automatic lifetime variable not allowed in non-blocking timing control (IEEE 1800-2023 6.21): 'n'
+                                        : ... note: In instance 't'
+   13 |     x <= repeat (n) @e 1;
+      |                  ^
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to

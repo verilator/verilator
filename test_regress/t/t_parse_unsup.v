@@ -45,7 +45,6 @@ module t (
     {>>{arr with [1:2]}} = x;
     {>>{arr with [1+:2]}} = x;
     {>>{arr with [3-:2]}} = x;
-    x = repeat (2) @(posedge clk) 1;
   end
 
   ifc i ();

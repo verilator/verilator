@@ -44,7 +44,4 @@
 %Error-UNSUPPORTED: t/t_parse_unsup.v:47:13: Unsupported: with[] stream expression
    47 |     {>>{arr with [3-:2]}} = x;
       |             ^~~~
-%Error-UNSUPPORTED: t/t_parse_unsup.v:48:9: Unsupported: repeat event control
-   48 |     x = repeat (2) @(posedge clk) 1;
-      |         ^~~~~~
 %Error: Exiting due to
