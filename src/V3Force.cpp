@@ -36,8 +36,9 @@
 
 #include "V3Force.h"
 
+#include "V3SenExprBuilder.h"
+#include "V3SharedTmps.h"
 #include "V3Stats.h"
-#include "V3UniqueNames.h"
 #include "V3VNUserAllocator.h"
 
 VL_DEFINE_DEBUG_FUNCTIONS;
@@ -74,52 +75,47 @@ public:
         }
     };
 
-    struct VarForceInfo final {
-        AstVarScope* m_forceVecVscp = nullptr;  // Scope of the __VforceVec (VlForceVec) variable
-        AstVarScope* m_forceRdVscp = nullptr;  // Scope of the __VforceRd (read-back) variable
-        AstVarScope* m_forceEnVscp = nullptr;  // Scope of the __VforceEn (force enable) variable
-        AstVarScope* m_forceValVscp = nullptr;  // Scope of the __VforceVal (force value) variable
-        AstVarScope* m_varVscp = nullptr;  // Scope of the forced (original) variable
-        AstVar* m_varp = nullptr;  // The forced (original) variable
-        AstScope* m_scopep = nullptr;  // Scope containing the forced variable
-        std::unordered_map<AstAssignForce*, ForceInfo> m_forces;
+    // Virtual interface member references have no scope until runtime.
+    struct VarSharedForceInfo final {
+        AstVar* m_forceVecVarp = nullptr;  // One declaration with storage in each instance
+        std::vector<AstVar*> m_externalRhsVarps;  // External array RHS shadows by flat index
         std::unordered_map<string, int> m_forcePathToIndex;
         int m_nextForcePathIndex = 1;  // Start at 1 so 0 can be the base path (whole signal)
 
     private:
-        static void buildForcePathKeyRecurse(AstNodeExpr* nodep, string& out) {
-            if (VN_IS(nodep, VarRef)) return;
+        static bool buildForcePathKeyRecurse(AstNodeExpr* nodep, string& out) {
+            if (VN_IS(nodep, VarRef) || VN_IS(nodep, MemberRef)) return true;
             if (const AstSel* const selp = VN_CAST(nodep, Sel)) {
-                buildForcePathKeyRecurse(selp->fromp(), out);
-                out += "|S" + cvtToStr(selp->lsbConst()) + ":" + cvtToStr(selp->widthConst());
-                return;
+                if (!VN_IS(selp->lsbp(), Const) || !buildForcePathKeyRecurse(selp->fromp(), out)) {
+                    return false;
+                }
+                out += "|S" + std::to_string(selp->lsbConst()) + ":"
+                       + std::to_string(selp->widthConst());
+                return true;
             }
-            if (AstStructSel* const selp = VN_CAST(nodep, StructSel)) {
-                AstNodeExpr* const fromp = selp->fromp();
-                buildForcePathKeyRecurse(fromp, out);
+            if (const AstStructSel* const selp = VN_CAST(nodep, StructSel)) {
+                const bool ok = buildForcePathKeyRecurse(selp->fromp(), out);
                 out += "|T" + selp->name();
-                return;
+                return ok;
             }
-            nodep->v3fatalSrc("Unsupported: opaque force path selector "
-                              << nodep->prettyTypeNameQ());
-        }
-
-        static string forcePathKey(AstNodeExpr* nodep) {
-            string out;
-            buildForcePathKeyRecurse(nodep, out);
-            return out;
+            return false;
         }
 
     public:
         int getOrCreateForcePathIndex(AstNodeExpr* nodep) {
-            const auto pair
-                = m_forcePathToIndex.emplace(forcePathKey(nodep), m_nextForcePathIndex);
+            string key;
+            const bool ok = buildForcePathKeyRecurse(nodep, key);
+            UASSERT_OBJ(ok, nodep,
+                        "Unsupported: opaque force path selector " << nodep->prettyTypeNameQ());
+            const auto pair = m_forcePathToIndex.emplace(key, m_nextForcePathIndex);
             if (pair.second) ++m_nextForcePathIndex;
             return pair.first->second;
         }
 
         int findForcePathIndex(AstNodeExpr* nodep) const {
-            const auto it = m_forcePathToIndex.find(forcePathKey(nodep));
+            string key;
+            if (!buildForcePathKeyRecurse(nodep, key)) return -1;
+            const auto it = m_forcePathToIndex.find(key);
             return it != m_forcePathToIndex.end() ? it->second : -1;
         }
     };
@@ -128,6 +124,18 @@ public:
         AstVar* m_rdVarp = nullptr;  // The __VforceRd (read-back) variable
         AstVar* m_enVarp = nullptr;  // The __VforceEn (force enable) variable
         AstVar* m_valVarp = nullptr;  // The __VforceVal (force value) variable
+    };
+
+    struct VarForceInfo final {
+        VarSharedForceInfo* m_sharedp = nullptr;  // Declarations shared across instances
+        AstVarScope* m_forceVecVscp = nullptr;  // Scope of the __VforceVec (VlForceVec) variable
+        AstVarScope* m_forceRdVscp = nullptr;  // Scope of the __VforceRd (read-back) variable
+        AstVarScope* m_forceEnVscp = nullptr;  // Scope of the __VforceEn (force enable) variable
+        AstVarScope* m_forceValVscp = nullptr;  // Scope of the __VforceVal (force value) variable
+        AstVarScope* m_varVscp = nullptr;  // Scope of the forced (original) variable
+        AstVar* m_varp = nullptr;  // The forced (original) variable
+        AstScope* m_scopep = nullptr;  // Scope containing the forced variable
+        std::unordered_map<AstAssignForce*, ForceInfo> m_forces;
     };
 
     struct ArraySelInfo final {
@@ -144,7 +152,7 @@ private:
     using ScopeVarCache = std::unordered_map<const AstVar*, AstVarScope*>;
 
     // NODE STATE
-    //  AstVarRef::user1      -> bool.  Not to replace reference
+    //  AstNodeExpr::user1    -> bool.  Not to replace expression / reference
     //  AstAssignForce::user2 -> bool.  Force is synthetic (externally forceable)
     //  AstVar::user3         -> ForceHelperVars via m_forceHelperVarsByVar
     const VNUser1InUse m_user1InUse;
@@ -153,7 +161,7 @@ private:
 public:
     using ForceHelperVarsByVar = VNUser3Allocator<AstVar, ForceHelperVars>;
     // Raw-variable reads never to replace, even in the other pass (see markPermanentlyProtected)
-    using ProtectedVarRefSet = std::unordered_set<const AstVarRef*>;
+    using ProtectedVarRefSet = std::unordered_set<const AstNodeExpr*>;
     // AstVarScopes with force-rd-update logic already generated, by either pass
     using BuiltVarScopeSet = std::unordered_set<const AstVarScope*>;
 
@@ -161,6 +169,7 @@ private:
     ForceHelperVarsByVar& m_forceHelperVarsByVar;
     std::vector<VarForceInfo> m_varInfos;  // Indexed by stable variable ID
     std::unordered_map<AstVarScope*, int> m_varToId;
+    std::unordered_map<const AstVar*, VarSharedForceInfo> m_sharedByVar;  // Per-AstVar shared info
     std::unordered_set<AstVar*> m_clockedWrites;
     std::unordered_map<AstVar*, std::vector<ForceInfo*>> m_rhsDepToForces;
     std::unordered_map<AstScope*, ScopeVarCache> m_scopeVarCaches;
@@ -229,12 +238,12 @@ public:
         return new AstCCast{exprp->fileline(), exprp, dtypeFromp};
     }
 
-    static void markNonReplaceable(AstVarRef* const nodep) { nodep->user1SetOnce(); }
-    bool isNotReplaceable(const AstVarRef* const nodep) const {
+    static void markNonReplaceable(AstNode* const nodep) { nodep->user1SetOnce(); }
+    bool isNotReplaceable(const AstNodeExpr* const nodep) const {
         return nodep->user1() || m_permanentlyProtected.count(nodep) > 0;
     }
     // Like markNonReplaceable(), but persists into the other of the force/assign pass too
-    void markPermanentlyProtected(AstVarRef* const nodep) const {
+    void markPermanentlyProtected(AstNodeExpr* const nodep) const {
         markNonReplaceable(nodep);
         m_permanentlyProtected.insert(nodep);
     }
@@ -261,12 +270,6 @@ public:
 
     static bool isOpaquePathSelector(const AstNode* nodep) {
         return VN_IS(nodep, Sel) || VN_IS(nodep, NodeSel) || VN_IS(nodep, StructSel);
-    }
-
-    static bool isOutermostOpaquePathSelector(const AstNode* nodep) {
-        if (!isOpaquePathSelector(nodep)) return false;
-        const AstNode* const backp = nodep->backp();
-        return !backp || !isOpaquePathSelector(backp);
     }
 
     static AstVarRef* getOneVarRef(AstNodeExpr* forceStmtp) {
@@ -357,8 +360,7 @@ public:
             // Non-bitwise member/struct paths cannot use a real bit range, so map each distinct
             // source path onto a synthetic index in VlForceVec and use that index consistently
             // for force, release, and readback.
-            VarForceInfo& varInfo = getOrCreateVarInfo(getOneVarRef(lhsp)->varScopep());
-            const int index = varInfo.getOrCreateForcePathIndex(lhsp);
+            const int index = m_sharedByVar[varp].getOrCreateForcePathIndex(lhsp);
             info.m_rangeLsb = index;
             info.m_rangeMsb = index;
         }
@@ -409,6 +411,15 @@ public:
         return callp;
     }
 
+    static AstNodeExpr* newForceRdValue(FileLine* flp, AstNodeExpr* basep, AstNodeExpr* enp,
+                                        AstNodeExpr* valp) {
+        if (isBitwiseDType(basep)) {
+            return new AstOr{flp, new AstAnd{flp, enp, valp},
+                             new AstAnd{flp, new AstNot{flp, enp->cloneTreePure(false)}, basep}};
+        }
+        return new AstCond{flp, enp, valp, basep};
+    }
+
     AstNodeExpr* createForceRdExpression(const VarForceInfo& varInfo, FileLine* flp) const {
         UASSERT(varInfo.m_varVscp, "No base var scope for forced variable");
         AstVar* const varp = varInfo.m_varVscp->varp();
@@ -427,12 +438,7 @@ public:
         markPermanentlyProtected(baseRefp);
         AstNodeExpr* const enRefp = new AstVarRef{flp, varInfo.m_forceEnVscp, VAccess::READ};
         AstNodeExpr* const valRefp = new AstVarRef{flp, varInfo.m_forceValVscp, VAccess::READ};
-        if (isBitwiseDType(varp)) {
-            return new AstOr{
-                flp, new AstAnd{flp, enRefp, valRefp},
-                new AstAnd{flp, new AstNot{flp, enRefp->cloneTreePure(false)}, baseRefp}};
-        }
-        return new AstCond{flp, enRefp, valRefp, baseRefp};
+        return newForceRdValue(flp, baseRefp, enRefp, valRefp);
     }
 
     AstNodeStmt* createForceRdUpdateStmt(const VarForceInfo& varInfo) const {
@@ -460,9 +466,7 @@ public:
                     flp, new AstVarRef{flp, varInfo.m_forceEnVscp, VAccess::READ}, idx);
                 AstNodeExpr* const valSelp = buildNestedArraySel(
                     flp, new AstVarRef{flp, varInfo.m_forceValVscp, VAccess::READ}, idx);
-                AstNodeExpr* const readExprp = new AstOr{
-                    flp, new AstAnd{flp, enSelp, valSelp},
-                    new AstAnd{flp, new AstNot{flp, enSelp->cloneTreePure(false)}, baseSelp}};
+                AstNodeExpr* const readExprp = newForceRdValue(flp, baseSelp, enSelp, valSelp);
                 AstNodeExpr* const rdLhsSelp = buildNestedArraySel(
                     flp, new AstVarRef{flp, varInfo.m_forceRdVscp, VAccess::WRITE}, idx);
                 return new AstAssign{flp, rdLhsSelp, readExprp};
@@ -472,9 +476,12 @@ public:
         // before the next statement. Only synthetic expressions are safe to reevaluate here.
         for (const ForceInfo* const finfop : forceInfosInIdOrder(varInfo)) {
             if (!finfop->m_isExternal) continue;
-            stmtsp->addNext(new AstAssign{flp,
-                                          new AstVarRef{flp, finfop->m_rhsVarVscp, VAccess::WRITE},
-                                          finfop->m_rhsExprp->cloneTreePure(false)});
+            AstNodeExpr* const rhsClonep = finfop->m_rhsExprp->cloneTreePure(false);
+            rhsClonep->foreach([this, varp](AstVarRef* const rp) {
+                if (rp->varp() == varp) markPermanentlyProtected(rp);
+            });
+            stmtsp->addNext(new AstAssign{
+                flp, new AstVarRef{flp, finfop->m_rhsVarVscp, VAccess::WRITE}, rhsClonep});
         }
         return stmtsp;
     }
@@ -488,6 +495,7 @@ public:
         VarForceInfo& info = m_varInfos.back();
         info.m_varVscp = vscp;
         info.m_varp = vscp->varp();
+        info.m_sharedp = &m_sharedByVar[info.m_varp];
         info.m_scopep = vscp->scopep();
 
         AstVar* const varp = info.m_varp;
@@ -538,6 +546,12 @@ public:
         return info;
     }
 
+    const VarSharedForceInfo* getMemberSharedInfo(const AstMemberRef* nodep) const {
+        if (isNotReplaceable(nodep)) return nullptr;
+        const auto it = m_sharedByVar.find(nodep->varp());
+        return it != m_sharedByVar.end() && it->second.m_forceVecVarp ? &it->second : nullptr;
+    }
+
     void markClockedWrite(AstVar* varp) { m_clockedWrites.insert(varp); }
     bool hasClockedWrite(AstVar* varp) const { return m_clockedWrites.count(varp); }
 
@@ -571,17 +585,19 @@ public:
         // Allocate one force vector per variable, no matter how many individual force
         // statements later target slices/elements of that variable.
         if (!info.m_forceVecVscp) {
-            AstCDType* const forceVecDtypep = new AstCDType{flp, "VlForceVec"};
-            v3Global.rootp()->typeTablep()->addTypesp(forceVecDtypep);
-
-            AstVar* const forceVecVarp
-                = new AstVar{flp, VVarType::MEMBER,
-                             varp->name() + (m_doingAssign ? "_VassignVec" : "__VforceVec") + "__"
-                                 + scopep->nameDotless(),
-                             forceVecDtypep};
-            forceVecVarp->funcLocal(false);
-            forceVecVarp->isInternal(true);
-            varp->addNextHere(forceVecVarp);
+            AstVar*& forceVecVarp = info.m_sharedp->m_forceVecVarp;
+            if (!forceVecVarp) {
+                AstCDType* const forceVecDtypep = new AstCDType{flp, "VlForceVec"};
+                v3Global.rootp()->typeTablep()->addTypesp(forceVecDtypep);
+                forceVecVarp
+                    = new AstVar{flp, VVarType::MEMBER,
+                                 varp->name() + (doingAssign() ? "__VassignVec" : "__VforceVec"),
+                                 forceVecDtypep};
+                forceVecVarp->funcLocal(false);
+                forceVecVarp->isInternal(true);
+                forceVecVarp->sensIfacep(varp->sensIfacep());
+                varp->addNextHere(forceVecVarp);
+            }
             info.m_forceVecVscp = new AstVarScope{flp, scopep, forceVecVarp};
             scopep->addVarsp(info.m_forceVecVscp);
         }
@@ -594,9 +610,13 @@ public:
         finfo.m_skipRdRefresh = skipRdRefresh;
         if (doingAssign()) {
             std::vector<AstVar*> depVarps;
-            finfo.m_rhsExprp->foreach([&](AstVarRef* const refp) {
-                if (!refp->access().isReadOnly()) return;
-                AstVar* const depVarp = refp->varp();
+            finfo.m_rhsExprp->foreach([&](const AstNode* const np) {
+                AstVar* depVarp = nullptr;
+                if (const AstVarRef* const refp = VN_CAST(np, VarRef)) {
+                    if (refp->access().isReadOnly()) depVarp = refp->varp();
+                } else if (const AstMemberRef* const refp = VN_CAST(np, MemberRef)) {
+                    if (refp->access().isReadOnly()) depVarp = refp->varp();
+                }
                 if (depVarp
                     && std::find(depVarps.begin(), depVarps.end(), depVarp) == depVarps.end()) {
                     depVarps.push_back(depVarp);
@@ -704,16 +724,35 @@ public:
                 ForceInfo& finfo = *finfop;
                 UASSERT_OBJ(finfo.m_rhsExprp, varp, "Missing RHS expression for ForceInfo");
 
-                // Create per-force temporary storage for the captured RHS value.
-                AstVar* const rhsVarp = new AstVar{
-                    flp, VVarType::VAR,
-                    varp->name() + (doingAssign() ? "_VassignRHS" : "__VforceRHS")
-                        + std::to_string(finfo.m_forceId) + "__" + scopep->nameDotless(),
-                    finfo.m_rhsExprp->dtypep()};
+                // External array forces have the same element layout in every instance.
+                // Share their declarations so a virtual interface write can update its own RHS.
+                AstVar* rhsVarp = nullptr;
+                if (finfo.m_isExternal && finfo.m_hasArraySel) {
+                    std::vector<AstVar*>& rhsVarps = info.m_sharedp->m_externalRhsVarps;
+                    const size_t index = finfo.m_rangeLsb;
+                    UASSERT_OBJ(index <= rhsVarps.size(), varp,
+                                "Gap in external force RHS indices");
+                    if (index == rhsVarps.size()) {
+                        rhsVarp = new AstVar{flp, VVarType::VAR,
+                                             varp->name() + "__VforceExt" + std::to_string(index),
+                                             finfo.m_rhsExprp->dtypep()};
+                        varp->addNextHere(rhsVarp);
+                        rhsVarps.push_back(rhsVarp);
+                    }
+                    rhsVarp = rhsVarps[index];
+                } else {
+                    rhsVarp = new AstVar{
+                        flp, VVarType::VAR,
+                        varp->name() + (doingAssign() ? "_VassignRHS" : "__VforceRHS")
+                            + std::to_string(finfo.m_forceId) + "__" + scopep->nameDotless(),
+                        finfo.m_rhsExprp->dtypep()};
+                    varp->addNextHere(rhsVarp);
+                }
                 rhsVarp->noSubst(true);
                 rhsVarp->sigPublic(true);
                 rhsVarp->setForcedByCode();
-                varp->addNextHere(rhsVarp);
+                // Virtual reads dereference this shadow through the force vector.
+                rhsVarp->sensIfacep(varp->sensIfacep());
                 finfo.m_rhsVarVscp = new AstVarScope{flp, scopep, rhsVarp};
                 scopep->addVarsp(finfo.m_rhsVarVscp);
 
@@ -738,11 +777,18 @@ public:
                     rhsAssignp->addNextHere(touchStmtp);
                 }
 
-                // Run both updates in a combinational always block.
+                // A virtual member has no static VarScope for combinational scheduling.
+                // Watch the effective RHS so nonblocking and continuous writes also refresh it.
+                const bool readsVif = finfo.m_rhsExprp->exists([](const AstMemberRef* const refp) {
+                    return VN_IS(refp->fromp()->dtypep()->skipRefp(), IfaceRefDType);
+                });
+                AstSenItem* const itemp
+                    = readsVif ? new AstSenItem{flp, VEdgeType::ET_CHANGED,
+                                                finfo.m_rhsExprp->cloneTreePure(false)}
+                               : new AstSenItem{flp, AstSenItem::Combo{}};
                 AstAlways* const alwaysp
                     = new AstAlways{flp, VAlwaysKwd::ALWAYS, nullptr, rhsAssignp};
-                AstSenTree* const senTreep
-                    = new AstSenTree{flp, new AstSenItem{flp, AstSenItem::Combo{}}};
+                AstSenTree* const senTreep = new AstSenTree{flp, itemp};
                 AstActive* const activep = new AstActive{flp, "force-rhs-update", senTreep};
                 activep->senTreeStorep(activep->sentreep());
                 activep->addProcsp(alwaysp);
@@ -808,26 +854,32 @@ public:
         }
     }
 
-    AstNode* createRhsUpdatesForWrite(FileLine* flp, AstVar* writtenVarp) const {
+    AstNode* createRhsUpdatesForWrite(AstAssign* nodep, SenExprBuilder& builder) const {
         if (!doingAssign()) return nullptr;
-
-        const auto it = m_rhsDepToForces.find(writtenVarp);
-        if (it == m_rhsDepToForces.end()) return nullptr;
-
+        // A member write can affect dependencies on both the member and its receiver.
+        // Refresh an RHS that reads both only once.
+        const AstMemberRef* const memberp
+            = VN_CAST(nodep->lhsp()->getVAccessTargetRecurse(), MemberRef);
+        const AstVarRef* const basep = VN_CAST(nodep->lhsp()->baseFromp(true), VarRef);
+        FileLine* const flp = nodep->fileline();
         AstNode* headp = nullptr;
-        AstNode* tailp = nullptr;
-        for (const ForceInfo* const finfop : it->second) {
-            UASSERT_OBJ(finfop->m_rhsVarVscp, writtenVarp, "No RHS var for forced variable");
-            UASSERT_OBJ(finfop->m_rhsExprp, writtenVarp, "Missing RHS expression");
-            AstAssign* const updatep
-                = new AstAssign{flp, new AstVarRef{flp, finfop->m_rhsVarVscp, VAccess::WRITE},
-                                finfop->m_rhsExprp->cloneTreePure(false)};
-            if (tailp) {
-                tailp->addNextHere(updatep);
-            } else {
-                headp = updatep;
+        std::unordered_set<const ForceInfo*> updated;
+        for (AstVar* const varp :
+             {memberp ? memberp->varp() : nullptr, basep ? basep->varp() : nullptr}) {
+            if (!varp) continue;
+            const auto it = m_rhsDepToForces.find(varp);
+            if (it == m_rhsDepToForces.end()) continue;
+            for (const ForceInfo* const finfop : it->second) {
+                if (memberp && basep && !updated.insert(finfop).second) continue;
+                UASSERT_OBJ(finfop->m_rhsVarVscp, varp, "No RHS var for forced variable");
+                UASSERT_OBJ(finfop->m_rhsExprp, varp, "Missing RHS expression");
+                // A write can precede the procedural assign or follow its deassign,
+                // when the virtual interface on the RHS may be null.
+                AstAssign* const updatep
+                    = new AstAssign{flp, new AstVarRef{flp, finfop->m_rhsVarVscp, VAccess::WRITE},
+                                    finfop->m_rhsExprp->cloneTreePure(false)};
+                headp = AstNode::addNext(headp, builder.guardStmt(updatep));
             }
-            tailp = updatep;
         }
         return headp;
     }
@@ -882,6 +934,64 @@ public:
                                    indexExprp);
     }
 
+    AstNodeExpr* createMemberForceReadCall(const VarSharedForceInfo& shared, FileLine* flp,
+                                           VCMethod method, AstNodeExpr* fromp,
+                                           AstNodeExpr* originalExprp, AstNode* dtypeFromp,
+                                           AstNodeExpr* indexExprp) const {
+        UASSERT_OBJ(shared.m_forceVecVarp, originalExprp, "No forceVec for forced variable");
+        AstNodeExpr* const origValp = castToNodeDType(originalExprp, dtypeFromp);
+        AstMemberRef* const vecRefp
+            = newMemberRef(flp, fromp, shared.m_forceVecVarp, VAccess::READ);
+        AstCMethodHard* const callp = new AstCMethodHard{flp, vecRefp, method, origValp};
+        if (indexExprp) callp->addPinsp(indexExprp);
+        callp->dtypeFrom(dtypeFromp);
+        return callp;
+    }
+
+    AstNodeExpr* createMemberForceReadExpression(const VarSharedForceInfo& shared,
+                                                 const AstMemberRef* originalRefp,
+                                                 AstNodeExpr* fromp) const {
+        FileLine* const flp = originalRefp->fileline();
+        AstMemberRef* const refp = newMemberRef(flp, fromp, originalRefp->varp(), VAccess::READ);
+        return createMemberForceReadCall(shared, flp, VCMethod::FORCE_READ, fromp, refp,
+                                         refp->varp(), nullptr);
+    }
+
+    AstNodeExpr* createMemberForceReadIndexExpression(const VarSharedForceInfo& shared,
+                                                      AstNodeExpr* originalExprp,
+                                                      AstNodeExpr* fromp,
+                                                      AstNodeExpr* indexExprp) const {
+        FileLine* const flp = originalExprp->fileline();
+        AstNodeExpr* const exprp = originalExprp->cloneTreePure(false);
+        VN_AS(exprp->getVAccessTargetRecurse(), MemberRef)->access(VAccess::READ);
+        return createMemberForceReadCall(shared, flp, VCMethod::FORCE_READ_INDEX, fromp, exprp,
+                                         originalExprp, indexExprp);
+    }
+
+    static AstMemberRef* newMemberRef(FileLine* flp, AstNodeExpr* fromp, AstVar* varp,
+                                      VAccess access) {
+        AstMemberRef* const refp = new AstMemberRef{flp, fromp->cloneTreePure(false), varp};
+        refp->access(access);
+        return refp;
+    }
+
+    AstNodeExpr* createMemberForceRdExpression(const AstMemberRef* originalRefp,
+                                               AstNodeExpr* fromp,
+                                               const std::vector<int>& idx = {}) const {
+        FileLine* const flp = originalRefp->fileline();
+        AstVar* const varp = originalRefp->varp();
+        const auto read = [&](AstVar* fieldp) {
+            return buildNestedArraySel(flp, newMemberRef(flp, fromp, fieldp, VAccess::READ), idx);
+        };
+        // The mask must be applied to the raw member, even during the assign pass.
+        AstMemberRef* const baseRefp = newMemberRef(flp, fromp, varp, VAccess::READ);
+        markPermanentlyProtected(baseRefp);
+        AstNodeExpr* const basep = buildNestedArraySel(flp, baseRefp, idx);
+        AstNodeExpr* const enp = read(varp->forceEnVarp());
+        AstNodeExpr* const valp = read(varp->forceValVarp());
+        return newForceRdValue(flp, basep, enp, valp);
+    }
+
     static AstNodeExpr* rebuildSelPath(AstNodeExpr* pathp, AstNodeExpr* baseExprp) {
         if (const AstSel* const selp = VN_CAST(pathp, Sel)) {
             AstNodeExpr* const fromp = rebuildSelPath(selp->fromp(), baseExprp);
@@ -915,7 +1025,7 @@ static void splitDeassign(AstDeassign* nodep) {
 //######################################################################
 // ForceDiscoveryVisitor - Discover force statements
 
-class ForceDiscoveryVisitor final : public VNVisitorConst {
+class ForceDiscoveryVisitor final : public VNVisitor {
     ForceState& m_state;  // Force state shared across passes
     bool m_inClockedActive = false;  // Under a clocked always block
 
@@ -955,9 +1065,8 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
                     flp, new AstVarRef{flp, enVscp, VAccess::READ}, idx);
                 AstNodeExpr* const valSelp = ForceState::buildNestedArraySel(
                     flp, new AstVarRef{flp, valVscp, VAccess::READ}, idx);
-                AstNodeExpr* const forceExprp = new AstOr{
-                    flp, new AstAnd{flp, enSelp, valSelp},
-                    new AstAnd{flp, new AstNot{flp, enSelp->cloneTreePure(false)}, origSelp}};
+                AstNodeExpr* const forceExprp
+                    = ForceState::newForceRdValue(flp, origSelp, enSelp, valSelp);
                 AstNodeExpr* const lhsSelp = ForceState::buildNestedArraySel(
                     flp, new AstVarRef{flp, nodep, VAccess::WRITE}, idx);
 
@@ -978,7 +1087,18 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
         nodep->scopep()->addBlocksp(activep);
     }
 
+    // A handle selects its target at runtime. Its own VarScope is not the member's.
+    bool rejectHandleLhs(AstNodeStmt* nodep, AstNodeExpr* lhsp) {
+        if (!VN_IS(lhsp->getVAccessTargetRecurse(), MemberRef)) return false;
+        nodep->v3warn(E_UNSUPPORTED, "Unsupported: Force/release or procedural assign/deassign "
+                                     "through a virtual interface or class handle");
+        VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
+        return true;
+    }
+
+    void visit(AstRelease* nodep) override { rejectHandleLhs(nodep, nodep->lhsp()); }
     void visit(AstAssignForce* nodep) override {
+        if (rejectHandleLhs(nodep, nodep->lhsp())) return;
         if (nodep->user2()) return;  // External force statements are pre-registered.
         UINFO(2, "Discovering force statement: " << nodep << "\n");
 
@@ -1004,13 +1124,13 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
                 m_state.markClockedWrite(lhsp->varp());
             }
         }
-        iterateChildrenConst(nodep);
+        iterateChildren(nodep);
     }
 
     void visit(AstActive* nodep) override {
         VL_RESTORER(m_inClockedActive);
         m_inClockedActive = nodep->hasClocked();
-        iterateChildrenConst(nodep);
+        iterateChildren(nodep);
     }
 
     void visit(AstVarScope* nodep) override {
@@ -1020,14 +1140,14 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
             // duplicate __Vforce* members for every forceable signal.
             if (m_state.doingAssign()) {
                 m_state.getOrCreateVarInfo(nodep);
-                iterateChildrenConst(nodep);
+                iterateChildren(nodep);
                 return;
             }
 
             if (AstUnpackArrayDType* const arrDtypep
                 = VN_CAST(nodep->varp()->dtypeSkipRefp(), UnpackArrayDType)) {
                 buildForceableUnpackedArray(nodep, arrDtypep);
-                iterateChildrenConst(nodep);
+                iterateChildren(nodep);
                 return;
             }
 
@@ -1087,15 +1207,15 @@ class ForceDiscoveryVisitor final : public VNVisitorConst {
             m_state.addForceAssignment(varp, nodep, rhsClonep, forceAssignp, rangeLsb, rangeMsb, 0,
                                        padMsb, false);
         }
-        iterateChildrenConst(nodep);
+        iterateChildren(nodep);
     }
 
-    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+    void visit(AstNode* nodep) override { iterateChildren(nodep); }
 
 public:
     explicit ForceDiscoveryVisitor(AstNetlist* nodep, ForceState& state)
         : m_state{state} {
-        iterateAndNextConstNull(nodep->modulesp());
+        iterateAndNextNull(nodep->modulesp());
     }
 };
 
@@ -1363,15 +1483,82 @@ class ForceReplaceVisitor final : public VNVisitor {
     const VNUser4InUse m_user4InUse;
 
     const ForceState& m_state;  // Force state shared across passes
+    // Guard speculative RHS updates through nullable handles
+    SenExprBuilder m_senExprBuilder{v3Global.rootp()->topScopep()->scopep(), "__VassignGuard"};
     VDouble0 m_nonOverlappingForceSels;  // Statistic tracking
+    AstScope* m_scopep = nullptr;  // Current scope
     AstNodeStmt* m_stmtp = nullptr;  // Current statement
     bool m_inLogic = false;  // Under logic
+    V3SharedTmps m_vifTmps;  // Evaluate impure virtual interface receivers once
 
     // METHODS
     void iterateLogic(AstNode* nodep) {
         VL_RESTORER(m_inLogic);
         m_inLogic = true;
         iterateChildren(nodep);
+    }
+
+    // If memberRefp->fromp() is impure, evaluate it once into a temporary assigned by
+    // 'assignp' and replace memberRefp->fromp() with a pure read of that temporary.
+    AstNodeExpr* extractPureMemberFrom(AstMemberRef* memberRefp, AstAssign*& assignp) {
+        AstNodeExpr* const fromp = memberRefp->fromp();
+        if (fromp->isPure()) return fromp;
+        UASSERT_OBJ(m_scopep, memberRefp, "No scope for virtual interface force temporary");
+        FileLine* const flp = memberRefp->fileline();
+        AstNodeDType* const dtypep = fromp->dtypep()->skipRefp();
+        AstVarScope* const vscp = m_vifTmps.make(flp, m_scopep, dtypep);
+        assignp
+            = new AstAssign{flp, new AstVarRef{flp, vscp, VAccess::WRITE}, fromp->unlinkFrBack()};
+        AstVarRef* const tmpRefp = new AstVarRef{flp, vscp, VAccess::READ};
+        memberRefp->fromp(tmpRefp);
+        return tmpRefp;
+    }
+
+    void replaceMemberWith(AstNode* targetp, AstAssign* assignp, AstNodeExpr* exprp) {
+        AstNodeExpr* const readExprp
+            = assignp ? new AstExprStmt{targetp->fileline(), assignp, exprp} : exprp;
+        // Subexpressions were already iterated before cloning; prevent iterateAndNext from
+        // revisiting the replacement subtree in the current pass.
+        ForceState::markNonReplaceable(readExprp);
+        targetp->replaceWith(readExprp);
+        VL_DO_DANGLING(pushDeletep(targetp), targetp);
+    }
+
+    void appendMemberForceRdUpdates(AstMemberRef* memberRefp,
+                                    const ForceState::VarSharedForceInfo& shared) {
+        if (!m_inLogic || !m_stmtp || m_state.doingAssign()
+            || !memberRefp->varp()->isForceable()) {
+            return;
+        }
+        AstAssign* assignp = nullptr;
+        AstNodeExpr* const fromp = extractPureMemberFrom(memberRefp, assignp);
+        FileLine* const flp = memberRefp->fileline();
+        AstVar* const varp = memberRefp->varp();
+        const auto write = [&](AstVar* fieldp) {
+            return ForceState::newMemberRef(flp, fromp, fieldp, VAccess::WRITE);
+        };
+        const auto update = [&](const std::vector<int>& idx, int flat) {
+            AstNodeExpr* const lhsp
+                = ForceState::buildNestedArraySel(flp, write(varp->forceRdVarp()), idx);
+            AstNodeExpr* const rhsp
+                = m_state.createMemberForceRdExpression(memberRefp, fromp, idx);
+            AstAssign* const stmtp = new AstAssign{flp, lhsp, rhsp};
+            if (!idx.empty()) {
+                AstNodeExpr* const rdp
+                    = ForceState::newMemberRef(flp, fromp, varp->forceRdVarp(), VAccess::READ);
+                stmtp->addNext(new AstAssign{flp, write(shared.m_externalRhsVarps[flat]),
+                                             ForceState::buildNestedArraySel(flp, rdp, idx)});
+            }
+            return stmtp;
+        };
+        if (AstUnpackArrayDType* const arrayp = VN_CAST(varp->dtypeSkipRefp(), UnpackArrayDType)) {
+            m_stmtp->addNextHere(
+                ForceState::foreachUnpackedLeaf(arrayp->unpackDimensions(), update));
+        } else {
+            m_stmtp->addNextHere(update({}, 0));
+        }
+        // Evaluate the receiver at the write, after any intra-assignment delay.
+        if (assignp) memberRefp->fromp(new AstExprStmt{flp, assignp, fromp->unlinkFrBack()});
     }
 
     // Return the __VforceRemat variable of the given variable
@@ -1408,6 +1595,11 @@ class ForceReplaceVisitor final : public VNVisitor {
     }
 
     // VISITORS
+    void visit(AstScope* nodep) override {
+        VL_RESTORER(m_scopep);
+        m_scopep = nodep;
+        iterateChildren(nodep);
+    }
     void visit(AstNodeStmt* nodep) override {
         VL_RESTORER(m_stmtp);
         m_stmtp = nodep;
@@ -1418,11 +1610,8 @@ class ForceReplaceVisitor final : public VNVisitor {
         m_stmtp = nodep;
         iterate(nodep->lhsp());
         iterate(nodep->rhsp());
-        if (AstVarRef* const lhsp = VN_CAST(nodep->lhsp()->baseFromp(true), VarRef)) {
-            if (AstNode* const updatep
-                = m_state.createRhsUpdatesForWrite(nodep->fileline(), lhsp->varp())) {
-                nodep->addNextHere(updatep);
-            }
+        if (AstNode* const updatesp = m_state.createRhsUpdatesForWrite(nodep, m_senExprBuilder)) {
+            nodep->addNextHere(updatesp);
         }
     }
     void visit(AstAssignCont* nodep) override {
@@ -1490,7 +1679,38 @@ class ForceReplaceVisitor final : public VNVisitor {
             }
         }
 
-        AstNode* const basep = nodep->baseFromp(true);
+        AstNode* const basep = nodep->getVAccessTargetRecurse();
+        if (AstMemberRef* const baseMemberp = VN_CAST(basep, MemberRef)) {
+            const ForceState::VarSharedForceInfo* const sharedp
+                = m_state.getMemberSharedInfo(baseMemberp);
+            if (!sharedp || !ForceState::isUnpackedArrayDType(baseMemberp->varp()->dtypep())
+                || VN_IS(nodep->dtypep()->skipRefp(), UnpackArrayDType)) {
+                iterateChildren(nodep);
+                return;
+            }
+            if (baseMemberp->access().isRW()) {
+                nodep->v3warn(E_UNSUPPORTED,
+                              "Unsupported: Forced array elements passed by read-write reference "
+                              "through a virtual interface");
+                return;
+            }
+            if (!baseMemberp->access().isReadOnly()) {
+                appendMemberForceRdUpdates(baseMemberp, *sharedp);
+                iterateChildren(nodep);
+                return;
+            }
+            iterate(baseMemberp->fromp());
+            const ForceState::ArraySelInfo arrayInfo = ForceState::getArraySelInfo(nodep);
+            for (AstArraySel* const selp : arrayInfo.m_sels) iterateAndNextNull(selp->bitp());
+            AstNodeExpr* const indexExprp
+                = ForceState::buildFlattenIndexExpr(nodep->fileline(), arrayInfo);
+            AstAssign* assignp = nullptr;
+            AstNodeExpr* const pureFromp = extractPureMemberFrom(baseMemberp, assignp);
+            replaceMemberWith(nodep, assignp,
+                              m_state.createMemberForceReadIndexExpression(*sharedp, nodep,
+                                                                           pureFromp, indexExprp));
+            return;
+        }
         AstVarRef* const baseRefp = VN_CAST(basep, VarRef);
         if (!baseRefp) {
             iterateChildren(nodep);
@@ -1541,6 +1761,66 @@ class ForceReplaceVisitor final : public VNVisitor {
         AstNodeExpr* const readp = VN_AS(newp->unlinkFrBack(), NodeExpr);
         AstVarScope* const rematVscp = getRematVscp(vscp, readp);
         nodep->refp(new AstVarRef{nodep->fileline(), rematVscp, VAccess::READ});
+    }
+
+    void visit(AstMemberRef* nodep) override {
+        if (const AstArraySel* const backSelp = VN_CAST(nodep->backp(), ArraySel)) {
+            if (backSelp->fromp() == nodep) {
+                iterateChildren(nodep);
+                return;
+            }
+        }
+        const ForceState::VarSharedForceInfo* const sharedp = m_state.getMemberSharedInfo(nodep);
+        if (!sharedp) {
+            iterateChildren(nodep);
+            return;
+        }
+        // Rewrite any forced reads inside the receiver expression before cloning it
+        iterate(nodep->fromp());
+
+        AstVar* const varp = nodep->varp();
+        const bool isUnpacked = ForceState::isUnpackedArrayDType(varp->dtypep());
+
+        if (nodep->access().isRW()) {
+            nodep->v3warn(E_UNSUPPORTED,
+                          "Unsupported: Forced signals passed by read-write reference through "
+                          "a virtual interface");
+            return;
+        }
+        if (!nodep->access().isReadOnly()) {
+            appendMemberForceRdUpdates(nodep, *sharedp);
+            return;
+        }
+
+        // getOrCreateVarInfo creates a forceRd shadow in each scope iff the variable
+        // is forceable. Member reads select the scope at runtime and use the same mask.
+        if (varp->isForceable() && !isUnpacked) {
+            AstAssign* assignp = nullptr;
+            AstNodeExpr* const pureFromp = extractPureMemberFrom(nodep, assignp);
+            replaceMemberWith(nodep, assignp,
+                              m_state.createMemberForceRdExpression(nodep, pureFromp));
+            return;
+        }
+        // For opaque member/struct paths, rewrite the outer path node in visit(AstNode*).
+        if ((VN_IS(nodep->backp(), Sel) || VN_IS(nodep->backp(), StructSel))
+            && !ForceState::isBitwiseDType(varp) && !isUnpacked) {
+            return;
+        }
+        AstAssign* assignp = nullptr;
+        AstNodeExpr* const pureFromp = extractPureMemberFrom(nodep, assignp);
+        if (!ForceState::isBitwiseDType(varp) && !isUnpacked
+            && !sharedp->m_forcePathToIndex.empty()) {
+            // Member forces live at non-zero synthetic indices with member types; read only
+            // whole-signal entries at index 0.
+            replaceMemberWith(
+                nodep, assignp,
+                m_state.createMemberForceReadIndexExpression(
+                    *sharedp, nodep, pureFromp, ForceState::makeConst32(nodep->fileline(), 0)));
+            return;
+        }
+        if (isUnpacked) varp->fileline()->modifyWarnOff(V3ErrorCode::UNOPTFLAT, true);
+        replaceMemberWith(nodep, assignp,
+                          m_state.createMemberForceReadExpression(*sharedp, nodep, pureFromp));
     }
 
     void visit(AstVarRef* nodep) override {
@@ -1600,20 +1880,20 @@ class ForceReplaceVisitor final : public VNVisitor {
         }
     }
     void visit(AstNode* nodep) override {
-        if (ForceState::isOutermostOpaquePathSelector(nodep)) {
-            // Handle the whole opaque path at its outermost node so we can assign one stable
-            // synthetic force-path index to the full selection/member chain.
+        if (nodep->user1()) return;
+        if (ForceState::isOpaquePathSelector(nodep)) {
+            // Match opaque paths from outermost inward so a forced whole member is still
+            // matched beneath a wider bit-select when the bit-select itself is not forced.
             AstNodeExpr* const exprp = VN_AS(nodep, NodeExpr);
-            AstNode* const basep = exprp->baseFromp(true);
-            AstVarRef* const baseRefp = VN_CAST(basep, VarRef);
-            if (baseRefp) {
+            AstNode* const basep = exprp->getVAccessTargetRecurse();
+            if (AstVarRef* const baseRefp = VN_CAST(basep, VarRef)) {
                 AstVar* const varp = baseRefp->varp();
                 if (!ForceState::isBitwiseDType(varp)
                     && !ForceState::isUnpackedArrayDType(varp->dtypep())) {
                     const ForceState::VarForceInfo* const varInfop
                         = m_state.getVarInfo(baseRefp->varScopep());
                     if (!m_state.isNotReplaceable(baseRefp) && varInfop) {
-                        const int forcePathIndex = varInfop->findForcePathIndex(exprp);
+                        const int forcePathIndex = varInfop->m_sharedp->findForcePathIndex(exprp);
                         if (forcePathIndex >= 0) {
                             if (!baseRefp->access().isReadOnly()) return;
                             AstNodeExpr* const readExprp = m_state.createForceReadIndexExpression(
@@ -1625,6 +1905,28 @@ class ForceReplaceVisitor final : public VNVisitor {
                         }
                     }
                 }
+            } else if (AstMemberRef* const baseMemberp = VN_CAST(basep, MemberRef)) {
+                AstVar* const varp = baseMemberp->varp();
+                if (!ForceState::isBitwiseDType(varp)
+                    && !ForceState::isUnpackedArrayDType(varp->dtypep())) {
+                    const ForceState::VarSharedForceInfo* const sharedp
+                        = m_state.getMemberSharedInfo(baseMemberp);
+                    if (sharedp) {
+                        const int forcePathIndex = sharedp->findForcePathIndex(exprp);
+                        if (forcePathIndex >= 0 && baseMemberp->access().isReadOnly()) {
+                            iterate(baseMemberp->fromp());
+                            AstAssign* assignp = nullptr;
+                            AstNodeExpr* const pureFromp
+                                = extractPureMemberFrom(baseMemberp, assignp);
+                            replaceMemberWith(
+                                nodep, assignp,
+                                m_state.createMemberForceReadIndexExpression(
+                                    *sharedp, exprp, pureFromp,
+                                    ForceState::makeConst32(nodep->fileline(), forcePathIndex)));
+                            return;
+                        }
+                    }
+                }
             }
         }
         iterateChildren(nodep);
@@ -1632,7 +1934,8 @@ class ForceReplaceVisitor final : public VNVisitor {
 
 public:
     explicit ForceReplaceVisitor(AstNetlist* nodep, const ForceState& state)
-        : m_state{state} {
+        : m_state{state}
+        , m_vifTmps{state.doingAssign() ? "__VassignVif" : "__VforceVif", VVarType::BLOCKTEMP} {
         iterateAndNextNull(nodep->modulesp());
     }
     ~ForceReplaceVisitor() override {

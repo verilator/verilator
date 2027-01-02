@@ -1,5 +1,11 @@
-%Error-UNSUPPORTED: t/t_force_readwrite_unsup.v:19:18: Unsupported: Signals used via read-write reference cannot be forced
-   19 |     cls.take_ref(a);
+%Error-UNSUPPORTED: t/t_force_readwrite_unsup.v:29:18: Unsupported: Signals used via read-write reference cannot be forced
+   29 |     cls.take_ref(a);
       |                  ^
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_force_readwrite_unsup.v:31:22: Unsupported: Forced signals passed by read-write reference through a virtual interface
+   31 |     cls.take_ref(vif.s);
+      |                      ^
+%Error-UNSUPPORTED: t/t_force_readwrite_unsup.v:32:25: Unsupported: Forced array elements passed by read-write reference through a virtual interface
+   32 |     cls.take_ref(vif.arr[0]);
+      |                         ^
 %Error: Exiting due to

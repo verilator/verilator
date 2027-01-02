@@ -10,7 +10,30 @@
 `define IMPURE_ONE |($random | $random)
 // verilog_format: on
 
+class source;
+  int x;
+  function int get();
+    return x;
+  endfunction
+endclass
+
 module t;
+  source obj = new;
+  source other = new;
+  int value;
+
+  initial begin
+    obj.x = 1;
+    assign value = obj.get();
+    `checkb(value, 1)
+    obj.x = 2;
+    `checkb(value, 2)
+    other.x = 3;
+    obj = other;
+    `checkb(value, 3)
+    deassign value;
+  end
+
   reg [1:0] a = 0, b = 1;
   reg [1:0] r;
 

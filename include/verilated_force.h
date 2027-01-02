@@ -109,6 +109,12 @@ private:
         int m_bitLsb = 0;  // Bit's LSB
         int m_bitMsb = 0;  // Bit's MSB
         int m_elemWidth = 0;  // Element width
+
+        bool operator==(const Entry& other) const {
+            return m_lsb == other.m_lsb && m_msb == other.m_msb && m_rhsLsb == other.m_rhsLsb
+                   && m_rhsDatap == other.m_rhsDatap && m_bitLsb == other.m_bitLsb
+                   && m_bitMsb == other.m_bitMsb && m_elemWidth == other.m_elemWidth;
+        }
     };
 
     std::vector<Entry> m_entries;  // Sorted by msb, non-overlapping
@@ -287,6 +293,9 @@ private:
 
 public:
     VlForceVec() = default;
+
+    // Virtual interface triggers track the RHS values separately from their active ranges.
+    bool operator!=(const VlForceVec& other) const { return m_entries != other.m_entries; }
 
     template <typename T>
     T read(const T& val) const {

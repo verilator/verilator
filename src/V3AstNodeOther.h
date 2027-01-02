@@ -2839,7 +2839,7 @@ public:
     bool isTemp() const { return varType().isTemp(); }
     bool isClassMember() const { return varType() == VVarType::MEMBER; }
     bool isVirtIface() const {
-        if (AstIfaceRefDType* const dtp = VN_CAST(dtypep(), IfaceRefDType)) {
+        if (const AstIfaceRefDType* const dtp = VN_CAST(dtypeSkipRefp(), IfaceRefDType)) {
             return dtp->isVirtual();
         }
         return false;
