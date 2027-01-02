@@ -247,24 +247,13 @@ LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
                 Process process{scopep, senTreep, procp, {}};
                 util::RecursiveCallInfo callInfo;
                 const bool hasCombo = senTreep->hasCombo();
-                callCache.collect(procp, hasCombo, callInfo);
+                const bool computedSen
+                    = callCache.collect(procp, hasCombo, callInfo, process.m_implicitSen);
                 process.m_callRefs = std::move(callInfo.m_refs);
                 process.m_callFuncs = std::move(callInfo.m_funcs);
                 process.m_callDpiContext = callInfo.m_callsDpiContext;
-                if (hasCombo) {
+                if (hasCombo && !computedSen) {
                     process.m_implicitSen = util::computeImplicitSensitivities(procp);
-                    if (!callInfo.m_liveIn.empty()) {
-                        for (const AstVarScope* const vscp : callInfo.m_liveIn) {
-                            process.m_implicitSen.emplace(vscp);
-                        }
-                        util::VarScopeSet forceReadEdgeIgnores;
-                        util::collectForceReadEdgeIgnores(procp, forceReadEdgeIgnores,
-                                                          &process.m_callRefs,
-                                                          &process.m_callFuncs);
-                        for (const AstVarScope* const vscp : forceReadEdgeIgnores) {
-                            process.m_implicitSen.erase(vscp);
-                        }
-                    }
                 }
                 ProcessList* procListp = logicClassp;
                 if (logicClassp == &result.m_comb) {

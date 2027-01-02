@@ -261,6 +261,7 @@ std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProce
 
 namespace {
 using VarGrains = std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>;
+using FuncGrainsMap = std::unordered_map<const AstCFunc*, VarGrains>;
 
 bool addGrains(VarGrains& dst, const VarGrains& src) {
     bool changed = false;
@@ -310,9 +311,7 @@ void addDefWrFromNode(VarGrains& dst, AstNode* nodep) {
     }
 }
 
-void addStmtDefWr(VarGrains& dst, AstNodeStmt* stmtp,
-                  const std::unordered_set<const AstCFunc*>& funcSet,
-                  const std::unordered_map<const AstCFunc*, VarGrains>& mustKill) {
+void addStmtDefWr(VarGrains& dst, AstNodeStmt* stmtp, const FuncGrainsMap& mustKill) {
     if (const AstAssign* const ap = VN_CAST(stmtp, Assign)) {
         addDefWrFromNode(dst, ap->lhsp());
     } else if (const AstAssignW* const awp = VN_CAST(stmtp, AssignW)) {
@@ -324,9 +323,7 @@ void addStmtDefWr(VarGrains& dst, AstNodeStmt* stmtp,
                                                           : VN_AS(stmtp, CAwait)->exprp();
         if (const AstNodeCCall* const callp = VN_CAST(exprp, NodeCCall)) {
             const auto kit = mustKill.find(callp->funcp());
-            if (kit != mustKill.end() && funcSet.count(callp->funcp())) {
-                addGrains(dst, kit->second);
-            }
+            if (kit != mustKill.end()) addGrains(dst, kit->second);
             for (AstNodeExpr* const argp : callp->argspList()) {
                 if (VN_IS(argp, VarRef)) addDefWrFromNode(dst, argp);
             }
@@ -334,9 +331,7 @@ void addStmtDefWr(VarGrains& dst, AstNodeStmt* stmtp,
     }
 }
 
-void collectReadGrains(AstNode* nodep, VarGrains& dst,
-                       const std::unordered_set<const AstCFunc*>& funcSet,
-                       const std::unordered_map<const AstCFunc*, VarGrains>& liveIn) {
+void collectReadGrains(AstNode* nodep, VarGrains& dst, const FuncGrainsMap& liveIn) {
     if (!nodep) return;
     const V3StaticPrefix prefixes{nodep};
     for (const auto& pair : prefixes.varRefs()) {
@@ -347,32 +342,62 @@ void collectReadGrains(AstNode* nodep, VarGrains& dst,
     }
     nodep->foreach([&](const AstNodeCCall* callp) {
         const auto lit = liveIn.find(callp->funcp());
-        if (lit != liveIn.end() && funcSet.count(callp->funcp())) addGrains(dst, lit->second);
+        if (lit != liveIn.end()) addGrains(dst, lit->second);
     });
 }
 
-void collectStmtReads(AstNodeStmt* stmtp, VarGrains& dst,
-                      const std::unordered_set<const AstCFunc*>& funcSet,
-                      const std::unordered_map<const AstCFunc*, VarGrains>& liveIn) {
+void collectStmtReads(AstNodeStmt* stmtp, VarGrains& dst, const FuncGrainsMap& liveIn) {
     if (const AstIf* const ifp = VN_CAST(stmtp, If)) {
-        collectReadGrains(ifp->condp(), dst, funcSet, liveIn);
+        collectReadGrains(ifp->condp(), dst, liveIn);
     } else if (const AstLoopTest* const ltp = VN_CAST(stmtp, LoopTest)) {
-        collectReadGrains(ltp->condp(), dst, funcSet, liveIn);
+        collectReadGrains(ltp->condp(), dst, liveIn);
     } else if (const AstDelay* const dp = VN_CAST(stmtp, Delay)) {
-        collectReadGrains(dp->lhsp(), dst, funcSet, liveIn);
-        collectReadGrains(dp->rhsp(), dst, funcSet, liveIn);
-        collectReadGrains(dp->throughoutp(), dst, funcSet, liveIn);
+        collectReadGrains(dp->lhsp(), dst, liveIn);
+        collectReadGrains(dp->rhsp(), dst, liveIn);
+        collectReadGrains(dp->throughoutp(), dst, liveIn);
     } else if (const AstEventControl* const ecp = VN_CAST(stmtp, EventControl)) {
-        collectReadGrains(ecp->sentreep(), dst, funcSet, liveIn);
-        collectReadGrains(ecp->countp(), dst, funcSet, liveIn);
+        collectReadGrains(ecp->sentreep(), dst, liveIn);
+        collectReadGrains(ecp->countp(), dst, liveIn);
     } else if (const AstWait* const wp = VN_CAST(stmtp, Wait)) {
-        collectReadGrains(wp->condp(), dst, funcSet, liveIn);
+        collectReadGrains(wp->condp(), dst, liveIn);
     } else {
-        collectReadGrains(stmtp, dst, funcSet, liveIn);
+        collectReadGrains(stmtp, dst, liveIn);
     }
 }
 
-void computeRecursiveSummary(AstCFunc* rootp, bool needLiveIn, RecursiveCallInfo& info) {
+VarGrains computeCfgLiveIn(const CfgGraph& cfg, const FuncGrainsMap& mustKill,
+                           const FuncGrainsMap& liveIn) {
+    CfgBlockMap<VarGrains> liveInBB = cfg.makeBlockMap<VarGrains>();
+    bool cfgChanged = true;
+    while (cfgChanged) {
+        cfgChanged = false;
+        for (const V3GraphVertex& vtx : vlstd::reverse_view(cfg.vertices())) {
+            const CfgBlock& bb = static_cast<const CfgBlock&>(vtx);
+            VarGrains live;
+            bb.forEachSuccessor(
+                [&](const CfgBlock& succ) { addGrains(live, liveInBB[succ]); });
+            const auto& stmtps = bb.stmtps();
+            for (auto it = stmtps.rbegin(); it != stmtps.rend(); ++it) {
+                AstNodeStmt* const stmtp = *it;
+                VarGrains killed;
+                addStmtDefWr(killed, stmtp, mustKill);
+                subtractGrains(live, killed);
+                collectStmtReads(stmtp, live, liveIn);
+            }
+            if (addGrains(liveInBB[bb], live)) cfgChanged = true;
+        }
+    }
+    return liveInBB[cfg.enter()];
+}
+
+struct FuncSummary final {
+    RecursiveCallInfo m_info;
+    VarGrains m_mustKill;
+    VarGrains m_liveIn;
+    bool m_hasLiveness = false;
+};
+
+void computeRecursiveSummary(AstCFunc* rootp, bool needLiveness, FuncSummary& summary) {
     // Collect reachable non-DPI callees starting from rootp.
     std::vector<const AstCFunc*> funcs;
     std::unordered_set<const AstCFunc*> funcSet;
@@ -383,20 +408,20 @@ void computeRecursiveSummary(AstCFunc* rootp, bool needLiveIn, RecursiveCallInfo
         worklist.pop_back();
         funcs.push_back(funcp);
         funcp->foreach([&](AstVarRef* refp) {
-            if (!refp->varp()->isFuncLocal()) info.m_refs.push_back(refp);
+            if (!refp->varp()->isFuncLocal()) summary.m_info.m_refs.push_back(refp);
         });
         funcp->foreach([&](const AstNodeCCall* callp) {
             AstCFunc* const calleep = callp->funcp();
             if (calleep->dpiImportWrapper()) {
-                if (calleep->dpiContext()) info.m_callsDpiContext = true;
+                if (calleep->dpiContext()) summary.m_info.m_callsDpiContext = true;
                 return;
             }
             if (funcSet.emplace(calleep).second) worklist.push_back(calleep);
         });
     }
-    info.m_funcs = funcs;
-    if (!needLiveIn) return;
-    info.m_hasLiveIn = true;
+    summary.m_info.m_funcs = funcs;
+    if (!needLiveness) return;
+    summary.m_hasLiveness = true;
 
     // Build CFG once per reachable function and gather all definitely written non-local grains.
     std::unordered_map<const AstCFunc*, std::unique_ptr<CfgGraph>> cfgMap;
@@ -407,7 +432,7 @@ void computeRecursiveSummary(AstCFunc* rootp, bool needLiveIn, RecursiveCallInfo
         for (const V3GraphVertex& vtx : cfgp->vertices()) {
             const CfgBlock& bb = static_cast<const CfgBlock&>(vtx);
             for (AstNodeStmt* const stmtp : bb.stmtps()) {
-                addStmtDefWr(allWritten, stmtp, funcSet, {});
+                addStmtDefWr(allWritten, stmtp, {});
             }
         }
         cfgMap.emplace(funcp, std::move(cfgp));
@@ -415,7 +440,7 @@ void computeRecursiveSummary(AstCFunc* rootp, bool needLiveIn, RecursiveCallInfo
 
     // Greatest fixed point for must-write (mustKill): variables definitely assigned on every
     // terminating path through a function, including across recursive calls.
-    std::unordered_map<const AstCFunc*, VarGrains> mustKill;
+    FuncGrainsMap mustKill;
     for (const AstCFunc* const funcp : funcs) mustKill.emplace(funcp, allWritten);
     bool killChanged = true;
     while (killChanged) {
@@ -454,7 +479,7 @@ void computeRecursiveSummary(AstCFunc* rootp, bool needLiveIn, RecursiveCallInfo
                     }
                     if (!hasPred) continue;
                     for (AstNodeStmt* const stmtp : bb.stmtps()) {
-                        addStmtDefWr(cur, stmtp, funcSet, mustKill);
+                        addStmtDefWr(cur, stmtp, mustKill);
                     }
                     if (!visited.count(&bb) || !(cur == outKill[bb])) {
                         visited.emplace(&bb);
@@ -463,7 +488,8 @@ void computeRecursiveSummary(AstCFunc* rootp, bool needLiveIn, RecursiveCallInfo
                     }
                 }
             }
-            const VarGrains newKill = visited.count(&cfg.exit()) ? outKill[cfg.exit()] : VarGrains{};
+            const VarGrains newKill
+                = visited.count(&cfg.exit()) ? outKill[cfg.exit()] : VarGrains{};
             if (!(newKill == mustKill[funcp])) {
                 mustKill[funcp] = newKill;
                 killChanged = true;
@@ -472,7 +498,7 @@ void computeRecursiveSummary(AstCFunc* rootp, bool needLiveIn, RecursiveCallInfo
     }
 
     // Least fixed point for live-in: variables that might be read before a definite write.
-    std::unordered_map<const AstCFunc*, VarGrains> liveIn;
+    FuncGrainsMap liveIn;
     for (const AstCFunc* const funcp : funcs) liveIn.emplace(funcp, VarGrains{});
     bool liveChanged = true;
     while (liveChanged) {
@@ -480,68 +506,70 @@ void computeRecursiveSummary(AstCFunc* rootp, bool needLiveIn, RecursiveCallInfo
         for (const AstCFunc* const funcp : funcs) {
             const auto cit = cfgMap.find(funcp);
             if (cit == cfgMap.end()) continue;
-            const CfgGraph& cfg = *cit->second;
-            CfgBlockMap<VarGrains> liveInBB = cfg.makeBlockMap<VarGrains>();
-            bool cfgChanged = true;
-            while (cfgChanged) {
-                cfgChanged = false;
-                for (const V3GraphVertex& vtx : cfg.vertices()) {
-                    const CfgBlock& bb = static_cast<const CfgBlock&>(vtx);
-                    VarGrains live;
-                    bb.forEachSuccessor(
-                        [&](const CfgBlock& succ) { addGrains(live, liveInBB[succ]); });
-                    const auto& stmtps = bb.stmtps();
-                    for (auto it = stmtps.rbegin(); it != stmtps.rend(); ++it) {
-                        AstNodeStmt* const stmtp = *it;
-                        VarGrains killed;
-                        addStmtDefWr(killed, stmtp, funcSet, mustKill);
-                        subtractGrains(live, killed);
-                        collectStmtReads(stmtp, live, funcSet, liveIn);
-                    }
-                    if (addGrains(liveInBB[bb], live)) cfgChanged = true;
-                }
+            if (addGrains(liveIn[funcp], computeCfgLiveIn(*cit->second, mustKill, liveIn))) {
+                liveChanged = true;
             }
-            if (addGrains(liveIn[funcp], liveInBB[cfg.enter()])) liveChanged = true;
         }
     }
 
-    for (const auto& pair : liveIn[rootp]) {
-        if (!pair.second.empty()) info.m_liveIn.emplace(pair.first);
-    }
+    summary.m_mustKill = std::move(mustKill[rootp]);
+    summary.m_liveIn = std::move(liveIn[rootp]);
 }
 }  // namespace
 
-void RecursiveCallCache::collect(const AstNodeProcedure* procp, bool needLiveIn,
-                                   RecursiveCallInfo& out) {
+struct RecursiveCallCache::Impl final {
+    std::unordered_map<const AstCFunc*, FuncSummary> m_summaries;
+};
+
+RecursiveCallCache::RecursiveCallCache()
+    : m_implp{std::make_unique<Impl>()} {}
+RecursiveCallCache::~RecursiveCallCache() = default;
+
+bool RecursiveCallCache::collect(const AstNodeProcedure* procp, bool computeSen,
+                                 RecursiveCallInfo& out,
+                                 std::unordered_set<const AstVarScope*>& senOut) {
     std::unordered_set<AstVarRef*> seenRefs;
     std::unordered_set<const AstCFunc*> seenFuncs;
     std::unordered_set<const AstCFunc*> seenRoots;
+    FuncGrainsMap rootMustKill;
+    FuncGrainsMap rootLiveIn;
     procp->foreach([&](const AstNodeCCall* callp) {
         AstCFunc* const funcp = callp->funcp();
         if (!funcp->recursive() || funcp->dpiImportWrapper()) return;
         if (!seenRoots.emplace(funcp).second) return;
-        auto it = m_summaries.find(funcp);
-        if (it == m_summaries.end()) {
-            RecursiveCallInfo info;
-            computeRecursiveSummary(funcp, needLiveIn, info);
-            it = m_summaries.emplace(funcp, std::move(info)).first;
-        } else if (needLiveIn && !it->second.m_hasLiveIn) {
-            RecursiveCallInfo info;
-            computeRecursiveSummary(funcp, true, info);
-            it->second = std::move(info);
+        auto it = m_implp->m_summaries.find(funcp);
+        if (it == m_implp->m_summaries.end()) {
+            FuncSummary summary;
+            computeRecursiveSummary(funcp, computeSen, summary);
+            it = m_implp->m_summaries.emplace(funcp, std::move(summary)).first;
+        } else if (computeSen && !it->second.m_hasLiveness) {
+            FuncSummary summary;
+            computeRecursiveSummary(funcp, true, summary);
+            it->second = std::move(summary);
         }
-        const RecursiveCallInfo& info = it->second;
-        for (AstVarRef* const refp : info.m_refs) {
+        const FuncSummary& summary = it->second;
+        for (AstVarRef* const refp : summary.m_info.m_refs) {
             if (seenRefs.emplace(refp).second) out.m_refs.push_back(refp);
         }
-        for (const AstCFunc* const f : info.m_funcs) {
+        for (const AstCFunc* const f : summary.m_info.m_funcs) {
             if (seenFuncs.emplace(f).second) out.m_funcs.push_back(f);
         }
-        if (info.m_callsDpiContext) out.m_callsDpiContext = true;
-        if (needLiveIn) {
-            for (const AstVarScope* const vscp : info.m_liveIn) out.m_liveIn.emplace(vscp);
+        if (summary.m_info.m_callsDpiContext) out.m_callsDpiContext = true;
+        if (computeSen) {
+            rootMustKill.emplace(funcp, summary.m_mustKill);
+            rootLiveIn.emplace(funcp, summary.m_liveIn);
         }
     });
+    if (!computeSen || seenRoots.empty()) return false;
+
+    const std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(procp->stmtsp());
+    for (const auto& pair : computeCfgLiveIn(*cfgp, rootMustKill, rootLiveIn)) {
+        senOut.emplace(pair.first);
+    }
+    VarScopeSet forceReadEdgeIgnores;
+    collectForceReadEdgeIgnores(procp, forceReadEdgeIgnores, &out.m_refs, &out.m_funcs);
+    for (const AstVarScope* const vscp : forceReadEdgeIgnores) senOut.erase(vscp);
+    return true;
 }
 
 }  // namespace util

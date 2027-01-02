@@ -24,6 +24,7 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -94,20 +95,25 @@ inline void collectForceReadEdgeIgnores(const AstNodeProcedure* nodep, VarScopeS
 // Compute the implicit sensitivities of the given combinational process
 std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProcedure* procp);
 
-// Cached summary of non-local references and liveness for recursive callees
+// Summary of non-local references and flags for recursive callees called by a process
 struct RecursiveCallInfo final {
     std::vector<AstVarRef*> m_refs;  // Deduplicated non-local var refs in callees
     std::vector<const AstCFunc*> m_funcs;  // Deduplicated reachable callee functions
-    std::unordered_set<const AstVarScope*> m_liveIn;  // Vars possibly read before definite write
     bool m_callsDpiContext = false;  // True if a callee calls a 'context' DPI import
-    bool m_hasLiveIn = false;  // True if m_liveIn has been computed
 };
 
 class RecursiveCallCache final {
-    std::unordered_map<const AstCFunc*, RecursiveCallInfo> m_summaries;
+    struct Impl;
+    std::unique_ptr<Impl> m_implp;
 
 public:
-    void collect(const AstNodeProcedure* procp, bool needLiveIn, RecursiveCallInfo& out);
+    RecursiveCallCache();
+    ~RecursiveCallCache();
+    // Collect recursive callee refs/flags for procp. When computeSen is true and procp calls
+    // a recursive function, also fills senOut using CFG liveness over the caller and callees
+    // and returns true; otherwise returns false.
+    bool collect(const AstNodeProcedure* procp, bool computeSen, RecursiveCallInfo& out,
+                 std::unordered_set<const AstVarScope*>& senOut);
 };
 }  // namespace util
 

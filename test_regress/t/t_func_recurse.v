@@ -237,7 +237,66 @@ module recursive_sched_edges (
   always @(posedge clk) `checkd(clk_copy, 1);
   always @(negedge clk) `checkd(clk_copy, 0);
 
+  // Caller definitely writes before calling a recursive reader (no cycle).
+  int wtr_v;
+  int wtr_y;
+  int wtr_star_v;
+  int wtr_star_y;
+  function automatic int read_wtr(input int d);
+    if (d > 0) return read_wtr(d - 1);
+    return wtr_v;
+  endfunction
+  function automatic int read_wtr_star(input int d);
+    if (d > 0) return read_wtr_star(d - 1);
+    return wtr_star_v;
+  endfunction
+  always_comb begin
+    wtr_v = cyc + 5;
+    wtr_y = read_wtr(1);
+  end
+  always @* begin
+    wtr_star_v = cyc + 7;
+    wtr_star_y = read_wtr_star(1);
+  end
+
+  // Caller reads after a recursive callee definitely writes (no cycle).
+  int raw_v;
+  int raw_y;
+  function automatic void set_raw_v(input int d, input int val);
+    if (d > 0) set_raw_v(d - 1, val);
+    else raw_v = val;
+  endfunction
+  always_comb begin
+    set_raw_v(1, cyc + 9);
+    raw_y = raw_v + 1;
+  end
+
+  // Same recursive function called from both clocked and combinational logic.
+  int shared_src;
+  int shared_ff;
+  int shared_comb;
+  function automatic int fetch_shared(input int d);
+    if (d > 0) return fetch_shared(d - 1);
+    return shared_src;
+  endfunction
+  always_ff @(posedge clk) shared_ff <= fetch_shared(1);
+  always_comb shared_comb = fetch_shared(1);
+
+  // Write-only force inside a recursive callee must not leave VlForceVec in implicit sensitivities.
+  int frc_sig;
+  int frc_obs;
+  function automatic void rec_force_only(input int d);
+    if (d > 0) rec_force_only(d - 1);
+    else force frc_sig = 42;
+  endfunction
+  always_comb begin
+    frc_sig = 10;
+    rec_force_only(1);
+    frc_obs = frc_sig;
+  end
+
   always @(posedge clk) begin
+    shared_src <= cyc + 20;
     mut_src <= cyc + 3;
     if (cyc == 0) begin
       latch_en <= 1;
@@ -260,7 +319,16 @@ module recursive_sched_edges (
       `checkd(cw_yb, 5);
       `checkd(mut_y1, cyc + 14);
       `checkd(mut_y2, cyc + 15);
+      `checkd(wtr_v, cyc + 5);
+      `checkd(wtr_y, cyc + 5);
+      `checkd(wtr_star_v, cyc + 7);
+      `checkd(wtr_star_y, cyc + 7);
+      `checkd(raw_v, cyc + 9);
+      `checkd(raw_y, cyc + 10);
+      `checkd(shared_comb, cyc + 19);
+      `checkd(frc_obs, 42);
     end
+    if (cyc >= 2) `checkd(shared_ff, cyc + 18);
     if (cyc == 1) `checkd(latch_q, 11);
     if (cyc == 2) `checkd(latch_q, 22);
     if (cyc == 3) `checkd(latch_q, 22);

@@ -369,9 +369,9 @@ LogicRegions partition(LogicClasses& logicClasses) {
         // AstAlwaysPre and AstAlwaysPost only appear in clocked logic
         for (Process& process : clockedLogic) {
             AstNodeProcedure* const nodep = process.m_procp;
-            if (VN_IS(nodep, AlwaysPre)) {
+            if (AstAlwaysPre* const logicp = VN_CAST(nodep, AlwaysPre)) {
                 bool toActiveRegion = false;
-                process.foreachVarRef([&](const AstNodeVarRef* vrefp) {
+                logicp->foreach([&](const AstNodeVarRef* vrefp) {
                     AstVarScope* const vscp = vrefp->varScopep();
                     if (vrefp->access().isReadOnly()) {
                         // Variable only read in Pre, and is written in active region
