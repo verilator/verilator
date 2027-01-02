@@ -3,4 +3,8 @@
    13 |     s.nfmember = 0;   
       |       ^~~~~~~~
         ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: t/t_struct_notfound_bad.v:14:7: Member 'missing' not found in structure
+                                      : ... note: In instance 't'
+   14 |     s.missing.m = 1;
+      |       ^~~~~~~
 %Error: Exiting due to
