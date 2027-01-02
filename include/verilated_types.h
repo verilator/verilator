@@ -519,6 +519,26 @@ public:
     size_t operator()() { return VL_MASK_I(31) & vl_rand64(); }
 };
 
+/// Randc cycle state of one variable randomized by the constraint solver, held by the object
+/// owning the variable so the cycle stays with that object whichever handle reaches it
+class VlRandcHistory final {
+    // MEMBERS
+    std::set<std::string> m_used;  // SMT literals of values taken in the current permutation
+    size_t m_constraintHash = 0;  // Hash of the constraints the cycle was taken under
+
+public:
+    // METHODS
+    const std::set<std::string>& used() const { return m_used; }
+    void record(const std::string& value) { m_used.insert(value); }
+    void clear() { m_used.clear(); }
+    // Start a new cycle if the constraints changed since the current one began
+    void updateConstraintHash(size_t hash) {
+        if (hash == m_constraintHash) return;
+        m_used.clear();
+        m_constraintHash = hash;
+    }
+};
+
 template <typename T_Value, uint64_t N_NumValues>
 class VlRandC final {
     T_Value m_remaining = 0;  // Number of values to pull before re-randomize

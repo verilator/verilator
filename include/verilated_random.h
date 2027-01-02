@@ -264,9 +264,8 @@ class VlSolverSession;
 class VlRandomizer VL_NOT_FINAL {
     // MEMBERS
     std::vector<std::string> m_constraints;  // Solver-dependent hard constraints
-    // Solver variables the hard constraints name, flattened in m_constraints order; the
-    // string literals of the generated code, so stored without copying
-    std::vector<const char*> m_constraintVarNames;
+    // Solver variables the hard constraints name, flattened in m_constraints order
+    std::vector<std::string> m_constraintVarNames;
     // Per hard constraint, the end of its names in m_constraintVarNames
     std::vector<size_t> m_constraintVarEnds;
     std::vector<std::string>
@@ -284,10 +283,8 @@ class VlRandomizer VL_NOT_FINAL {
     const VlQueue<CData>* m_static_randmodep = nullptr;  // Static rand_mode state (shared)
     std::unordered_set<std::string> m_staticVars;  // Names of static rand vars
     int m_index = 0;  // Internal counter for key generation
-    std::set<std::string> m_randcVarNames;  // Names of randc variables for cyclic tracking
-    std::map<std::string, std::set<std::string>>
-        m_randcUsedValues;  // SMT literals of used values per randc var (exclusion-based cycling)
-    size_t m_randcConstraintHash = 0;  // Hash of constraints when history was valid
+    // Cycle state of each randc variable, held by its object
+    std::map<std::string, VlRandcHistory*> m_randcHistories;
     std::vector<std::pair<std::string, std::string>>
         m_solveBefore;  // Solve-before ordering pairs (beforeVar, afterVar)
     bool m_checkOnly = false;  // Set for randomize(null)
@@ -314,13 +311,20 @@ class VlRandomizer VL_NOT_FINAL {
     }
     // Assert the maximal compatible soft-constraint set onto the open session.
     void relaxSoftConstraints(VlSolverSession& sess);
-    // Indices of the "__Va<N>" literals named by (get-unsat-assumptions).
+    // Indices of the assumption literals named by (get-unsat-assumptions).
     std::vector<int> readUnsatAssumptions(VlSolverSession& sess);
     void reportUnsatSetup(VlSolverSession& sess, const std::vector<std::string>& uniqueExprs);
     void reportUnsatCore(VlSolverSession& sess);
     void emitRandcExclusions(std::ostream& os) const;  // Emit randc exclusion constraints
     void recordRandcValues();  // Record solved randc values for future exclusion
+    bool hasRandcHistory() const;  // Whether any randc variable has used values
+    // Restart the randc cycles that make an unsatisfiable solve fail; false if none do
+    bool clearExhaustedRandc(VlSolverSession& sess, const std::vector<std::string>& uniqueExprs);
     size_t hashConstraints(const std::vector<std::string>& extras) const;
+    // Hash of constraint, with variables replaced by their address relative to basep
+    size_t hashByAddress(const std::string& constraint, const void* basep) const;
+    // Start new randc cycles for variables whose constraints changed (e.g. constraint_mode)
+    void updateRandcHistories();
     bool nextRandomize(VlRNGReseeds& rngr, bool checkOnly);
     // "(distinct ...)" expression per unique-constrained array
     std::vector<std::string> buildUniqueExprs() const;
@@ -950,23 +954,26 @@ public:
         }
     }
 
-    // varNames are the solver variables the constraint names, kept without copying until
-    // clearConstraints(), so they must live that long (the generated code passes literals)
-    void hard(std::string constraint, std::initializer_list<const char*> varNames = {},
-              const char* filename = "", uint32_t linenum = 0, const char* source = "");
+    // Names the variables passed to constraintVarName() since the last hard()
+    void hard(std::string constraint, const char* filename = "", uint32_t linenum = 0,
+              const char* source = "");
     void soft(std::string constraint, const char* filename = "", uint32_t linenum = 0,
               const char* source = "");
-    // name is kept without copying until clearConstraints(), like hard()'s varNames, so it
-    // must live that long (the generated code passes literals)
+    // Solver variable named by the next hard() constraint
+    void constraintVarName(std::string name) {
+        m_constraintVarNames.emplace_back(std::move(name));
+    }
     void pin_var(const char* name, int width, uint64_t value) {
         std::string constraint = "(__Vbv (= "s + name + " (_ bv" + std::to_string(value) + " "
                                  + std::to_string(width) + ")))";
-        hard(std::move(constraint), {name});
+        constraintVarName(name);
+        hard(std::move(constraint));
     }
     void disable_soft(const std::string& varName);
     void clearConstraints();
     void clearAll();  // Clear both constraints and variables
-    void markRandc(const std::string& name);  // Mark variable as randc for cyclic tracking
+    // Mark variable as randc, with its cycle state held by the object owning it
+    void markRandc(const std::string& name, VlRandcHistory& history);
     void solveBefore(const std::string& beforeName,
                      const std::string& afterName);  // Register solve-before ordering
     void set_randmode(const VlQueue<CData>& randmode) { m_randmodep = &randmode; }

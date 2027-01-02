@@ -30,6 +30,7 @@
 #include <sstream>
 #include <streambuf>
 #include <tuple>
+#include <unordered_map>
 
 // Diversity (scalar rand vars): tie each free bit to a random target via a
 //   boolean assumption literal, then force the bits with (check-sat-assuming).
@@ -924,24 +925,136 @@ size_t VlRandomizer::hashConstraints(const std::vector<std::string>& extras) con
     return h;
 }
 
-void VlRandomizer::emitRandcExclusions(std::ostream& os) const {
-    for (const auto& name : m_randcVarNames) {
-        const auto usedIt = m_randcUsedValues.find(name);
-        if (usedIt != m_randcUsedValues.end()) {
-            for (const std::string& val : usedIt->second) {
-                os << "(assert (not (= " << name << ' ' << val << ")))\n";
+size_t VlRandomizer::hashByAddress(const std::string& constraint, const void* basep) const {
+    std::string hashed;
+    hashed.reserve(constraint.size());
+    std::string symbol;
+    size_t pos = 0;
+    while (pos < constraint.size()) {
+        const size_t end = std::min(constraint.find_first_of(" ()", pos), constraint.size());
+        symbol.assign(constraint, pos, end - pos);
+        const auto it = m_vars.find(symbol);
+        if (it != m_vars.end()) {
+            // A tab is in no symbol, so an address cannot match other text. The base datap() is
+            // the container of an array, which does not move when it is resized
+            hashed += '\t';
+            hashed += std::to_string(reinterpret_cast<uintptr_t>(it->second->VlRandomVar::datap(0))
+                                     - reinterpret_cast<uintptr_t>(basep));
+        } else {
+            hashed += symbol;
+        }
+        if (end < constraint.size()) hashed += constraint[end];
+        pos = end + 1;
+    }
+    return std::hash<std::string>{}(hashed);
+}
+
+void VlRandomizer::updateRandcHistories() {
+    if (m_randcHistories.empty()) return;
+    // Only constraints naming a randc variable restart its cycle (IEEE 1800-2023 18.4.2).
+    // Variables are hashed by address relative to the history, a member of the object holding
+    // the randc variable, so other paths to it and copies of it give the same hash.
+    std::unordered_map<VlRandcHistory*, size_t> hashes;
+    for (const auto& nameHistory : m_randcHistories) hashes.emplace(nameHistory.second, 0);
+    size_t begin = 0;
+    for (size_t i = 0; i < m_constraints.size(); ++i) {
+        const size_t end = m_constraintVarEnds[i];
+        for (size_t n = begin; n < end; ++n) {
+            const auto it = m_randcHistories.find(m_constraintVarNames[n]);
+            if (it == m_randcHistories.end()) continue;
+            size_t& h = hashes[it->second];
+            h ^= hashByAddress(m_constraints[i], it->second) + 0x9e3779b9 + (h << 6) + (h >> 2);
+        }
+        begin = end;
+    }
+    for (const auto& historyHash : hashes) {
+        historyHash.first->updateConstraintHash(historyHash.second);
+    }
+}
+
+bool VlRandomizer::hasRandcHistory() const {
+    for (const auto& nameHistory : m_randcHistories) {
+        if (!nameHistory.second->used().empty()) return true;
+    }
+    return false;
+}
+
+bool VlRandomizer::clearExhaustedRandc(VlSolverSession& sess,
+                                       const std::vector<std::string>& uniqueExprs)
+    VL_REQUIRES(sess.m_mutex) {
+    // Only the cycles whose used values make the constraints unsatisfiable restart
+    // (IEEE 1800-2023 18.4.2), so guard the exclusions of each by an assumption literal
+    std::iostream& os = sess.os();
+    os << "(set-option :produce-unsat-assumptions true)\n";
+    os << "(set-logic QF_ABV)\n";
+    emitDefines(os);
+    emitDeclares(os, false);
+    emitAsserts(os, uniqueExprs, false);
+    std::vector<VlRandcHistory*> histories;
+    for (const auto& nameHistory : m_randcHistories) {
+        if (nameHistory.second->used().empty()) continue;
+        os << "(declare-fun __Vrc" << histories.size() << " () Bool)\n";
+        for (const std::string& val : nameHistory.second->used()) {
+            os << "(assert (=> __Vrc" << histories.size() << " (not (= " << nameHistory.first
+               << ' ' << val << "))))\n";
+        }
+        histories.push_back(nameHistory.second);
+    }
+    // Without the exclusions it is a conflict of the constraints themselves
+    os << "(check-sat)\n";
+    if (sess.readStatus() != VlSolverStatus::SAT) {
+        os << "(reset)\n";
+        return false;
+    }
+    // While UNSAT, keep dropping one of the causing histroy cycles untill it passes
+    std::vector<bool> dropped(histories.size(), false);
+    while (true) {
+        os << "(check-sat-assuming (";
+        for (size_t k = 0; k < histories.size(); ++k) {
+            if (!dropped[k]) os << " __Vrc" << k;
+        }
+        os << "))\n";
+        const VlSolverStatus status = sess.readStatus();
+        if (status == VlSolverStatus::SAT) break;
+        bool droppedOne = false;
+        if (status == VlSolverStatus::UNSAT) {
+            // get-unsat-assumptions only echoes still-active literals
+            for (const int k : readUnsatAssumptions(sess)) {
+                if (k < static_cast<int>(histories.size())) {
+                    dropped[k] = true;
+                    droppedOne = true;
+                    break;
+                }
             }
+        }
+        if (!droppedOne) {
+            // The solver named no literal, so restart every cycle
+            std::fill(dropped.begin(), dropped.end(), true);
+            break;
+        }
+    }
+    os << "(reset)\n";
+    // None dropped: the exclusions only conflict with values of an earlier solve phase
+    const bool any = std::find(dropped.begin(), dropped.end(), true) != dropped.end();
+    for (size_t k = 0; k < histories.size(); ++k) {
+        if (dropped[k] || !any) histories[k]->clear();
+    }
+    return true;
+}
+
+void VlRandomizer::emitRandcExclusions(std::ostream& os) const {
+    for (const auto& nameHistory : m_randcHistories) {
+        for (const std::string& val : nameHistory.second->used()) {
+            os << "(assert (not (= " << nameHistory.first << ' ' << val << ")))\n";
         }
     }
 }
 
 void VlRandomizer::recordRandcValues() {
-    for (const auto& name : m_randcVarNames) {
-        const auto varIt = m_vars.find(name);
-        if (varIt == m_vars.end()) continue;
+    for (const auto& nameHistory : m_randcHistories) {
         std::ostringstream val;
-        varIt->second->emitConcreteValue(val);
-        m_randcUsedValues[name].insert(val.str());
+        m_vars.at(nameHistory.first)->emitConcreteValue(val);
+        nameHistory.second->record(val.str());
     }
 }
 
@@ -985,14 +1098,7 @@ bool VlRandomizer::nextRandomize(VlRNGReseeds& rngr, bool checkOnly) {
 
     // Randc exclusion-based cycling: exclude previously used values per randc var.
     // When solver returns unsat (all values exhausted), clear history for new cycle.
-    if (!m_randcVarNames.empty()) {
-        const size_t currentHash = hashConstraints(uniqueExprs);
-        // Invalidate history if constraints changed (e.g., constraint_mode toggled)
-        if (currentHash != m_randcConstraintHash) {
-            m_randcUsedValues.clear();
-            m_randcConstraintHash = currentHash;
-        }
-    }
+    updateRandcHistories();
 
     // Reseeded from outside, so everything cached came from the old seed.
     if (m_ug2.rngReseeds != rngr.reseeds()) m_ug2 = Unigen2State{};
@@ -1091,7 +1197,7 @@ void VlRandomizer::emitAsserts(std::ostream& os, const std::vector<std::string>&
 bool VlRandomizer::nextFlat(VlRNG& rngr, VlSolverSession& sess,
                             const std::vector<std::string>& uniqueExprs)
     VL_REQUIRES(sess.m_mutex) {
-    if (!solverSamples() && m_randcVarNames.empty() && !m_checkOnly && !hasFrozenVar()
+    if (!solverSamples() && m_randcHistories.empty() && !m_checkOnly && !hasFrozenVar()
         && unigen2(rngr, sess, uniqueExprs)) {
         return true;
     }
@@ -1099,7 +1205,7 @@ bool VlRandomizer::nextFlat(VlRNG& rngr, VlSolverSession& sess,
     if (!txn.ok()) return false;
     std::iostream& os = sess.os();
     // Randc retry: if unsat due to randc exhaustion, clear history and retry once
-    const bool hasRandc = !m_randcVarNames.empty();
+    const bool hasRandc = !m_randcHistories.empty();
     for (int attempt = 0; attempt < (hasRandc ? 2 : 1); ++attempt) {
         os << "(set-option :produce-models true)\n";
         if (!solverSamples()) {
@@ -1126,9 +1232,9 @@ bool VlRandomizer::nextFlat(VlRNG& rngr, VlSolverSession& sess,
             if (status != VlSolverStatus::UNSAT) return false;
             os << "(reset)\n";
             // If randc vars have used values, this may be cycle exhaustion - retry
-            if (hasRandc && !m_randcUsedValues.empty() && attempt == 0) {
-                m_randcUsedValues.clear();
-                continue;  // Retry without exclusions
+            if (hasRandc && attempt == 0 && hasRandcHistory()
+                && clearExhaustedRandc(sess, uniqueExprs)) {
+                continue;  // Retry with the exhausted cycles restarted
             }
             // Skip the unsat-core path in check-only: it re-declares vars
             // without pinning, so the solver's free assignment would clobber
@@ -1761,13 +1867,12 @@ bool VlRandomizer::parseModel(std::istream& is, size_t requested) {
     return true;
 }
 
-void VlRandomizer::hard(std::string constraint, std::initializer_list<const char*> varNames,
-                        const char* filename, uint32_t linenum, const char* source) {
+void VlRandomizer::hard(std::string constraint, const char* filename, uint32_t linenum,
+                        const char* source) {
     m_constraints.emplace_back(std::move(constraint));
-    // Stored for every constraint: a randomize() with clause registers its constraints
-    // before markRandc() marks its randc variables, so whether the names are needed isn't
-    // known yet here
-    m_constraintVarNames.insert(m_constraintVarNames.end(), varNames.begin(), varNames.end());
+    // The end is recorded for every constraint: a randomize() with clause registers its
+    // constraints before markRandc() marks its randc variables, so whether the names are needed
+    // isn't known yet here
     m_constraintVarEnds.push_back(m_constraintVarNames.size());
     // Format constraint location: "filename:linenum   source"
     if (filename[0] != '\0' || source[0] != '\0') {
@@ -1809,12 +1914,13 @@ void VlRandomizer::clearConstraints() {
 void VlRandomizer::clearAll() {
     clearConstraints();
     m_vars.clear();
-    m_randcVarNames.clear();
-    m_randcUsedValues.clear();
-    m_randcConstraintHash = 0;
+    m_randcHistories.clear();
 }
 
-void VlRandomizer::markRandc(const std::string& name) { m_randcVarNames.insert(name); }
+void VlRandomizer::markRandc(const std::string& name, VlRandcHistory& history) {
+    // Called after every registration, so the history is that of the handle's current object
+    m_randcHistories[name] = &history;
+}
 
 void VlRandomizer::solveBefore(const std::string& beforeName, const std::string& afterName) {
     m_solveBefore.emplace_back(beforeName, afterName);
@@ -1888,8 +1994,8 @@ bool VlRandomizer::nextPhased(VlRNG& rngr, VlSolverSession& sess,
     bool exhausted = false;
     if (solvePhases(rngr, sess, layers, uniqueExprs, exhausted)) return true;
     if (!exhausted) return false;
-    m_randcUsedValues.clear();
     sess.os() << "(reset)\n";
+    if (!clearExhaustedRandc(sess, uniqueExprs)) return false;
     return solvePhases(rngr, sess, layers, uniqueExprs, exhausted);
 }
 
@@ -1926,7 +2032,7 @@ bool VlRandomizer::solvePhases(VlRNG& rngr, VlSolverSession& sess,
         const VlSolverStatus status = sess.readStatus();
         if (status != VlSolverStatus::SAT) {
             // Only exhausted randc values are worth a retry; a lost solver is not
-            if (status == VlSolverStatus::UNSAT) exhaustedr = !m_randcUsedValues.empty();
+            if (status == VlSolverStatus::UNSAT) exhaustedr = hasRandcHistory();
             return false;
         }
 

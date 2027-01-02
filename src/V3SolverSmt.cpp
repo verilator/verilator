@@ -61,6 +61,15 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 
 class SmtUtil final {
 public:
+    // Statement passing name namep to the next hard()
+    static AstNodeStmt* newConstraintVarNamep(FileLine* fl, AstVar* genVarp, AstNodeExpr* namep) {
+        AstCMethodHard* const callp = new AstCMethodHard{
+            fl,
+            new AstVarRef{fl, VN_AS(genVarp->user2p(), NodeModule), genVarp, VAccess::READWRITE},
+            VCMethod::RANDOMIZER_CONSTRAINT_VAR_NAME, namep};
+        callp->dtypeSetVoid();
+        return callp->makeStmt();
+    }
     // Walk up the extends chain from classp to find the nearest ancestor (starting
     // with classp itself) that has its own persistent VlRandomizer generator
     // variable (stored in AstClass::user3p()). That is normally classp itself, or
@@ -141,6 +150,74 @@ public:
 };
 
 //######################################################################
+// Visitor that passes the variables a hard constraint names to its hard()
+
+class ConstraintVarNameVisitor final : public VNVisitor {
+    // STATE
+    AstVar* const m_genp;  // VlRandomizer variable
+    AstNode* m_stmtp = nullptr;  // Innermost statement, which has the loop variables
+    AstNodeExpr* m_namep = nullptr;  // Name the current node is part of, if any
+    // Names passed, per statement
+    std::unordered_map<const AstNode*, std::unordered_set<VNRef<AstNodeExpr>>> m_passed;
+    // New statements, each with the statement it goes before
+    std::vector<std::pair<AstNode*, AstNodeStmt*>> m_newStmts;
+
+    // METHODS
+    // Whether nodep prints part of a variable name: SMT-LIB symbols have no space or
+    // parenthesis, and literals start with '#'
+    static bool isNamePart(const AstNode* nodep) {
+        if (const AstCond* const condp = VN_CAST(nodep, Cond)) return isNamePart(condp->thenp());
+        const AstSFormatF* const formatp = VN_CAST(nodep, SFormatF);
+        return formatp && formatp->text()[0] != '#'
+               && formatp->text().find_first_of(" ()") == std::string::npos;
+    }
+
+    // VISITORS
+    void visit(AstNodeStmt* nodep) override {
+        VL_RESTORER(m_stmtp);
+        VL_RESTORER(m_namep);
+        m_stmtp = nodep;
+        m_namep = nullptr;
+        iterateChildren(nodep);
+    }
+    void visit(AstNodeExpr* nodep) override {
+        VL_RESTORER(m_namep);
+        // The outermost name part, which may be a bounds guard
+        if (!isNamePart(nodep)) {
+            m_namep = nullptr;
+        } else if (!m_namep) {
+            m_namep = nodep;
+        }
+        // A name starts with text of its own, not with a '%'
+        const AstSFormatF* const formatp = VN_CAST(nodep, SFormatF);
+        if (m_namep && formatp && !formatp->text().empty() && formatp->text()[0] != '%'
+            && m_passed[m_stmtp].emplace(*m_namep).second) {
+            m_newStmts.emplace_back(m_stmtp,
+                                    SmtUtil::newConstraintVarNamep(m_namep->fileline(), m_genp,
+                                                                   m_namep->cloneTree(false)));
+        }
+        iterateChildren(nodep);
+    }
+    void visit(AstNode* nodep) override {
+        VL_RESTORER(m_namep);
+        m_namep = nullptr;
+        iterateChildren(nodep);
+    }
+
+public:
+    // CONSTRUCTORS
+    explicit ConstraintVarNameVisitor(AstNodeStmt* hardp, AstVar* genp)
+        : m_genp{genp} {
+        iterate(hardp);
+        // Not during the walk, as a node added before the iterated one is iterated next
+        for (const auto& insertion : m_newStmts) {
+            insertion.first->addHereThisAsNext(insertion.second);
+        }
+    }
+    ~ConstraintVarNameVisitor() override = default;
+};
+
+//######################################################################
 // Visitor that turns constraints into template strings for solvers
 
 class ConstraintExprVisitor final : public VNVisitor {
@@ -171,20 +248,12 @@ class ConstraintExprVisitor final : public VNVisitor {
     AstNodeFTask* m_prepareConstrainedArraysp = nullptr;  // Grow arrays for indexed struct access
     uint32_t* m_uniqueConstraintIdp = nullptr;  // Current ID of unique call
     V3UniqueNames& m_uniqueNames;  // Unique names of temporaries, and of blocks holding them
+    AstCDType*& m_randcHistoryDtypep;  // VlRandcHistory type, created on first use
     std::vector<AstVar*> m_rangeConstrainedEnums;  // Enums that are already range-constrained
     // First expression found under an inside index
     AstNode* m_firstExpressionInsideIndexp = nullptr;
     AstBegin* m_foreachBodyp = nullptr;  // Holder of the body of the innermost constraint-foreach
     std::set<const AstVar*> m_foreachIdxVars;  // Index vars of all enclosing constraint-foreaches
-    // Solver variables named by constraints folded into a single expression (m_wantSingle)
-    // by a top-level if; empty except between that fold and m_foldTakerp taking them over
-    std::set<std::string> m_constraintVars;
-    // Constraint replacing the top-level if whose folded names m_constraintVars holds
-    const AstConstraintExpr* m_foldTakerp = nullptr;
-    // Where the variable references being lowered record their solver names. Set by
-    // visit(AstConstraintExpr*), the only visit reaching a variable reference: the other
-    // constraint items either move their expressions into one or never iterate them.
-    std::set<std::string>* m_constraintVarsp = nullptr;
 
     class NestedAccessPath final {
         AstMemberRef* m_topNestedArrayMemberRefp
@@ -272,7 +341,7 @@ class ConstraintExprVisitor final : public VNVisitor {
     NestedAccessPath* m_nestedAccessp = nullptr;  // Indicates state of nested access
 
     // Emit enum range hard constraint for a single variable
-    AstNodeExpr* createEnumConstraint(FileLine* const fl, const std::string& smtName,
+    AstNodeStmt* createEnumConstraint(FileLine* const fl, const std::string& smtName,
                                       AstEnumDType* const enumDtp, AstVar* const genVarp) {
         AstNodeModule* const genModp = VN_AS(genVarp->user2p(), NodeModule);
         const int width = enumDtp->width();
@@ -286,10 +355,10 @@ class ConstraintExprVisitor final : public VNVisitor {
         AstCMethodHard* const callp = new AstCMethodHard{
             fl, new AstVarRef{fl, genModp, genVarp, VAccess::READWRITE}, VCMethod::RANDOMIZER_HARD,
             new AstConst{fl, AstConst::String{}, constraint}};
-        // hard() pin layout is asserted in EmitCFunc: the variable list is always pin 2
-        callp->addPinsp(new AstCExpr{fl, AstCExpr::Pure{}, "{\"" + smtName + "\"}"});
         callp->dtypeSetVoid();
-        return callp;
+        AstNodeStmt* const stmtsp = SmtUtil::newConstraintVarNamep(
+            fl, genVarp, new AstSFormatF{fl, smtName, false, nullptr});
+        return stmtsp->addNext(callp->makeStmt());
     };
 
     // Routes nested sub-objects with static rand vars when the outer class has none.
@@ -367,16 +436,6 @@ class ConstraintExprVisitor final : public VNVisitor {
         memberRefp->v3fatalSrc("Unexpected node type in MemberRef chain");
         return "";
     }
-    // C++ initializer list of the recorded symbols
-    static std::string constraintVarsList(const std::set<std::string>& vars) {
-        std::string list = "{";
-        for (const std::string& name : vars) {
-            if (list.size() > 1) list += ", ";
-            list += "\"" + name + "\"";
-        }
-        return list + "}";
-    }
-
     static AstNodeExpr* getFromp(const AstNodeExpr* const nodep) {
         if (const AstDynArraySel* const selp = VN_CAST(nodep, DynArraySel)) return selp->fromp();
         if (const AstQueueSel* const selp = VN_CAST(nodep, QueueSel)) return selp->fromp();
@@ -889,18 +948,59 @@ class ConstraintExprVisitor final : public VNVisitor {
         }
     }
 
-    void markRandc(AstVar* const varp, const std::string& smtName, AstBegin* const initp) {
+    // Member of the class declaring randc varp holding its cycle state (IEEE 1800-2023 18.4.2),
+    // created on first use. Static if varp is, so all objects share one cycle.
+    AstVar* getCreateRandcHistoryp(AstVar* const varp) const {
+        AstClass* const classp = VN_AS(varp->user2p(), Class);
+        const std::string name = varp->name() + "__VrandcHistory";
+        if (AstVar* const historyp = VN_CAST(m_memberMap.findMember(classp, name), Var)) {
+            return historyp;
+        }
+        FileLine* const fl = varp->fileline();
+        if (!m_randcHistoryDtypep) {
+            m_randcHistoryDtypep = new AstCDType{fl, "VlRandcHistory"};
+            v3Global.rootp()->typeTablep()->addTypesp(m_randcHistoryDtypep);
+        }
+        AstVar* const historyp = new AstVar{fl, VVarType::MEMBER, name, m_randcHistoryDtypep};
+        historyp->isInternal(true);
+        // V3Class moves a static one to the class package
+        historyp->lifetime(varp->lifetime());
+        historyp->user2p(classp);
+        classp->addMembersp(historyp);
+        m_memberMap.insert(classp, historyp);
+        return historyp;
+    }
+    // Statement marking varp randc, with its cycle state held by the object owning varp:
+    // fromp when reached through a handle, else this object, or the class if static
+    AstNodeStmt* newMarkRandcp(AstVar* const varp, AstNodeExpr* const nameExprp,
+                               AstNodeExpr* const fromp) const {
+        FileLine* const fl = varp->fileline();
         AstCMethodHard* const markp = new AstCMethodHard{
-            varp->fileline(),
-            new AstVarRef{varp->fileline(), VN_AS(m_genp->user2p(), NodeModule), m_genp,
-                          VAccess::READWRITE},
+            fl, new AstVarRef{fl, VN_AS(m_genp->user2p(), NodeModule), m_genp, VAccess::READWRITE},
             VCMethod::RANDOMIZER_MARK_RANDC};
         markp->dtypeSetVoid();
+        markp->addPinsp(nameExprp);
+        AstVar* const historyp = getCreateRandcHistoryp(varp);
+        if (fromp) {
+            // Only read: a written array element, as cloned from write_var, gets an
+            // out-of-bounds temporary (V3Unknown) that cannot hold the history
+            AstNodeExpr* const ownerp = fromp->cloneTree(false);
+            ownerp->foreach([](AstNodeVarRef* refp) { refp->access(VAccess::READ); });
+            AstMemberRef* const memberRefp = new AstMemberRef{fl, ownerp, historyp};
+            memberRefp->access(VAccess::READWRITE);
+            markp->addPinsp(memberRefp);
+        } else {
+            markp->addPinsp(
+                new AstVarRef{fl, VN_AS(historyp->user2p(), Class), historyp, VAccess::READWRITE});
+        }
+        return markp->makeStmt();
+    }
+    void markRandc(AstVar* const varp, const std::string& smtName, AstBegin* const initp,
+                   AstNodeExpr* const fromp) {
         AstNodeExpr* const nameExprp
             = m_nestedAccessp ? m_nestedAccessp->cloneName()
                               : new AstSFormatF{varp->fileline(), smtName, false, nullptr};
-        markp->addPinsp(nameExprp);
-        addRegistrationStmt(markp->makeStmt(), initp);
+        addRegistrationStmt(newMarkRandcp(varp, nameExprp, fromp), initp);
     }
 
     AstNodeModule* getLeftmostVarModulep(AstMemberRef* const memberRefp,
@@ -981,11 +1081,17 @@ class ConstraintExprVisitor final : public VNVisitor {
                 writeVarp->addPinsp(memberRefp);
                 writeVarp->addPinsp(
                     new AstConst{fl, AstConst::Unsized64{}, static_cast<uint64_t>(memberWidth)});
-                writeVarp->addPinsp(
-                    new AstSFormatF{fl, smtName + "." + idxFmt + "." + memberVarp->name(), false,
-                                    new AstVarRef{fl, iterVarp, VAccess::READ}});
+                AstSFormatF* const namep
+                    = new AstSFormatF{fl, smtName + "." + idxFmt + "." + memberVarp->name(), false,
+                                      new AstVarRef{fl, iterVarp, VAccess::READ}};
+                writeVarp->addPinsp(namep);
                 writeVarp->addPinsp(new AstConst{fl, AstConst::Unsized64{}, 0ULL});
                 ifNonNullp->addThensp(writeVarp->makeStmt());
+                // Randc cycle state is held by the element, not the array
+                if (memberVarp->isRandC()) {
+                    ifNonNullp->addThensp(
+                        newMarkRandcp(memberVarp, namep->cloneTree(false), atWritep));
+                }
             }
         }
     }
@@ -1134,7 +1240,9 @@ class ConstraintExprVisitor final : public VNVisitor {
             setRandMode(varp, memberRefp, smtName, randMode, initp);
         }
         // If randc, also emit markRandc() for cyclic tracking
-        if (varp->isRandC()) markRandc(varp, smtName, initp);
+        if (varp->isRandC()) {
+            markRandc(varp, smtName, initp, memberRefp ? memberRefp->fromp() : nullptr);
+        }
     }
 
     AstNodeExpr* createVarExprp(AstNodeVarRef* nodep, const RandomizeMode randMode,
@@ -1330,14 +1438,6 @@ class ConstraintExprVisitor final : public VNVisitor {
             // No MemberRef, StructSel, element select or CMethodHard: just variable name
             smtName = nodep->name();
         }
-        // Recorded so the runtime can tell constraints naming only randc variables apart
-        // (#8058). A name matching no registered variable, as a nested access path formatted
-        // at runtime does, must be taken as a non-randc variable, so its constraint is never
-        // randc-only.
-        UASSERT_OBJ(m_constraintVarsp, nodep,
-                    "Variable reference outside a constraint expression");
-        if (nodep->user1()) m_constraintVarsp->insert(smtName);
-
         if (memberRefp) varp = memberRefp->varp();
         // The SMT translation assumes bit-vector operands and does not
         // type-check; embedding a real value produces a malformed width.
@@ -1361,14 +1461,14 @@ class ConstraintExprVisitor final : public VNVisitor {
             AstVar* genVarp = m_genp;
             if (m_classp && m_classp->user3p()) genVarp = VN_AS(m_classp->user3p(), Var);
             UASSERT_OBJ(genVarp, nodep, "No 'randomize' variable in m_genp or m_classp");
-            AstNodeExpr* enumRangeExprp
+            AstNodeStmt* const enumRangeStmtsp
                 = createEnumConstraint(nodep->fileline(), varp->name(), enumDtp, genVarp);
             AstBegin* targetp = m_inlineInitBlockp;
             if (!targetp) {
                 targetp
                     = newInitBlockp(SmtUtil::getCreateConstraintSetupFunc(m_classp, m_memberMap));
             }
-            targetp->addStmtsp(enumRangeExprp->makeStmt());
+            targetp->addStmtsp(enumRangeStmtsp);
             m_rangeConstrainedEnums.push_back(varp);
         }
 
@@ -1418,13 +1518,15 @@ class ConstraintExprVisitor final : public VNVisitor {
             AstBegin* const initp
                 = getInitp(varp, memberRefp || structSelOrCMeth || foreignStatic, classp);
             if (m_nestedAccessp) {
+                // Before makeWriteVarStmt takes the access tree
+                AstNodeExpr* const ownerp = m_nestedAccessp->accessTree()->fromp();
                 AstStmtExpr* const writeVarStmtp = m_nestedAccessp->makeWriteVarStmt(varp, m_genp);
                 addRegistrationStmt(writeVarStmtp, initp);
                 if (isGlobalConstrained && memberRefp && randMode.usesMode) {
                     setRandMode(varp, memberRefp, smtName, randMode, initp);
                 }
                 // If randc, also emit markRandc() for cyclic tracking
-                if (varp->isRandC()) markRandc(varp, smtName, initp);
+                if (varp->isRandC()) markRandc(varp, smtName, initp, ownerp);
             } else if (isClassRefArray && !memberRefp) {
                 createSolverArrayHandle(varp, elemClassRefDtp, classOrPackagep,
                                         isUnpackedClassRefArray, smtName);
@@ -2226,11 +2328,6 @@ class ConstraintExprVisitor final : public VNVisitor {
     }
     void visit(AstSFormatF* nodep) override {}
     void visit(AstConstraintIf* nodep) override {
-        // Outside a fold, this if's branches are folded here and m_constraintVars collects
-        // their names for the constraint replacing it; a nested if adds to its parent's fold
-        const bool foldOwner = !m_wantSingle;
-        UASSERT_OBJ(!foldOwner || m_constraintVars.empty(), nodep,
-                    "Constraint names of an earlier fold were not taken over");
         AstNodeExpr* newp = nullptr;
         FileLine* const fl = nodep->fileline();
         AstNodeExpr* const thenp = editSingle(fl, nodep->thensp());
@@ -2250,8 +2347,6 @@ class ConstraintExprVisitor final : public VNVisitor {
             newp->user1(true);  // Assume result-dependent
             AstConstraintExpr* const exprp = new AstConstraintExpr{fl, newp};
             nodep->replaceWith(exprp);
-            // Iterated next (AstNode::iterateAndNext), and takes over the folded names
-            if (foldOwner) m_foldTakerp = exprp;
         } else {
             nodep->unlinkFrBack();
         }
@@ -2373,6 +2468,7 @@ class ConstraintExprVisitor final : public VNVisitor {
         // Under a condition the distinctness must instead become part of the guarded
         // constraint expression, which needs an element count known at verilation time
         std::vector<std::string> smtExprs;
+        AstNodeExpr* smtNamesp = nullptr;  // Names in smtExprs
         for (AstNodeExpr* const itemp : nodep->rangespList()) {
             if (AstVarRef* const varRefp = VN_CAST(itemp, VarRef)) {
                 AstVar* const varp = varRefp->varp();
@@ -2475,13 +2571,12 @@ class ConstraintExprVisitor final : public VNVisitor {
                 if (m_wantSingle) {
                     // Fewer than two elements are trivially distinct
                     if (staticSize < 2) continue;
-                    // Named in the text below, so the folded constraint must record it too.
-                    // Visited from the if's fold, outside any constraint expression, so
-                    // m_constraintVarsp is not set: add to the fold's names directly
-                    m_constraintVars.insert(varp->name());
                     std::string exprStr = "(__Vbv (distinct";
                     for (uint32_t i = 0; i < staticSize; ++i) {
-                        exprStr += " (select " + varp->name() + " #x";
+                        // Own format, for ConstraintVarNameVisitor to find
+                        smtNamesp = AstNode::addNext(
+                            smtNamesp, new AstSFormatF{fl, varp->name(), false, nullptr});
+                        exprStr += " (select %s #x";
                         for (int shift = 28; shift >= 0; shift -= 4) {
                             exprStr += "0123456789abcdef"[(i >> shift) & 0xf];
                         }
@@ -2507,7 +2602,7 @@ class ConstraintExprVisitor final : public VNVisitor {
                 for (const std::string& oneExprp : smtExprs) exprStr += " " + oneExprp;
                 exprStr += ')';
             }
-            AstSFormatF* const newp = new AstSFormatF{fl, exprStr, false, nullptr};
+            AstSFormatF* const newp = new AstSFormatF{fl, exprStr, false, smtNamesp};
             nodep->replaceWith(newp);
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
             return;
@@ -2524,19 +2619,6 @@ class ConstraintExprVisitor final : public VNVisitor {
         // are rewritten by extractConditionalDisableSofts() before this
         // visitor runs, so anything we see here is unconditional.
         VL_RESTORER(m_firstExpressionInsideIndexp);
-        // Outside a fold this constraint is emitted here with only its own names: those it
-        // records, plus the folded names when it replaces an if (see visit(AstConstraintIf*))
-        std::set<std::string> vars;
-        if (!m_wantSingle) {
-            if (nodep == m_foldTakerp) {
-                vars.swap(m_constraintVars);
-                m_foldTakerp = nullptr;
-            }
-            UASSERT_OBJ(m_constraintVars.empty(), nodep,
-                        "Constraint names carried over from another constraint");
-        }
-        VL_RESTORER(m_constraintVarsp);
-        m_constraintVarsp = m_wantSingle ? &m_constraintVars : &vars;
         if (nodep->isDisableSoft()) {
             nodep->replaceWith(buildDisableSoftCallStmt(nodep));
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
@@ -2571,11 +2653,6 @@ class ConstraintExprVisitor final : public VNVisitor {
                           VAccess::READWRITE},
             method, nodep->exprp()->unlinkFrBack()};
         callp->dtypeSetVoid();
-        if (method == VCMethod::RANDOMIZER_HARD) {
-            // hard() pin layout is asserted in EmitCFunc: the variable list is always pin 2
-            callp->addPinsp(
-                new AstCExpr{nodep->fileline(), AstCExpr::Pure{}, constraintVarsList(vars)});
-        }
         // Pass filename, lineno, and source as separate arguments
         // This allows EmitC to call protect() on filename, similar to VL_STOP
         // Add filename parameter
@@ -2596,8 +2673,10 @@ class ConstraintExprVisitor final : public VNVisitor {
         }
         callp->addPinsp(
             new AstCExpr{nodep->fileline(), AstCExpr::Pure{}, "\"" + prettyText + "\""});
-        nodep->replaceWith(callp->makeStmt());
+        AstNodeStmt* const stmtp = callp->makeStmt();
+        nodep->replaceWith(stmtp);
         VL_DO_DANGLING(nodep->deleteTree(), nodep);
+        if (method == VCMethod::RANDOMIZER_HARD) ConstraintVarNameVisitor{stmtp, m_genp};
     }
     void visit(AstDynArraySel* nodep) override { visitElementSel(nodep); }
     void visit(AstQueueSel* nodep) override {
@@ -3067,6 +3146,7 @@ public:
                                    AstBegin* inlineInitp, AstVar* genp, AstVar* randModeVarp,
                                    std::set<std::string>& writtenVars,
                                    uint32_t* uniqueConstraintIdp, V3UniqueNames& uniqueNames,
+                                   AstCDType*& randcHistoryDtypep,
                                    AstNodeFTask* memberrefInitTaskp = nullptr,
                                    VInsertionSet<AstVar*>* sizeConstrainedArraysp = nullptr,
                                    AstNodeFTask* prepareConstrainedArraysp = nullptr)
@@ -3080,7 +3160,8 @@ public:
         , m_sizeConstrainedArraysp{sizeConstrainedArraysp}
         , m_prepareConstrainedArraysp{prepareConstrainedArraysp}
         , m_uniqueConstraintIdp{uniqueConstraintIdp}
-        , m_uniqueNames{uniqueNames} {
+        , m_uniqueNames{uniqueNames}
+        , m_randcHistoryDtypep{randcHistoryDtypep} {
         // Pre-pass before SMT lowering: extract conditional disable-soft
         // directives as runtime AstIf statements and append them to the
         // constraint-items chain so they reach the setup task body.  The SMT
@@ -3102,6 +3183,7 @@ class SolverSmtLowering final : public V3SolverLowering {
     std::set<std::string> m_writtenVars;  // Track write_var calls per class to avoid duplicates
     std::map<AstClass*, VInsertionSet<AstVar*>> m_sizeConstrainedArrays;  // Per-class arrays
     uint32_t m_uniqueConstraintId = 0;  // current ID of unique call
+    AstCDType* m_randcHistoryDtypep = nullptr;  // VlRandcHistory type, created on first use
 
     // METHODS
     AstVar* getStaticRandModeVar(AstClass* const classp) {
@@ -3322,7 +3404,17 @@ class SolverSmtLowering final : public V3SolverLowering {
             AstStmtExpr* const stmtExprp = VN_CAST(stmtp, StmtExpr);
             if (!stmtExprp) continue;
             AstCMethodHard* const methodp = VN_CAST(stmtExprp->exprp(), CMethodHard);
-            if (!methodp || methodp->method() != VCMethod::RANDOMIZER_WRITE_VAR) continue;
+            if (!methodp) continue;
+            if (methodp->method() == VCMethod::RANDOMIZER_MARK_RANDC) {
+                // Clone has its own copy of the randc history, unless static
+                const AstNodeVarRef* const historyRefp
+                    = VN_AS(methodp->pinsp()->nextp(), NodeVarRef);
+                if (!historyRefp->varp()->lifetime().isStatic()) {
+                    updatep->addStmtsp(stmtExprp->cloneTree(false));
+                }
+                continue;
+            }
+            if (methodp->method() != VCMethod::RANDOMIZER_WRITE_VAR) continue;
 
             AstNodeVarRef* const varRefp = VN_AS(methodp->pinsp(), NodeVarRef);
             if (varRefp->varp()->lifetime().isStatic()) {
@@ -4143,10 +4235,19 @@ public:
                     AstBegin* const holderp = SmtUtil::newItemsHolderp(
                         constrp->fileline(), constrp->itemsp()->unlinkFrBackWithNext());
                     taskp->addStmtsp(wrapIfConstraintMode(nodep, constrp, holderp));
-                    ConstraintExprVisitor{
-                        classp,        m_memberMap,  holderp->declsp(), nullptr,
-                        genp,          randModeVarp, m_writtenVars,     &m_uniqueConstraintId,
-                        m_uniqueNames, randomizep,   &sizeArrays,       prepareArraysTaskp};
+                    ConstraintExprVisitor{classp,
+                                          m_memberMap,
+                                          holderp->declsp(),
+                                          nullptr,
+                                          genp,
+                                          randModeVarp,
+                                          m_writtenVars,
+                                          &m_uniqueConstraintId,
+                                          m_uniqueNames,
+                                          m_randcHistoryDtypep,
+                                          randomizep,
+                                          &sizeArrays,
+                                          prepareArraysTaskp};
                     SmtUtil::replaceWithLowered(holderp);
                 }
             });
@@ -4404,9 +4505,9 @@ public:
         VInsertionSet<AstVar*> allSizeArrays;
         expandUniqueElementList(holderp->declsp());
         ConstraintExprVisitor{
-            classp,        m_memberMap,  holderp->declsp(), setupBlockp,
-            localGenp,     randModeVarp, m_writtenVars,     &m_uniqueConstraintId,
-            m_uniqueNames, nullptr,      &allSizeArrays};
+            classp,        m_memberMap,          holderp->declsp(), setupBlockp,
+            localGenp,     randModeVarp,         m_writtenVars,     &m_uniqueConstraintId,
+            m_uniqueNames, m_randcHistoryDtypep, nullptr,           &allSizeArrays};
         SmtUtil::replaceWithLowered(holderp);
 
         // A with-block touching a size-constrained array (class-level, or made so by
@@ -4549,6 +4650,7 @@ public:
                                   m_writtenVars,
                                   &m_uniqueConstraintId,
                                   m_uniqueNames,
+                                  m_randcHistoryDtypep,
                                   nullptr};
             SmtUtil::replaceWithLowered(capturedClonep);
 
@@ -4596,7 +4698,8 @@ public:
             expandUniqueElementList(holderp->declsp());
             ConstraintExprVisitor{
                 nullptr, m_memberMap,   holderp->declsp(),     setupBlockp,   stdrandp,
-                nullptr, m_writtenVars, &m_uniqueConstraintId, m_uniqueNames, nullptr};
+                nullptr, m_writtenVars, &m_uniqueConstraintId, m_uniqueNames, m_randcHistoryDtypep,
+                nullptr};
             SmtUtil::replaceWithLowered(holderp);
         }
         AstCExpr* const solverCallp = new AstCExpr{fl};
