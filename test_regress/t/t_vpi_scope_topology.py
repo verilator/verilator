@@ -21,6 +21,9 @@ test.compile(make_top_shell=False,
              ],
              make_flags=['CPPFLAGS_ADD=-DVL_NO_LEGACY'])
 
+test.file_grep(test.obj_dir + "/" + test.vm_prefix + "__Syms.h",
+               r'::VerilatedScope\* __Vscopeps\[')
+
 test.execute(use_libvpi=True, expect_filename=test.golden_filename)
 
 test.passes()
