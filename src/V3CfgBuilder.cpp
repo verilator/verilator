@@ -109,6 +109,7 @@ class CfgBuilder final : public VNVisitorConst {
     void visit(AstFinish* nodep) override { addStmt(nodep); }
     void visit(AstFireEvent* nodep) override { addStmt(nodep); }
     void visit(AstFork* nodep) override { addStmt(nodep); }
+    void visit(AstNbaEnqueue* nodep) override { addStmt(nodep); }
     void visit(AstNodeReadWriteMem* nodep) override { addStmt(nodep); }
     void visit(AstPrintTimeScale* nodep) override { addStmt(nodep); }
     void visit(AstSFormat* nodep) override { addStmt(nodep); }

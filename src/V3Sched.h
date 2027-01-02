@@ -104,7 +104,7 @@ struct RecursiveCallInfo final {
 
 class RecursiveCallCache final {
     struct Impl;
-    std::unique_ptr<Impl> m_implp;
+    std::unique_ptr<Impl> m_implp;  // Cached per-function recursive call summaries
 
 public:
     RecursiveCallCache();

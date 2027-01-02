@@ -391,10 +391,10 @@ VarGrains computeCfgLiveIn(const CfgGraph& cfg, const FuncGrainsMap& mustKill,
 }
 
 struct FuncSummary final {
-    RecursiveCallInfo m_info;
-    VarGrains m_mustKill;
-    VarGrains m_liveIn;
-    bool m_hasLiveness = false;
+    RecursiveCallInfo m_info;  // Non-local references, callees, and DPI context flag
+    VarGrains m_mustKill;  // Non-local bit grains written on every terminating path
+    VarGrains m_liveIn;  // Non-local bit grains that may be read before being written
+    bool m_hasLiveness = false;  // True if m_mustKill and m_liveIn were computed
 };
 
 void computeRecursiveSummary(AstCFunc* rootp, bool needLiveness, FuncSummary& summary) {
