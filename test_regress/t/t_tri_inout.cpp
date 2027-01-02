@@ -32,6 +32,19 @@ bool check() {
     return pass;
 }
 
+static bool checkArrayInout() {
+#ifdef T_TRI_INOUT_PINS_INOUT
+    const bool sel = tb->SEL;
+    return tb->array_pad__en[0] == (sel ? 0x7f : 0) && tb->array_pad__en[1] == (sel ? 0 : 0x7f)
+           && tb->array_pad__out[0] == (sel && tb->A ? 0x7f : 0)
+           && tb->array_pad__out[1] == (!sel && tb->B ? 0x7f : 0)
+           && tb->array_read[0] == tb->array_pad[0] && tb->array_read[1] == tb->array_pad[1];
+#else
+    return tb->array_read[0] == (tb->SEL && tb->A ? 0x7f : 0)
+           && tb->array_read[1] == (!tb->SEL && tb->B ? 0x7f : 0);
+#endif
+}
+
 int main() {
     bool pass = true;
 
@@ -42,8 +55,12 @@ int main() {
     for (tb->SEL = 0; tb->SEL < 2; tb->SEL++) {
         for (tb->A = 0; tb->A < 2; tb->A++) {
             for (tb->B = 0; tb->B < 2; tb->B++) {
+#ifdef T_TRI_INOUT_PINS_INOUT
+                tb->array_pad[0] = tb->SEL ? (tb->A ? 0x7f : 0) : 0x55;
+                tb->array_pad[1] = tb->SEL ? 0x2a : (tb->B ? 0x7f : 0);
+#endif
                 tb->eval();
-                if (!check()) pass = false;
+                if (!check() || !checkArrayInout()) pass = false;
             }
         }
     }

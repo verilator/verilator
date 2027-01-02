@@ -1,12 +1,24 @@
-%Error-UNSUPPORTED: t/t_tri_hier_ref_unsup.v:43:16: Unsupported tristate construct: hierarchical driver of non-interface tri signal: 'bus'
-                                                  : ... note: In instance 't'
-   43 |   assign u_sub.bus = hier_we ? 8'hBB : 8'hzz;
-      |                ^~~
+%Error-UNSUPPORTED: t/t_tri_hier_ref_unsup.v:48:34: Unsupported: Tristate resolution of array with unpacked struct elements: 'pad'.
+                                                  : ... note: In instance 't.u_struct_array'
+   48 |     inout wire unpacked_struct_t pad [2][2]
+      |                                  ^~~
                     ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
-%Error-UNSUPPORTED: t/t_tri_hier_ref_unsup.v:49:18: Unsupported tristate construct: hierarchical driver of non-interface tri signal: 'io'
+%Error-UNSUPPORTED: t/t_tri_hier_ref_unsup.v:59:17: Unsupported: Tristate resolution of unpacked array in interface: 'pad'.
                                                   : ... note: In instance 't'
-   49 |   assign u_inout.io = 1'b1;
+   59 |   assign bus_if.pad[0] = hier_we ? 1'b1 : 1'bz;
+      |                 ^~~
+%Error-UNSUPPORTED: t/t_tri_hier_ref_unsup.v:61:16: Unsupported tristate construct: hierarchical driver of non-interface tri signal: 'bus'
+                                                  : ... note: In instance 't'
+   61 |   assign u_sub.bus = hier_we ? 8'hBB : 8'hzz;
+      |                ^~~
+%Error-UNSUPPORTED: t/t_tri_hier_ref_unsup.v:67:18: Unsupported tristate construct: hierarchical driver of non-interface tri signal: 'io'
+                                                  : ... note: In instance 't'
+   67 |   assign u_inout.io = 1'b1;
       |                  ^~
+%Error-UNSUPPORTED: t/t_tri_hier_ref_unsup.v:103:24: Unsupported: Intra-assignment timing control on a tristate unpacked array.
+                                                   : ... note: In instance 't'
+  103 |   initial timed_driver = #1 '{1'bz, 1'b1};
+      |                        ^
 %Error-UNSUPPORTED: t/t_tri_hier_ref_unsup.v:23:13: Unsupported tristate construct (in graph; not converted): VAR 'bus'
                                                   : ... note: In instance 't.u_sub'
    23 |   tri [7:0] bus;

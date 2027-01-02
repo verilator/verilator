@@ -34,11 +34,29 @@ module sub_inout (
   end
 endmodule
 
+interface array_ifc;
+  tri pad [2];
+endinterface
+
+typedef struct {
+  logic a;
+  logic [2:0] b;
+} unpacked_struct_t;
+
+module sub_struct_array (
+    input en,
+    inout wire unpacked_struct_t pad [2][2]
+);
+  assign pad = '{default: '{default: '{a: en, b: 3'bz}}};
+endmodule
+
 module t;
+  array_ifc bus_if ();
   logic sub_we_internal;
   sub_with_tri u_sub (.we_internal(sub_we_internal));
 
   logic hier_we;
+  assign bus_if.pad[0] = hier_we ? 1'b1 : 1'bz;
   // Drive u_sub.bus hierarchically from this module
   assign u_sub.bus = hier_we ? 8'hBB : 8'hzz;
 
@@ -81,4 +99,10 @@ module t;
     $write("*-* All Finished *-*\n");
     $finish;
   end
+  logic timed_driver [2];
+  initial timed_driver = #1 '{1'bz, 1'b1};
+  wire timed_high_z = timed_driver[0] === 1'bz;
+
+  wire unpacked_struct_t struct_pad [2][2];
+  sub_struct_array u_struct_array (.en(hier_we), .pad(struct_pad));
 endmodule

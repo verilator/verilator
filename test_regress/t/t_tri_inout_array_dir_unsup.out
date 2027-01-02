@@ -1,0 +1,10 @@
+%Error-UNSUPPORTED: t/t_tri_inout_array_dir_unsup.v:11:37: Unsupported: Unpacked array inout port connection 'pad' with different unpacked index directions.
+                                                         : ... note: In instance 't'
+   11 |   array_port instance_array [1:0] (.pad(reverse_rows));
+      |                                     ^~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_tri_inout_array_dir_unsup.v:12:32: Unsupported: Unpacked array inout port connection 'pad' with different unpacked index directions.
+                                                         : ... note: In instance 't'
+   12 |   array_port slice_direction (.pad(sliced_rows[3:1]));
+      |                                ^~~
+%Error: Exiting due to
