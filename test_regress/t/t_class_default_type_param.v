@@ -7,6 +7,17 @@
 // SPDX-FileCopyrightText: 2026 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
+// verilog_format: off
+`define stop $stop
+`define checkt(exp, result) \
+  do \
+    if ($typename(exp) !== $typename(result)) begin \
+      $write("%s !== %s\n", $typename(exp), $typename(result)); \
+      `stop; \
+    end \
+  while(0)
+// verilog_format: on
+
 package p;
   class W #(
       type T = int
@@ -24,21 +35,47 @@ package p;
   typedef Holder#(W#(int)) H_exp_t;  // explicit equivalent default
 endpackage
 
+class Sample #(type DATA_T = bit [3:0]);
+endclass
+
+class Agent #(type DATA_T = bit [4:0],
+              type IF_T = Sample #(.DATA_T(DATA_T)));
+  typedef IF_T if_t;
+endclass
+
+interface SampleIf #(type DATA_T = bit [3:0]);
+endinterface
+
+class AgentIf #(type DATA_T = bit [4:0],
+                type IF_T = virtual SampleIf #(.DATA_T(DATA_T)));
+  typedef IF_T if_t;
+endclass
+
 module t;
   p::H_imp_t imp;
   p::H_exp_t exp;
+  Agent#()::if_t sample_5_1;
+  Sample#(bit [4:0]) sample_5_2;
+  Agent#(bit [6:0])::if_t sample_7_1;
+  Sample#(bit [6:0]) sample_7_2;
+
+  AgentIf#()::if_t sample_if_5_1;
+  virtual SampleIf#(bit [4:0]) sample_if_5_2;
+  AgentIf#(bit [6:0])::if_t sample_if_7_1;
+  virtual SampleIf#(bit [6:0]) sample_if_7_2;
 
   initial begin
     imp = new;
-    // verilator lint_off CASTCONST
-    // verilator lint_off WIDTHTRUNC
-    if (!$cast(exp, imp)) begin
-      // verilator lint_on WIDTHTRUNC
-      // verilator lint_on CASTCONST
-      $display("WRONG_TYPE");
-      $fatal;
-    end
-    $write("*-* All Coverage Coverage *-*\n");
+    sample_5_1 = new;
+    sample_7_1 = new;
+
+    `checkt(exp, imp);
+    `checkt(sample_5_2, sample_5_1);
+    `checkt(sample_7_2, sample_7_1);
+    `checkt(sample_if_5_2, sample_if_5_1);
+    `checkt(sample_if_7_2, sample_if_7_1);
+
+    $write("*-* All Finished *-*\n");
     $finish;
   end
 endmodule

@@ -698,6 +698,12 @@ private:
                 UASSERT_OBJ(cloneiter != clonemapp->end(), pinp,
                             "Couldn't find pin in clone list");
                 pinp->modPTypep(VN_AS(cloneiter->second, ParamTypeDType));
+                // Copied type arguments may still refer to formals in the class template.
+                pinp->foreach([&](AstRefDType* refp) {
+                    const auto it = clonemapp->find(refp->refDTypep());
+                    if (it == clonemapp->end() || !VN_IS(it->second, ParamTypeDType)) return;
+                    refp->refDTypep(VN_AS(it->second, ParamTypeDType));
+                });
             } else {
                 pinp->v3fatalSrc("Not linked?");
             }
