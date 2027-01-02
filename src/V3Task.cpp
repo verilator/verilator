@@ -44,6 +44,7 @@
 #include "V3SharedTmps.h"
 #include "V3Stats.h"
 
+#include <algorithm>
 #include <string>
 #include <tuple>
 
@@ -693,7 +694,7 @@ class TaskVisitor final : public VNVisitor {
                     outPinp->v3fatalSrc("Inout pin resizing should have had extend or select");
                 }
                 if (outPinp->width() < portp->width()) {
-                    postRhsp = new AstSel{pinp->fileline(), postRhsp, 0, pinp->width()};
+                    postRhsp = new AstSel{pinp->fileline(), postRhsp, 0, outPinp->width()};
                 } else {  // pin width > port width
                     if (pinp->isSigned() && postRhsp->isSigned()) {
                         postRhsp = new AstExtendS{pinp->fileline(), postRhsp};
@@ -911,7 +912,7 @@ class TaskVisitor final : public VNVisitor {
     }
 
     AstNodeStmt* createNonInlinedFTask(AstNodeFTaskRef* refp, AstVarScope* outvscp,
-                                       AstCNew*& cnewpr) {
+                                       AstNodeExpr*& newExprpr, AstNodeStmt*& finishCheckpr) {
         // outvscp is the variable for functions only, if nullptr, it's a task
         UASSERT_OBJ(refp->taskp(), refp, "Unlinked?");
         AstCFunc* const cfuncp = m_statep->ftaskCFuncp(refp->taskp());
@@ -919,13 +920,35 @@ class TaskVisitor final : public VNVisitor {
         //
         AstNodeStmt* const beginp
             = new AstComment{refp->fileline(), "Function: "s + refp->name(), true};
+        const V3TaskConnects tconnects = V3Task::taskConnects(refp, refp->taskp()->declsp());
         AstNodeCCall* ccallp;
         if (VN_IS(refp, New)) {
             AstCNew* const cnewp = new AstCNew{refp->fileline(), cfuncp};
             cnewp->dtypep(refp->dtypep());
             ccallp = cnewp;
-            // Parent AstNew will replace with this CNew
-            cnewpr = cnewp;
+            // connectPort prepends copy-ins and appends copy-outs. When a result must be
+            // copied back, evaluate new between them and use the saved handle at the call site.
+            if (VN_IS(refp->dtypep(), VoidDType)) {
+                // super.new initializes the base in place, just like a task call.
+                beginp->addNext(cnewp->makeStmt());
+            } else if (std::any_of(tconnects.begin(), tconnects.end(),
+                                   [](const V3TaskConnect& conn) {
+                                       return conn.first->isWritable() && !conn.first->isRef();
+                                   })) {
+                FileLine* const flp = refp->fileline();
+                AstVarScope* const vscp = m_funcTmps.make(flp, m_scopep, refp->dtypep(), "new");
+                vscp->varp()->isInternal(true);
+                beginp->addNext(
+                    new AstAssign{flp, new AstVarRef{flp, vscp, VAccess::WRITE}, cnewp});
+                newExprpr = new AstVarRef{flp, vscp, VAccess::READ};
+            } else {
+                newExprpr = cnewp;
+            }
+            // A constructor emitted as a statement can exit before connectPort's copy-outs.
+            if (newExprpr != cnewp && finishCheckpr) {
+                beginp->addNext(finishCheckpr);
+                finishCheckpr = nullptr;
+            }
         } else if (const AstMethodCall* const mrefp = VN_CAST(refp, MethodCall)) {
             // Test before unlinking 'fromp', which it inspects
             const bool viaVif = TaskStateVisitor::isVirtualIfaceMethodCall(refp);
@@ -956,13 +979,10 @@ class TaskVisitor final : public VNVisitor {
         }
 
         // Convert complicated outputs to temp signals
-        {
-            const V3TaskConnects tconnects = V3Task::taskConnects(refp, refp->taskp()->declsp());
-            for (const auto& itr : tconnects) {
-                AstVar* const portp = itr.first;
-                AstArg* const argp = itr.second;
-                connectPort(refp, portp, argp, beginp, false);
-            }
+        for (const auto& itr : tconnects) {
+            AstVar* const portp = itr.first;
+            AstArg* const argp = itr.second;
+            connectPort(refp, portp, argp, beginp, false);
         }
         // First argument is symbol table, then output if a function
         const bool needSyms = !refp->taskp()->dpiImport() || v3Global.opt.profExec();
@@ -2308,24 +2328,25 @@ class TaskVisitor final : public VNVisitor {
         }
         // Create cloned statements
         AstNodeStmt* beginp;
-        AstCNew* cnewp = nullptr;
+        AstNodeExpr* newExprp = nullptr;
+        AstNodeStmt* finishCheckp = makeFinishCheck(nodep->taskp(), nodep->fileline());
         if (m_statep->ftaskNoInline(nodep->taskp())
             || TaskStateVisitor::isVirtualIfaceMethodCall(nodep)) {
             processArgs(nodep);
             // This may share VarScope's with a public task, if any.  Yuk.
-            beginp = createNonInlinedFTask(nodep, outvscp, cnewp /*ref*/);
+            beginp = createNonInlinedFTask(nodep, outvscp, newExprp /*ref*/, finishCheckp /*ref*/);
         } else {
             beginp = createInlinedFTask(nodep, outvscp);
             ++m_statInlines;
         }
 
-        AstNodeStmt* const finishCheckp = makeFinishCheck(nodep->taskp(), nodep->fileline());
-        if (VN_IS(nodep, New)) {  // New not legal as while() condition
+        if (VN_IS(nodep, New) && !VN_IS(nodep->dtypep(), VoidDType)) {
+            UASSERT_OBJ(newExprp, nodep, "Missing result for non-void new");
+            // New not legal as while() condition
             insertBeforeStmt(nodep, beginp);
-            UASSERT_OBJ(cnewp, nodep, "didn't create cnew for new");
-            nodep->replaceWith(cnewp);
+            nodep->replaceWith(newExprp);
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
-            // The constructor is called by the statement
+            // A constructor left in the expression can only exit after the statement.
             if (finishCheckp) m_insStmtp->addNextHere(finishCheckp);
         } else if (VN_IS(nodep->backp(), NodeAssign)) {
             UASSERT_OBJ(nodep->taskp()->isFunction(), nodep,
