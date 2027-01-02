@@ -401,11 +401,7 @@ public:
     // creating it if needed.
     template <typename T_Class, typename T_Syms>
     static void self(VlClassRef<T_Class>& selfRef, const VlProcessRef& processp, T_Syms* symsp) {
-        // std::process with 0 references may be waiting in VlDeleter, so don't assign it to avoid
-        // use-after-free. This can happen if self() gets called after the current std::process
-        // loses all references to it and gets queued for deletion.
-        T_Class* const selfp = dynamic_cast<T_Class*>(processp->m_selfp);
-        if (selfp && selfp->refCount() != 0) {
+        if (T_Class* const selfp = dynamic_cast<T_Class*>(processp->m_selfp)) {
             selfRef = VlClassRef<T_Class>{selfp};
             return;
         }
@@ -2473,6 +2469,8 @@ class VlDeletable VL_NOT_FINAL {
 public:
     VlDeletable() = default;
     virtual ~VlDeletable() = default;
+    // VlDeleter calls this before delete. True if referenced again since queued, so it is kept.
+    virtual bool revived() = 0;
 };
 
 //===================================================================
@@ -2531,8 +2529,14 @@ class VlClass VL_NOT_FINAL : public VlDeletable {
     // Atomically decrements the reference counter. Assuming VlClassRef semantics are sound, it
     // should never get called at m_counter == 0.
     void refCountDec() VL_MT_SAFE {
-        if (!--m_counter) m_deleterp->put(this);
+        if (--m_counter) return;
+        // The deleter holds a reference while the object is queued. A method may make a new
+        // handle from 'this' after it dropped the last handle.
+        ++m_counter;
+        m_deleterp->put(this);
     }
+    // Drops the deleter's reference
+    bool revived() override { return --m_counter; }
 
 public:
     // CONSTRUCTORS
@@ -2542,7 +2546,6 @@ public:
     // Polymorphic shallow clone. Overridden in each generated concrete class.
     virtual VlClass* clone() const { return nullptr; }
     // METHODS
-    size_t refCount() const VL_MT_SAFE { return m_counter; }
     virtual const char* typeName() const { return "VlClass"; }
     virtual std::string to_string() const { return ""; }
 };
