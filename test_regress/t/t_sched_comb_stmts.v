@@ -45,6 +45,8 @@ module t;
 `ifdef VERILATOR
       $c("");
 `endif
+    end else begin
+      foreach (mem[i]) mem[i] = '0;
     end
     o_tasks = ~a;
   end

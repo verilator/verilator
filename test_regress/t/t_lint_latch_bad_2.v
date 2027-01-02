@@ -4,7 +4,7 @@
 // SPDX-FileCopyrightText: 2020 Julien Margetts
 // SPDX-License-Identifier: Unlicense
 
-module t (/*AUTOARG*/ a, b, o);
+module t (/*AUTOARG*/ a, b, o, o_star);
   input  a;
   input  b;
   output reg o;
@@ -12,5 +12,10 @@ module t (/*AUTOARG*/ a, b, o);
   always_comb
     if (a)
      o = b;
+
+  output reg o_star;
+  always @* begin
+    if (a) o_star = b;
+  end
 
 endmodule
