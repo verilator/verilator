@@ -3094,6 +3094,70 @@ public:
 };
 
 //######################################################################
+// Member reads an expression always performs: not those in a branch of a conditional or on
+// the right side of a short-circuit operator, which the expression may guard itself
+
+class DistMemberReadVisitor final : public VNVisitorConst {
+    // STATE
+    std::vector<const AstMemberRef*> m_refps;  // Member reads found
+
+    // VISITORS
+    void visit(AstCond* nodep) override { iterateConst(nodep->condp()); }
+    void visit(AstLogAnd* nodep) override { iterateConst(nodep->lhsp()); }
+    void visit(AstLogOr* nodep) override { iterateConst(nodep->lhsp()); }
+    void visit(AstLogIf* nodep) override { iterateConst(nodep->lhsp()); }
+    void visit(AstMemberRef* nodep) override {
+        m_refps.push_back(nodep);
+        iterateChildrenConst(nodep);
+    }
+    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+
+    // CONSTRUCTORS
+    explicit DistMemberReadVisitor(AstNode* nodep) { iterateConst(nodep); }
+
+public:
+    static std::vector<const AstMemberRef*> reads(AstNode* nodep) {
+        return DistMemberReadVisitor{nodep}.m_refps;
+    }
+};
+
+//######################################################################
+// Whether expressions read a random value: a random variable other than a handle or container
+// that a member or element is only selected through
+
+class DistRandomValueVisitor final : public VNVisitorConst {
+    // STATE
+    bool m_found = false;  // A random value is read
+
+    // VISITORS
+    void visit(AstMemberRef* nodep) override {
+        if (nodep->user1()) m_found = true;
+        AstNode* fromp = nodep->fromp();
+        while (true) {
+            if (const AstMemberRef* const refp = VN_CAST(fromp, MemberRef)) {
+                fromp = refp->fromp();
+            } else if (const AstNodeSel* const selp = VN_CAST(fromp, NodeSel)) {
+                iterateConst(selp->bitp());
+                fromp = selp->fromp();
+            } else {
+                break;
+            }
+        }
+        if (!VN_IS(fromp, NodeVarRef)) iterateConst(fromp);
+    }
+    void visit(AstNode* nodep) override {
+        if (nodep->user1()) m_found = true;
+        iterateChildrenConst(nodep);
+    }
+
+    // CONSTRUCTORS
+    explicit DistRandomValueVisitor(AstNode* nodep) { iterateAndNextConstNull(nodep); }
+
+public:
+    static bool reads(AstNode* nodep) { return DistRandomValueVisitor{nodep}.m_found; }
+};
+
+//######################################################################
 // SMT-LIB solver back-end
 
 class SolverSmtLowering final : public V3SolverLowering {
@@ -3102,6 +3166,11 @@ class SolverSmtLowering final : public V3SolverLowering {
     std::set<std::string> m_writtenVars;  // Track write_var calls per class to avoid duplicates
     std::map<AstClass*, VInsertionSet<AstVar*>> m_sizeConstrainedArrays;  // Per-class arrays
     uint32_t m_uniqueConstraintId = 0;  // current ID of unique call
+    // Per class family (its base-most class), the classes with constraint blocks
+    std::unordered_map<const AstClass*, std::vector<AstClass*>> m_familyClassps;
+    // Per class family, the non-rand variables that some dist of the family solves for
+    std::unordered_map<const AstClass*, std::unordered_set<const AstVar*>> m_solvedDistVars;
+    std::unordered_set<const AstVar*>* m_solvedDistVarsp = nullptr;  // Of the class lowered
 
     // METHODS
     AstVar* getStaticRandModeVar(AstClass* const classp) {
@@ -3393,8 +3462,6 @@ class SolverSmtLowering final : public V3SolverLowering {
         const bool isSigned = distp->exprp()->isSigned();
         AstNodeExpr* const distExprGtep = distp->exprp()->cloneTreePure(false);
         AstNodeExpr* const distExprLtep = distp->exprp()->cloneTreePure(false);
-        distExprGtep->user1(true);
-        distExprLtep->user1(true);
         AstNodeExpr* const gep
             = isSigned ? static_cast<AstNodeExpr*>(
                              new AstGteS{fl, distExprGtep, irp->lhsp()->cloneTreePure(false)})
@@ -3405,16 +3472,18 @@ class SolverSmtLowering final : public V3SolverLowering {
                              new AstLteS{fl, distExprLtep, irp->rhsp()->cloneTreePure(false)})
                        : static_cast<AstNodeExpr*>(
                              new AstLte{fl, distExprLtep, irp->rhsp()->cloneTreePure(false)});
-        gep->user1(true);
-        lep->user1(true);
+        // Each new node depends on a random variable as its operands do
+        gep->user1(distExprGtep->user1() || irp->lhsp()->user1());
+        lep->user1(distExprLtep->user1() || irp->rhsp()->user1());
         AstNodeExpr* const andp = new AstLogAnd{fl, gep, lep};
-        andp->user1(true);
+        andp->user1(gep->user1() || lep->user1());
         return andp;
     }
 
     struct DistBucket final {
         AstNodeExpr* rangep;  // A single value or an InsideRange
         AstNodeExpr* weightExprp;  // Effective 64-bit weight (range weight scaled by size)
+        AstNodeExpr* itemWeightp;  // The item's own weight; a constant one is nonzero
     };
 
     // Non-zero-weight buckets with each weight extended to 64 bits.
@@ -3446,7 +3515,7 @@ class SolverSmtLowering final : public V3SolverLowering {
                     weightExprp = new AstMul{fl, weightExprp, rangeSizep};
                 }
             }
-            buckets.push_back({ditemp->rangep(), weightExprp});
+            buckets.push_back({ditemp->rangep(), weightExprp, ditemp->weightp()});
         }
         return buckets;
     }
@@ -3458,9 +3527,8 @@ class SolverSmtLowering final : public V3SolverLowering {
         }
         FileLine* const fl = distp->fileline();
         AstNodeExpr* const eqExprp = distp->exprp()->cloneTreePure(false);
-        eqExprp->user1(true);
         AstNodeExpr* const eqp = new AstEq{fl, eqExprp, rangep->cloneTreePure(false)};
-        eqp->user1(true);
+        eqp->user1(eqExprp->user1() || rangep->user1());
         return eqp;
     }
 
@@ -3619,19 +3687,23 @@ class SolverSmtLowering final : public V3SolverLowering {
         AstNodeExpr* unionExprp = nullptr;
         for (const auto& bucket : buckets) {
             AstNodeExpr* termp = newDistMembershipTerm(distp, bucket.rangep);
-            // A weight that is zero only at runtime excludes the bucket's values too.
-            const bool runtimeWeight
-                = bucket.weightExprp->exists([](const AstNodeVarRef*) { return true; });
-            if (runtimeWeight) {
-                AstNeq* const nzp = new AstNeq{fl, bucket.weightExprp->cloneTreePure(false),
-                                               new AstConst{fl, AstConst::Unsized64{}, 0}};
-                nzp->user1(true);
+            // A weight that is zero only at runtime excludes the bucket's values too. An integral
+            // weight is tested at its own width, as scaling or extending it can wrap to zero.
+            if (!VN_IS(bucket.itemWeightp, Const)) {
+                AstNodeExpr* const weightp = bucket.itemWeightp->isDouble()
+                                                 ? bucket.weightExprp->cloneTreePure(false)
+                                                 : bucket.itemWeightp->cloneTreePure(false);
+                AstNeq* const nzp = new AstNeq{
+                    fl, weightp, new AstConst{fl, AstConst::WidthedValue{}, weightp->width(), 0}};
+                // A weight is read before the solve, so only the value can be random
+                nzp->user1(termp->user1());
                 termp = new AstLogAnd{fl, termp, nzp};
-                termp->user1(true);
+                termp->user1(nzp->user1());
             }
             if (unionExprp) {
+                const bool dependent = unionExprp->user1() || termp->user1();
                 unionExprp = new AstLogOr{fl, unionExprp, termp};
-                unionExprp->user1(true);
+                unionExprp->user1(dependent);
             } else {
                 unionExprp = termp;
             }
@@ -3659,7 +3731,6 @@ class SolverSmtLowering final : public V3SolverLowering {
     AstNodeExpr* newUniformRangePick(AstDist* distp, const AstInsideRange* irp) {
         FileLine* const fl = distp->fileline();
         AstNodeExpr* const distExprCopyp = distp->exprp()->cloneTreePure(false);
-        distExprCopyp->user1(true);
         const int distWidth = distp->exprp()->width();
         const AstConst* const lopCp = VN_CAST(irp->lhsp(), Const);
         const AstConst* const hipCp = VN_CAST(irp->rhsp(), Const);
@@ -3708,7 +3779,6 @@ class SolverSmtLowering final : public V3SolverLowering {
                 constraintExprp = newUniformRangePick(distp, irp);
             } else {
                 AstNodeExpr* const distExprCopyp = distp->exprp()->cloneTreePure(false);
-                distExprCopyp->user1(true);
                 constraintExprp
                     = new AstEq{fl, distExprCopyp, buckets[i].rangep->cloneTreePure(false)};
                 constraintExprp->user1(true);
@@ -3728,10 +3798,157 @@ class SolverSmtLowering final : public V3SolverLowering {
         return chainExprp;
     }
 
+    static bool readsRandom(const AstNode* nodep) {
+        return nodep->exists([](const AstNode* np) { return np->user1(); });
+    }
+    // Whether a value read before the solve may depend on it: a member read as state that is
+    // rand, through a handle or call result that may refer to an object the solve changes, or
+    // reached through an element of a rand container whose size the solve may change; or a
+    // with clause, which only the lowering for random values evaluates
+    static bool readsSolvedValue(const AstNode* nodep) {
+        return nodep->exists([](const AstMemberRef* refp) {
+            return !refp->user1()
+                   && (refp->varp()->isRand() || refp->fromp()->exists([](const AstNodeSel* selp) {
+                          return selp->fromp()->user1();
+                      }));
+        }) || nodep->exists([](const AstWith*) { return true; });
+    }
+    // The conditions enclosing a dist
+    struct DistGuards final {
+        // Most guard and null-handle conditions one check copies; each null-handle condition
+        // reads the handles before it, so the copies stay linear in the constraint's size
+        static constexpr size_t MAX_STATE_CONDS = 16;
+        std::vector<std::pair<AstNodeExpr*, bool>> stateConds;  // With the branch taken
+        bool random = false;  // A condition reads a random variable
+        bool solvedValue = false;  // A condition reads a value that may depend on the solve
+        bool soft = false;  // A condition is the left side of a soft implication
+        void add(AstNodeExpr* condp, bool taken) {
+            random |= readsRandom(condp);
+            solvedValue |= readsSolvedValue(condp);
+            addState(condp, taken);
+        }
+        void addState(AstNodeExpr* condp, bool taken) {
+            if (condp->isPure() && !readsRandom(condp)) {
+                stateConds.emplace_back(condp, taken);
+            } else if (AstLogNot* const notp = VN_CAST(condp, LogNot)) {
+                addState(notp->lhsp(), !taken);
+            } else if (VN_IS(condp, LogAnd) ? taken : VN_IS(condp, LogOr) && !taken) {
+                AstNodeBiop* const biopp = VN_AS(condp, NodeBiop);
+                addState(biopp->lhsp(), taken);
+                addState(biopp->rhsp(), taken);
+            }
+        }
+    };
+    // The non-rand variables a dist value reads
+    static std::vector<const AstVar*> nonRandVars(AstNode* exprp) {
+        std::vector<const AstVar*> varps;
+        exprp->foreach([&](const AstNode* np) {
+            const AstVar* varp = nullptr;
+            if (const AstNodeVarRef* const refp = VN_CAST(np, NodeVarRef)) {
+                varp = refp->varp();
+            } else if (const AstMemberRef* const refp = VN_CAST(np, MemberRef)) {
+                varp = refp->varp();
+            }
+            if (varp && !varp->isRand()) varps.push_back(varp);
+        });
+        return varps;
+    }
+    // Whether a dist with a value without a random variable keeps the lowering for random
+    // values for a reason of its own: a value reading a random variable below its top, as an
+    // index or an argument; a real value or weight, which reports it as unsupported; a dist or
+    // guard reading a value that may depend on the solve; a soft dist under a random guard, which
+    // a constraint if makes hard; a dist needing more guard and null-handle conditions than a
+    // check copies
+    static bool keepsRandomLowering(AstDist* distp, bool soft, const DistGuards& guards) {
+        return DistRandomValueVisitor::reads(distp->exprp()) || distp->exprp()->isDouble()
+               || distp->exists(
+                   [](const AstDistItem* itemp) { return itemp->weightp()->isDouble(); })
+               || readsSolvedValue(distp) || guards.solvedValue || (soft && guards.random)
+               || guards.stateConds.size() + DistMemberReadVisitor::reads(distp->exprp()).size()
+                      > DistGuards::MAX_STATE_CONDS;
+    }
+    // Whether the value reads a variable that a dist of the class family solves for, so that no
+    // check reads a value the solve then overwrites
+    bool readsSolvedDistVar(AstDist* distp) const {
+        for (const AstVar* const varp : nonRandVars(distp->exprp())) {
+            if (m_solvedDistVarsp->count(varp)) return true;
+        }
+        return false;
+    }
+    // A dist with a value without a random variable, in a class family
+    struct FamilyDist final {
+        std::vector<const AstVar*> varps;  // Non-rand variables the value reads
+        bool keepsRandom;  // Keeps the lowering for random values
+    };
+    // Add each dist of itemsp with a value without a random variable to distsr
+    void collectFamilyDists(AstNodeConstraintItem* itemsp, const DistGuards& guards,
+                            std::vector<FamilyDist>& distsr) {
+        for (AstNodeConstraintItem* const itemp : VNList<AstNodeConstraintItem>{itemsp}) {
+            if (AstConstraintIf* const cifp = VN_CAST(itemp, ConstraintIf)) {
+                DistGuards inner = guards;
+                inner.add(cifp->condp(), true);
+                collectFamilyDists(cifp->thensp(), inner, distsr);
+                inner = guards;
+                inner.add(cifp->condp(), false);
+                collectFamilyDists(cifp->elsesp(), inner, distsr);
+                continue;
+            }
+            if (AstConstraintForeach* const cfep = VN_CAST(itemp, ConstraintForeach)) {
+                collectFamilyDists(cfep->bodyp(), guards, distsr);
+                continue;
+            }
+            AstConstraintExpr* const constrExprp = VN_CAST(itemp, ConstraintExpr);
+            if (!constrExprp) continue;
+            // As lowerDistConstraints lifts a chain of implications
+            DistGuards inner = guards;
+            inner.soft |= constrExprp->isSoft();
+            AstNodeExpr* exprp = constrExprp->exprp();
+            while (AstLogIf* const logIfp = VN_CAST(exprp, LogIf)) {
+                inner.add(logIfp->lhsp(), true);
+                exprp = logIfp->rhsp();
+            }
+            AstDist* const distp = VN_CAST(exprp, Dist);
+            if (!distp || distp->exprp()->user1()) continue;
+            distsr.push_back(
+                {nonRandVars(distp->exprp()), keepsRandomLowering(distp, inner.soft, inner)});
+        }
+    }
+    // Fill *m_solvedDistVarsp with the variables of each dist of the class family of rootp that
+    // keeps the lowering for random values, then of each dist reading one of them. Each dist is
+    // visited once, when the first of its variables is added.
+    void collectSolvedDistVars(const AstClass* rootp) {
+        std::vector<FamilyDist> dists;
+        for (AstClass* const classp : m_familyClassps[rootp]) {
+            for (AstNode* const stmtp : classp->memberspList()) {
+                if (AstConstraint* const constrp = VN_CAST(stmtp, Constraint)) {
+                    collectFamilyDists(constrp->itemsp(), DistGuards{}, dists);
+                }
+            }
+        }
+        std::unordered_map<const AstVar*, std::vector<size_t>> readersOf;
+        std::vector<size_t> pending;  // Dists keeping the lowering, variables not yet added
+        for (size_t i = 0; i < dists.size(); ++i) {
+            for (const AstVar* const varp : dists[i].varps) readersOf[varp].push_back(i);
+            if (dists[i].keepsRandom) pending.push_back(i);
+        }
+        while (!pending.empty()) {
+            const size_t i = pending.back();
+            pending.pop_back();
+            for (const AstVar* const varp : dists[i].varps) {
+                if (!m_solvedDistVarsp->insert(varp).second) continue;
+                for (const size_t j : readersOf[varp]) {
+                    if (dists[j].keepsRandom) continue;
+                    dists[j].keepsRandom = true;
+                    pending.push_back(j);
+                }
+            }
+        }
+    }
     // Replace AstDist with weighted bucket selection via AstConstraintIf chain.
     // Supports both constant and variable weight expressions.
     void lowerDistConstraints(AstTask* taskp, AstNodeConstraintItem* constrItemsp,
-                              AstVar* randModeVarp, AstConstraintForeach* foreachp = nullptr) {
+                              AstVar* randModeVarp, AstConstraintForeach* foreachp,
+                              const DistGuards& guards) {
         // When inside a foreach, bucket preamble stmts are appended to the list in
         // foreachp->user3p(), shared by every dist of that foreach, so
         // visit(AstConstraintForeach*) can inject them into the real AstForeach body.
@@ -3750,14 +3967,18 @@ class SolverSmtLowering final : public V3SolverLowering {
         for (AstNodeConstraintItem* const itemp : VNList<AstNodeConstraintItem>{constrItemsp}) {
             // dist can appear inside an if/else or foreach constraint.
             if (AstConstraintIf* const cifp = VN_CAST(itemp, ConstraintIf)) {
-                lowerDistConstraints(taskp, cifp->thensp(), randModeVarp, foreachp);
+                DistGuards inner = guards;
+                inner.add(cifp->condp(), true);
+                lowerDistConstraints(taskp, cifp->thensp(), randModeVarp, foreachp, inner);
                 if (cifp->elsesp()) {
-                    lowerDistConstraints(taskp, cifp->elsesp(), randModeVarp, foreachp);
+                    inner = guards;
+                    inner.add(cifp->condp(), false);
+                    lowerDistConstraints(taskp, cifp->elsesp(), randModeVarp, foreachp, inner);
                 }
                 continue;
             }
             if (AstConstraintForeach* const cfep = VN_CAST(itemp, ConstraintForeach)) {
-                lowerDistConstraints(taskp, cfep->bodyp(), randModeVarp, cfep);
+                lowerDistConstraints(taskp, cfep->bodyp(), randModeVarp, cfep, guards);
                 continue;
             }
 
@@ -3774,10 +3995,13 @@ class SolverSmtLowering final : public V3SolverLowering {
                     chainEndp = innerp->rhsp();
                 }
                 if (VN_IS(chainEndp, Dist)) {
+                    DistGuards inner = guards;
+                    inner.soft |= constrExprp->isSoft();
                     AstConstraintIf* const liftedp = liftLogIfChainToConstraintIf(topLogIfp);
                     constrExprp->replaceWith(liftedp);
                     VL_DO_DANGLING(pushDeletep(constrExprp), constrExprp);
-                    lowerDistConstraints(taskp, liftedp->thensp(), randModeVarp, foreachp);
+                    inner.add(liftedp->condp(), true);
+                    lowerDistConstraints(taskp, liftedp->thensp(), randModeVarp, foreachp, inner);
                     continue;
                 }
             }
@@ -3788,6 +4012,62 @@ class SolverSmtLowering final : public V3SolverLowering {
             FileLine* const fl = distp->fileline();
 
             std::vector<DistBucket> buckets = collectDistBuckets(distp);
+
+            const bool soft = constrExprp->isSoft() || guards.soft;
+            if (keepsRandomLowering(distp, soft, guards) || readsSolvedDistVar(distp)) {
+                distp->exprp()->user1(true);
+            }
+            // Without a random variable only the value can be checked
+            if (!distp->exprp()->user1()) {
+                if (v3Global.opt.pedantic()) {
+                    distp->v3warn(NONSTD,
+                                  "Non-standard 'dist' on an expression without a random "
+                                  "variable, treating as 'inside' (IEEE 1800-2023 18.5.3)");
+                }
+                // As for inside, a bound at the limit of the type makes a comparison constant
+                fl->modifyWarnOff(V3ErrorCode::UNSIGNED, true);
+                fl->modifyWarnOff(V3ErrorCode::CMPCONST, true);
+                // A soft check reading no random variable holds or is dropped, so constrains
+                // nothing (IEEE 1800-2023 18.5.13)
+                // A value with a zero weight is outside the set (IEEE 1800-2023 18.5.3)
+                AstConstraintExpr* const checkp
+                    = soft && !DistRandomValueVisitor::reads(distp->itemsp())
+                          ? new AstConstraintExpr{fl, new AstConst{fl, AstConst::BitTrue{}}}
+                      : buckets.empty()
+                          ? new AstConstraintExpr{fl, new AstConst{fl, AstConst::BitFalse{}}}
+                          : buildFrozenMembership(distp, buckets);
+                checkp->isSoft(soft);
+                // A null handle on the way to a member the value always reads fails the check; an
+                // impure owner is not evaluated again
+                for (const AstMemberRef* const refp :
+                     DistMemberReadVisitor::reads(distp->exprp())) {
+                    if (refp->fromp()->user1() || !refp->fromp()->isPure()) continue;
+                    AstNeq* const nonNullp = new AstNeq{fl, refp->fromp()->cloneTreePure(false),
+                                                        new AstConst{fl, AstConst::Null{}}};
+                    nonNullp->dtypeSetBit();
+                    AstNodeExpr* const bodyp = checkp->exprp()->unlinkFrBack();
+                    AstCond* const condp
+                        = new AstCond{fl, nonNullp, bodyp, new AstConst{fl, AstConst::BitFalse{}}};
+                    condp->user1(bodyp->user1());
+                    checkp->exprp(condp);
+                }
+                // The value is read only where its guards hold
+                for (auto it = guards.stateConds.rbegin(); it != guards.stateConds.rend(); ++it) {
+                    AstNodeExpr* condp = it->first->cloneTreePure(false);
+                    if (it->second) condp = new AstLogNot{fl, condp};
+                    AstNodeExpr* const bodyp = checkp->exprp()->unlinkFrBack();
+                    AstCond* const guardedp
+                        = new AstCond{fl, condp, new AstConst{fl, AstConst::BitTrue{}}, bodyp};
+                    guardedp->user1(bodyp->user1());
+                    checkp->exprp(guardedp);
+                }
+                constrExprp->replaceWith(checkp);
+                VL_DO_DANGLING(pushDeletep(constrExprp), constrExprp);
+                for (auto& bucket : buckets) {
+                    VL_DO_DANGLING(pushDeletep(bucket.weightExprp), bucket.weightExprp);
+                }
+                continue;
+            }
 
             if (buckets.empty()) {
                 // All weights are zero: dist is vacuously true (unconstrained)
@@ -4060,7 +4340,10 @@ public:
     ~SolverSmtLowering() override = default;
 
     // V3SolverLowering
-    void prepareClass(AstClass* classp) override { createRandomGenerator(classp); }
+    void prepareClass(AstClass* classp) override {
+        createRandomGenerator(classp);
+        m_familyClassps[classp->baseMostClassp()].push_back(classp);
+    }
     void startClass(AstClass*) override {
         m_writtenVars.clear();  // Each class has its own set of written variables
     }
@@ -4119,6 +4402,14 @@ public:
             // Phase 1: Process all constraints (create tasks, run ConstraintExprVisitor)
             // Setup task refs are NOT added to setupAllTaskp here -- done in phase 2
             AstTask* const prepareArraysTaskp = createPrepareConstrainedArraysTask(nodep);
+            // Every dist reading a variable that one dist of the class family solves for is
+            // lowered alike. The set is taken once per family, before any class of it is lowered,
+            // as a base class's constraints are lowered once for all its derived classes.
+            const AstClass* const rootp = nodep->baseMostClassp();
+            const auto familyIt
+                = m_solvedDistVars.emplace(rootp, std::unordered_set<const AstVar*>{});
+            m_solvedDistVarsp = &familyIt.first->second;
+            if (familyIt.second) collectSolvedDistVars(rootp);
             nodep->foreachMember([&](AstClass* const classp, AstConstraint* const constrp) {
                 AstTask* taskp = VN_AS(constrp->user2p(), Task);
                 if (!taskp) {
@@ -4136,7 +4427,8 @@ public:
 
                 if (constrp->itemsp()) expandUniqueElementList(constrp->itemsp());
                 if (constrp->itemsp()) {
-                    lowerDistConstraints(taskp, constrp->itemsp(), randModeVarp);
+                    lowerDistConstraints(taskp, constrp->itemsp(), randModeVarp, nullptr,
+                                         DistGuards{});
                 }
                 VInsertionSet<AstVar*>& sizeArrays = m_sizeConstrainedArrays[classp];
                 if (constrp->itemsp()) {

@@ -36,9 +36,29 @@ class ReductionDynSubArr;
   }
 endclass : ReductionDynSubArr
 
+class Item;
+  int v;
+endclass
+
+class ItemHolder;
+  rand bit [3:0] d;
+  Item objs[2];
+endclass
+
+class ReductionDist;
+  rand ItemHolder m;
+  constraint c {
+    m.objs.sum() with (item.v) dist {
+      3 := 1
+    };
+  }
+endclass
+
 module t;
   initial begin
     automatic ReductionDynSubArr sub = new();
+    automatic ReductionDist rd = new();
     void'(sub.randomize());
+    void'(rd.randomize());
   end
 endmodule : t

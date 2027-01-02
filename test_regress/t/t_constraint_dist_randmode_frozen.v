@@ -305,6 +305,42 @@ class NonRandMember;
   endfunction
 endclass
 
+class SoftDist;
+  rand bit [5:0] x;
+  constraint c {
+    soft x dist {
+      6'd7 := 1,
+      6'd40 := 1
+    };
+  }
+endclass
+
+class CompIdx;
+  rand bit [4:0] ra[4];
+  rand bit [4:0] rg[3][2];
+  int k;
+  bit [7:0] idx = 8'b1110_0100;
+  int j = 2;
+  constraint c {
+    ra[k+1] dist {
+      5'd2 := 1,
+      5'd30 := 1
+    };
+  }
+  constraint c_row {
+    rg[k+1][0] dist {
+      5'd2 := 1,
+      5'd30 := 1
+    };
+  }
+  constraint c_part {
+    ra[idx[j+:2]] dist {
+      5'd2 := 1,
+      5'd30 := 1
+    };
+  }
+endclass
+
 class QSel;
   rand Sub q[$];
   int pick;
@@ -936,6 +972,40 @@ module t;
       ok = nr.randomize();
       `checkd(ok, 1);
       `checkd(nr.m.nf, 5);
+    end
+
+    // A soft dist on a rand variable draws from its set.
+    begin
+      SoftDist sd;
+      int seen[int];
+      sd = new;
+      for (int i = 0; i < 40; ++i) begin
+        ok = sd.randomize();
+        `checkd(ok, 1);
+        `checkd(sd.x == 7 || sd.x == 40, 1'b1);
+        seen[int'(sd.x)] = 1;
+      end
+      `checkd(seen.size(), 2);
+    end
+
+    // A rand element at a computed index, or at a constant index of a row at a computed
+    // index, or at a part-select of state, draws from the set.
+    begin
+      CompIdx ci;
+      int seen[int];
+      ci = new;
+      ci.k = 1;
+      for (int i = 0; i < 40; ++i) begin
+        ok = ci.randomize();
+        `checkd(ok, 1);
+        `checkd(ci.ra[2] == 2 || ci.ra[2] == 30, 1'b1);
+        `checkd(ci.rg[2][0] == 2 || ci.rg[2][0] == 30, 1'b1);
+        `checkd(ci.ra[1] == 2 || ci.ra[1] == 30, 1'b1);
+        seen[int'(ci.ra[2])] = 1;
+        seen[100+int'(ci.rg[2][0])] = 1;
+        seen[200+int'(ci.ra[1])] = 1;
+      end
+      `checkd(seen.size(), 6);
     end
 
     // Queue element member: draws both values, biased toward the heavy bucket.

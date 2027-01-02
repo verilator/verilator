@@ -7,4 +7,7 @@
                                                              : ... note: In instance 't'
    32 |     iq.sum() dist {
       |        ^~~
+%Error-UNSUPPORTED: t/t_constraint_dist_randmode_unsup.v:46:5: Unsupported: real value in this constraint expression
+   46 |     v dist {
+      |     ^
 %Error: Exiting due to
