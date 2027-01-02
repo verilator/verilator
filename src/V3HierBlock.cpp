@@ -38,7 +38,7 @@
 // Here is more detailed internal process.
 // 1) Parser adds VPragmaType::HIER_BLOCK of AstPragma to modules
 //    that are marked with /*verilator hier_block*/ metacomment in Verilator run a).
-// 2) If module type parameters are present, V3Control marks hier param modules
+// 2) If module type parameters are overridden, V3Control marks hier param modules
 // (marked with hier_params verilator config pragma) as modp->hierParams(true).
 // This is done in run b), de-parameterized modules are mapped with their params one-to-one.
 // 3) AstModule with HIER_BLOCK pragma is marked modp->hierBlock(true)
@@ -345,7 +345,7 @@ class HierBlockUsageCollectVisitor final : public VNVisitorConst {
     std::unordered_map<const AstModule*, V3HierBlock*> m_mod2vtx;
     AstModule* m_modp = nullptr;  // The current module
     std::vector<AstVar*> m_params;  // Overridden value parameters of current module
-    std::vector<AstParamTypeDType*> m_typeParams;  // Type parameters of current module
+    std::vector<AstParamTypeDType*> m_typeParams;  // Overridden type parameters of current module
     // Hierarchical blocks instanciated (possibly indirectly) by current hierarchical block
     std::vector<V3HierBlock*> m_childrenp;
 
@@ -402,8 +402,9 @@ class HierBlockUsageCollectVisitor final : public VNVisitorConst {
     void visit(AstParamTypeDType* nodep) override {
         UASSERT_OBJ(m_modp, nodep, "Type parameter not under module");
         if (!m_modp->hierBlock()) return;
-        // Record type parameter of this hier block
-        m_typeParams.push_back(nodep);
+        // Record overridden type parameter of this hier block. Others, including localparams, may
+        // depend on the block's other parameters, so the block's own Verilation elaborates them.
+        if (nodep->overriddenParam()) m_typeParams.push_back(nodep);
     }
 
     void visit(AstNodeStmt*) override {}  // Accelerate
