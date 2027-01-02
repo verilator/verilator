@@ -3606,9 +3606,7 @@ class ParamVisitor final : public VNVisitor {
         }
         // Visit shared types in their declaring scope. Specializing a typedef from a
         // consumer would change type comparisons in subsequent generate conditions.
-        if (isCircular) {
-            nodep->v3error("Typedef's type is circular: " << nodep->prettyName());
-        }
+        if (isCircular) { nodep->v3error("Typedef's type is circular: " << nodep->prettyName()); }
         iterateChildren(nodep);
     }
     void visit(AstCell* nodep) override {
