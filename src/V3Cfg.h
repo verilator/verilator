@@ -564,14 +564,25 @@ public:
 
 namespace V3Cfg {
 
+// Summary of non-local bit grains read before definite write (m_gen) and definitely
+// written on every terminating path (m_kill) by a callable AstCFunc.
+struct CallEffects final {
+    std::shared_ptr<const std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>> m_gen;
+    std::shared_ptr<const std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>> m_kill;
+};
+using CallEffectsMap = std::unordered_map<const AstCFunc*, CallEffects>;
+
 // Compute AstVarScopes live on entry to given CFG, with their grains live on entry
 // (see AstNodeDType::grains()), given the grains live on exit. That is, variables some bits of
 // which might be read before being assigned in the CFG, or are live on exit, but might not be
 // assigned in the CFG. The analysis is conservative and may return variables that are not
-// actually live on entry.
+// actually live on entry. If callEffectsp is provided, calls present in it contribute their
+// summarized reads and definite writes. If skipFuncLocals is true, function-local variables
+// are ignored (for analyzing AstCFunc bodies).
 std::vector<std::pair<AstVarScope*, VIntervalSet<uint64_t>>>
 liveVarScopes(const CfgGraph&,
-              const std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>& liveOut = {});
+              const std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>& liveOut = {},
+              const CallEffectsMap* callEffectsp = nullptr, bool skipFuncLocals = false);
 
 }  //namespace V3Cfg
 

@@ -146,7 +146,7 @@ std::unique_ptr<Graph> buildGraph(const ProcessList& procList) {
         const VNUser2InUse user2InUse;
         const VNUser3InUse user3InUse;
 
-        nodep->foreach([&](AstVarRef* refp) {
+        process.foreachVarRef([&](AstVarRef* refp) {
             AstVarScope* const vscp = refp->varScopep();
             SchedAcyclicVarVertex* const vvtxp = getVarVertex(vscp);
             // We want to cut the narrowest signals

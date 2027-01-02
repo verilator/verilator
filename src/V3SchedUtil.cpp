@@ -259,6 +259,458 @@ std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProce
     return implicitSensitivities;
 }
 
+namespace {
+using VarGrains = std::unordered_map<AstVarScope*, VIntervalSet<uint64_t>>;
+
+bool addGrains(VarGrains& dst, const VarGrains& src) {
+    bool changed = false;
+    for (const auto& pair : src) {
+        if (pair.second.empty()) continue;
+        VIntervalSet<uint64_t>& cur = dst[pair.first];
+        const VIntervalSet<uint64_t> prev = cur;
+        cur.add(pair.second);
+        if (!(cur == prev)) changed = true;
+    }
+    return changed;
+}
+
+void intersectGrains(VarGrains& dst, const VarGrains& src) {
+    for (auto it = dst.begin(); it != dst.end();) {
+        const auto sit = src.find(it->first);
+        if (sit == src.end()) {
+            it = dst.erase(it);
+            continue;
+        }
+        const VIntervalSet<uint64_t> missing = it->second.minus(sit->second);
+        if (!missing.empty()) it->second = it->second.minus(missing);
+        if (it->second.empty()) {
+            it = dst.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void addDefWrFromNode(VarGrains& dst, AstNode* nodep) {
+    const V3StaticPrefix prefixes{nodep};
+    for (const auto& pair : prefixes.varRefs()) {
+        if (pair.second.m_defWr.empty()) continue;
+        if (pair.first->varp()->isFuncLocal()) continue;
+        if (pair.first->varp()->ignoreSchedWrite()) continue;
+        dst[pair.first].add(pair.second.m_defWr);
+    }
+}
+
+struct BlockKillInfo final {
+    VarGrains m_directDefWr;  // Direct definite writes in this basic block
+    std::vector<const AstCFunc*> m_calls;  // Unconditional calls in this basic block
+};
+
+// Shared across all functions belonging to the same call-graph SCC.
+struct SccSummary final {
+    std::vector<AstVarRef*> m_refs;  // Transitive deduplicated non-local var refs
+    std::vector<const AstCFunc*> m_funcs;  // Transitive deduplicated non-DPI callees
+    bool m_callsDpiContext = false;  // True if any reachable callee calls a context DPI import
+};
+
+struct FuncSummary final {
+    std::shared_ptr<SccSummary> m_scc;  // Shared across functions in the same SCC
+    V3Cfg::CallEffects m_effects;  // Finalized live-in (m_gen) and must-write (m_kill)
+    bool m_hasLiveness = false;  // True if m_effects has been computed
+};
+
+struct CallGraphData final {
+    std::vector<AstVarRef*> m_directRefs;  // Non-local var refs directly inside funcp
+    std::vector<AstCFunc*> m_directCallees;  // Non-DPI callees directly called by funcp
+    bool m_directDpiContext = false;  // True if funcp directly calls a context DPI import
+};
+
+// Tarjan SCC finder producing SCCs in reverse topological order (callees before callers).
+struct TarjanState final {
+    const std::unordered_map<const AstCFunc*, CallGraphData>& m_graph;
+    std::unordered_map<const AstCFunc*, int> m_index;
+    std::unordered_map<const AstCFunc*, int> m_lowlink;
+    std::unordered_set<const AstCFunc*> m_onStack;
+    std::vector<const AstCFunc*> m_stack;
+    std::vector<std::vector<const AstCFunc*>> m_sccs;
+    int m_nextIndex = 0;
+
+    explicit TarjanState(const std::unordered_map<const AstCFunc*, CallGraphData>& graph)
+        : m_graph{graph} {}
+
+    void strongConnectRecurse(const AstCFunc* funcp) {
+        const int idx = m_nextIndex++;
+        m_index[funcp] = idx;
+        m_lowlink[funcp] = idx;
+        m_stack.push_back(funcp);
+        m_onStack.emplace(funcp);
+
+        const auto git = m_graph.find(funcp);
+        if (git != m_graph.end()) {
+            for (const AstCFunc* const calleep : git->second.m_directCallees) {
+                if (!m_graph.count(calleep)) continue;
+                const auto iit = m_index.find(calleep);
+                if (iit == m_index.end()) {
+                    strongConnectRecurse(calleep);
+                    m_lowlink[funcp] = std::min(m_lowlink[funcp], m_lowlink[calleep]);
+                } else if (m_onStack.count(calleep)) {
+                    m_lowlink[funcp] = std::min(m_lowlink[funcp], iit->second);
+                }
+            }
+        }
+
+        if (m_lowlink[funcp] == idx) {
+            std::vector<const AstCFunc*> scc;
+            while (true) {
+                const AstCFunc* const wp = m_stack.back();
+                m_stack.pop_back();
+                m_onStack.erase(wp);
+                scc.push_back(wp);
+                if (wp == funcp) break;
+            }
+            m_sccs.push_back(std::move(scc));
+        }
+    }
+};
+
+VarGrains computeFuncMustKill(const CfgGraph& cfg,
+                              const std::unordered_map<const CfgBlock*, BlockKillInfo>& blockInfo,
+                              const V3Cfg::CallEffectsMap& effects) {
+    CfgBlockMap<VarGrains> outKill = cfg.makeBlockMap<VarGrains>();
+    std::unordered_set<const CfgBlock*> visited;
+    bool cfgChanged = true;
+    while (cfgChanged) {
+        cfgChanged = false;
+        for (const V3GraphVertex& vtx : cfg.vertices()) {
+            const CfgBlock& bb = static_cast<const CfgBlock&>(vtx);
+            VarGrains cur;
+            bool hasPred = false;
+            if (&bb == &cfg.enter()) {
+                hasPred = true;
+            } else {
+                bb.forEachPredecessor([&](const CfgBlock& pred) {
+                    if (!visited.count(&pred)) return;
+                    if (!hasPred) {
+                        cur = outKill[pred];
+                        hasPred = true;
+                    } else {
+                        intersectGrains(cur, outKill[pred]);
+                    }
+                });
+            }
+            if (!hasPred) continue;
+            const auto bit = blockInfo.find(&bb);
+            if (bit != blockInfo.end()) {
+                addGrains(cur, bit->second.m_directDefWr);
+                for (const AstCFunc* const calleep : bit->second.m_calls) {
+                    const auto eit = effects.find(calleep);
+                    if (eit != effects.end() && eit->second.m_kill) {
+                        addGrains(cur, *eit->second.m_kill);
+                    }
+                }
+            }
+            if (!visited.count(&bb) || !(cur == outKill[bb])) {
+                visited.emplace(&bb);
+                outKill[bb] = std::move(cur);
+                cfgChanged = true;
+            }
+        }
+    }
+    return visited.count(&cfg.exit()) ? outKill[cfg.exit()] : VarGrains{};
+}
+
+VarGrains cfgLiveInMap(const CfgGraph& cfg, const V3Cfg::CallEffectsMap& effects) {
+    VarGrains result;
+    for (auto& pair : V3Cfg::liveVarScopes(cfg, {}, &effects, /*skipFuncLocals=*/true)) {
+        if (!pair.second.empty()) result.emplace(pair.first, std::move(pair.second));
+    }
+    return result;
+}
+}  // namespace
+
+struct RecursiveCallCache::Impl final {
+    std::unordered_map<const AstCFunc*, FuncSummary> m_funcs;
+
+    void ensureAnalyzed(AstCFunc* rootp, bool needLiveness) {
+        auto existing = m_funcs.find(rootp);
+        if (existing != m_funcs.end() && (!needLiveness || existing->second.m_hasLiveness)) {
+            return;
+        }
+
+        // Collect the uncached reachable subgraph needing analysis.
+        std::unordered_map<const AstCFunc*, CallGraphData> graph;
+        std::vector<AstCFunc*> worklist{rootp};
+        std::unordered_set<const AstCFunc*> queued{rootp};
+        while (!worklist.empty()) {
+            AstCFunc* const funcp = worklist.back();
+            worklist.pop_back();
+            const auto fit = m_funcs.find(funcp);
+            if (fit != m_funcs.end() && (!needLiveness || fit->second.m_hasLiveness)) continue;
+
+            CallGraphData data;
+            std::unordered_set<const AstCFunc*> seenCallees;
+            funcp->foreach([&](AstVarRef* refp) {
+                if (!refp->varp()->isFuncLocal()) data.m_directRefs.push_back(refp);
+            });
+            funcp->foreach([&](const AstNodeCCall* callp) {
+                AstCFunc* const calleep = callp->funcp();
+                if (calleep->dpiImportWrapper()) {
+                    if (calleep->dpiContext()) data.m_directDpiContext = true;
+                    return;
+                }
+                if (seenCallees.emplace(calleep).second) {
+                    data.m_directCallees.push_back(calleep);
+                    if (queued.emplace(calleep).second) worklist.push_back(calleep);
+                }
+            });
+            graph.emplace(funcp, std::move(data));
+        }
+
+        // Compute SCCs in reverse topological order (callees before callers).
+        TarjanState tarjan{graph};
+        for (const auto& pair : graph) {
+            if (!tarjan.m_index.count(pair.first)) tarjan.strongConnectRecurse(pair.first);
+        }
+
+        for (const std::vector<const AstCFunc*>& scc : tarjan.m_sccs) {
+            std::unordered_set<const AstCFunc*> sccSet{scc.begin(), scc.end()};
+
+            // Reuse existing SccSummary when only upgrading liveness.
+            std::shared_ptr<SccSummary> sccSummary;
+            const auto firstIt = m_funcs.find(scc.front());
+            if (firstIt != m_funcs.end() && firstIt->second.m_scc) {
+                sccSummary = firstIt->second.m_scc;
+            } else {
+                sccSummary = std::make_shared<SccSummary>();
+                std::unordered_set<AstVarRef*> seenRefs;
+                std::unordered_set<const AstCFunc*> seenFuncs;
+                std::unordered_set<const SccSummary*> seenChildSccs;
+                for (const AstCFunc* const funcp : scc) {
+                    if (seenFuncs.emplace(funcp).second) sccSummary->m_funcs.push_back(funcp);
+                    const CallGraphData& data = graph.at(funcp);
+                    if (data.m_directDpiContext) sccSummary->m_callsDpiContext = true;
+                    for (AstVarRef* const refp : data.m_directRefs) {
+                        if (seenRefs.emplace(refp).second) sccSummary->m_refs.push_back(refp);
+                    }
+                    for (const AstCFunc* const calleep : data.m_directCallees) {
+                        if (sccSet.count(calleep)) continue;
+                        const std::shared_ptr<SccSummary>& childScc = m_funcs.at(calleep).m_scc;
+                        if (!seenChildSccs.emplace(childScc.get()).second) continue;
+                        if (childScc->m_callsDpiContext) sccSummary->m_callsDpiContext = true;
+                        for (AstVarRef* const refp : childScc->m_refs) {
+                            if (seenRefs.emplace(refp).second) sccSummary->m_refs.push_back(refp);
+                        }
+                        for (const AstCFunc* const f : childScc->m_funcs) {
+                            if (seenFuncs.emplace(f).second) sccSummary->m_funcs.push_back(f);
+                        }
+                    }
+                }
+            }
+
+            if (!needLiveness) {
+                for (const AstCFunc* const funcp : scc) {
+                    FuncSummary& fs = m_funcs[funcp];
+                    fs.m_scc = sccSummary;
+                }
+                continue;
+            }
+
+            // Build CFGs and per-block kill summaries once per function in the SCC.
+            std::unordered_map<const AstCFunc*, std::unique_ptr<CfgGraph>> cfgMap;
+            std::unordered_map<const AstCFunc*,
+                               std::unordered_map<const CfgBlock*, BlockKillInfo>>
+                killInfoMap;
+            std::unordered_map<const AstCFunc*, std::vector<const AstCFunc*>> callers;
+            V3Cfg::CallEffectsMap childEffects;
+            VarGrains allWritten;
+
+            for (const AstCFunc* const funcp : scc) {
+                const CallGraphData& data = graph.at(funcp);
+                for (const AstCFunc* const calleep : data.m_directCallees) {
+                    if (sccSet.count(calleep)) {
+                        callers[calleep].push_back(funcp);
+                    } else {
+                        childEffects.emplace(calleep, m_funcs.at(calleep).m_effects);
+                        if (const auto& ck = m_funcs.at(calleep).m_effects.m_kill) {
+                            addGrains(allWritten, *ck);
+                        }
+                    }
+                }
+                if (!funcp->stmtsp()) continue;
+                std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(funcp->stmtsp());
+                auto& bmap = killInfoMap[funcp];
+                for (const V3GraphVertex& vtx : cfgp->vertices()) {
+                    const CfgBlock& bb = static_cast<const CfgBlock&>(vtx);
+                    BlockKillInfo binfo;
+                    for (AstNodeStmt* const stmtp : bb.stmtps()) {
+                        if (const AstAssign* const ap = VN_CAST(stmtp, Assign)) {
+                            addDefWrFromNode(binfo.m_directDefWr, ap->lhsp());
+                        } else if (const AstAssignW* const awp = VN_CAST(stmtp, AssignW)) {
+                            addDefWrFromNode(binfo.m_directDefWr, awp->lhsp());
+                        } else if (const AstSFormat* const sp = VN_CAST(stmtp, SFormat)) {
+                            addDefWrFromNode(binfo.m_directDefWr, sp->lhsp());
+                        } else if (VN_IS(stmtp, StmtExpr) || VN_IS(stmtp, CAwait)) {
+                            AstNodeExpr* const exprp = VN_IS(stmtp, StmtExpr)
+                                                           ? VN_AS(stmtp, StmtExpr)->exprp()
+                                                           : VN_AS(stmtp, CAwait)->exprp();
+                            if (const AstNodeCCall* const callp = VN_CAST(exprp, NodeCCall)) {
+                                binfo.m_calls.push_back(callp->funcp());
+                                for (AstNodeExpr* const argp : callp->argspList()) {
+                                    if (VN_IS(argp, VarRef)) {
+                                        addDefWrFromNode(binfo.m_directDefWr, argp);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    addGrains(allWritten, binfo.m_directDefWr);
+                    if (!binfo.m_directDefWr.empty() || !binfo.m_calls.empty()) {
+                        bmap.emplace(&bb, std::move(binfo));
+                    }
+                }
+                cfgMap.emplace(funcp, std::move(cfgp));
+            }
+
+            // Compute must-write (m_kill) greatest fixed point via worklist when possible.
+            V3Cfg::CallEffectsMap effects = childEffects;
+            bool anyKill = false;
+            if (!allWritten.empty()) {
+                auto allWrittenPtr = std::make_shared<const VarGrains>(std::move(allWritten));
+                std::vector<const AstCFunc*> wl;
+                std::unordered_set<const AstCFunc*> inWl;
+                for (const AstCFunc* const funcp : scc) {
+                    effects[funcp].m_kill = allWrittenPtr;
+                    wl.push_back(funcp);
+                    inWl.emplace(funcp);
+                }
+                while (!wl.empty()) {
+                    const AstCFunc* const funcp = wl.back();
+                    wl.pop_back();
+                    inWl.erase(funcp);
+                    const auto cit = cfgMap.find(funcp);
+                    VarGrains newKill
+                        = cit == cfgMap.end()
+                              ? VarGrains{}
+                              : computeFuncMustKill(*cit->second, killInfoMap[funcp], effects);
+                    const auto& oldKill = effects[funcp].m_kill;
+                    const bool changed = oldKill ? !(newKill == *oldKill) : !newKill.empty();
+                    if (changed) {
+                        effects[funcp].m_kill = newKill.empty()
+                                                    ? nullptr
+                                                    : std::make_shared<const VarGrains>(
+                                                          std::move(newKill));
+                        const auto clit = callers.find(funcp);
+                        if (clit != callers.end()) {
+                            for (const AstCFunc* const callerp : clit->second) {
+                                if (inWl.emplace(callerp).second) wl.push_back(callerp);
+                            }
+                        }
+                    }
+                }
+                for (const AstCFunc* const funcp : scc) {
+                    if (effects[funcp].m_kill) {
+                        anyKill = true;
+                        break;
+                    }
+                }
+            }
+
+            // Compute live-in (m_gen) via V3Cfg::liveVarScopes.
+            if (!anyKill) {
+                // Fast path: with no must-writes in the SCC, every member shares the union of
+                // direct live-ins across the SCC (O(N) CFG runs instead of O(N^2)).
+                auto sccLiveIn = std::make_shared<VarGrains>();
+                for (const AstCFunc* const funcp : scc) {
+                    const auto cit = cfgMap.find(funcp);
+                    if (cit == cfgMap.end()) continue;
+                    addGrains(*sccLiveIn, cfgLiveInMap(*cit->second, childEffects));
+                }
+                const auto sharedLive = sccLiveIn->empty() ? nullptr : std::move(sccLiveIn);
+                for (const AstCFunc* const funcp : scc) {
+                    FuncSummary& fs = m_funcs[funcp];
+                    fs.m_scc = sccSummary;
+                    fs.m_effects.m_gen = sharedLive;
+                    fs.m_effects.m_kill = nullptr;
+                    fs.m_hasLiveness = true;
+                }
+            } else {
+                // Worklist least fixed point when some SCC member has non-empty must-write.
+                std::vector<const AstCFunc*> wl;
+                std::unordered_set<const AstCFunc*> inWl;
+                for (const AstCFunc* const funcp : scc) {
+                    if (cfgMap.count(funcp)) {
+                        wl.push_back(funcp);
+                        inWl.emplace(funcp);
+                    }
+                }
+                while (!wl.empty()) {
+                    const AstCFunc* const funcp = wl.back();
+                    wl.pop_back();
+                    inWl.erase(funcp);
+                    VarGrains updated = effects[funcp].m_gen ? *effects[funcp].m_gen : VarGrains{};
+                    if (addGrains(updated, cfgLiveInMap(*cfgMap.at(funcp), effects))) {
+                        effects[funcp].m_gen
+                            = std::make_shared<const VarGrains>(std::move(updated));
+                        const auto clit = callers.find(funcp);
+                        if (clit != callers.end()) {
+                            for (const AstCFunc* const callerp : clit->second) {
+                                if (inWl.emplace(callerp).second) wl.push_back(callerp);
+                            }
+                        }
+                    }
+                }
+                for (const AstCFunc* const funcp : scc) {
+                    FuncSummary& fs = m_funcs[funcp];
+                    fs.m_scc = sccSummary;
+                    fs.m_effects = std::move(effects[funcp]);
+                    fs.m_hasLiveness = true;
+                }
+            }
+        }
+    }
+};
+
+RecursiveCallCache::RecursiveCallCache()
+    : m_implp{std::make_unique<Impl>()} {}
+RecursiveCallCache::~RecursiveCallCache() = default;
+
+bool RecursiveCallCache::collect(const AstNodeProcedure* procp, bool computeSen,
+                                 RecursiveCallInfo& out,
+                                 std::unordered_set<const AstVarScope*>& senOut) {
+    std::unordered_set<AstVarRef*> seenRefs;
+    std::unordered_set<const AstCFunc*> seenFuncs;
+    std::unordered_set<const SccSummary*> seenSccs;
+    std::unordered_set<const AstCFunc*> seenRoots;
+    V3Cfg::CallEffectsMap rootEffects;
+    procp->foreach([&](const AstNodeCCall* callp) {
+        AstCFunc* const funcp = callp->funcp();
+        if (!funcp->recursive() || funcp->dpiImportWrapper()) return;
+        if (!seenRoots.emplace(funcp).second) return;
+        m_implp->ensureAnalyzed(funcp, computeSen);
+        const FuncSummary& summary = m_implp->m_funcs.at(funcp);
+        if (seenSccs.emplace(summary.m_scc.get()).second) {
+            for (AstVarRef* const refp : summary.m_scc->m_refs) {
+                if (seenRefs.emplace(refp).second) out.m_refs.push_back(refp);
+            }
+            for (const AstCFunc* const f : summary.m_scc->m_funcs) {
+                if (seenFuncs.emplace(f).second) out.m_funcs.push_back(f);
+            }
+            if (summary.m_scc->m_callsDpiContext) out.m_callsDpiContext = true;
+        }
+        if (computeSen) rootEffects.emplace(funcp, summary.m_effects);
+    });
+    if (!computeSen || seenRoots.empty()) return false;
+
+    const std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(procp->stmtsp());
+    for (const auto& pair : V3Cfg::liveVarScopes(*cfgp, {}, &rootEffects)) {
+        senOut.emplace(pair.first);
+    }
+    VarScopeSet forceReadEdgeIgnores;
+    collectForceReadEdgeIgnores(procp, forceReadEdgeIgnores, &out.m_refs, &out.m_funcs);
+    for (const AstVarScope* const vscp : forceReadEdgeIgnores) senOut.erase(vscp);
+    return true;
+}
+
 }  // namespace util
 
 }  // namespace V3Sched

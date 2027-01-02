@@ -191,8 +191,9 @@ class SchedGraphBuilder final {
 
         // Add edges based on references
         V3Sched::util::VarScopeSet forceReadEdgeIgnores;
-        V3Sched::util::collectForceReadEdgeIgnores(nodep, forceReadEdgeIgnores);
-        nodep->foreach([this, logicVtxp, &forceReadEdgeIgnores](const AstVarRef* vrefp) {
+        V3Sched::util::collectForceReadEdgeIgnores(nodep, forceReadEdgeIgnores,
+                                                   &process.m_callRefs, &process.m_callFuncs);
+        process.foreachVarRef([this, logicVtxp, &forceReadEdgeIgnores](const AstVarRef* vrefp) {
             AstVarScope* const vscp = vrefp->varScopep();
             if (vrefp->access().isReadOrRW() && m_readTriggersThisLogic(vscp)
                 && !forceReadEdgeIgnores.count(vscp)) {
@@ -205,11 +206,17 @@ class SchedGraphBuilder final {
 
         // If the logic calls a 'context' DPI import, it might fire the DPI Export trigger
         if (m_dpiExportTriggerp) {
-            nodep->foreach([this, logicVtxp](const AstCCall* callp) {
-                if (!callp->funcp()->dpiImportWrapper()) return;
-                if (!callp->funcp()->dpiContext()) return;
+            bool callsDpiContext = process.m_callDpiContext;
+            if (!callsDpiContext) {
+                nodep->foreach([&callsDpiContext](const AstCCall* callp) {
+                    if (callp->funcp()->dpiImportWrapper() && callp->funcp()->dpiContext()) {
+                        callsDpiContext = true;
+                    }
+                });
+            }
+            if (callsDpiContext) {
                 new V3GraphEdge{m_graphp, logicVtxp, getVarVertex(m_dpiExportTriggerp), 10};
-            });
+            }
         }
     }
 
@@ -347,18 +354,16 @@ LogicRegions partition(LogicClasses& logicClasses) {
         const VNUser1InUse user1InUse;  // AstVarScope::user1() -> bool: read in Active region
         const VNUser2InUse user2InUse;  // AstVarScope::user2() -> bool: written in Active region
 
-        const auto markVars = [](AstNode* nodep) {
-            nodep->foreach([](const AstNodeVarRef* vrefp) {
-                AstVarScope* const vscp = vrefp->varScopep();
-                if (vrefp->access().isReadOrRW()) vscp->user1(true);
-                if (vrefp->access().isWriteOrRW() && !vrefp->varp()->ignoreSchedWrite())
-                    vscp->user2(true);
-            });
+        const auto markRef = [](const AstNodeVarRef* vrefp) {
+            AstVarScope* const vscp = vrefp->varScopep();
+            if (vrefp->access().isReadOrRW()) vscp->user1(true);
+            if (vrefp->access().isWriteOrRW() && !vrefp->varp()->ignoreSchedWrite())
+                vscp->user2(true);
         };
 
         for (const Process& process : result.m_act) {
-            markVars(process.m_senTreep);
-            markVars(process.m_procp);
+            process.m_senTreep->foreach(markRef);
+            process.foreachVarRef(markRef);
         }
 
         // AstAlwaysPre and AstAlwaysPost only appear in clocked logic

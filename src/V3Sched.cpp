@@ -201,6 +201,7 @@ void createEvalRegion(
 
 LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
     LogicClasses result;
+    util::RecursiveCallCache callCache;
     VNDeleter deleter;  // Deletes the AstActives once their processes are moved
 
     netlistp->foreach([&](AstScope* scopep) {
@@ -243,21 +244,28 @@ LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
             while (AstNodeProcedure* const procp = activep->procsp()) {
                 procp->unlinkFrBack();
                 // Only combinational logic has implicit sensitivities
-                std::unordered_set<const AstVarScope*> implicitSensitivities;
-                if (senTreep->hasCombo()) {
-                    implicitSensitivities = util::computeImplicitSensitivities(procp);
+                Process process{scopep, senTreep, procp, {}};
+                util::RecursiveCallInfo callInfo;
+                const bool hasCombo = senTreep->hasCombo();
+                const bool computedSen
+                    = callCache.collect(procp, hasCombo, callInfo, process.m_implicitSen);
+                process.m_callRefs = std::move(callInfo.m_refs);
+                process.m_callFuncs = std::move(callInfo.m_funcs);
+                process.m_callDpiContext = callInfo.m_callsDpiContext;
+                if (hasCombo && !computedSen) {
+                    process.m_implicitSen = util::computeImplicitSensitivities(procp);
                 }
                 ProcessList* procListp = logicClassp;
                 if (logicClassp == &result.m_comb) {
                     // Combinational logic without implicit sensitivities is really an
                     // initial block in disguise, V3Order would prune it otherwise.
-                    if (implicitSensitivities.empty()) {
+                    if (process.m_implicitSen.empty()) {
                         procListp = &result.m_initial;
                     } else if (procp->rtmdOnlyComb()) {
                         procListp = &result.m_rtmdComb;
                     }
                 }
-                procListp->add({scopep, senTreep, procp, std::move(implicitSensitivities)});
+                procListp->add(std::move(process));
             }
             VL_DO_DANGLING(deleter.pushDeletep(activep->unlinkFrBack()), activep);
         });
@@ -442,7 +450,7 @@ void createIcoRegion(AstNetlist* netlistp, AstCFunc* const initFuncp,
     // so we can make them sc_sensitive
     if (v3Global.opt.systemC()) {
         for (const Process& process : logic) {
-            process.m_procp->foreach([](AstVarRef* refp) {
+            process.foreachVarRef([](AstVarRef* refp) {
                 if (refp->access().isWriteOnly()) return;
                 AstVarScope* const vscp = refp->varScopep();
                 if (vscp->scopep()->isTop() && vscp->varp()->isNonOutput()) {
