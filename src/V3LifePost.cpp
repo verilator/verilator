@@ -68,6 +68,8 @@
 
 #include "V3LifePost.h"
 
+#include "V3CallTargets.h"
+#include "V3Container.h"
 #include "V3ExecGraph.h"
 #include "V3GraphPathChecker.h"
 #include "V3Stats.h"
@@ -126,9 +128,11 @@ class LifePostDlyVisitor final : public VNVisitorConst {
 
     // NODE STATE
     // AstVarScope::user1()    -> bool: referenced outside _eval__nba
+    // AstVarScope::user2()    -> bool: accessed by an entry-point or DPI callee in _eval__nba
     // AstVarScope::user4p()   -> AstVarScope*: Replacement variable
     // AstExecGraph::user1p()  -> GraphPathChecker*: path checker for this AstExecGraph
     const VNUser1InUse m_inuser1;
+    const VNUser2InUse m_inuser2;
     const VNUser4InUse m_inuser4;
 
     // STATE
@@ -147,6 +151,9 @@ class LifePostDlyVisitor final : public VNVisitorConst {
     std::vector<std::unique_ptr<GraphPathChecker>> m_checkers;  // Storage for exec graph checkers
     const AstCFunc* const m_nbaFuncp;  // The 'nba' region entry point
     bool m_inEvalNba = false;  // Traversing under the 'nba' region entry point
+    bool m_nbaCallsDpiContext = false;  // Context DPI import called in _eval__nba
+    std::vector<const AstNodeCCall*> m_nbaCallps;  // Entry-point calls in _eval__nba
+    std::vector<AstCFunc*> m_dpiExportImplps;  // DPI export implementations
 
     // METHODS
     void narrowCopies(AstNodeAssign* postp, AstVarScope* dVscp,
@@ -211,8 +218,8 @@ class LifePostDlyVisitor final : public VNVisitorConst {
                 // V3Order always serializes writes so they cannot be concurrent
                 UASSERT_OBJ(dWrites[0] < dWrites[1], dVscp, "Concurrent writes");
                 const bool qRdOK = [&]() {
-                    // Reads through a virtual interface are not in 'm_reads'
-                    if (qVscp->varp()->sensIfacep()) return false;
+                    // Accesses via virtual interface or callee (virtual/DPI) are not tracked
+                    if (qVscp->varp()->sensIfacep() || qVscp->user2()) return false;
                     for (const Location<AstVarRef>& qRead : m_reads[qVscp]) {
                         if (assign < qRead) continue;
                         // Check from 2nd write of 'd'
@@ -245,11 +252,50 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         iterateChildrenConst(nodep);
     }
 
+    // Mark all optimizeLifePost() VarScopes reachable from entry-point or context DPI calls
+    // invoked in _eval__nba so squashAssignposts() preserves their NBA shadow copies.
+    void markNbaCalleeVars() {
+        const std::unique_ptr<V3CallTargets> callTargetsp = V3CallTargets::build();
+        VInsertionSet<AstCFunc*> worklist;
+        bool dpiExportsQueued = false;
+        const auto enqueueDpiExports = [&]() {
+            if (dpiExportsQueued) return;
+            dpiExportsQueued = true;
+            worklist.insert(m_dpiExportImplps.begin(), m_dpiExportImplps.end());
+        };
+        for (const AstNodeCCall* const callp : m_nbaCallps) {
+            const std::vector<AstCFunc*>& targets = callTargetsp->getTargets(callp);
+            worklist.insert(targets.begin(), targets.end());
+        }
+        if (m_nbaCallsDpiContext) enqueueDpiExports();
+        for (size_t i = 0; i < worklist.size(); ++i) {
+            worklist[i]->foreach([&](AstNode* subp) {
+                if (const AstVarRef* const refp = VN_CAST(subp, VarRef)) {
+                    if (refp->varScopep()->optimizeLifePost()) refp->varScopep()->user2(true);
+                    return;
+                }
+                if (const AstNodeCCall* const callp = VN_CAST(subp, NodeCCall)) {
+                    AstCFunc* const calleep = callp->funcp();
+                    if (calleep->dpiImportWrapper()) {
+                        if (calleep->dpiContext()) enqueueDpiExports();
+                        return;
+                    }
+                    const std::vector<AstCFunc*>& targets = callTargetsp->getTargets(callp);
+                    worklist.insert(targets.begin(), targets.end());
+                }
+            });
+        }
+    }
+
     // VISITORS
     void visit(AstNetlist* nodep) override {
         // First, build maps of every location (mtask and sequence
         // within the mtask) where each varscope is read, and written.
         iterateChildrenConst(nodep);
+
+        if (!m_nbaCallps.empty() || (m_nbaCallsDpiContext && !m_dpiExportImplps.empty())) {
+            markNbaCalleeVars();
+        }
 
         // We need to be able to pick up the first write of each variable.
         // V3Order serializes all writes, and we trace AstExecGraph in
@@ -327,10 +373,21 @@ class LifePostDlyVisitor final : public VNVisitorConst {
     }
     void visit(AstNodeCCall* nodep) override {
         iterateChildrenConst(nodep);
+        AstCFunc* const funcp = nodep->funcp();
+        if (m_inEvalNba) {
+            if (funcp->dpiImportWrapper()) {
+                if (funcp->dpiContext()) m_nbaCallsDpiContext = true;
+                return;
+            }
+            if (funcp->entryPoint()) {
+                m_nbaCallps.push_back(nodep);
+                return;
+            }
+        }
         // Entry points are roots of the trace, no need to do it here
-        if (nodep->funcp()->entryPoint()) return;
-        // Trace cellee
-        trace(nodep->funcp());
+        if (funcp->entryPoint()) return;
+        // Trace callee
+        trace(funcp);
     }
     void visit(AstExecGraph* nodep) override {
         UASSERT_OBJ(!m_execGraphp, nodep, "Nested AstExecGraph");
@@ -354,6 +411,7 @@ class LifePostDlyVisitor final : public VNVisitorConst {
         }
     }
     void visit(AstCFunc* nodep) override {
+        if (nodep->dpiExportImpl()) m_dpiExportImplps.push_back(nodep);
         // Start a trace from each entry point
         if (nodep->entryPoint()) trace(nodep);
     }
