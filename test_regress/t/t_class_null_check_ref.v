@@ -10,7 +10,20 @@
 // verilog_format: on
 
 class Cls;
+  static Cls pool[$];
   int x;
+  // Drops the caller's only handle to this object, then makes a new one
+  function Cls renew(int i);
+    renew = null;
+    if (i < 0) return null;
+    x = i;
+    renew = this;
+  endfunction
+  function void repool(int i);
+    pool.delete();
+    x = i;
+    pool.push_back(this);
+  endfunction
 endclass
 
 module t;
@@ -24,6 +37,33 @@ module t;
   endtask
 
   initial begin
+    h = new;
+    // Kept again twice in a time step
+    h = h.renew(4);
+    h = h.renew(5);
+    begin
+      automatic Cls c = new;
+      Cls::pool.push_back(c);
+      c = null;
+    end
+    Cls::pool[0].repool(6);
+    // The objects, if freed at the end of this time step, may have their memory reused
+    #1;
+    repeat (16) begin
+      automatic Cls c = new;
+      others.push_back(c);
+    end
+    `checkd(h.x, 5);
+    `checkd(Cls::pool[0].x, 6);
+    // Kept again in a later time step
+    Cls::pool[0].repool(7);
+    #1;
+    repeat (16) begin
+      automatic Cls c = new;
+      others.push_back(c);
+    end
+    `checkd(Cls::pool[0].x, 7);
+
     h = new;
     fork
       write_later(h.x);

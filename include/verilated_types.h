@@ -2473,6 +2473,8 @@ class VlDeletable VL_NOT_FINAL {
 public:
     VlDeletable() = default;
     virtual ~VlDeletable() = default;
+    // True if referenced again since queued for deletion; then VlDeleter does not delete it
+    virtual bool revived() { return false; }
 };
 
 //===================================================================
@@ -2520,18 +2522,23 @@ class VlClass VL_NOT_FINAL : public VlDeletable {
 
     // MEMBERS
     std::atomic<size_t> m_counter{1};  // Reference count for this object
+    std::atomic<bool> m_queued{false};  // In the deleter's queue
     VlDeleter* m_deleterp = nullptr;  // The deleter that will delete this object
 
     // METHODS
-    // Atomically increments the reference counter
-    void refCountInc() VL_MT_SAFE {
-        VL_DEBUG_IFDEF(assert(m_counter););  // If zero, we might have already deleted
-        ++m_counter;
-    }
+    // Atomically increments the reference counter.  From zero, as a method makes a handle from
+    // 'this' after dropping the last handle, the object is kept (see revived()).
+    void refCountInc() VL_MT_SAFE { ++m_counter; }
     // Atomically decrements the reference counter. Assuming VlClassRef semantics are sound, it
     // should never get called at m_counter == 0.
     void refCountDec() VL_MT_SAFE {
-        if (!--m_counter) m_deleterp->put(this);
+        if (!--m_counter && !m_queued.exchange(true)) m_deleterp->put(this);
+    }
+    // VlDeleter runs this between evaluations, so no handle changes meanwhile
+    bool revived() override {
+        if (!m_counter) return false;
+        m_queued = false;  // So that it is queued again when its count next reaches zero
+        return true;
     }
 
 public:
