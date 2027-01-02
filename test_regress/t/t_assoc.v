@@ -487,6 +487,17 @@ module t (
       `checkp(n.inner.f, "'{'{}, '{'h8}}");
     end
 
+    begin
+      // An element that is an unpacked array of wide values
+      bit [95:0] aw[int][2];
+      bit [95:0] w[2];
+      aw[3][0] = 96'h1234_5678_9abc_def0_1234_5678;
+      aw[3][1] = 96'h8765_4321_0fed_cba9_8765_4321;
+      w = aw[3];
+      `checkh(w[0], 96'h1234_5678_9abc_def0_1234_5678);
+      `checkh(w[1], 96'h8765_4321_0fed_cba9_8765_4321);
+    end
+
     $write("*-* All Finished *-*\n");
     $finish;
   end
