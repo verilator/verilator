@@ -5606,28 +5606,25 @@ stream_concatenation<nodeExprp>:    // ==IEEE: stream_concatenation
         ;
 
 stream_expression<nodeExprp>:   // ==IEEE: stream_expression
-        //                      // IEEE: array_range_expression expanded below
                 expr                                    { $$ = $1; }
-        |       expr yWITH__BRA '[' expr ']'
-                        { $$ = $1; BBUNSUP($2, "Unsupported: with[] stream expression"); }
-        |       expr yWITH__BRA '[' expr ':' expr ']'
-                        { $$ = $1; BBUNSUP($2, "Unsupported: with[] stream expression"); }
-        |       expr yWITH__BRA '[' expr yP_PLUSCOLON  expr ']'
-                        { $$ = $1; BBUNSUP($2, "Unsupported: with[] stream expression"); }
-        |       expr yWITH__BRA '[' expr yP_MINUSCOLON expr ']'
-                        { $$ = $1; BBUNSUP($2, "Unsupported: with[] stream expression"); }
+        |       stream_expressionWith                   { $$ = $1; }
         ;
 
 stream_expressionOrDataType<nodep>:     // IEEE: from streaming_concatenation
                 exprOrDataType                          { $$ = $1; }
-        |       expr yWITH__BRA '[' expr ']'
-                        { $$ = $1; BBUNSUP($2, "Unsupported: with[] stream expression"); }
+        |       stream_expressionWith                   { $$ = $1; }
+        ;
+
+stream_expressionWith<nodeExprp>:   // IEEE: part of stream_expression
+        //                      // IEEE: array_range_expression expanded below
+                expr yWITH__BRA '[' expr ']'
+                        { $$ = new AstStreamWith{$2, new AstSelBit{$2, $1, $4}}; }
         |       expr yWITH__BRA '[' expr ':' expr ']'
-                        { $$ = $1; BBUNSUP($2, "Unsupported: with[] stream expression"); }
+                        { $$ = new AstStreamWith{$2, new AstSelExtract{$2, $1, $4, $6}}; }
         |       expr yWITH__BRA '[' expr yP_PLUSCOLON  expr ']'
-                        { $$ = $1; BBUNSUP($2, "Unsupported: with[] stream expression"); }
+                        { $$ = new AstStreamWith{$2, new AstSelPlus{$2, $1, $4, $6}}; }
         |       expr yWITH__BRA '[' expr yP_MINUSCOLON expr ']'
-                        { $$ = $1; BBUNSUP($2, "Unsupported: with[] stream expression"); }
+                        { $$ = new AstStreamWith{$2, new AstSelMinus{$2, $1, $4, $6}}; }
         ;
 
 //************************************************

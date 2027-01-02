@@ -1316,6 +1316,13 @@ class WidthVisitor final : public VNVisitor {
 
         return VN_IS(backp, NodeAssign);
     }
+    void visit(AstStreamWith* nodep) override {
+        nodep->v3warn(E_UNSUPPORTED, "Unsupported: with[] stream expression");
+        AstNodeExpr* const fromp = nodep->selp()->fromp()->unlinkFrBack();
+        nodep->replaceWith(fromp);
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+        userIterate(fromp, m_vup);
+    }
     void visit(AstNodeStream* nodep) override {
         const bool nested = m_streamConcat;  // In the concatenation of another stream
         VL_RESTORER(m_streamConcat);

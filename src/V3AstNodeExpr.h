@@ -2819,6 +2819,22 @@ public:
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
+class AstStreamWith final : public AstNodeExpr {
+    // Streamed array with its range, as in {<<{array with [range]}} (IEEE 1800-2023 11.4.14.4)
+    // The kind of range is the type of selp, whose fromp is the streamed array
+    // @astgen op1 := selp : AstNodePreSel
+public:
+    AstStreamWith(FileLine* fl, AstNodePreSel* selp)
+        : ASTGEN_SUPER_StreamWith(fl) {
+        this->selp(selp);
+    }
+    ASTGEN_MEMBERS_AstStreamWith;
+    string emitVerilog() override { V3ERROR_NA_RETURN(""); }
+    string emitC() override { V3ERROR_NA_RETURN(""); }
+    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
+    bool isPure() override { return selp()->isPure(); }
+    bool sameNode(const AstNode* /*samep*/) const override { return true; }
+};
 class AstStructSel final : public AstNodeExpr {
     // Unpacked struct/union member access
     // Parents: math|stmt

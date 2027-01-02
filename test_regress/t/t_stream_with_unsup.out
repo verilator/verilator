@@ -1,0 +1,98 @@
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:57:38: Unsupported: with[] stream expression
+                                                 : ... note: In instance 't'
+   57 |       {<< 8 {o_header, o_len, o_data with [0 +: o_len], o_crc}} = pkt;
+      |                                      ^~~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:70:21: Unsupported: with[] stream expression
+                                                 : ... note: In instance 't'
+   70 |       {<<8{len, dyn with [len]}} = src;
+      |                     ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:82:21: Unsupported: with[] stream expression
+                                                 : ... note: In instance 't'
+   82 |       {<<8{len, dyn with [0 : len - 1]}} = src;
+      |                     ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:93:21: Unsupported: with[] stream expression
+                                                 : ... note: In instance 't'
+   93 |       {<<8{len, dyn with [0 +: len]}} = src;
+      |                     ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:104:21: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  104 |       {<<8{len, dyn with [len - 1 -: len]}} = src;
+      |                     ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:115:21: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  115 |       {>>8{len, que with [1 : len]}} = src;
+      |                     ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:126:21: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  126 |       {>>8{len, que with [1 +: len]}} = src;
+      |                     ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:137:21: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  137 |       {>>8{len, que with [len -: 2]}} = src;
+      |                     ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:147:15: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  147 |       {>>{arr with [1]}} = wide;
+      |               ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:156:15: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  156 |       {>>{arr with [1:2]}} = wide;
+      |               ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:165:15: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  165 |       {>>{arr with [1+:2]}} = wide;
+      |               ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:174:15: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  174 |       {>>{arr with [3-:2]}} = wide;
+      |               ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:187:28: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  187 |       pkt = {<<8{head, dyn with [len]}};
+      |                            ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:200:28: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  200 |       pkt = {<<8{head, dyn with [0 : len - 1]}};
+      |                            ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:214:28: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  214 |       pkt = {<<8{head, dyn with [0 +: len]}};
+      |                            ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:228:28: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  228 |       pkt = {<<8{head, dyn with [len - 1 -: len]}};
+      |                            ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:241:28: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  241 |       pkt = {>>8{head, que with [1]}};
+      |                            ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:253:28: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  253 |       pkt = {>>8{head, que with [1 : 2]}};
+      |                            ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:266:28: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  266 |       pkt = {>>8{head, que with [1 +: 2]}};
+      |                            ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:279:28: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  279 |       pkt = {>>8{head, que with [3 -: 2]}};
+      |                            ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:295:27: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  295 |       b8 = b8_t'({<<8{dyn with [1]}});
+      |                           ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:297:29: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  297 |       b16 = b16_t'({<<8{dyn with [0 : 1]}});
+      |                             ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:299:29: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  299 |       b16 = b16_t'({>>8{que with [0 +: 2]}});
+      |                             ^~~~
+%Error-UNSUPPORTED: t/t_stream_with_unsup.v:301:29: Unsupported: with[] stream expression
+                                                  : ... note: In instance 't'
+  301 |       b16 = b16_t'({>>8{que with [2 -: 2]}});
+      |                             ^~~~
+%Error: Exiting due to
