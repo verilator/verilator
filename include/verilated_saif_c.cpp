@@ -519,9 +519,8 @@ void VerilatedSaif::commitTraceBuffer(VerilatedSaif::Buffer* bufp) { delete bufp
 //=============================================================================
 // emit* trace routines
 
-// Note: emit* are only ever called from one place (full* in
-// verilated_trace_imp.h, which is included in this file at the top),
-// so always inline them.
+// Note: emit* are called from VerilatedTrace::dump* in
+// verilated_trace_imp.h (included at the top of this file), so inline them.
 
 VL_ATTR_ALWINLINE
 void VerilatedSaifBuffer::emitEvent(const uint32_t code) {

@@ -32,7 +32,6 @@
 #include "verilated_trace.h"
 #include <algorithm>
 #include <cstring>
-#include <list>
 
 // clang-format on
 
@@ -89,6 +88,31 @@ static double timescaleToDouble(const char* unitp) VL_PURE {
     return value;
 }
 
+#ifdef VL_HAVE_SSE2
+static inline unsigned vlTraceCtz32(uint32_t mask) VL_PURE {
+#if defined(__GNUC__) || defined(__clang__)
+    return static_cast<unsigned>(__builtin_ctz(mask));
+#else
+    return static_cast<unsigned>(VL_COUNTONES_I((mask & (~mask + 1U)) - 1U));
+#endif
+}
+#endif
+
+static inline unsigned vlTraceCtz64(uint64_t mask) VL_PURE {
+#if defined(__GNUC__) || defined(__clang__)
+    return static_cast<unsigned>(__builtin_ctzll(mask));
+#else
+    return static_cast<unsigned>(VL_COUNTONES_Q((mask & (~mask + 1ULL)) - 1ULL));
+#endif
+}
+
+template <typename T>
+static inline T vlTraceLoadUnaligned(const void* p) VL_PURE {
+    T val = 0;
+    std::memcpy(&val, p, sizeof(val));
+    return val;
+}
+
 //=========================================================================
 // Hierarchy building
 
@@ -110,10 +134,20 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::addSignal(const char* namep, const VlRt
         // Need to know max bits for buffer sizing
         m_maxBits = std::max(m_maxBits, bits);
         // Record the value to dump, with the others of the same activity set, stored the same
-        // way. A slice also with the others of packed values stored the same way.
+        // way. Slices are grouped by the storage kind of their enclosing packed value.
         const StorageKind storage = dtype.storageKind();
-        const auto groupOf = [&](StorageKind valueStorage) -> Group& {
-            return m_groupMap[actSet][{storage, valueStorage}];
+        const DumpKind dumpKind = dumpKindOf(storage, bits);
+        const auto makeWhole = [&](const void* addrp) -> Whole {
+            Whole w{};
+            w.m_datap = addrp;
+            w.m_code = code;
+            if (isSmallDumpKind(dumpKind)) {
+                w.m_small.m_old = 0;
+                w.m_small.m_bits = static_cast<uint8_t>(bits);
+            } else {
+                w.m_bits = bits;
+            }
+            return w;
         };
         // If a slice exactly fills its storage, which is aligned, then extraction is pointer math
         const auto sliceIsWhole = [bits, lsb]() {
@@ -125,14 +159,15 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::addSignal(const char* namep, const VlRt
             return fills && lsb % VL_BYTESIZE == 0;
         };
         if (lsb == NOLSB) {
-            groupOf(storage).m_wholes.push_back({datap, code, bits});
+            m_groupMap[actSet][dumpKind].m_wholes.push_back(makeWhole(datap));
         } else if (sliceIsWhole()) {
             // Dumped as the whole value at the byte holding its lowest bit (little endian)
             const uint8_t* const bytep = static_cast<const uint8_t*>(datap) + lsb / VL_BYTESIZE;
-            groupOf(storage).m_wholes.push_back({bytep, code, bits});
+            m_groupMap[actSet][dumpKind].m_wholes.push_back(makeWhole(bytep));
         } else {
             const StorageKind valueStorage = VlRtmdDataType::storageKind(m_packedBits);
-            groupOf(valueStorage).m_slices.push_back({datap, code, bits, lsb, m_packedBits});
+            m_groupMap[actSet][sliceDumpKindOf(valueStorage)].m_slices.push_back(
+                {datap, code, bits, lsb, m_packedBits, dumpKind});
         }
     }
 
@@ -228,10 +263,9 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
 
     // Keep the groups in the order of their activity sets, then how they are dumped
     for (auto& actSetPair : m_groupMap) {
-        for (auto& storagePair : actSetPair.second) {
-            Group& group = storagePair.second;
-            group.m_storage = storagePair.first.first;
-            group.m_valueStorage = storagePair.first.second;
+        for (auto& kindPair : actSetPair.second) {
+            Group& group = kindPair.second;
+            group.m_dumpKind = kindPair.first;
             m_groupVec.emplace_back(actSetPair.first, std::move(group));
         }
     }
@@ -246,6 +280,7 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
         std::vector<Slice>& slices = group.second.m_slices;
         std::sort(slices.begin(), slices.end(), [](const Slice& a, const Slice& b) {
             if (a.m_datap != b.m_datap) return a.m_datap < b.m_datap;
+            if (a.m_valueBits != b.m_valueBits) return a.m_valueBits < b.m_valueBits;
             return a.m_lsb < b.m_lsb;
         });
     }
@@ -265,8 +300,9 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
     // Codes of the value 'i' of a group, the whole values first, then the slices
     const auto valueCodes = [](const Group& group, size_t i) -> uint32_t {
         const size_t nWholes = group.m_wholes.size();
-        return VL_WORDS_I(i < nWholes ? group.m_wholes[i].m_bits
-                                      : group.m_slices[i - nWholes].m_bits);
+        const uint32_t bits = i < nWholes ? wholeBits(group.m_wholes[i], group.m_dumpKind)
+                                          : group.m_slices[i - nWholes].m_bits;
+        return VL_WORDS_I(bits);
     };
     std::vector<std::pair<VlRtmdActSet, Group>> groupVec;
     m_shards.clear();
@@ -298,7 +334,8 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
                 const size_t nWholes = std::min(n, group.m_wholes.size());
                 const auto wholesEnd = group.m_wholes.begin() + nWholes;
                 const auto slicesEnd = group.m_slices.begin() + (n - nWholes);
-                Group first{group.m_storage, group.m_valueStorage, {}, {}};
+                Group first{};
+                first.m_dumpKind = group.m_dumpKind;
                 first.m_wholes.assign(group.m_wholes.begin(), wholesEnd);
                 first.m_slices.assign(group.m_slices.begin(), slicesEnd);
                 groupVec.emplace_back(pair.first, std::move(first));
@@ -315,12 +352,158 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::traceInit() VL_MT_UNSAFE {
     m_shards.back().m_end = groupVec.size();
     m_groupVec = std::move(groupVec);
 
-    // Room in each shard for extracting a wide slice, no wider than the widest signal
-    for (Shard& shard : m_shards) shard.m_wideSlice.resize(VL_WORDS_I(m_maxBits));
+    // Build ContigRuns, SliceBlocks, and sequential previous-value storage per group (disjoint per
+    // shard)
+    for (auto& pair : m_groupVec) {
+        Group& group = pair.second;
+        if (!group.m_wholes.empty()) {
+            const size_t elemBytes = dumpKindBytes(group.m_dumpKind);
+            if (elemBytes) {
+                const size_t minRunCount = std::max<size_t>(2, 8 / elemBytes);
+                std::vector<Whole> scattered;
+                const size_t nW = group.m_wholes.size();
+                size_t i = 0;
+                while (i < nW) {
+                    const uint8_t* const basep
+                        = static_cast<const uint8_t*>(group.m_wholes[i].m_datap);
+                    size_t j = i + 1;
+                    while (j < nW
+                           && static_cast<const uint8_t*>(group.m_wholes[j].m_datap)
+                                  == basep + (j - i) * elemBytes) {
+                        ++j;
+                    }
+                    const size_t runLen = j - i;
+                    if (runLen >= minRunCount) {
+                        const uint32_t metaOff = static_cast<uint32_t>(group.m_contigCodes.size());
+                        const uint32_t oldOff
+                            = static_cast<uint32_t>(group.m_contigOldBytes.size());
+                        group.m_contigRuns.push_back(
+                            {basep, static_cast<uint32_t>(runLen), metaOff, oldOff});
+                        for (size_t k = i; k < j; ++k) {
+                            group.m_contigCodes.push_back(group.m_wholes[k].m_code);
+                            if (group.m_dumpKind != DumpKind::BIT1) {
+                                group.m_contigBits.push_back(static_cast<uint8_t>(
+                                    wholeBits(group.m_wholes[k], group.m_dumpKind)));
+                            }
+                        }
+                        group.m_contigOldBytes.resize(oldOff + runLen * elemBytes, 0);
+                    } else {
+                        for (size_t k = i; k < j; ++k) scattered.push_back(group.m_wholes[k]);
+                    }
+                    i = j;
+                }
+                if (!group.m_contigRuns.empty()) group.m_wholes = std::move(scattered);
+            }
+            switch (group.m_dumpKind) {
+            case DumpKind::BIT1:
+            case DumpKind::CDATA:
+            case DumpKind::SDATA:
+            case DumpKind::EVENT: break;
+            case DumpKind::IDATA: group.m_wholeOld32.assign(group.m_wholes.size(), 0); break;
+            case DumpKind::QDATA:
+            case DumpKind::DOUBLE: group.m_wholeOld64.assign(group.m_wholes.size(), 0); break;
+            case DumpKind::WDATA: {
+                size_t totalWords = 0;
+                for (const Whole& w : group.m_wholes) totalWords += VL_WORDS_I(w.m_bits);
+                group.m_wholeOld32.assign(totalWords, 0);
+                break;
+            }
+            default: assert(false); break;  // LCOV_EXCL_LINE
+            }
+        }
+        if (!group.m_slices.empty()) {
+            group.m_sliceItems.reserve(group.m_slices.size());
+            size_t oldWords32 = 0;
+            size_t oldWords64 = 0;
+            size_t i = 0;
+            while (i < group.m_slices.size()) {
+                const void* const datap = group.m_slices[i].m_datap;
+                const uint32_t valueBits = group.m_slices[i].m_valueBits;
+                const uint32_t sliceBegin = static_cast<uint32_t>(group.m_sliceItems.size());
+                uint32_t minWord = VL_BITWORD_E(group.m_slices[i].m_lsb);
+                uint32_t maxWord = 0;
+                while (i < group.m_slices.size() && group.m_slices[i].m_datap == datap
+                       && group.m_slices[i].m_valueBits == valueBits) {
+                    const Slice& s = group.m_slices[i];
+                    minWord = std::min(minWord, static_cast<uint32_t>(VL_BITWORD_E(s.m_lsb)));
+                    maxWord = std::max(
+                        maxWord, static_cast<uint32_t>(VL_BITWORD_E(s.m_lsb + s.m_bits - 1)));
+                    group.m_sliceItems.push_back({s.m_code, s.m_bits, s.m_lsb, s.m_dumpKind});
+                    ++i;
+                }
+                const uint32_t sliceEnd = static_cast<uint32_t>(group.m_sliceItems.size());
+                const uint32_t blockWords = maxWord - minWord + 1;
+                uint32_t oldOff = 0;
+                if (group.m_dumpKind == DumpKind::SLICE_WDATA) {
+                    oldOff = static_cast<uint32_t>(oldWords32);
+                    oldWords32 += blockWords;
+                } else {
+                    oldOff = static_cast<uint32_t>(oldWords64);
+                    ++oldWords64;
+                }
+                group.m_sliceBlocks.push_back(
+                    {datap, valueBits, minWord, blockWords, sliceBegin, sliceEnd, oldOff});
+            }
+            if (oldWords32) group.m_wholeOld32.assign(oldWords32, 0);
+            if (oldWords64) group.m_wholeOld64.assign(oldWords64, 0);
+            std::vector<Slice>{}.swap(group.m_slices);
+        }
+    }
 
-    // Now that we know the number of codes, allocate space for the buffer holding
-    // previous signal values.
-    if (!m_sigs_oldvalp) m_sigs_oldvalp = new uint32_t[m_nextCode];
+    // Build per-shard non-empty activity spans and per-model low-64 activity flag masks
+    m_modelMaxFlags.assign(m_modelps.size(), 0);
+    m_modelActMasks.assign(m_modelps.size(), 0);
+    const auto findModelIdx = [&](const VlRtmd* rtmdp) -> uint32_t {
+        for (size_t idx = 0; idx < m_modelps.size(); ++idx) {
+            if (m_modelps[idx]->rtmd() == rtmdp) return static_cast<uint32_t>(idx);
+        }
+        assert(false);  // LCOV_EXCL_LINE
+        return 0;  // LCOV_EXCL_LINE
+    };
+    for (Shard& shard : m_shards) {
+        // Room in each shard for extracting new + old wide slices
+        shard.m_wideSlice.resize(2 * VL_WORDS_I(m_maxBits));
+        shard.m_activeSpans.clear();
+        size_t idx = shard.m_begin;
+        while (idx < shard.m_end) {
+            const VlRtmdActSet& actSet = m_groupVec[idx].first;
+            size_t spanEnd = idx + 1;
+            while (spanEnd < shard.m_end && m_groupVec[spanEnd].first == actSet) ++spanEnd;
+            if (!actSet.isEmpty()) {
+                ActSpan span{actSet, idx, spanEnd, 0, 0};
+                if (!actSet.isAlwaysActive()) {
+                    const VlRtmd* const rtmdp = actSet.rtmdp();
+                    span.m_modelIdx = findModelIdx(rtmdp);
+                    const VlRtmdActSetRow::Range r = actSet.range();
+                    uint64_t mask = 0;
+                    bool allFit64 = true;
+                    for (uint32_t k = r.m_begin; k != r.m_end; ++k) {
+                        const uint32_t flag = rtmdp->m_actSetsTabp[k].flag().m_flag;
+                        if (flag + 1 > m_modelMaxFlags[span.m_modelIdx]) {
+                            m_modelMaxFlags[span.m_modelIdx] = flag + 1;
+                        }
+                        if (flag < 64) {
+                            mask |= (uint64_t{1} << flag);
+                        } else {
+                            allFit64 = false;
+                        }
+                    }
+                    span.m_flagMask = allFit64 ? mask : 0;
+                }
+                shard.m_activeSpans.push_back(span);
+            }
+            idx = spanEnd;
+        }
+    }
+
+    // Pre-allocate parallel worker descriptors once
+    m_workerData.clear();
+    if (parallel()) {
+        m_workerData.reserve(m_shards.size());
+        for (Shard& shard : m_shards) {
+            m_workerData.push_back(std::make_unique<ParallelWorkerData>(*this, shard));
+        }
+    }
 
     // Set callback so flush/abort will flush this file
     Verilated::addFlushCb(onFlush, this);
@@ -454,259 +637,512 @@ inline void cvtQDataToStr(char* dstp, QData value) {
 
 template <>
 VerilatedTraceBuffer<VL_BUF_T>::VerilatedTraceBuffer(Trace& owner)
-    : VL_BUF_T{owner}
-    , m_sigs_oldvalp{owner.m_sigs_oldvalp} {}
+    : VL_BUF_T{owner} {}
 
-// These functions must write the new value back into the old value store,
-// and subsequently call the format-specific emit* implementations. Note
-// that this file must be included in the format-specific implementation, so
-// the emit* functions can be inlined for performance.
+//=========================================================================
+// Cold emit helpers (out-of-line so hot change-detection loops stay compact)
 
 template <>
-void VerilatedTraceBuffer<VL_BUF_T>::fullBit(uint32_t code, CData newval) {
-    m_sigs_oldvalp[code] = newval;  // Still copy even if not tracing so chg doesn't call full
-    emitBit(code, newval);
+VL_ATTR_NOINLINE void VerilatedTrace<VL_SUB_T, VL_BUF_T>::emitBitCold(Buffer* bufp, uint32_t code,
+                                                                      CData val) VL_MT_UNSAFE {
+    bufp->emitBit(code, val);
 }
 
 template <>
-void VerilatedTraceBuffer<VL_BUF_T>::fullEvent(uint32_t code, const VlEventBase* newvalp) {
-    // No need to update the previous value
-    if (newvalp->isTriggered()) emitEvent(code);
+VL_ATTR_NOINLINE void VerilatedTrace<VL_SUB_T, VL_BUF_T>::emitCDataCold(Buffer* bufp,
+                                                                        uint32_t code, CData val,
+                                                                        int bits) VL_MT_UNSAFE {
+    bufp->emitCData(code, val, bits);
 }
 
 template <>
-void VerilatedTraceBuffer<VL_BUF_T>::fullCData(uint32_t code, CData newval, int bits) {
-    m_sigs_oldvalp[code] = newval;  // Still copy even if not tracing so chg doesn't call full
-    emitCData(code, newval, bits);
+VL_ATTR_NOINLINE void VerilatedTrace<VL_SUB_T, VL_BUF_T>::emitSDataCold(Buffer* bufp,
+                                                                        uint32_t code, SData val,
+                                                                        int bits) VL_MT_UNSAFE {
+    bufp->emitSData(code, val, bits);
 }
 
 template <>
-void VerilatedTraceBuffer<VL_BUF_T>::fullSData(uint32_t code, SData newval, int bits) {
-    m_sigs_oldvalp[code] = newval;  // Still copy even if not tracing so chg doesn't call full
-    emitSData(code, newval, bits);
+VL_ATTR_NOINLINE void VerilatedTrace<VL_SUB_T, VL_BUF_T>::emitIDataCold(Buffer* bufp,
+                                                                        uint32_t code, IData val,
+                                                                        int bits) VL_MT_UNSAFE {
+    bufp->emitIData(code, val, bits);
 }
 
 template <>
-void VerilatedTraceBuffer<VL_BUF_T>::fullIData(uint32_t code, IData newval, int bits) {
-    m_sigs_oldvalp[code] = newval;  // Still copy even if not tracing so chg doesn't call full
-    emitIData(code, newval, bits);
+VL_ATTR_NOINLINE void VerilatedTrace<VL_SUB_T, VL_BUF_T>::emitQDataCold(Buffer* bufp,
+                                                                        uint32_t code, QData val,
+                                                                        int bits) VL_MT_UNSAFE {
+    bufp->emitQData(code, val, bits);
 }
 
 template <>
-void VerilatedTraceBuffer<VL_BUF_T>::fullQData(uint32_t code, QData newval, int bits) {
-    std::memcpy(m_sigs_oldvalp + code, &newval, sizeof(newval));
-    emitQData(code, newval, bits);
+VL_ATTR_NOINLINE void
+VerilatedTrace<VL_SUB_T, VL_BUF_T>::emitWDataCold(Buffer* bufp, uint32_t code, const EData* valp,
+                                                  int bits) VL_MT_UNSAFE {
+    bufp->emitWData(code, WDataInP::external(valp), bits);
 }
 
 template <>
-void VerilatedTraceBuffer<VL_BUF_T>::fullWData(uint32_t code, WDataInP newval, int bits) {
-    uint32_t* const oldp = m_sigs_oldvalp + code;
-    for (int i = 0; i < VL_WORDS_I(bits); ++i) oldp[i] = newval[i];
-    emitWData(code, newval, bits);
+VL_ATTR_NOINLINE void VerilatedTrace<VL_SUB_T, VL_BUF_T>::emitDoubleCold(Buffer* bufp,
+                                                                         uint32_t code,
+                                                                         double val) VL_MT_UNSAFE {
+    bufp->emitDouble(code, val);
 }
 
 template <>
-void VerilatedTraceBuffer<VL_BUF_T>::fullDouble(uint32_t code, double newval) {
-    std::memcpy(m_sigs_oldvalp + code, &newval, sizeof(newval));
-    // cppcheck-suppress invalidPointerCast
-    emitDouble(code, newval);
+VL_ATTR_NOINLINE void
+VerilatedTrace<VL_SUB_T, VL_BUF_T>::emitEventCold(Buffer* bufp, uint32_t code) VL_MT_UNSAFE {
+    bufp->emitEvent(code);
+}
+
+template <>
+VL_ATTR_NOINLINE void
+VerilatedTrace<VL_SUB_T, VL_BUF_T>::emitSliceSmallCold(Buffer* bufp, const SliceItem& item,
+                                                       QData val) VL_MT_UNSAFE {
+    const int bits = static_cast<int>(item.m_bits);
+    switch (item.m_dumpKind) {
+    case DumpKind::BIT1: bufp->emitBit(item.m_code, static_cast<CData>(val)); break;
+    case DumpKind::CDATA: bufp->emitCData(item.m_code, static_cast<CData>(val), bits); break;
+    case DumpKind::SDATA: bufp->emitSData(item.m_code, static_cast<SData>(val), bits); break;
+    case DumpKind::IDATA: bufp->emitIData(item.m_code, static_cast<IData>(val), bits); break;
+    case DumpKind::QDATA: bufp->emitQData(item.m_code, val, bits); break;
+    default: assert(false); break;  // LCOV_EXCL_LINE
+    }
 }
 
 //=========================================================================
 // Dumping
 
 template <>
-template <bool T_Full, VlRtmdDataType::StorageKind T_Storage>
-VL_ATTR_ALWINLINE void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpValue(Buffer* bufp, uint32_t code,
-                                                                     const void* datap,
-                                                                     int bits) VL_MT_UNSAFE {
-    switch (T_Storage) {
-    case StorageKind::CDATA: {
-        const CData val = *static_cast<const CData*>(datap);
-        // Single bits are dumped as scalars
-        if (bits == 1) {
-            if VL_CONSTEXPR_CXX17 (T_Full) {
-                bufp->fullBit(code, val);
-            } else {
-                bufp->chgBit(code, val);
-            }
-        } else {
-            if VL_CONSTEXPR_CXX17 (T_Full) {
-                bufp->fullCData(code, val, bits);
-            } else {
-                bufp->chgCData(code, val, bits);
-            }
-        }
-        break;
-    }
-    case StorageKind::SDATA: {
-        SData val;
-        std::memcpy(&val, datap, sizeof(val));  // Might be unaligned, see addSignal
-        if VL_CONSTEXPR_CXX17 (T_Full) {
-            bufp->fullSData(code, val, bits);
-        } else {
-            bufp->chgSData(code, val, bits);
-        }
-        break;
-    }
-    case StorageKind::IDATA: {
-        IData val;
-        std::memcpy(&val, datap, sizeof(val));  // Might be unaligned, see addSignal
-        if VL_CONSTEXPR_CXX17 (T_Full) {
-            bufp->fullIData(code, val, bits);
-        } else {
-            bufp->chgIData(code, val, bits);
-        }
-        break;
-    }
-    case StorageKind::QDATA: {
-        QData val;
-        std::memcpy(&val, datap, sizeof(val));  // Might be unaligned, see addSignal
-        if VL_CONSTEXPR_CXX17 (T_Full) {
-            bufp->fullQData(code, val, bits);
-        } else {
-            bufp->chgQData(code, val, bits);
-        }
-        break;
-    }
-    case StorageKind::WDATA: {
-        const WDataInP valp = WDataInP::external(static_cast<const EData*>(datap));
-        if VL_CONSTEXPR_CXX17 (T_Full) {
-            bufp->fullWData(code, valp, bits);
-        } else {
-            bufp->chgWData(code, valp, bits);
-        }
-        break;
-    }
-    case StorageKind::DOUBLE: {
-        const double val = *static_cast<const double*>(datap);
-        if VL_CONSTEXPR_CXX17 (T_Full) {
-            bufp->fullDouble(code, val);
-        } else {
-            bufp->chgDouble(code, val);
-        }
-        break;
-    }
-    case StorageKind::EVENT: {
-        const VlEventBase* const valp = static_cast<const VlEventBase*>(datap);
-        if VL_CONSTEXPR_CXX17 (T_Full) {
-            bufp->fullEvent(code, valp);
-        } else {
-            bufp->chgEvent(code, valp);
-        }
-        break;
-    }
-    }
-}
-
-template <>
-template <bool T_Full, VlRtmdDataType::StorageKind T_Storage, VlRtmdDataType::StorageKind T_Value>
-void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSlices(Buffer* bufp, const Group& group,
-                                                    EData* wideSlicep) VL_MT_UNSAFE {
-    // Only the packed value is read: whole by its own type if it fits in a quadword, otherwise
-    // the words holding the slice. A narrow slice is extracted into a quadword, which is read
-    // back as a value of its width, so the low bytes, as the host is little endian.
-    for (const Slice& slice : group.m_slices) {
-        const int bits = static_cast<int>(slice.m_bits);
-        if VL_CONSTEXPR_CXX17 (T_Storage == StorageKind::WDATA) {
-            // A wide slice is of a wide value
-            const WDataInP valuep = WDataInP::external(static_cast<const EData*>(slice.m_datap));
-            VL_SEL_WWII(bits, static_cast<int>(slice.m_valueBits), WDataOutP::external(wideSlicep),
-                        valuep, slice.m_lsb, slice.m_bits);
-            // Clear the bits above the slice
-            if (VL_BITBIT_E(bits)) wideSlicep[VL_WORDS_I(bits) - 1] &= VL_MASK_E(bits);
-            dumpValue<T_Full, T_Storage>(bufp, slice.m_code, wideSlicep, bits);
-        } else {
-            QData value;
-            if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::CDATA) {
-                value = *static_cast<const CData*>(slice.m_datap) >> slice.m_lsb;
-            } else if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::SDATA) {
-                value = *static_cast<const SData*>(slice.m_datap) >> slice.m_lsb;
-            } else if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::IDATA) {
-                value = *static_cast<const IData*>(slice.m_datap) >> slice.m_lsb;
-            } else if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::QDATA) {
-                value = *static_cast<const QData*>(slice.m_datap) >> slice.m_lsb;
-            } else {
-                const WDataInP valuep
-                    = WDataInP::external(static_cast<const EData*>(slice.m_datap));
-                value = VL_SEL_QWII(static_cast<int>(slice.m_valueBits), valuep, slice.m_lsb,
-                                    slice.m_bits);
-            }
-            value &= VL_MASK_Q(bits);
-            dumpValue<T_Full, T_Storage>(bufp, slice.m_code, &value, bits);
-        }
-    }
-}
-
-template <>
-template <bool T_Full, VlRtmdDataType::StorageKind T_Storage>
-void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpGroupSlices(Buffer* bufp, const Group& group,
+template <bool T_Full, VlRtmdDataType::StorageKind T_Value>
+void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpSliceBlocks(Buffer* bufp, Group& group,
                                                          EData* wideSlicep) VL_MT_UNSAFE {
-    // Dispatch on how the packed values are stored once for the whole group
-    switch (group.m_valueStorage) {
-    case StorageKind::CDATA:
-        dumpSlices<T_Full, T_Storage, wider(T_Storage, StorageKind::CDATA)>(bufp, group,
-                                                                            wideSlicep);
-        break;
-    case StorageKind::SDATA:
-        dumpSlices<T_Full, T_Storage, wider(T_Storage, StorageKind::SDATA)>(bufp, group,
-                                                                            wideSlicep);
-        break;
-    case StorageKind::IDATA:
-        dumpSlices<T_Full, T_Storage, wider(T_Storage, StorageKind::IDATA)>(bufp, group,
-                                                                            wideSlicep);
-        break;
-    case StorageKind::QDATA:
-        dumpSlices<T_Full, T_Storage, wider(T_Storage, StorageKind::QDATA)>(bufp, group,
-                                                                            wideSlicep);
-        break;
-    case StorageKind::WDATA:
-        dumpSlices<T_Full, T_Storage, StorageKind::WDATA>(bufp, group, wideSlicep);
-        break;
-    case StorageKind::DOUBLE:
-    case StorageKind::EVENT: break;  // LCOV_EXCL_LINE
+    const SliceItem* const items = group.m_sliceItems.data();
+    if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::WDATA) {
+        uint32_t* const baseOldp = group.m_wholeOld32.data();
+        for (const SliceBlock& block : group.m_sliceBlocks) {
+            const int valueWords = VL_WORDS_I(static_cast<int>(block.m_valueBits));
+            const int blockWords = static_cast<int>(block.m_words);
+            const uint32_t baseBit = block.m_minWord * VL_EDATASIZE;
+            const int rangeBits = blockWords * VL_EDATASIZE;
+            const EData* const curp = static_cast<const EData*>(block.m_datap) + block.m_minWord;
+            uint32_t* const oldp = baseOldp + block.m_oldOffset;
+            const EData topMask
+                = (block.m_minWord + block.m_words == static_cast<uint32_t>(valueWords))
+                      ? VL_MASK_E(block.m_valueBits)
+                      : ~EData{0};
+            if VL_CONSTEXPR_CXX17 (!T_Full) {
+                bool anyChanged = false;
+                int w = 0;
+#ifdef VL_HAVE_SSE2
+                for (; w + 4 <= blockWords - 1; w += 4) {
+                    const __m128i cv = _mm_loadu_si128(reinterpret_cast<const __m128i*>(curp + w));
+                    const __m128i ov = _mm_loadu_si128(reinterpret_cast<const __m128i*>(oldp + w));
+                    if (VL_UNLIKELY(_mm_movemask_epi8(_mm_cmpeq_epi8(cv, ov)) != 0xFFFF)) {
+                        anyChanged = true;
+                        break;
+                    }
+                }
+#endif
+                if (!anyChanged) {
+                    for (; w < blockWords - 1; ++w) {
+                        if (VL_UNLIKELY(curp[w] ^ oldp[w])) {
+                            anyChanged = true;
+                            break;
+                        }
+                    }
+                }
+                if (!anyChanged
+                    && VL_UNLIKELY(((curp[blockWords - 1] & topMask) != oldp[blockWords - 1]))) {
+                    anyChanged = true;
+                }
+                if (!anyChanged) continue;
+            }
+            for (uint32_t idx = block.m_sliceBegin; idx < block.m_sliceEnd; ++idx) {
+                const SliceItem& s = items[idx];
+                const int bits = static_cast<int>(s.m_bits);
+                const uint32_t relLsb = s.m_lsb - baseBit;
+                const uint32_t firstWord = VL_BITWORD_E(relLsb);
+                const uint32_t lastWord = VL_BITWORD_E(relLsb + s.m_bits - 1);
+                if (VL_LIKELY(s.m_dumpKind != DumpKind::WDATA)) {
+                    if (VL_LIKELY(firstWord == lastWord)) {
+                        const uint32_t shift = VL_BITBIT_E(relLsb);
+                        const EData mask = VL_MASK_E(bits);
+                        if VL_CONSTEXPR_CXX17 (T_Full) {
+                            emitSliceSmallCold(bufp, s, (curp[firstWord] >> shift) & mask);
+                        } else {
+                            if (VL_UNLIKELY(((curp[firstWord] ^ oldp[firstWord]) >> shift)
+                                            & mask)) {
+                                emitSliceSmallCold(bufp, s, (curp[firstWord] >> shift) & mask);
+                            }
+                        }
+                    } else {
+                        const QData mask = VL_MASK_Q(bits);
+                        const QData newVal
+                            = VL_SEL_QWII(rangeBits, WDataInP::external(curp), relLsb, s.m_bits)
+                              & mask;
+                        if VL_CONSTEXPR_CXX17 (T_Full) {
+                            emitSliceSmallCold(bufp, s, newVal);
+                        } else {
+                            const QData oldVal = VL_SEL_QWII(rangeBits, WDataInP::external(oldp),
+                                                             relLsb, s.m_bits)
+                                                 & mask;
+                            if (VL_UNLIKELY(newVal != oldVal)) {
+                                emitSliceSmallCold(bufp, s, newVal);
+                            }
+                        }
+                    }
+                } else {
+                    if VL_CONSTEXPR_CXX17 (!T_Full) {
+                        bool wordDiff = false;
+                        for (uint32_t w = firstWord; w <= lastWord; ++w) {
+                            if (VL_UNLIKELY(curp[w] ^ oldp[w])) {
+                                wordDiff = true;
+                                break;
+                            }
+                        }
+                        if (!wordDiff) continue;
+                    }
+                    const int sliceWords = VL_WORDS_I(bits);
+                    EData* const newSlicep = wideSlicep;
+                    VL_SEL_WWII(bits, rangeBits, WDataOutP::external(newSlicep),
+                                WDataInP::external(curp), relLsb, s.m_bits);
+                    if (VL_BITBIT_E(bits)) newSlicep[sliceWords - 1] &= VL_MASK_E(bits);
+                    if VL_CONSTEXPR_CXX17 (T_Full) {
+                        bufp->emitWData(s.m_code, WDataInP::external(newSlicep), bits);
+                    } else {
+                        EData* const oldSlicep = wideSlicep + sliceWords;
+                        VL_SEL_WWII(bits, rangeBits, WDataOutP::external(oldSlicep),
+                                    WDataInP::external(oldp), relLsb, s.m_bits);
+                        if (VL_BITBIT_E(bits)) oldSlicep[sliceWords - 1] &= VL_MASK_E(bits);
+                        for (int w = 0; w < sliceWords; ++w) {
+                            if (VL_UNLIKELY(newSlicep[w] ^ oldSlicep[w])) {
+                                emitWDataCold(bufp, s.m_code, newSlicep, bits);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            std::memcpy(oldp, curp, static_cast<size_t>(blockWords) * sizeof(EData));
+            oldp[blockWords - 1] &= topMask;
+        }
+    } else {
+        uint64_t* old64p = group.m_wholeOld64.data();
+        for (const SliceBlock& block : group.m_sliceBlocks) {
+            QData rawVal = 0;
+            if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::CDATA) {
+                rawVal = *static_cast<const CData*>(block.m_datap);
+            } else if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::SDATA) {
+                rawVal = vlTraceLoadUnaligned<SData>(block.m_datap);
+            } else if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::IDATA) {
+                rawVal = vlTraceLoadUnaligned<IData>(block.m_datap);
+            } else if VL_CONSTEXPR_CXX17 (T_Value == StorageKind::QDATA) {
+                rawVal = vlTraceLoadUnaligned<QData>(block.m_datap);
+            }
+            const QData curVal = rawVal & VL_MASK_Q(block.m_valueBits);
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                *old64p = curVal;
+                for (uint32_t idx = block.m_sliceBegin; idx < block.m_sliceEnd; ++idx) {
+                    const SliceItem& s = items[idx];
+                    const QData val = (curVal >> s.m_lsb) & VL_MASK_Q(s.m_bits);
+                    emitSliceSmallCold(bufp, s, val);
+                }
+            } else {
+                const QData diff = curVal ^ *old64p;
+                if (VL_UNLIKELY(diff)) {
+                    *old64p = curVal;
+                    for (uint32_t idx = block.m_sliceBegin; idx < block.m_sliceEnd; ++idx) {
+                        const SliceItem& s = items[idx];
+                        const QData mask = VL_MASK_Q(s.m_bits);
+                        if (VL_UNLIKELY((diff >> s.m_lsb) & mask)) {
+                            emitSliceSmallCold(bufp, s, (curVal >> s.m_lsb) & mask);
+                        }
+                    }
+                }
+            }
+            ++old64p;
+        }
     }
 }
 
 template <>
-template <bool T_Full, VlRtmdDataType::StorageKind T_Storage>
-void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpGroupWholes(Buffer* bufp,
-                                                         const Group& group) VL_MT_UNSAFE {
-    for (const Whole& whole : group.m_wholes) {
-        dumpValue<T_Full, T_Storage>(bufp, whole.m_code, whole.m_datap,
-                                     static_cast<int>(whole.m_bits));
+template <bool T_Full, VerilatedTrace<VL_SUB_T, VL_BUF_T>::DumpKind T_DumpKind>
+void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpContigRuns(Buffer* bufp, Group& group) VL_MT_UNSAFE {
+    constexpr uint32_t elemBytes = dumpKindBytes(T_DumpKind);
+    const uint32_t* const allCodes = group.m_contigCodes.data();
+    const uint8_t* const allBits = group.m_contigBits.data();
+    uint8_t* const allOld = group.m_contigOldBytes.data();
+
+    const auto emitElem = [&](uint32_t metaIdx, const uint8_t* valp) {
+        const uint32_t code = allCodes[metaIdx];
+        if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::BIT1) {
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                bufp->emitBit(code, *valp);
+            } else {
+                emitBitCold(bufp, code, *valp);
+            }
+        } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::CDATA) {
+            const int bits = allBits[metaIdx];
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                bufp->emitCData(code, *valp, bits);
+            } else {
+                emitCDataCold(bufp, code, *valp, bits);
+            }
+        } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::SDATA) {
+            const SData val = vlTraceLoadUnaligned<SData>(valp);
+            const int bits = allBits[metaIdx];
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                bufp->emitSData(code, val, bits);
+            } else {
+                emitSDataCold(bufp, code, val, bits);
+            }
+        } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::IDATA) {
+            const IData val = vlTraceLoadUnaligned<IData>(valp);
+            const int bits = allBits[metaIdx];
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                bufp->emitIData(code, val, bits);
+            } else {
+                emitIDataCold(bufp, code, val, bits);
+            }
+        } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::QDATA) {
+            const QData val = vlTraceLoadUnaligned<QData>(valp);
+            const int bits = allBits[metaIdx];
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                bufp->emitQData(code, val, bits);
+            } else {
+                emitQDataCold(bufp, code, val, bits);
+            }
+        }
+    };
+
+    for (const ContigRun& run : group.m_contigRuns) {
+        const uint8_t* const curp = static_cast<const uint8_t*>(run.m_datap);
+        uint8_t* const oldp = allOld + run.m_oldOffset;
+        const uint32_t totalBytes = run.m_count * elemBytes;
+        const uint32_t metaBase = run.m_metaOffset;
+        if VL_CONSTEXPR_CXX17 (T_Full) {
+            std::memcpy(oldp, curp, totalBytes);
+            for (uint32_t i = 0; i < run.m_count; ++i) {
+                emitElem(metaBase + i, curp + i * elemBytes);
+            }
+            continue;
+        }
+        uint32_t byteOff = 0;
+#ifdef VL_HAVE_SSE2
+        while (byteOff + 16 <= totalBytes) {
+            const __m128i cur = _mm_loadu_si128(reinterpret_cast<const __m128i*>(curp + byteOff));
+            const __m128i old = _mm_loadu_si128(reinterpret_cast<const __m128i*>(oldp + byteOff));
+            uint32_t diffMask
+                = static_cast<uint32_t>(_mm_movemask_epi8(_mm_cmpeq_epi8(cur, old))) ^ 0xFFFFU;
+            if (VL_UNLIKELY(diffMask)) {
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(oldp + byteOff), cur);
+                const uint32_t baseElem = metaBase + (byteOff / elemBytes);
+                do {
+                    const unsigned bit = vlTraceCtz32(diffMask);
+                    const unsigned elemIdx = elemBytes == 1   ? bit
+                                             : elemBytes == 2 ? (bit >> 1)
+                                             : elemBytes == 4 ? (bit >> 2)
+                                                              : (bit >> 3);
+                    const uint32_t clearMask = elemBytes == 1   ? (0x1U << elemIdx)
+                                               : elemBytes == 2 ? (0x3U << (elemIdx << 1))
+                                               : elemBytes == 4 ? (0xFU << (elemIdx << 2))
+                                                                : (0xFFU << (elemIdx << 3));
+                    diffMask &= ~clearMask;
+                    emitElem(baseElem + elemIdx, curp + byteOff + elemIdx * elemBytes);
+                } while (diffMask);
+            }
+            byteOff += 16;
+        }
+#endif
+        while (byteOff + 8 <= totalBytes) {
+            const uint64_t curW = vlTraceLoadUnaligned<uint64_t>(curp + byteOff);
+            const uint64_t oldW = vlTraceLoadUnaligned<uint64_t>(oldp + byteOff);
+            uint64_t diff = curW ^ oldW;
+            if (VL_UNLIKELY(diff)) {
+                std::memcpy(oldp + byteOff, &curW, 8);
+                const uint32_t baseElem = metaBase + (byteOff / elemBytes);
+                do {
+                    const unsigned bIdx = vlTraceCtz64(diff) >> 3;
+                    const unsigned elemIdx = elemBytes == 1   ? bIdx
+                                             : elemBytes == 2 ? (bIdx >> 1)
+                                             : elemBytes == 4 ? (bIdx >> 2)
+                                                              : 0;
+                    const uint64_t clearMask
+                        = elemBytes == 1   ? (uint64_t{0xFF} << (elemIdx << 3))
+                          : elemBytes == 2 ? (uint64_t{0xFFFF} << (elemIdx << 4))
+                          : elemBytes == 4 ? (uint64_t{0xFFFFFFFF} << (elemIdx << 5))
+                                           : ~uint64_t{0};
+                    diff &= ~clearMask;
+                    emitElem(baseElem + elemIdx, curp + byteOff + elemIdx * elemBytes);
+                } while (diff);
+            }
+            byteOff += 8;
+        }
+        while (byteOff < totalBytes) {
+            bool changed = false;
+            for (uint32_t b = 0; b < elemBytes; ++b) {
+                if (curp[byteOff + b] != oldp[byteOff + b]) {
+                    changed = true;
+                    break;
+                }
+            }
+            if (VL_UNLIKELY(changed)) {
+                std::memcpy(oldp + byteOff, curp + byteOff, elemBytes);
+                emitElem(metaBase + (byteOff / elemBytes), curp + byteOff);
+            }
+            byteOff += elemBytes;
+        }
+    }
+}
+
+template <>
+template <bool T_Full, VerilatedTrace<VL_SUB_T, VL_BUF_T>::DumpKind T_DumpKind>
+VL_ATTR_ALWINLINE void
+VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpGroupWholes(Buffer* bufp, Group& group) VL_MT_UNSAFE {
+    if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::BIT1) {
+        if (!group.m_contigRuns.empty()) dumpContigRuns<T_Full, DumpKind::BIT1>(bufp, group);
+        for (Whole& whole : group.m_wholes) {
+            const CData val = *static_cast<const CData*>(whole.m_datap);
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                whole.m_small.m_old = val;
+                bufp->emitBit(whole.m_code, val);
+            } else if (VL_UNLIKELY(whole.m_small.m_old != val)) {
+                whole.m_small.m_old = val;
+                emitBitCold(bufp, whole.m_code, val);
+            }
+        }
+    } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::CDATA) {
+        if (!group.m_contigRuns.empty()) dumpContigRuns<T_Full, DumpKind::CDATA>(bufp, group);
+        for (Whole& whole : group.m_wholes) {
+            const CData val = *static_cast<const CData*>(whole.m_datap);
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                whole.m_small.m_old = val;
+                bufp->emitCData(whole.m_code, val, whole.m_small.m_bits);
+            } else if (VL_UNLIKELY(whole.m_small.m_old != val)) {
+                whole.m_small.m_old = val;
+                emitCDataCold(bufp, whole.m_code, val, whole.m_small.m_bits);
+            }
+        }
+    } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::SDATA) {
+        if (!group.m_contigRuns.empty()) dumpContigRuns<T_Full, DumpKind::SDATA>(bufp, group);
+        for (Whole& whole : group.m_wholes) {
+            const SData val
+                = vlTraceLoadUnaligned<SData>(whole.m_datap);  // Might be unaligned, see addSignal
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                whole.m_small.m_old = val;
+                bufp->emitSData(whole.m_code, val, whole.m_small.m_bits);
+            } else if (VL_UNLIKELY(whole.m_small.m_old != val)) {
+                whole.m_small.m_old = val;
+                emitSDataCold(bufp, whole.m_code, val, whole.m_small.m_bits);
+            }
+        }
+    } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::IDATA) {
+        if (!group.m_contigRuns.empty()) dumpContigRuns<T_Full, DumpKind::IDATA>(bufp, group);
+        uint32_t* oldp = group.m_wholeOld32.data();
+        for (const Whole& whole : group.m_wholes) {
+            const IData val
+                = vlTraceLoadUnaligned<IData>(whole.m_datap);  // Might be unaligned, see addSignal
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                *oldp = val;
+                bufp->emitIData(whole.m_code, val, static_cast<int>(whole.m_bits));
+            } else if (VL_UNLIKELY(*oldp != val)) {
+                *oldp = val;
+                emitIDataCold(bufp, whole.m_code, val, static_cast<int>(whole.m_bits));
+            }
+            ++oldp;
+        }
+    } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::QDATA) {
+        if (!group.m_contigRuns.empty()) dumpContigRuns<T_Full, DumpKind::QDATA>(bufp, group);
+        uint64_t* oldp = group.m_wholeOld64.data();
+        for (const Whole& whole : group.m_wholes) {
+            const QData val
+                = vlTraceLoadUnaligned<QData>(whole.m_datap);  // Might be unaligned, see addSignal
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                *oldp = val;
+                bufp->emitQData(whole.m_code, val, static_cast<int>(whole.m_bits));
+            } else if (VL_UNLIKELY(*oldp != val)) {
+                *oldp = val;
+                emitQDataCold(bufp, whole.m_code, val, static_cast<int>(whole.m_bits));
+            }
+            ++oldp;
+        }
+    } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::WDATA) {
+        uint32_t* oldp = group.m_wholeOld32.data();
+        for (const Whole& whole : group.m_wholes) {
+            const int bits = static_cast<int>(whole.m_bits);
+            const int words = VL_WORDS_I(bits);
+            const EData* const newp = static_cast<const EData*>(whole.m_datap);
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                std::memcpy(oldp, newp, static_cast<size_t>(words) * sizeof(EData));
+                bufp->emitWData(whole.m_code, WDataInP::external(newp), bits);
+            } else {
+                for (int i = 0; i < words; ++i) {
+                    if (VL_UNLIKELY(oldp[i] ^ newp[i])) {
+                        std::memcpy(oldp, newp, static_cast<size_t>(words) * sizeof(EData));
+                        emitWDataCold(bufp, whole.m_code, newp, bits);
+                        break;
+                    }
+                }
+            }
+            oldp += words;
+        }
+    } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::DOUBLE) {
+        uint64_t* oldp = group.m_wholeOld64.data();
+        for (const Whole& whole : group.m_wholes) {
+            const double val = *static_cast<const double*>(whole.m_datap);
+            const uint64_t valBits = vlTraceLoadUnaligned<uint64_t>(&val);
+            if VL_CONSTEXPR_CXX17 (T_Full) {
+                *oldp = valBits;
+                bufp->emitDouble(whole.m_code, val);
+            } else {
+                const double oldVal = vlTraceLoadUnaligned<double>(oldp);
+                if (VL_UNLIKELY(oldVal != val)) {
+                    *oldp = valBits;
+                    emitDoubleCold(bufp, whole.m_code, val);
+                }
+            }
+            ++oldp;
+        }
+    } else if VL_CONSTEXPR_CXX17 (T_DumpKind == DumpKind::EVENT) {
+        for (const Whole& whole : group.m_wholes) {
+            const VlEventBase* const valp = static_cast<const VlEventBase*>(whole.m_datap);
+            if (valp->isTriggered()) emitEventCold(bufp, whole.m_code);
+        }
     }
 }
 
 template <>
 template <bool T_Full>
-void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpGroupDispatch(Buffer* bufp, const Group& group,
-                                                           EData* wideSlicep) VL_MT_UNSAFE {
-    // Dispatch on how the values are stored once for the whole group. Events and reals have no
-    // slices.
-    switch (group.m_storage) {
-    case StorageKind::CDATA:
-        dumpGroupWholes<T_Full, StorageKind::CDATA>(bufp, group);
-        dumpGroupSlices<T_Full, StorageKind::CDATA>(bufp, group, wideSlicep);
+VL_ATTR_ALWINLINE void
+VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpGroupDispatch(Buffer* bufp, Group& group,
+                                                      EData* wideSlicep) VL_MT_UNSAFE {
+    // Dispatch on how the values are stored once for the whole group.
+    switch (group.m_dumpKind) {
+    case DumpKind::BIT1: dumpGroupWholes<T_Full, DumpKind::BIT1>(bufp, group); break;
+    case DumpKind::CDATA: dumpGroupWholes<T_Full, DumpKind::CDATA>(bufp, group); break;
+    case DumpKind::SDATA: dumpGroupWholes<T_Full, DumpKind::SDATA>(bufp, group); break;
+    case DumpKind::IDATA: dumpGroupWholes<T_Full, DumpKind::IDATA>(bufp, group); break;
+    case DumpKind::QDATA: dumpGroupWholes<T_Full, DumpKind::QDATA>(bufp, group); break;
+    case DumpKind::WDATA: dumpGroupWholes<T_Full, DumpKind::WDATA>(bufp, group); break;
+    case DumpKind::DOUBLE: dumpGroupWholes<T_Full, DumpKind::DOUBLE>(bufp, group); break;
+    case DumpKind::EVENT: dumpGroupWholes<T_Full, DumpKind::EVENT>(bufp, group); break;
+    case DumpKind::SLICE_CDATA:
+        dumpSliceBlocks<T_Full, StorageKind::CDATA>(bufp, group, wideSlicep);
         break;
-    case StorageKind::SDATA:
-        dumpGroupWholes<T_Full, StorageKind::SDATA>(bufp, group);
-        dumpGroupSlices<T_Full, StorageKind::SDATA>(bufp, group, wideSlicep);
+    case DumpKind::SLICE_SDATA:
+        dumpSliceBlocks<T_Full, StorageKind::SDATA>(bufp, group, wideSlicep);
         break;
-    case StorageKind::IDATA:
-        dumpGroupWholes<T_Full, StorageKind::IDATA>(bufp, group);
-        dumpGroupSlices<T_Full, StorageKind::IDATA>(bufp, group, wideSlicep);
+    case DumpKind::SLICE_IDATA:
+        dumpSliceBlocks<T_Full, StorageKind::IDATA>(bufp, group, wideSlicep);
         break;
-    case StorageKind::QDATA:
-        dumpGroupWholes<T_Full, StorageKind::QDATA>(bufp, group);
-        dumpGroupSlices<T_Full, StorageKind::QDATA>(bufp, group, wideSlicep);
+    case DumpKind::SLICE_QDATA:
+        dumpSliceBlocks<T_Full, StorageKind::QDATA>(bufp, group, wideSlicep);
         break;
-    case StorageKind::WDATA:
-        dumpGroupWholes<T_Full, StorageKind::WDATA>(bufp, group);
-        dumpGroupSlices<T_Full, StorageKind::WDATA>(bufp, group, wideSlicep);
+    case DumpKind::SLICE_WDATA:
+        dumpSliceBlocks<T_Full, StorageKind::WDATA>(bufp, group, wideSlicep);
         break;
-    case StorageKind::DOUBLE: dumpGroupWholes<T_Full, StorageKind::DOUBLE>(bufp, group); break;
-    case StorageKind::EVENT: dumpGroupWholes<T_Full, StorageKind::EVENT>(bufp, group); break;
     }
 }
 
@@ -714,13 +1150,18 @@ template <>
 void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpX(Buffer* bufp) VL_MT_UNSAFE {
     for (const std::pair<VlRtmdActSet, Group>& pair : m_groupVec) {
         const Group& group = pair.second;
-        if (group.m_storage == StorageKind::DOUBLE || group.m_storage == StorageKind::EVENT) {
+        if (group.m_dumpKind == DumpKind::DOUBLE || group.m_dumpKind == DumpKind::EVENT) {
             continue;  // Has no unknown value
         }
         for (const Whole& whole : group.m_wholes) {
-            bufp->emitX(whole.m_code, static_cast<int>(whole.m_bits));
+            bufp->emitX(whole.m_code, static_cast<int>(wholeBits(whole, group.m_dumpKind)));
         }
-        for (const Slice& slice : group.m_slices) {
+        for (size_t i = 0; i < group.m_contigCodes.size(); ++i) {
+            const int bits
+                = group.m_dumpKind == DumpKind::BIT1 ? 1 : static_cast<int>(group.m_contigBits[i]);
+            bufp->emitX(group.m_contigCodes[i], bits);
+        }
+        for (const SliceItem& slice : group.m_sliceItems) {
             bufp->emitX(slice.m_code, static_cast<int>(slice.m_bits));
         }
     }
@@ -737,18 +1178,19 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dumpShard(Buffer* bufp, Shard& shard) V
         }
         return;
     }
-    // Dump the changed values, skipping those that have not changed since the last dump.
-    // The groups of an activity set are adjacent, so check each set only once.
-    const VlRtmdActSet* lastActSetp = nullptr;
-    bool active = false;
-    for (size_t i = shard.m_begin; i < shard.m_end; ++i) {
-        const VlRtmdActSet& actSet = m_groupVec[i].first;
-        if (!lastActSetp || !(actSet == *lastActSetp)) {
-            lastActSetp = &actSet;
-            active = actSet.active();
+    // Dump the changed values, skipping empty activity sets and inactive spans.
+    const uint64_t* const modelMasksp = m_modelActMasks.data();
+    for (const ActSpan& span : shard.m_activeSpans) {
+        if (!span.m_actSet.isAlwaysActive()) {
+            if (VL_LIKELY(span.m_flagMask)) {
+                if (!(span.m_flagMask & modelMasksp[span.m_modelIdx])) continue;
+            } else {
+                if (!span.m_actSet.active()) continue;
+            }
         }
-        if (!active) continue;
-        dumpGroupDispatch<false>(bufp, m_groupVec[i].second, wideSlicep);
+        for (size_t i = span.m_groupBegin; i < span.m_groupEnd; ++i) {
+            dumpGroupDispatch<false>(bufp, m_groupVec[i].second, wideSlicep);
+        }
     }
 }
 
@@ -837,6 +1279,19 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dump(uint64_t timeui) VL_MT_SAFE_EXCLUD
     // Dump the described models
     const bool full = m_fullDump;
     m_fullDump = false;
+    if (VL_LIKELY(!full)) {
+        for (size_t m = 0; m < m_modelps.size(); ++m) {
+            const uint32_t maxFlags = m_modelMaxFlags[m];
+            if (!maxFlags) continue;
+            const CData* const flagsp = m_modelps[m]->rtmd()->m_activityFlagsp;
+            const uint32_t limit = std::min<uint32_t>(maxFlags, 64U);
+            uint64_t mask = 0;
+            for (uint32_t f = 0; f < limit; ++f) {
+                mask |= static_cast<uint64_t>(flagsp[f] != 0) << f;
+            }
+            m_modelActMasks[m] = mask;
+        }
+    }
     if (!parallel()) {
         Buffer* const bufp = getTraceBuffer();
         if (VL_UNLIKELY(full)) {
@@ -848,23 +1303,23 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dump(uint64_t timeui) VL_MT_SAFE_EXCLUD
     } else {
         // Dump each shard on its own thread, the first on this one
         VlThreadPool* const threadPoolp = static_cast<VlThreadPool*>(m_contextp->threadPoolp());
-        // List of work items for threads (std::list, as ParallelWorkerData is not movable)
-        std::list<ParallelWorkerData> workerData;
         for (size_t i = 0; i < m_shards.size(); ++i) {
+            ParallelWorkerData& wd = *m_workerData[i];
             // Always get the trace buffer on the main thread
-            workerData.emplace_back(*this, m_shards[i], getTraceBuffer(), full);
+            wd.m_bufp = getTraceBuffer();
+            wd.m_full = full;
+            wd.m_ready.store(false, std::memory_order_relaxed);
             if (i) {
-                threadPoolp->workerp(static_cast<int>(i - 1))
-                    ->addTask(parallelWorkerTask, &workerData.back());
+                threadPoolp->workerp(static_cast<int>(i - 1))->addTask(parallelWorkerTask, &wd);
             }
         }
-        parallelWorkerTask(&workerData.front());
+        parallelWorkerTask(m_workerData.front().get());
         // Commit all trace buffers in order
-        for (ParallelWorkerData& item : workerData) {
+        for (const std::unique_ptr<ParallelWorkerData>& itemp : m_workerData) {
             // Wait until ready
-            item.wait();
+            itemp->wait();
             // Commit the buffer
-            commitTraceBuffer(item.m_bufp);
+            commitTraceBuffer(itemp->m_bufp);
         }
     }
 

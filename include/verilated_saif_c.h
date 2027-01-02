@@ -206,7 +206,7 @@ class VerilatedSaifBuffer VL_NOT_FINAL {
     //=========================================================================
     // Implementation of VerilatedTraceBuffer interface
     // Implementations of duck-typed methods for VerilatedTraceBuffer. These are
-    // called from only one place (the full* methods), so always inline them.
+    // called from VerilatedTrace::dump* (including the *Cold helpers), so inline them.
     VL_ATTR_ALWINLINE void emitEvent(uint32_t code);
     VL_ATTR_ALWINLINE void emitBit(uint32_t code, CData newval);
     VL_ATTR_ALWINLINE void emitCData(uint32_t code, CData newval, int bits);

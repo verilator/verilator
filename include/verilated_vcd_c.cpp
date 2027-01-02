@@ -195,10 +195,19 @@ void VerilatedVcd::emitTimeChange(uint64_t timeui) {
     if (m_wrTimeBeginp && m_wrTimeEndp == m_writep) m_writep = m_wrTimeBeginp;
     m_wrTimeBeginp = m_writep;
     {
-        printStr("#");
-        const std::string str = std::to_string(timeui);
-        printStr(str.c_str());
-        printStr("\n");
+        char buf[24];
+        char* p = buf + sizeof(buf);
+        *--p = '\n';
+        uint64_t v = timeui;
+        do {
+            *--p = static_cast<char>('0' + (v % 10));
+            v /= 10;
+        } while (v);
+        *--p = '#';
+        const size_t len = static_cast<size_t>((buf + sizeof(buf)) - p);
+        std::memcpy(m_writep, p, len);
+        m_writep += len;
+        bufferCheck();
     }
     m_wrTimeEndp = m_writep;
 }
@@ -207,10 +216,11 @@ VerilatedVcd::~VerilatedVcd() {
     close();
     if (m_wrBufp) VL_DO_CLEAR(delete[] m_wrBufp, m_wrBufp = nullptr);
     if (m_filep && m_fileNewed) VL_DO_CLEAR(delete m_filep, m_filep = nullptr);
-    if (parallel()) {
-        assert(m_numBuffers == m_freeBuffers.size());
-        for (auto& pair : m_freeBuffers) VL_DO_CLEAR(delete[] pair.first, pair.first = nullptr);
+    for (Buffer* const bufp : m_freeTraceBuffers) {
+        if (bufp->m_bufp) VL_DO_CLEAR(delete[] bufp->m_bufp, bufp->m_bufp = nullptr);
+        delete bufp;
     }
+    m_freeTraceBuffers.clear();
 }
 
 void VerilatedVcd::closePrev() {
@@ -404,27 +414,32 @@ void VerilatedVcd::declareSignal(uint32_t code, const char* namep, const VlRtmdV
 // Get/commit trace buffer
 
 VerilatedVcd::Buffer* VerilatedVcd::getTraceBuffer() {
-    VerilatedVcd::Buffer* const bufp = new Buffer{*this};
+    VerilatedVcd::Buffer* bufp;
+    if (VL_LIKELY(!m_freeTraceBuffers.empty())) {
+        bufp = m_freeTraceBuffers.back();
+        m_freeTraceBuffers.pop_back();
+        bufp->m_suffixes = m_suffixes.data();
+        bufp->m_maxSignalBytes = m_maxSignalBytes;
+    } else {
+        bufp = new Buffer{*this};
+    }
     if (parallel()) {
         // Note: This is called from VerilatedVcd::dump, which already holds the lock
-        // If no buffer available, allocate a new one
-        if (m_freeBuffers.empty()) {
+        if (VL_UNLIKELY(!bufp->m_bufp || bufp->m_size < 4 * m_maxSignalBytes)) {
+            if (bufp->m_bufp) delete[] bufp->m_bufp;
             // cppcheck-suppress unreadVariable  // cppcheck bug, used below
             constexpr size_t pageSize = 4096;
             // 4 * m_maxSignalBytes, so we can reserve 2 * m_maxSignalBytes at the end for safety
             const size_t startingSize = vlstd::roundUpToMultipleOf<pageSize>(4 * m_maxSignalBytes);
-            m_freeBuffers.emplace_back(new char[startingSize], startingSize);
-            ++m_numBuffers;
+            bufp->m_bufp = new char[startingSize];
+            bufp->m_size = startingSize;
         }
-        // Grab a buffer
-        const auto pair = m_freeBuffers.back();
-        m_freeBuffers.pop_back();
-        // Initialize
-        bufp->m_writep = bufp->m_bufp = pair.first;
-        bufp->m_size = pair.second;
-        bufp->adjustGrowp();
+        bufp->m_writep = bufp->m_bufp;
+        bufp->adjustLimitp();
+    } else {
+        bufp->m_writep = m_writep;
+        bufp->m_limitp = m_wrFlushp;
     }
-    // Return the buffer
     return bufp;
 }
 
@@ -443,13 +458,11 @@ void VerilatedVcd::commitTraceBuffer(VerilatedVcd::Buffer* bufp) {
         m_writep += usedSize;
         // Flush if necessary
         bufferCheck();
-        // Put buffer back on free list
-        m_freeBuffers.emplace_back(bufp->m_bufp, bufp->m_size);
     } else {
         // Needs adjusting for emitTimeChange
         m_writep = bufp->m_writep;
     }
-    delete bufp;
+    m_freeTraceBuffers.push_back(bufp);
 }
 
 //=============================================================================
@@ -481,6 +494,27 @@ static void VerilatedVcdCCopyAndAppendNewLine(char* writep, const char* suffixp)
 #endif
 }
 
+VL_ATTR_NOINLINE void VerilatedVcdBuffer::flushOrGrow() {
+    if (m_bufp) {
+        // Parallel mode: double the size of the thread-local buffer
+        const size_t usedSize = m_writep - m_bufp;
+        m_size *= 2;
+        char* const newBufp = new char[m_size];
+        std::memcpy(newBufp, m_bufp, usedSize);
+        delete[] m_bufp;
+        m_bufp = newBufp;
+        m_writep = m_bufp + usedSize;
+        adjustLimitp();
+    } else {
+        // Serial mode: flush the output buffer
+        m_owner.m_writep = m_writep;
+        m_owner.bufferFlush();
+        m_writep = m_owner.m_writep;
+        m_limitp = m_owner.m_wrFlushp;
+    }
+}
+
+VL_ATTR_ALWINLINE
 void VerilatedVcdBuffer::finishLine(uint32_t code, char* writep) {
     const char* const suffixp = m_suffixes + code * VL_TRACE_SUFFIX_ENTRY_SIZE;
     VL_DEBUG_IFDEF(assert(suffixp[0]););
@@ -490,43 +524,14 @@ void VerilatedVcdBuffer::finishLine(uint32_t code, char* writep) {
     // suffix, which was stored in the last byte of the suffix buffer entry.
     m_writep = writep + suffixp[VL_TRACE_SUFFIX_ENTRY_SIZE - 1];
 
-    if (m_owner.parallel()) {
-        // Double the size of the buffer if necessary
-        if (VL_UNLIKELY(m_writep >= m_growp)) {
-            // Compute occupied size of current buffer
-            const size_t usedSize = m_writep - m_bufp;
-            // We are always doubling the size
-            m_size *= 2;
-            // Allocate the new buffer
-            char* const newBufp = new char[m_size];
-            // Copy from current buffer to new buffer
-            std::memcpy(newBufp, m_bufp, usedSize);
-            // Delete current buffer
-            delete[] m_bufp;
-            // Make new buffer the current buffer
-            m_bufp = newBufp;
-            // Adjust write pointer
-            m_writep = m_bufp + usedSize;
-            // Adjust resize limit
-            adjustGrowp();
-        }
-    } else {
-        // Flush the write buffer if there's not enough space left for new information
-        // We only call this once per vector, so we need enough slop for a very wide "b###" line
-        if (VL_UNLIKELY(m_writep > m_wrFlushp)) {
-            m_owner.m_writep = m_writep;
-            m_owner.bufferFlush();
-            m_writep = m_owner.m_writep;
-        }
-    }
+    if (VL_UNLIKELY(m_writep > m_limitp)) flushOrGrow();
 }
 
 //=============================================================================
 // emit* trace routines
 
-// Note: emit* are only ever called from one place (full* in
-// verilated_trace_imp.h, which is included in this file at the top),
-// so always inline them.
+// Note: emit* are called from VerilatedTrace::dump* in
+// verilated_trace_imp.h (included at the top of this file), so inline them.
 
 VL_ATTR_ALWINLINE
 void VerilatedVcdBuffer::emitEvent(uint32_t code) {

@@ -170,6 +170,14 @@ class VlRtmdActSet final {
         , m_index{index} {}
 
 public:
+    // Underlying descriptor table
+    const VlRtmd* rtmdp() const { return m_rtmdp; }
+    bool isAlwaysActive() const { return m_index == VlRtmd::NOIDX; }
+    bool isEmpty() const {
+        return m_index != VlRtmd::NOIDX && row().range().m_begin == row().range().m_end;
+    }
+    VlRtmdActSetRow::Range range() const { return row().range(); }
+
     // Number of activity flags in the set, 0 if the variable has no activity set
     uint32_t size() const {
         if (m_index == VlRtmd::NOIDX) return 0;
@@ -957,11 +965,9 @@ protected:
     virtual void exitRoot(const VerilatedModel& model) = 0;
     // Enter and exit an instance, aka AstCell, but partition aware
     virtual bool enterInstance(InstanceKind kind, const char* namep, const char* modNamep,
-                               HierFlags flags)
-        = 0;
+                               HierFlags flags) = 0;
     virtual void exitInstance(InstanceKind kind, const char* namep, const char* modNamep,
-                              HierFlags flags)
-        = 0;
+                              HierFlags flags) = 0;
     // Enter and exit an interface reference scope
     virtual bool enterIfaceRef(const char* namep, const char* modNamep, HierFlags flags) = 0;
     virtual void exitIfaceRef(const char* namep, const char* modNamep, HierFlags flags) = 0;
@@ -975,8 +981,7 @@ protected:
     // of an array, struct or union value, otherwise the return value is ignored.
     virtual bool onVar(const char* namep, const VlRtmdVarType& varType,
                        const VlRtmdDataType& dtype, const VlRtmdActSet& actSet, const void* datap,
-                       VarFlags flags)
-        = 0;
+                       VarFlags flags) = 0;
 
     // Enter and exit the components of an array, struct or union value, around their reports,
     // if 'onVar' or 'onComponent' returned true for it. 'namep' is the name it was reported as.
@@ -999,8 +1004,7 @@ protected:
     // at 'datap', which is that of the outermost packed value. Otherwise 'lsb' is NOLSB.
     virtual bool onComponent(const char* namep, const VlRtmdVarType& varType,
                              const VlRtmdDataType& dtype, const VlRtmdActSet& actSet,
-                             const void* datap, uint32_t lsb)
-        = 0;
+                             const void* datap, uint32_t lsb) = 0;
 };
 
 #endif  // Guard
