@@ -582,8 +582,9 @@ void V3Os::selfTest() {
 
 #ifdef VL_ASAN_WRITES
 // In an --enable-dev-asan=writes build the compiler calls these, not the sanitizer's, for the
-// copies it generates. The sanitizer's also check the source, which reports a copy out of
-// memory locked against writes; these check only the destination.
+// copy intrinsics it lowers. The sanitizer's also check the source, which reports a copy out of
+// memory locked against writes; these check only the destination. Out-of-line libc/libstdc++
+// memory calls still use the sanitizer's interceptors and will report reads from locked memory.
 #define VL_ASAN_COPY __attribute__((no_sanitize("address"), noinline, optnone))
 VL_ASAN_COPY static void vlAsanCheckWrite(void* destp, size_t n, void* callerp) {
     if (VL_LIKELY(!n || !__asan_region_is_poisoned(destp, n))) return;

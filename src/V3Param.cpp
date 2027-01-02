@@ -3037,7 +3037,7 @@ public:
             if (elaboratesOnClones(modp) && !modp->dead()) lockTree(modp);
         });
     }
-    // Lock 'nodep' and every node below it
+    // Lock 'nodep' and every node below it; also supports locking nested templates as discovered
     void lockTree(const AstNode* nodep) {
         if (!v3Global.opt.debugTemplateProtect()) return;
         UASSERT_STATIC(!t_activep || t_activep == this, "Overlapping template locks");
