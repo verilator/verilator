@@ -1986,10 +1986,81 @@ class ConstraintExprVisitor final : public VNVisitor {
             newp->exprsp()->nextp()->name("%x");
         }
     }
+    // A select depending on the solve from a non-random array, which has no solver variable to
+    // select from, so only its index can depend on the solve
+    static bool isStateArraySel(const AstNodeSel* selp) {
+        return selp->user1() && !selp->fromp()->user1();
+    }
+    // Warn on a random index into a non-random array that editStateArraySel() cannot lower;
+    // true if there is one, so the constraint holding it is ignored
+    static bool warnUnsupportedStateSel(const AstNodeExpr* exprp) {
+        return exprp->exists([](const AstNodeSel* selp) {
+            if (!isStateArraySel(selp)) return false;
+            const std::string arrayName = selp->fromp()->baseFromp(false)->prettyNameQ();
+            const AstNodeDType* const elemDtp = selp->dtypep()->skipRefp();
+            if (VN_IS(selp, AssocSel)) {
+                selp->v3warn(CONSTRAINTIGN, "Unsupported: Random index into non-random "
+                                            "associative array "
+                                                << arrayName << ", constraint ignored");
+            } else if (!VN_IS(selp, ArraySel)) {
+                return false;
+            } else if (VN_IS(elemDtp, UnpackArrayDType)) {
+                selp->v3warn(CONSTRAINTIGN, "Unsupported: Random index selecting a subarray of "
+                                            "non-random array "
+                                                << arrayName << ", constraint ignored");
+            } else if (!elemDtp->isIntegralOrPacked()) {
+                selp->v3warn(CONSTRAINTIGN, "Unsupported: Random index into non-random array "
+                                                << arrayName << " of "
+                                                << elemDtp->prettyDTypeNameQ()
+                                                << " elements, constraint ignored");
+            } else {
+                const int elements = VN_AS(selp->fromp()->dtypep()->skipRefp(), UnpackArrayDType)
+                                         ->elementsConst();
+                if (elements <= v3Global.opt.constraintArrayLimit()) return false;
+                selp->v3warn(CONSTRAINTIGN, "Unsupported: Random index into non-random array "
+                                                << arrayName << " of " << elements
+                                                << " elements, above --constraint-array-limit of "
+                                                << v3Global.opt.constraintArrayLimit()
+                                                << ", constraint ignored");
+            }
+            return true;
+        });
+    }
+    // The solver has no variable for a non-random array to select from, so an element is
+    // chosen by comparing the index with each position; an index out of range reads as zero.
+    // The index is bound once, so nested selects grow linearly with their depth.
+    void editStateArraySel(AstArraySel* nodep) {
+        FileLine* const fl = nodep->fileline();
+        const int elements
+            = VN_AS(nodep->fromp()->dtypep()->skipRefp(), UnpackArrayDType)->elementsConst();
+        // Other shapes are ignored with their constraint, see warnUnsupportedStateSel()
+        UASSERT_OBJ(nodep->dtypep()->skipRefp()->isIntegralOrPacked(), nodep,
+                    "Element of a non-random array is not a value");
+        UASSERT_OBJ(elements <= v3Global.opt.constraintArrayLimit(), nodep,
+                    "Non-random array above --constraint-array-limit");
+        const std::string indexWidth = std::to_string(nodep->bitp()->width());
+        AstNodeExpr* const argsp
+            = VN_AS(iterateSubtreeReturnEdits(nodep->bitp()->unlinkFrBack()), NodeExpr);
+        std::string fmt = "(let ((__Vidx %s))";
+        for (int i = 0; i < elements; ++i) {
+            fmt += " (ite (= __Vidx (_ bv" + std::to_string(i) + " " + indexWidth + ")) %s";
+            argsp->addNext(
+                getConstFormat(new AstArraySel{fl, nodep->fromp()->cloneTreePure(false), i}));
+        }
+        fmt += " (_ bv0 " + std::to_string(nodep->width()) + ")" + std::string(elements + 1, ')');
+        AstSFormatF* const newp = new AstSFormatF{fl, fmt, false, argsp};
+        newp->user1(true);
+        nodep->replaceWith(newp);
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
     void visit(AstArraySel* nodep) override {
         if (editFormat(nodep)) return;
         FileLine* const fl = nodep->fileline();
         VNRelinker handle;
+        if (isStateArraySel(nodep)) {
+            editStateArraySel(nodep);
+            return;
+        }
         // Check if index actually references a rand variable (not just user1,
         // which can be over-marked in sum/with expansion contexts). A
         // std::randomize() with-clause argument carries no rand qualifier of
@@ -2540,6 +2611,11 @@ class ConstraintExprVisitor final : public VNVisitor {
         if (nodep->isDisableSoft()) {
             nodep->replaceWith(buildDisableSoftCallStmt(nodep));
             VL_DO_DANGLING(nodep->deleteTree(), nodep);
+            return;
+        }
+        // The solver would reject the constraint rather than read it
+        if (warnUnsupportedStateSel(nodep->exprp())) {
+            VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
             return;
         }
         // IEEE 1800-2023 18.5.1: A bare expression used as a constraint is
