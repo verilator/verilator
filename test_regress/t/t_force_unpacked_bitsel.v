@@ -19,6 +19,7 @@ module t (
   logic [1:4] var_arr_a[2];
   /* verilator lint_on ASCRANGE */
   logic [72:1] wide_arr[2];
+  logic [1:0][5:0] short_arr[2][2];
 
   always @(posedge clk) begin
     var_arr[0] <= 4'b0101;
@@ -27,6 +28,7 @@ module t (
     var_arr_a[1] <= 4'b0000;
     wide_arr[0] <= '0;
     wide_arr[1] <= 72'hAB_CDEF0123_456789AB;
+    foreach (short_arr[i, j]) short_arr[i][j] <= 12'h123;
   end
 
   always @(posedge clk) begin
@@ -38,6 +40,13 @@ module t (
 
     if (cyc == 2) force wide_arr[1][36:5] = 32'hffff_ffff;
     if (cyc == 4) release wide_arr[1];
+    if (cyc == 6) force wide_arr[1] = '0;
+    if (cyc == 8) release wide_arr[1][36:5];
+    if (cyc == 10) release wide_arr[1];
+
+    if (cyc == 6) force short_arr[1][1] = 12'hfff;
+    if (cyc == 8) release short_arr[1][1][1][4:1];
+    if (cyc == 10) release short_arr[1][1];
 
     if (cyc == 2) force var_arr_a[1][2:4] = 3'b111;
     if (cyc == 4) force var_arr_a[1][3] = 1'b0;
@@ -87,12 +96,17 @@ module t (
         `checkh(var_arr_a[1], 4'b0011);
       end
       9: begin
+        `checkh(wide_arr[1], 72'h00_0000000_3_456789A_0);
+        `checkh(short_arr[1][1], 12'h97f);
+        `checkh(short_arr[1][0], 12'h123);
         `checkh(var_arr[1], 4'b1001);
       end
       10: begin
         `checkh(var_arr_a[1], 4'b0001);
       end
       11: begin
+        `checkh(wide_arr[1], 72'hAB_CDEF0123_456789AB);
+        `checkh(short_arr[1][1], 12'h123);
         `checkh(var_arr[1], 4'b1010);
         `checkh(var_arr[0], 4'b0101);
       end

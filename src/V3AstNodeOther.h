@@ -2438,6 +2438,7 @@ class AstVar final : public AstNode {
     // @astgen ptr := m_forceRdVarp : Optional[AstVar]  // [AfterForce] Generated force read signal
     // @astgen ptr := m_forceEnVarp : Optional[AstVar]  // [AfterForce] Generated force enable
     // @astgen ptr := m_forceValVarp : Optional[AstVar]  // [AfterForce] Generated force value
+    // @astgen ptr := m_forceDesignVarp : Optional[AstVar]  // [AfterForce] Bits forced by design
 
     string m_name;  // Name of variable
     string m_origName;  // Original name before dot addition
@@ -2780,8 +2781,11 @@ public:
     void forceEnVarp(AstVar* const nodep) { m_forceEnVarp = nodep; }
     AstVar* forceValVarp() const { return m_forceValVarp; }
     void forceValVarp(AstVar* const nodep) { m_forceValVarp = nodep; }
+    AstVar* forceDesignVarp() const { return m_forceDesignVarp; }
+    void forceDesignVarp(AstVar* const nodep) { m_forceDesignVarp = nodep; }
     void setForceable() { m_isForceable = true; }
     void setForcedByCode() { m_isForcedByCode = true; }
+    bool isForcedByCode() const { return m_isForcedByCode; }
     bool isForced() const { return m_isForceable || m_isForcedByCode; }
     bool isReadByDpi() const { return m_isReadByDpi; }
     void setReadByDpi() { m_isReadByDpi = true; }

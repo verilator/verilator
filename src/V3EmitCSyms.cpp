@@ -655,7 +655,16 @@ class EmitCSyms final : EmitCBaseVisitorConst {
         stmt += insertVarStatement(value, value.m_scopep, value.m_varp, valueDims.udim,
                                    valueDims.pdim, boundsString(valueDims));
 
-        stmt += "}";
+        stmt += "}, ";
+        if (varp->forceDesignVarp()) {
+            const ScopeVarData& design
+                = forceControlScopeVar(scopep, varp, varp->forceDesignVarp());
+            const VarDims designDims = dimsFor(design);
+            stmt += insertVarStatement(design, design.m_scopep, design.m_varp, designDims.udim,
+                                       designDims.pdim, boundsString(designDims));
+        } else {
+            stmt += "nullptr";
+        }
         stmt += ", ";
         stmt += std::to_string(udim);
         stmt += ", ";
@@ -688,7 +697,9 @@ class EmitCSyms final : EmitCBaseVisitorConst {
             if (!varp->isForceable()) continue;
             UASSERT_OBJ(varp->forceRdVarp() && varp->forceEnVarp() && varp->forceValVarp(), varp,
                         "Forceable variable has incomplete force helper links.");
-            for (const AstVar* const controlVarp : {varp->forceEnVarp(), varp->forceValVarp()}) {
+            for (const AstVar* const controlVarp :
+                 {varp->forceEnVarp(), varp->forceValVarp(), varp->forceDesignVarp()}) {
+                if (!controlVarp) continue;  // Only arrays forced by the design
                 forceControlScopeVar(svd.m_scopep, varp, controlVarp).m_isForceControl = true;
             }
         }

@@ -52,13 +52,16 @@ module t (input wire clk, output reg [31:0] cyc);
       `checkh(var_arr_a[6][5], 2'h1);
       `checkh(var_arr_a[7][4], 2'h1);
       `checkh(var_arr_a[7][5], 2'h3);
+      force var_arr[6][4] = 2'h2;
+      force var_arr_a[6][4] = 2'h1;
+      release var_arr_a[7];
     end
     1: begin
       `checkh(var_arr[6][5],   2'h3);
       `checkh(var_arr_a[6][5], 2'h2);
-      `checkh(var_arr[6][4],   2'h1);
+      `checkh(var_arr[6][4],   2'h2);
       `checkh(var_arr[7][4],   2'h3);
-      `checkh(var_arr_a[6][4], 2'h2);
+      `checkh(var_arr_a[6][4], 2'h0);
       `checkh(var_arr_a[7][4], 2'h1);
     end
     2: begin

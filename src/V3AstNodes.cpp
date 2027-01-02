@@ -4909,6 +4909,7 @@ void AstVar::dump(std::ostream& str) const {
     if (forceRdVarp()) str << " forceRdVarp=" << nodeAddr(forceRdVarp());
     if (forceEnVarp()) str << " forceEnVarp=" << nodeAddr(forceEnVarp());
     if (forceValVarp()) str << " forceValVarp=" << nodeAddr(forceValVarp());
+    if (forceDesignVarp()) str << " forceDesignVarp=" << nodeAddr(forceDesignVarp());
 }
 void AstVar::dumpJson(std::ostream& str) const {
     if (libInoutId()) dumpJsonNumFunc(str, libInoutId);

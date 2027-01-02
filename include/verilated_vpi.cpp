@@ -1424,6 +1424,7 @@ public:
         std::unique_ptr<VerilatedVpioVar> forceEnable;
         std::unique_ptr<VerilatedVpioVar> forceValue;
         std::unique_ptr<VerilatedVpioVar> forceRead;
+        std::unique_ptr<VerilatedVpioVar> forceDesign;  // Only for arrays forced by the design
     };
     static ForceControlSignalVops getForceControlSignals(const VerilatedVpioVar* vop);
 
@@ -1638,6 +1639,14 @@ VerilatedVpiImp::getForceControlSignals(const VerilatedVpioVar* const baseSignal
         = new VerilatedVpioVar{forceValueSignalVarp, baseSignalVop->scopep()};
     VerilatedVpioVar* forceReadSignalVop
         = new VerilatedVpioVar{forceReadSignalVarp, baseSignalVop->scopep()};
+    std::unique_ptr<VerilatedVpioVar> forceDesignSignalVop;
+    if (forceControlSignalsp->forceDesignSignalp) {
+        forceDesignSignalVop.reset(new VerilatedVpioVar{forceControlSignalsp->forceDesignSignalp,
+                                                        baseSignalVop->scopep()});
+        for (const int idx : baseSignalVop->index()) {
+            forceDesignSignalVop.reset(forceDesignSignalVop->withIndex(idx));
+        }
+    }
 
     for (const int idx : baseSignalVop->index()) {
         VerilatedVpioVar* const nextForceEnableSignalVop = forceEnableSignalVop->withIndex(idx);
@@ -1703,6 +1712,10 @@ VerilatedVpiImp::getForceControlSignals(const VerilatedVpioVar* const baseSignal
         forceEnableSignalVop = partIndexedForceEnableSignalVop;
         forceValueSignalVop = partIndexedForceValueSignalVop;
         forceReadSignalVop = partIndexedForceReadSignalVop;
+        if (forceDesignSignalVop) {
+            forceDesignSignalVop.reset(
+                forceDesignSignalVop->withPartSelect(partSelIndexHigh, partSelIndexLow));
+        }
     }
 
     // LCOV_EXCL_START - Would require a Verilation time error, so cannot test
@@ -1740,22 +1753,15 @@ VerilatedVpiImp::getForceControlSignals(const VerilatedVpioVar* const baseSignal
     assert(forceEnableSignalVop->partselBits() == baseSignalVop->partselBits());
     assert(forceValueSignalVop->partselBits() == baseSignalVop->partselBits());
     assert(forceReadSignalVop->partselBits() == baseSignalVop->partselBits());
-    // entSize can differ because the force enable signal can have a different vltyp than the base
-    // signal (e.g. the base signal can be of type VLVT_REAL, while the force enable signal is
-    // still of type VLVT_UINT8), but for now entSize is only used for unpacked arrays, which
-    // cannot be forced through VPI yet
-    // assert(forceEnableSignalVop->entSize() == baseSignalVop->entSize());
+    // Force enable's entSize can differ, e.g. VLVT_UINT8 for a VLVT_REAL base
     assert(forceValueSignalVop->entSize() == baseSignalVop->entSize());
     assert(forceReadSignalVop->entSize() == baseSignalVop->entSize());
-    assert(forceEnableSignalVop->readDatap() == forceEnableSignalVarp->datap());
-    assert(forceValueSignalVop->readDatap() == forceValueSignalVarp->datap());
-    assert(forceReadSignalVop->readDatap() == forceReadSignalVarp->datap());
 #endif  // VL_DEBUG
 
     return VerilatedVpiImp::ForceControlSignalVops{
         std::unique_ptr<VerilatedVpioVar>{forceEnableSignalVop},
         std::unique_ptr<VerilatedVpioVar>{forceValueSignalVop},
-        std::unique_ptr<VerilatedVpioVar>{forceReadSignalVop}};
+        std::unique_ptr<VerilatedVpioVar>{forceReadSignalVop}, std::move(forceDesignSignalVop)};
 }
 
 QData vl_vpi_get_word(const VerilatedVpioVarBase* vop, size_t bitCount, size_t addOffset);
@@ -3926,6 +3932,11 @@ vpiHandle vpi_put_value(vpiHandle object, p_vpi_value valuep, p_vpi_time /*time_
             VerilatedVpiImp::setAllBitsToValue(forceEnableSignalVop, 1);
         }
         if (forceFlag == vpiReleaseFlag) {
+            // Also release any force by the design
+            if (forceControlSignals.forceDesign) {
+                VerilatedVpiImp::setAllBitsToValue(forceControlSignals.forceDesign.get(), 0);
+            }
+
             // If signal is continuously assigned, first clear the force enable bits, then get the
             // (non-forced) value. Else, get the (still forced) value first, then clear the force
             // enable bits.
