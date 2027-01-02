@@ -1,0 +1,11 @@
+%Error-UNSUPPORTED: t/t_constraint_struct_rand_index_unsup.v:15:28: Unsupported: Random index into 'struct $unit::pair_t$[int]' selecting a struct member in a constraint
+   15 |   constraint c_items {items[idx].a == 1;}
+      |                            ^
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_constraint_struct_rand_index_unsup.v:21:28: Unsupported: Random index into 'struct $unit::pair_t$[*]' selecting a struct member in a constraint
+   21 |   constraint c_items {items[idx].a == 1;}
+      |                            ^
+%Error-UNSUPPORTED: t/t_constraint_struct_rand_index_unsup.v:27:28: Unsupported: Random index from the end of a queue selecting a struct member in a constraint
+   27 |   constraint c_items {items[$-idx].a == 1;}
+      |                            ^
+%Error: Exiting due to
