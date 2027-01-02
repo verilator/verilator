@@ -1,0 +1,28 @@
+// DESCRIPTION: Verilator: Verilog Test module
+//
+// This file ONLY is placed under the Creative Commons Public Domain.
+// SPDX-FileCopyrightText: 2026 Wilson Snyder
+// SPDX-License-Identifier: CC0-1.0
+
+`verilator_config
+
+insert_dpihook -callback "cb7" -var "t.sm1.a"
+insert_dpihook -callback "cb7" -var "t.sm2.a"
+insert_dpihook -callback "cb15" -var "t.sm2.b"
+insert_dpihook -callback "cb22" -var "t.sm3"
+insert_dpihook -callback "cb3" -var "t.nb[1].a"
+insert_dpihook -callback "cb8" -var "t.box.arr[1]"
+insert_dpihook -callback "cb8" -var "t.cs.d"
+insert_dpihook -callback "cb8" -var "t.pu.hi"
+insert_dpihook -callback "cb48" -var "t.m2"
+insert_dpihook -callback "cb16" -var "t.mx"
+insert_dpihook -callback "cb8" -var "t.rf[2]"
+insert_dpihook -callback "cb32" -var "t.aos"
+insert_dpihook -callback "cb8" -var "t.u.mem[1]"
+insert_dpihook -callback "cb8" -var "t.u.s.b"
+insert_dpihook -callback "cb16" -var "t.u.p"
+insert_dpihook -callback "cb16" -var "t.u.w"
+insert_dpihook -callback "cb32" -var "t.mem"
+insert_dpihook -callback "cb8" -var "t.se.mem[2]"
+insert_dpihook -callback "cb8" -var "t.up[5]"
+insert_dpihook -callback "cb8" -var "t.dn[6]"

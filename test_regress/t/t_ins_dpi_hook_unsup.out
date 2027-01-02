@@ -1,0 +1,114 @@
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:195:10: Unsupported: Target variable 'cs' in 't' is used as a clock or asynchronous reset (it appears in an edge-sensitive sensitivity list)
+                                                 : ... note: In instance 't'
+  195 |   clkd_t cs;
+      |          ^~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:196:9: Unsupported: Target variable 'ck2[0]' in 't' is used as a clock or asynchronous reset (it appears in an edge-sensitive sensitivity list)
+                                                : ... note: In instance 't'
+  196 |   logic ck2[2];
+      |         ^~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:224:9: Unsupported: Target variable 'ch' in 't' has an unpacked or aggregate type that cannot be hooked directly; only packed (bit-vector) types are supported
+                                                : ... note: In instance 't'
+  224 |   cls_t ch;
+      |         ^~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:225:7: Unsupported: Target variable 'q' in 't' has an unpacked or aggregate type that cannot be hooked directly; only packed (bit-vector) types are supported
+                                                : ... note: In instance 't'
+  225 |   int q[$];
+      |       ^
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:226:7: Unsupported: Target variable 'wa' in 't' has an unpacked or aggregate type that cannot be hooked directly; only packed (bit-vector) types are supported
+                                                : ... note: In instance 't'
+  226 |   int wa[*];
+      |       ^~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:227:8: Unsupported: Target variable 'mws.w' in 't' has an unpacked or aggregate type that cannot be hooked directly; only packed (bit-vector) types are supported
+                                                : ... note: In instance 't'
+  227 |   ws_t mws;
+      |        ^~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:228:7: Unsupported: Target variable 'warr[1]' in 't' has an unpacked or aggregate type that cannot be hooked directly; only packed (bit-vector) types are supported
+                                                : ... note: In instance 't'
+  228 |   int warr[2][*];
+      |       ^~~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:230:11: Unsupported: Target variable 'mw.t' in 't' of type 'string'
+                                                 : ... note: In instance 't'
+  230 |   mixed_t mw;
+      |           ^~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:231:8: Unsupported: Target variable 'rs[0]' in 't' is a floating-point type, which has no gate-level representation
+                                                : ... note: In instance 't'
+  231 |   real rs[2];
+      |        ^~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:232:15: Unsupported: Target variable 'bigmem' in 't' flattens to 512 leaves, too large to hook as a whole (limit 256)
+                                                 : ... note: In instance 't'
+                                                 : ... Suggest hook individual elements
+  232 |   logic [7:0] bigmem[512];
+      |               ^~~~~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:94:17: Unsupported: Target variable 'clk' in 't.a1' is used as a clock or asynchronous reset (it appears in an edge-sensitive sensitivity list)
+                                                : ... note: In instance 't.a1'
+   94 |     input logic clk,
+      |                 ^~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:100:15: Unsupported: Target variable 'sum' in 't.a1' is read in an event control without an edge (e.g. 'always @(sum or ...)')
+                                                 : ... note: In instance 't.a1'
+  100 |   logic [7:0] sum;
+      |               ^~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_unsup.vlt:23:1: Unsupported: DPI-hook insertion of target 't.bi.p': a member path into an interface signal
+                                                   : ... Suggest hook the whole signal
+   23 | insert_dpihook -callback "cbp" -var "t.bi.p.a"
+      | ^~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:37:10: Unsupported: DPI-hook insertion of target 't.bi2.us': aggregate or member-addressed interface signal
+                                                : ... note: In instance 't'
+                                                : ... Suggest hook a packed leaf
+   37 |   pair_t us;
+      |          ^~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:38:8: Unsupported: Target variable 'rv' in 't.bi3' is a floating-point type, which has no gate-level representation
+                                               : ... note: In instance 't'
+   38 |   real rv;
+      |        ^~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:135:42: Unsupported: DPI-hook insertion of target 't.bi4.seed': a read-write reference to an interface signal
+                                                 : ... note: In instance 't'
+  135 |   always @(posedge clk) r <= $random(bi4.seed);
+      |                                          ^~~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:47:9: Unsupported: Target variable 'c' in 't.ci' is used as a clock or asynchronous reset (it appears in an edge-sensitive sensitivity list)
+                                               : ... note: In instance 't.iu'
+   47 |   logic c;
+      |         ^
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:195:10: Unsupported: Target variable 'cs.c' in 't' is used as a clock or asynchronous reset (it appears in an edge-sensitive sensitivity list)
+                                                 : ... note: In instance 't'
+  195 |   clkd_t cs;
+      |          ^~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_unsup.vlt:25:1: Unsupported: DPI-hook insertion of target 't.g[0].gs': a member path into a variable of a generate block
+   25 | insert_dpihook -callback "cb" -var "t.g[0].gs.b"
+      | ^~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:229:11: Unsupported: Target variable 'm.t' in 't' of type 'string'
+                                                 : ... note: In instance 't'
+  229 |   mixed_t m;
+      |           ^
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:229:11: Unsupported: Target variable 'm.r' in 't' is a floating-point type, which has no gate-level representation
+                                                 : ... note: In instance 't'
+  229 |   mixed_t m;
+      |           ^
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:227:8: Unsupported: DPI-hook target 'mws' in 't': the addressed member is an unpacked aggregate
+                                                : ... note: In instance 't'
+                                                : ... Suggest hook a scalar or packed leaf
+  227 |   ws_t mws;
+      |        ^~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:200:5: Unsupported: Target variable 'pk.c' in 't' is used as a clock or asynchronous reset (it appears in an edge-sensitive sensitivity list)
+                                                : ... note: In instance 't'
+  200 |   } pk;
+      |     ^~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:170:9: Unsupported: DPI-hook target 's' in 't': the addressed member is an unpacked aggregate
+                                                : ... note: In instance 't'
+                                                : ... Suggest hook a scalar or packed leaf
+  170 |   box_t s;
+      |         ^
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_bad.v:109:9: Unsupported: Target variable 'tick' in 't.tk' is used as a clock or asynchronous reset (it appears in an edge-sensitive sensitivity list)
+                                                : ... note: In instance 't.tk'
+  109 |   logic tick = 1'b0;
+      |         ^~~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_unsup.vlt:20:1: Unsupported: DPI-hook insertion of target 't.u[0]': arrayed module instances
+   20 | insert_dpihook -callback "cbp" -var "t.u[0].sig"
+      | ^~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_unsup.vlt:21:1: Unsupported: DPI-hook insertion of target 't.ud' resolving to a non-module container
+   21 | insert_dpihook -callback "cbp" -var "t.ud.a"
+      | ^~~~~~~~~~~~~~
+%Error-UNSUPPORTED: t/t_ins_dpi_hook_unsup.vlt:22:1: Unsupported: DPI-hook insertion of target 't.ud.a' resolving to a non-module container
+   22 | insert_dpihook -callback "cbp" -var "t.ud.a.m"
+      | ^~~~~~~~~~~~~~
+%Error: Exiting due to

@@ -1,0 +1,29 @@
+// DESCRIPTION: Verilator: Verilog Test module
+//
+// This file ONLY is placed under the Creative Commons Public Domain.
+// SPDX-FileCopyrightText: 2026 Wilson Snyder
+// SPDX-License-Identifier: CC0-1.0
+
+`verilator_config
+
+insert_dpihook -callback "cb8" -var "t.lane[0].cnt"
+insert_dpihook -callback "cb8" -var "t.lanx[0].cnt"
+insert_dpihook -callback "cb8" -var "t.outer[0].inner[1].cnt"
+insert_dpihook -callback "cb8" -var "t.lana[1].cnt"
+insert_dpihook -callback "cb8" -var "t.gi.g_en.cnt"
+insert_dpihook -callback "cb8" -var "t.gi.cnt"
+insert_dpihook -callback "cb8" -var "t.gi.genblk5.u.r"
+insert_dpihook -callback "cb8" -var "t.gi.genblk6.nb.w"
+insert_dpihook -callback "cb8" -var "t.lcell[0].u.mid"
+insert_dpihook -callback "cb16" -var "t.lagg[1].gp"
+insert_dpihook -callback "cb8" -var "t.lif[0].bi.data"
+insert_dpihook -callback "cb8" -var "t.lif[1].barr[1].data"
+insert_dpihook -callback "cb8" -var "t.s0.v"
+insert_dpihook -callback "cb8" -var "t.s1.v"
+insert_dpihook -callback "cb8" -var "t.ia.va"
+insert_dpihook -callback "cb8" -var "t.ib.vb"
+insert_dpihook -callback "cb8" -var "t.u.u.sig"
+insert_dpihook -callback "cb8" -var "t.v.u.sig"
+insert_dpihook -callback "cb_unbound16" -var "t.lagg[0].gp"
+insert_dpihook -callback "cb_unbound" -var "t.s.r"
+insert_dpihook -callback "cb_unbound" -var "t.s.wb"

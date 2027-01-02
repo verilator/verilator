@@ -1,0 +1,17 @@
+// DESCRIPTION: Verilator: Verilog Test module
+//
+// This file ONLY is placed under the Creative Commons Public Domain.
+// SPDX-FileCopyrightText: 2025 Wilson Snyder
+// SPDX-License-Identifier: CC0-1.0
+
+`verilator_config
+
+insert_dpihook -callback "cb128" -var "t.s0.v"
+insert_dpihook -callback "cb128" -var "t.s0.v2"
+insert_dpihook -callback "cb33" -var "t.s0.v33"
+insert_dpihook -callback "cb48" -var "t.s0.v48"
+insert_dpihook -callback "cb_q64" -var "t.s0.v64"
+insert_dpihook -callback "cb65" -var "t.s0.v65"
+insert_dpihook -callback "cb71" -var "t.s0.vl"
+insert_dpihook -callback "cb100b" -var "t.s0.vb"
+insert_dpihook -callback "cb100" -var "t.bi.data"
