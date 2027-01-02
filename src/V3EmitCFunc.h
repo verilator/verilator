@@ -1150,7 +1150,7 @@ public:
         case VDumpCtlType::VARS:
             // We ignore number of levels to dump in exprp()
             if (v3Global.opt.trace()) {
-                putns(nodep, "vlSymsp->_traceDumpOpen();\n");
+                putns(nodep, "vlSymsp->_traceDumpVars();\n");
             } else {
                 putns(nodep, "VL_PRINTF_MT(\"-Info: ");
                 puts(V3OutFormatter::quoteNameControls(protect(nodep->fileline()->filename())));

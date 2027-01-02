@@ -1076,6 +1076,7 @@ void EmitCSyms::emitSymHdr() {
         // __Vm_dumper*p is local, otherwise we wouldn't know what design's eval()
         // should call a global dumpperp
         puts("bool __Vm_dumping = false;  // Dumping is active\n");
+        puts("bool __Vm_dumpOpenReq = false;  // Open files at the end of this evaluation\n");
         puts("VerilatedMutex __Vm_dumperMutex;  // Protect __Vm_dumper*p\n");
         for (const std::string& format : v3Global.opt.traceFormatsU()) {
             puts(traceClass(format) + "* __Vm_dumper" + format
@@ -1186,6 +1187,7 @@ void EmitCSyms::emitSymHdr() {
 
     if (v3Global.needTraceDumper()) {
         if (!optSystemC()) puts("void _traceDump();\n");
+        puts("void _traceDumpVars();\n");
         puts("void _traceDumpOpen();\n");
         puts("void _traceDumpClose();\n");
         puts("void _traceDumpOff();\n");
@@ -1787,17 +1789,24 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
             puts("}\n");
         }
 
-        puts("\nvoid " + symClassName() + "::_traceDumpOpen() {\n");
+        puts("\nvoid " + symClassName() + "::_traceDumpVars() {\n");
         puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
+        puts("if (__Vm_dumping) return;\n");
         for (const std::string& format : v3Global.opt.traceFormatsU()) {
-            puts("if (VL_UNLIKELY(!" + dumperVar(format) + ")) {\n");
-            puts("const std::string dumpfile = _vm_contextp__->dumpfileCheck();\n");
             puts(dumperVar(format) + " = new " + traceClass(format) + "();\n");
             puts("__Vm_modelp->trace(" + dumperVar(format) + ", 0, 0);\n");
-            puts(dumperVar(format) + "->open(dumpfile.c_str());\n");
-            puts("}\n");
         }
         puts("__Vm_dumping = true;\n");
+        puts("__Vm_dumpOpenReq = true;\n");
+        puts("}\n");
+
+        puts("\nvoid " + symClassName() + "::_traceDumpOpen() {\n");
+        puts("const VerilatedLockGuard lock{__Vm_dumperMutex};\n");
+        puts("__Vm_dumpOpenReq = false;\n");
+        puts("const std::string dumpfile = _vm_contextp__->dumpfileCheck();\n");
+        for (const std::string& format : v3Global.opt.traceFormatsU()) {
+            puts(dumperVar(format) + "->open(dumpfile.c_str());\n");
+        }
         puts("}\n");
 
         puts("\nvoid " + symClassName() + "::_traceDumpClose() {\n");

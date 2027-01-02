@@ -510,6 +510,10 @@ $dump/$dumpports and related
    Verilated designs under the same C model, this will dump signals only
    from the design containing the $dumpvars.
 
+   The file is opened at the end of the eval() call that executed
+   $dumpvars, using the last $dumpfile name set by then. No file is created
+   if that eval() call does not complete, e.g. due to $fatal.
+
    $dumpvars and $dumpports module identifier is ignored; the traced
    instances will always start at the top of the design. The levels
    argument is also ignored; use tracing_on/tracing_off pragmas instead.

@@ -3384,7 +3384,7 @@ std::string VerilatedContext::dumpfile() const VL_MT_SAFE_EXCLUDES(m_timeDumpMut
 std::string VerilatedContext::dumpfileCheck() const VL_MT_SAFE_EXCLUDES(m_timeDumpMutex) {
     std::string out = dumpfile();
     if (VL_UNLIKELY(out.empty())) {
-        VL_PRINTF_MT("%%Warning: $dumpvar ignored as not preceded by $dumpfile\n");
+        VL_PRINTF_MT("%%Warning: $dumpvars ignored as no $dumpfile was set\n");
         return "";
     }
     return out;
