@@ -53,6 +53,12 @@ if [ "$HOST_OS" = "macOS" ]; then
   export VERILATOR_TEST_NO_GDB=1  # No working GDB on macOS
 fi
 
+if [ "$HOST_OS" = "linux" ] && [ "$DISTRO_ID" = "ubuntu" ]; then
+  # Ubuntu's SystemC is built as C++17, but --timing with clang needs C++20.
+  # SystemC links only if the C++ version matches, so report the library's.
+  export SYSTEMC_CXX_FLAGS="-DSC_CPLUSPLUS=201703L"
+fi
+
 TEST_REGRESS=test_regress
 if [ -n "$OPT_RELOC" ]; then
   # Testing that the installation is relocatable.
