@@ -77,9 +77,9 @@ module secret_other (
     end
   end
 
-  // Expression coverage comments contain '=>', which the id map must escape
+  // The id map must escape the comparison operator in the coverage comment.
   logic secret_both;
-  always @(posedge clk) secret_both <= secret_cyc[0] && secret_cyc[1];
+  always @(posedge clk) secret_both <= secret_cyc[0] && secret_cyc[3:1] < 3'd5;
 
   secret_intf secret_interface ();
 

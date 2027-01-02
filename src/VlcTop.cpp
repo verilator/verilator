@@ -597,6 +597,9 @@ void VlcTop::writeInfo(const string& filename) {
                     std::string comment(pointp->comment());
                     std::replace(comment.begin(), comment.end(), ',', '_');
                     os << comment;
+                    // LCOV stores the outcome in the branch name.
+                    const string result = pointp->result();
+                    if (!result.empty()) os << " => " << result;
                 }
                 os << "," << pointp->count() << "\n";
 

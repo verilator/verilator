@@ -164,6 +164,7 @@ FileLineSingleton::msgEnSetIdx_t FileLineSingleton::msgEnAnd(msgEnSetIdx_t lhsId
 //  VFileContents class functions
 
 void VFileContent::pushText(const string& text) {
+    m_sourceOffsets.clear();
     // Similar code in WildcardContents::pushText()
     if (m_lines.size() == 0) {
         m_lines.emplace_back("");  // no such thing as line [0]
@@ -189,6 +190,38 @@ void VFileContent::pushText(const string& text) {
     }
     // Keep leftover for next time
     m_lines.emplace_back(string(leftover, line_start));  // Might be ""
+}
+
+size_t VFileContent::sourceOffset(int lineno, int column) const {
+    if (m_sourceOffsets.empty()) {
+        m_sourceOffsets.resize(m_lines.size() + 1);
+        size_t offset = 0;
+        for (size_t i = 1; i < m_lines.size(); ++i) {
+            m_sourceOffsets[i] = offset;
+            if (m_lines[i].compare(0, 6, "`line ") != 0) offset += m_lines[i].size();
+        }
+        m_sourceOffsets.back() = offset;
+    }
+    UASSERT(lineno > 0 && static_cast<size_t>(lineno) < m_lines.size(), "Invalid source line");
+    UASSERT(column > 0 && static_cast<size_t>(column - 1) <= m_lines[lineno].size(),
+            "Invalid source column");
+    return m_sourceOffsets[lineno] + column - 1;
+}
+
+string VFileContent::sourceText(size_t begin, size_t end) const {
+    UASSERT(!m_sourceOffsets.empty() && begin <= end && end <= m_sourceOffsets.back(),
+            "Invalid source range");
+    string text;
+    text.reserve(end - begin);
+    size_t line = std::upper_bound(m_sourceOffsets.begin(), m_sourceOffsets.end(), begin)
+                  - m_sourceOffsets.begin() - 1;
+    for (; line < m_lines.size() && m_sourceOffsets[line] < end; ++line) {
+        if (m_sourceOffsets[line] == m_sourceOffsets[line + 1]) continue;
+        const size_t start = std::max(begin, m_sourceOffsets[line]);
+        const size_t stop = std::min(end, m_sourceOffsets[line + 1]);
+        text.append(m_lines[line], start - m_sourceOffsets[line], stop - start);
+    }
+    return text;
 }
 
 string VFileContent::getLine(int lineno) const VL_MT_SAFE {
