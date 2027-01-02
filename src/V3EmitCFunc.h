@@ -1413,7 +1413,7 @@ public:
         VL_RESTORER(m_createdScopeHash);
         // The block closes before the label, so a jump to it never crosses a declaration
         putns(nodep, "{\n");
-        iterateAndNextConstNull(nodep->stmtsp());
+        emitBlockStmts(nodep->stmtsp());
         puts("}\n");
         puts("__Vlabel" + std::to_string(n) + ": ;\n");
     }
@@ -1458,9 +1458,7 @@ public:
         iterateAndNextConstNull(nodep->condp());
         puts(")) break;\n");
     }
-    void visit(AstCLocalScope* nodep) override {
-        putns(nodep, "{\n");
-        VL_RESTORER(m_createdScopeHash);
+    void emitCLocalScopeContents(AstCLocalScope* nodep) {
         if (nodep->varsp()) {
             putsDecoration(nodep, "// Locals\n");
             iterateAndNextConstNull(nodep->varsp());
@@ -1469,6 +1467,21 @@ public:
             putsDecoration(nodep, "// Body\n");
             iterateAndNextConstNull(nodep->stmtsp());
         }
+    }
+    // Emit statements inside braces opened by the caller. A sole AstCLocalScope reuses
+    // those braces as its scope, avoiding an extra nesting level.
+    void emitBlockStmts(AstNodeStmt* stmtsp) {
+        AstCLocalScope* const scopep = VN_CAST(stmtsp, CLocalScope);
+        if (scopep && !scopep->nextp()) {
+            emitCLocalScopeContents(scopep);
+        } else {
+            iterateAndNextConstNull(stmtsp);
+        }
+    }
+    void visit(AstCLocalScope* nodep) override {
+        putns(nodep, "{\n");
+        VL_RESTORER(m_createdScopeHash);
+        emitCLocalScopeContents(nodep);
         puts("}\n");
     }
     void visit(AstIf* nodep) override {
@@ -1482,7 +1495,7 @@ public:
         puts(") {\n");
         {
             VL_RESTORER(m_createdScopeHash);
-            iterateAndNextConstNull(nodep->thensp());
+            emitBlockStmts(nodep->thensp());
         }
         puts("}");
         if (!nodep->elsesp()) {
@@ -1494,7 +1507,7 @@ public:
             } else {
                 VL_RESTORER(m_createdScopeHash);
                 puts(" else {\n");
-                iterateAndNextConstNull(nodep->elsesp());
+                emitBlockStmts(nodep->elsesp());
                 puts("}\n");
             }
         }
